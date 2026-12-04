@@ -53,14 +53,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Package
+        id: package
         if: success()
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force pkg/Bin32 | Out-Null
-          Copy-Item build/Release/CryGame.dll pkg/Bin32/
+          Copy-Item build/bin/Release/CryGame.dll pkg/Bin32/
           Copy-Item docs/coop/INSTALL.txt pkg/ -ErrorAction SilentlyContinue
           Compress-Archive -Path pkg/* -DestinationPath FarCry-Splitscreen-Coop-build${{ github.run_number }}.zip
-          Compress-Archive -Path build/Release/CryGame.pdb -DestinationPath FarCry-Splitscreen-Coop-build${{ github.run_number }}-pdb.zip
+          Compress-Archive -Path build/bin/Release/CryGame.pdb -DestinationPath FarCry-Splitscreen-Coop-build${{ github.run_number }}-pdb.zip
 
       - uses: actions/upload-artifact@v4
         if: success()
@@ -101,6 +102,7 @@ jobs:
         if: always()
         shell: bash
         env:
+          PACKAGE: ${{ steps.package.outcome }}
           OUTCOME: ${{ steps.build.outcome }}
           RELEASE: ${{ steps.release.outcome }}
         run: |
@@ -109,7 +111,7 @@ jobs:
           cp release.log /tmp/res/runs/$N/ 2>/dev/null || true
           cp build.log /tmp/res/runs/$N/ 2>/dev/null || echo "no build log" > /tmp/res/runs/$N/build.log
           grep -E "error [A-Z]+[0-9]+|CMake Error" build.log | sort -u | head -300 > /tmp/res/runs/$N/errors.txt || true
-          printf 'run=%s\nsha=%s\nref=%s\noutcome=%s\nerror_lines=%s\nrelease=%s\n' "$N" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$OUTCOME" "$(wc -l < /tmp/res/runs/$N/errors.txt)" "$RELEASE" > /tmp/res/runs/$N/status.txt
+          printf 'run=%s\nsha=%s\nref=%s\noutcome=%s\nerror_lines=%s\nrelease=%s\npackage=%s\n' "$N" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$OUTCOME" "$(wc -l < /tmp/res/runs/$N/errors.txt)" "$RELEASE" "$PACKAGE" > /tmp/res/runs/$N/status.txt
           git config user.name "coop-build-bot"
           git config user.email "coop-build-bot@users.noreply.github.com"
           cd /tmp/res
