@@ -51,6 +51,9 @@ public:
 	void Init();
 	void ShutDown();
 
+	// Every frame, also in menus and while paused: pads, F2 and the players screen.
+	void PreUpdate();
+
 	// Game loop hooks.
 	void UpdateBeforeClient();     // pads, drop-in/out, P1 pad input
 	void UpdateAfterClient();      // players 2-4 movement and actions
@@ -71,8 +74,15 @@ public:
 	float GetEnemyHealthScale() const;
 	bool  OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth); // false = keep normal death
 
+	// Players & inputs screen (F2, BACK+START on a pad, or coop_menu 1).
+	// While it is open a single-player game is paused.
+	bool IsMenuOpen() const { return m_bMenuOpen; }
+	void OpenMenu();
+	void CloseMenu(bool bApply);
+	void DrawMenu();
+
 	// Console commands.
-	void Join(int nPad);
+	void Join(int nSlot, int nPad = -1);   // nPad -1 = the slot's saved controller
 	void Leave(int nSlot);
 	void DumpStatus();
 
@@ -101,6 +111,21 @@ private:
 	EntityId GetP1Id() const;
 	void InstallViewportHook();
 	float Now() const;
+	int  GetSlotOfPad(int nPad, bool bActiveOnly) const;
+	void LoadPadAssignment();
+	void SavePadAssignment();
+
+	// Players & inputs screen.
+	void UpdateMenu();
+	int  MenuSlotOfPad(int nPad) const;
+	void MenuPlacePad(int nPad, int nSlot);   // nSlot -1 = back to the tray
+	void MenuChipRect(int nPad, float &x, float &y) const;
+	int  MenuDropTarget(float x, float y) const;
+	int  MenuButtonAt(float x, float y) const;
+	void MenuPressButton(int nButton);
+	void MenuOutline(float x, float y, float w, float h, float t, float r, float g, float b, float a);
+	void MenuRect(float x, float y, float w, float h, float r, float g, float b, float a);
+	void MenuText(float x, float y, float w, float h, const char *szText, float fSize, float r, float g, float b, float a, int nAlign);
 
 	CXGame      *m_pGame;
 	CCoopInput   m_input;
@@ -110,6 +135,20 @@ private:
 	float        m_fLastSpawnCheck;
 	char         m_szNotice[128];
 	float        m_fNoticeTime;
+	int          m_nFrame;
+
+	// Players & inputs screen.
+	bool         m_bMenuOpen;
+	int          m_nMenuOpenFrame;
+	int          m_nMenuCloseFrame;               // START that closed it is not a join or pause
+	int          m_menuPads[COOP_MAX_PLAYERS];     // controller per player being edited, -1 = none
+	int          m_nMenuLayout;
+	int          m_nMenuEnemy;
+	float        m_fCursorX, m_fCursorY;           // 800x600 screen
+	int          m_nDragPad;                       // controller chip held by the mouse, -1 = none
+	float        m_fDragDX, m_fDragDY;
+	bool         m_menuStickLatch[COOP_MAX_PADS];
+	float        m_fPadFlash[COOP_MAX_PADS];       // last time a button was pressed on the pad
 
 	ICVar *coop_enable;            // 0 = splitscreen off (single player as before)
 	ICVar *coop_dropin;            // START on a free pad joins
@@ -123,6 +162,7 @@ private:
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
 	ICVar *coop_respawn_time;      // seconds before a dead player 2-4 respawns next to a teammate
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
+	ICVar *coop_pad[COOP_MAX_PLAYERS]; // coop_pad_p1..p4: controller (1-4) per player, 0 = none
 };
 
 extern CCoopManager *g_pCoop;

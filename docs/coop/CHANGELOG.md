@@ -1,5 +1,15 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.4
+- Players & inputs screen: open with F2, BACK + START on any controller, or `coop_menu 1`.
+  A column per player and a chip per controller: drag a chip onto a player with the mouse,
+  or from the controller itself (left/right moves it, A joins, X takes it out).
+  Buttons for the 2-player layout and enemy health. DONE adds or removes players.
+  A single-player game is paused while the screen is open; it also works over the main menu.
+- Any controller can be any player. The choice is saved in `coop_pad_p1`..`coop_pad_p4`
+  (0 = none; player 1 with 0 is keyboard and mouse only).
+- START on a controller nobody plays with joins the player it is saved for, or the first free one.
+
 ## v0.1 (first test build)
 - VS2022 32-bit build of CryGame.dll (CMake) and a co-op build workflow with draft releases.
 - 2-4 player splitscreen: 2 top/bottom (or side by side with `coop_layout 1`), 3 with P1 on top, 4 quarters.

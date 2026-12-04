@@ -808,6 +808,11 @@ bool CXGame::IsInPause(IProcess *pProcess)
 	//check if the game is in pause or in menu mode
 	if ((pProcess->GetFlags() & PROC_MENU) && !IsMultiplayer())
 		bPause=true;
+#ifdef FC_LOCAL_COOP
+	// The co-op players & inputs screen pauses a single-player game.
+	if (m_pCoop && m_pCoop->IsMenuOpen() && !IsMultiplayer())
+		bPause=true;
+#endif
 
 	return (bPause);
 }
@@ -880,6 +885,12 @@ bool CXGame::Update()
 	IProcess *pProcess=m_pSystem->GetIProcess();
 	if (!pProcess)
 		return false;
+
+#ifdef FC_LOCAL_COOP
+	// Controllers, F2 and the co-op players & inputs screen, also in menus.
+	if (m_pCoop)
+		m_pCoop->PreUpdate();
+#endif
 
 	bool bPause=IsInPause(pProcess);
 	if (m_bIsLoadingLevelFromFile)
@@ -1038,10 +1049,18 @@ bool CXGame::Update()
 
 		if (m_bMenuOverlay || m_bUIOverlay)
 		{
+#ifdef FC_LOCAL_COOP
+			if (!m_pCoop || !m_pCoop->IsMenuOpen())   // the co-op screen takes the mouse
+#endif
 			m_pUISystem->Update();			
 			m_pUISystem->Draw();
 		}
 	}
+
+#ifdef FC_LOCAL_COOP
+	if (m_pCoop && m_pCoop->IsMenuOpen())
+		m_pCoop->DrawMenu();
+#endif
 
 	if(a_DrawArea->GetIVal())
   {

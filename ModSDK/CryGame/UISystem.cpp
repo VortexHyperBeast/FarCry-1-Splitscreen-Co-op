@@ -26,6 +26,7 @@
 #include "UIVideoPanel.h"
 #include "UIScreen.h"
 #include "ScriptObjectUI.h"
+#include "Coop/CoopManager.h"
 
 //////////////////////////////////////////////////////////////////////
 #define UI_MOUSE_VISIBLE				(1 << 0)
@@ -2992,6 +2993,12 @@ int CUISystem::CreateScreen(CUIScreen **pScreen, const string &szName)
 ////////////////////////////////////////////////////////////////////// 
 bool CUISystem::OnInputEvent(const SInputEvent &event)
 {
+#ifdef FC_LOCAL_COOP
+	// The co-op players & inputs screen is open on top of the menu: it takes the input.
+	if (g_pCoop && g_pCoop->IsMenuOpen())
+		return false;
+#endif
+
 	// if console is open, don't update anything
 	if ((m_pSystem->GetIConsole()->IsOpened()) || (!IsEnabled()))
 	{

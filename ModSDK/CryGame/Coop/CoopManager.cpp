@@ -108,14 +108,23 @@ void CCoopManager::InstallViewportHook()
 
 //////////////////////////////////////////////////////////////////////
 CCoopManager::CCoopManager(CXGame *pGame)
-: m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0)
+: m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
+  m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
+  m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0)
 {
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+	{
+		m_menuStickLatch[k] = false;
+		m_fPadFlash[k] = -100.0f;
+	}
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &p = m_players[i];
 		p.bActive = false;
 		p.id = INVALID_WID;
 		p.nPad = i;
+		m_menuPads[i] = i;
+		coop_pad[i] = 0;
 		p.fJoinTime = 0;
 		p.bDowned = false;
 		p.fDownedTime = 0;
@@ -151,9 +160,19 @@ void CCoopManager::Init()
 	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
 	coop_layout        = pConsole->CreateVariable("coop_layout", "0", VF_DUMPTODISK, "2 players: 0 = top/bottom, 1 = side by side");
 	// One-shot commands, read and reset every frame.
-	pConsole->CreateVariable("coop_join", "-1", 0, "Add a player on controller N (1-4)");
+	pConsole->CreateVariable("coop_join", "-1", 0, "Add player N (2-4) on their saved controller");
 	pConsole->CreateVariable("coop_leave", "-1", 0, "Remove player N (2-4)");
 	pConsole->CreateVariable("coop_status", "0", 0, "Set to 1 to print the co-op players to the console");
+	pConsole->CreateVariable("coop_menu", "0", 0, "Set to 1 to open the players & inputs screen (same as F2)");
+	// Which controller each player uses, set on the players & inputs screen.
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		char szName[32], szValue[8];
+		_snprintf(szName, sizeof(szName), "coop_pad_p%d", i + 1);
+		_snprintf(szValue, sizeof(szValue), "%d", i + 1);
+		coop_pad[i] = pConsole->CreateVariable(szName, szValue, VF_DUMPTODISK, "Controller (1-4) used by this player, 0 = none (player 1: keyboard and mouse only)");
+	}
+	LoadPadAssignment();
 
 	if (m_input.Init())
 		m_pGame->GetSystem()->GetILog()->Log("[Coop] XInput ready");
@@ -249,14 +268,54 @@ bool CCoopManager::CanSpawnNow()
 	return true;
 }
 
-void CCoopManager::Join(int nPad)
+// Controller per player, saved in coop_pad_p1..p4. A controller is used by one player at most.
+void CCoopManager::LoadPadAssignment()
 {
-	if (nPad < 1 || nPad >= COOP_MAX_PLAYERS)
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		int nPad = coop_pad[i] ? coop_pad[i]->GetIVal() - 1 : i;
+		if (nPad < 0 || nPad >= COOP_MAX_PADS)
+			nPad = -1;
+		for (int j = 0; j < i; j++)
+			if (m_players[j].nPad == nPad)
+				nPad = -1;
+		m_players[i].nPad = nPad;
+	}
+}
+
+void CCoopManager::SavePadAssignment()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (coop_pad[i])
+			coop_pad[i]->Set(m_players[i].nPad + 1);
+}
+
+int CCoopManager::GetSlotOfPad(int nPad, bool bActiveOnly) const
+{
+	if (nPad < 0)
+		return -1;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].nPad == nPad && (!bActiveOnly || m_players[i].bActive))
+			return i;
+	return -1;
+}
+
+void CCoopManager::Join(int nSlot, int nPad)
+{
+	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS)
 		return;
-	// Pad N is player N.
-	SCoopPlayer &p = m_players[nPad];
+	SCoopPlayer &p = m_players[nSlot];
 	if (p.bActive)
 		return;
+	if (nPad < 0)
+		nPad = p.nPad;
+	if (nPad >= 0)
+	{
+		// Take the controller away from whoever had it saved but is not playing.
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (i != nSlot && m_players[i].nPad == nPad)
+				m_players[i].nPad = -1;
+	}
 	p.bActive = true;
 	p.nPad = nPad;
 	p.id = INVALID_WID;   // spawned by CheckPlayers()
@@ -264,9 +323,9 @@ void CCoopManager::Join(int nPad)
 	p.bDowned = false;
 	p.fReviveProgress = 0;
 	p.fBackHeld = 0;
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d joined", nPad + 1);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d joined", nSlot + 1);
 	m_fNoticeTime = Now();
-	m_pGame->GetSystem()->GetILog()->Log("[Coop] player %d joined on controller %d", nPad + 1, nPad + 1);
+	m_pGame->GetSystem()->GetILog()->Log("[Coop] player %d joined on controller %d", nSlot + 1, nPad + 1);
 }
 
 void CCoopManager::Leave(int nSlot)
@@ -462,9 +521,6 @@ void CCoopManager::OnLevelUnloaded()
 //////////////////////////////////////////////////////////////////////
 void CCoopManager::UpdateBeforeClient()
 {
-	InstallViewportHook();
-	m_input.Update();
-
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
 	ICVar *pJoin = pConsole->GetCVar("coop_join");
 	ICVar *pLeave = pConsole->GetCVar("coop_leave");
@@ -482,17 +538,33 @@ void CCoopManager::UpdateBeforeClient()
 	}
 
 	bool bInGame = CanSpawnNow();
+	bool bMenuJustClosed = (m_nFrame == m_nMenuCloseFrame);
 	float fNow = Now();
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
 
-	// Drop-in: START on a free pad. Not in menus or cutscenes, and not right after a spawn.
+	// Drop-in: START on a controller nobody plays with. The player it is saved for
+	// joins, otherwise the first free player. Not in menus or cutscenes, and not right after a spawn.
 	if (bInGame && coop_dropin->GetIVal() && fNow - m_players[0].fJoinTime > kJoinDelay)
 	{
-		for (int nPad = 1; nPad < COOP_MAX_PADS; nPad++)
+		for (int nPad = 0; nPad < COOP_MAX_PADS; nPad++)
 		{
 			const SCoopPadState &pad = m_input.GetPad(nPad);
-			if (pad.connected && pad.Pressed(COOP_PAD_START) && !m_players[nPad].bActive)
-				Join(nPad);
+			if (!pad.connected || !pad.Pressed(COOP_PAD_START) || pad.Held(COOP_PAD_BACK) || bMenuJustClosed)
+				continue;
+			if (m_players[0].nPad == nPad || GetSlotOfPad(nPad, true) >= 0)
+				continue;   // player 1's controller, or already playing
+			int nSlot = GetSlotOfPad(nPad, false);
+			for (int i = 1; i < COOP_MAX_PLAYERS && nSlot < 1; i++)
+			{
+				int nSaved = m_players[i].nPad;
+				if (!m_players[i].bActive && (nSaved < 0 || !m_input.GetPad(nSaved).connected))
+					nSlot = i;
+			}
+			if (nSlot >= 1)
+			{
+				Join(nSlot, nPad);
+				SavePadAssignment();
+			}
 		}
 	}
 
@@ -519,14 +591,14 @@ void CCoopManager::UpdateBeforeClient()
 		CheckPlayers();
 	}
 
-	// Pad 1 also drives player 1, through the normal client command.
-	if (bInGame && coop_p1_pad->GetIVal() && m_pGame->m_pClient)
+	// Player 1's controller also drives player 1, through the normal client command.
+	if (bInGame && coop_p1_pad->GetIVal() && m_pGame->m_pClient && m_players[0].nPad >= 0)
 	{
-		const SCoopPadState &pad = m_input.GetPad(0);
+		const SCoopPadState &pad = m_input.GetPad(m_players[0].nPad);
 		CPlayer *pP1 = GetPlayer(GetP1Id());
 		if (pad.connected && pP1)
 		{
-			if (pad.Pressed(COOP_PAD_START))
+			if (pad.Pressed(COOP_PAD_START) && !pad.Held(COOP_PAD_BACK) && !bMenuJustClosed)
 			{
 				m_pGame->SendMessage("Switch");   // open the menu, same as ESC
 				return;
@@ -627,10 +699,9 @@ void CCoopManager::UpdateAfterClient()
 		if (i == 0)
 			continue;   // P1's command goes through the client
 
-		const SCoopPadState &pad = m_input.GetPad(p.nPad);
 		p.cmd.Reset();
-		if (pad.connected && pPlayer->IsAlive() && !p.bDowned)
-			BuildPadCmd(i, pPlayer, pad, p.cmd, fFrameTime);
+		if (p.nPad >= 0 && m_input.GetPad(p.nPad).connected && pPlayer->IsAlive() && !p.bDowned)
+			BuildPadCmd(i, pPlayer, m_input.GetPad(p.nPad), p.cmd, fFrameTime);
 
 		// Same as the client does for the local player in single player.
 		pPlayer->ProcessAngles(p.cmd);

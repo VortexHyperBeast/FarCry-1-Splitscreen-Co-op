@@ -7,9 +7,19 @@ INSTALL
 3. Start Far Cry and load a single-player level or checkpoint.
 To undo, put your backup back.
 
+PLAYERS & INPUTS SCREEN
+- Press F2 (or hold BACK and press START on any controller) to open it, in the
+  main menu or in game. The game pauses while it is open.
+- Drag a controller onto a player with the mouse. On a controller: left/right
+  moves it between players, A joins the first free player, X takes it out.
+  Press any button to see which chip is your controller.
+- DONE (START or ENTER) saves and adds or removes players. CANCEL (B or ESC).
+- Keyboard and mouse always belong to player 1.
+
 PLAYING
-- Player 1 uses keyboard and mouse, and controller 1 also works for player 1.
-- Press START on controller 2, 3 or 4 to join. Controller N is player N.
+- By default player 1 uses keyboard and mouse plus controller 1, and
+  controller N is player N. Change it on the players & inputs screen.
+- Press START on a controller nobody plays with to join.
 - Players 2-4 leave by holding BACK for 2 seconds.
 - 2 players: top and bottom. 3 players: P1 on top, P2 and P3 below. 4 players: quarters.
 - Partners appear next to a living teammate with a copy of their weapons.
@@ -27,9 +37,10 @@ CONTROLLER
   X               reload                      Y                  next weapon
   D-pad up        flashlight                  D-pad down         change grenade
   D-pad left/right  lean                      START              join (P2-4) / menu (P1)
-  BACK (hold)     leave game (P2-4)
+  BACK (hold)     leave game (P2-4)           BACK + START       players & inputs screen
 
 CONSOLE (open with ~)
+  coop_menu 1          open the players & inputs screen (same as F2)
   coop_join N          add player N (2-4) without pressing START (no controller needed)
   coop_leave N         remove player N
   coop_status 1        print the players to the console and log
