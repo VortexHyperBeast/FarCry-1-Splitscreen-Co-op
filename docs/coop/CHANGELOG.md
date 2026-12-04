@@ -1,5 +1,32 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.44
+- Vehicles: players 2-4 ride along. When a level or checkpoint starts with player 1 in a
+  vehicle (the boat mission), the others start sitting in it too instead of in the water.
+  USE next to a vehicle another player is in gets in, USE again gets out (at the side
+  with room). BACK tap with player 1 in a vehicle gets in with them. Riders sit, look
+  around freely and get their weapon back when they get out. The boat only has room for
+  its own driver and gunner in the game, so riders are held in it the way its seats
+  hold a player.
+- Enemy hits on players 2-4: the damage hook now also wraps the game's damage rules. If
+  an enemy bullet reaches player 2-4 and the rules take no health or armor, the hit is
+  applied as a normal body hit (coop_hit_fix 1). Every hit, and what each enemy shot
+  met, is written to the tracker log to find the cause.
+- Controller crouch (B / Circle): a tap crouches or stands up, holding it lies down
+  until it is let go (coop_prone_hold, 0.35 s).
+- Revived players get their living face back: the limp body's closed-eye expression is
+  replaced by the normal one.
+- Flashlight of players 2-4 after a checkpoint or load: a body brought back by a load had
+  no light beam, so the HUD said on and nothing lit. The beam is made again, and the HUD
+  icon follows the light.
+- Health and armor bars: the HUD eases its bars towards the player's values and kept one
+  set of eased values for all views, pulled to each player in turn: bars partly grey and
+  never matching. Each player has their own now.
+- Development tracker: coop_tracker.log in the Far Cry folder (new each run) lists, per
+  player: health and armor changes, damage and who did it, going down, revives, bleed-outs,
+  use presses, vehicles, flashlight, stance, spawns, loads and restarts, and what enemy
+  shots met. coop_tracker 0 turns it off.
+
 ## v0.43
 - Other players' bodies get the lights of the place they stand in: each view now puts
   the other players in the world by where they are. Before, a first-person player was

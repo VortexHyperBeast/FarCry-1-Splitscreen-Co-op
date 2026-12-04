@@ -58,6 +58,18 @@ struct SCoopPlayer
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
 	float       fNextTeleport;   // BACK tap teleports to player 1 again from this time
+	// Riding along in a vehicle (players 2-4 in a seat the vehicle has no room for).
+	EntityId    idRide;          // vehicle entity, 0 = not riding
+	int         nRideSeat;       // place in the vehicle (0 = first free place)
+	int         nRideWeapon;     // weapon held before getting in (-1 = none)
+	float       fRideCheckAt;    // after a use press: get in if the game did not seat them (0 = no)
+	float       fAutoRideUntil;  // after a spawn or load: get into player 1's vehicle until then
+	float       fRideSince;      // when they got in (use within a moment does not get out)
+	// Crouch button (pad B / Circle): a tap crouches, holding it lies down.
+	float       fBHeld;          // seconds held, -1 = not held
+	bool        bBProne;         // this hold made them lie down
+	// Tracker: last logged values (coop_tracker.log).
+	int         nTrkHealth, nTrkArmor, nTrkStance, nTrkLight, nTrkVehicle, nTrkAlive;
 	CXEntityProcessingCmd cmd;
 };
 
@@ -166,6 +178,22 @@ private:
 	void LogModules();
 	bool TeleportToP1(int nSlot);
 	int  UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel);   // use-button triggers (buttons, elevators)
+	// Riding along in vehicles (players 2-4).
+	IEntity *FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNeedCoopUser);
+	bool StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy);
+	void EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool bPlaceOutside = true);
+	void UpdateRide(int nSlot, CPlayer *pPlayer);
+	Vec3 RideSeatPos(IEntity *pVehicle, int nSeat);
+	void TrackPlayers();             // coop_tracker.log: state changes of each player
+	void UpdatePlayerFixes(int nSlot, CPlayer *pPlayer);   // flashlight beam, after-load repairs
+	void HudStateIn(int nSlot);      // the HUD's smoothed bars are kept per player
+	void HudStateOut(int nSlot);
+	std::vector<EntityId> m_aiTargetShooter;   // tracker: last target of each shooting enemy
+	std::vector<EntityId> m_aiTargetLast;
+public:
+	bool IsRiding(EntityId id) const;          // player 2-4 riding along in a vehicle
+	void TrackAIShot(IEntity *pShooter, IEntity *pHit, float fDist, int nHits);   // tracker: an enemy's shot
+	void TrackHit(IEntity *pShooter, IEntity *pTarget, float fDamage);          // tracker: a bullet reached a player
 public:
 	bool IsPlayerDowned(EntityId id) const;   // downed players cannot move, shoot or use
 	void CorrectAIFire(IEntity *pShooter, Vec3 &vFireDir);   // enemies aim at players 2-4 as at player 1
@@ -316,6 +344,9 @@ private:
 	ICVar *coop_model[COOP_MAX_PLAYERS];  // coop_p1_model..: character model (skin) per player
 	ICVar *coop_difficulty;               // co-op games' difficulty, 0 easy .. 4 realistic
 	ICVar *coop_autobalance;              // co-op games' AI auto-balance
+	ICVar *coop_tracker;                  // 1 = coop_tracker.log (development)
+	ICVar *coop_hit_fix;                  // 1 = enemy hits that the game's rules drop still hurt players 2-4
+	ICVar *coop_prone_hold;               // seconds holding the crouch button (pad) to lie down
 };
 
 extern CCoopManager *g_pCoop;
@@ -329,6 +360,10 @@ const char *CoopDefaultSkin(int nSlot);
 // Start-up trace written with plain Windows calls to coop_boot.log in the game folder,
 // so a crash before the engine log is ready still shows how far loading got.
 void CoopBootLog(const char *szText);
+
+// Development tracker: coop_tracker.log (see CoopTracker.cpp), on while coop_tracker is 1.
+void CoopTrack(const char *szFormat, ...);
+extern bool g_bCoopTracker;
 
 #endif // FC_LOCAL_COOP
 #endif // COOP_MANAGER_H

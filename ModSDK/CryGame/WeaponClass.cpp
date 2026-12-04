@@ -1142,6 +1142,27 @@ int CWeaponClass::Fire(const Vec3d &origin, const Vec3d &angles, CPlayer *pPlaye
 
 		}
 
+#ifdef FC_LOCAL_COOP
+		// Tracker: what an enemy's bullet met (are players 2-4 hit at all?).
+		if (g_pCoop && g_bCoopTracker && pPlayer->IsAI())
+		{
+			IEntity *pFirst = 0;
+			float fFirst = 0;
+			for (int h = 0; h < MAX_HITS; h++)
+			{
+				if (hits[h].dist <= 0 || !hits[h].pCollider)
+					continue;
+				IEntity *pE = (IEntity *)hits[h].pCollider->GetForeignData(OT_ENTITY);
+				if (pE && (!pFirst || hits[h].dist < fFirst))
+				{
+					pFirst = pE;
+					fFirst = hits[h].dist;
+				}
+			}
+			g_pCoop->TrackAIShot(pIShooter, pFirst, fFirst, res);
+		}
+#endif
+
 		bool bCurve = false;
 
 		Vec3d currangles= weapangles;
@@ -1454,6 +1475,10 @@ void CWeaponClass::ProcessHit(const SWeaponHit &hit)
 		m_rWeaponSystem.GetGame()->GetSystem()->GetILog()->Log("CWeaponClass::ProcessHit OnDamage");
 #endif
 
+#ifdef FC_LOCAL_COOP
+		if (g_pCoop && g_bCoopTracker)
+			g_pCoop->TrackHit(hit.shooter, hit.target, hit.damage);
+#endif
 		hit.target->OnDamage(m_ssoProcessHit);
 		if(hit.target->IsStatic())
 			hit.target->AddImpulse( hit.ipart, hit.pos, hit.dir*(float)(hit.iImpactForceMul));

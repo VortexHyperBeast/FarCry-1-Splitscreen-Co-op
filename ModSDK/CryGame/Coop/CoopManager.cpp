@@ -14,6 +14,7 @@
 #include "XClient.h"
 #include "XServer.h"
 #include "XPlayer.h"
+#include "XVehicle.h"
 #include "WeaponSystemEx.h"
 #include "WeaponClass.h"
 #include "UIHud.h"
@@ -271,7 +272,17 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fZoom = 1.0f;
 		p.fSwapLabelUntil = 0;
 		p.fBackHeld = 0;
+		p.idRide = 0;
+		p.nRideSeat = 0;
+		p.nRideWeapon = -1;
+		p.fRideCheckAt = 0;
+		p.fAutoRideUntil = 0;
+		p.fRideSince = 0;
+		p.fBHeld = -1;
+		p.bBProne = false;
+		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
+	coop_tracker = coop_hit_fix = coop_prone_hold = 0;
 	m_players[0].bActive = true;   // player 1 is always in
 	m_szNotice[0] = 0;
 	g_pCoop = this;
@@ -299,6 +310,9 @@ void CCoopManager::Init()
 	coop_down_ragdoll  = pConsole->CreateVariable("coop_down_ragdoll", "1", VF_DUMPTODISK, "Downed players fall like a body (1) or lie prone (0)");
 	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
+	coop_tracker       = pConsole->CreateVariable("coop_tracker", "1", VF_DUMPTODISK, "1: write coop_tracker.log (players' state, damage, use, vehicles; for development)");
+	coop_hit_fix       = pConsole->CreateVariable("coop_hit_fix", "1", VF_DUMPTODISK, "1: an enemy bullet that the damage rules drop for players 2-4 still hurts them");
+	coop_prone_hold    = pConsole->CreateVariable("coop_prone_hold", "0.35", VF_DUMPTODISK, "Seconds holding the pad's crouch button (B / Circle) to lie down");
 	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
 	pConsole->CreateVariable("coop_menu_outline", "1", VF_DUMPTODISK, "1: dark outline on menu text over the mod's background");
 	coop_death_restart = pConsole->CreateVariable("coop_death_restart", "1", VF_DUMPTODISK, "1: when a player dies (not revived in time) everyone restarts from the last checkpoint; 0: players 2-4 respawn next to a teammate");
@@ -533,6 +547,7 @@ void CCoopManager::RemovePlayerEntity(int nSlot)
 		m_pGame->m_pServer->m_pISystem->RemoveEntity(p.id);
 	p.id = INVALID_WID;
 	p.bDowned = false; p.bBledOut = false;
+	p.idRide = 0;
 }
 
 IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
@@ -550,8 +565,12 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
 		CPlayer *pOldPlayer = 0;
 		if (pOld->GetContainer())
 			pOld->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pOldPlayer);
-		if (pOldPlayer && pOldPlayer->IsAlive())
+		// (Not one saved while riding in a vehicle: still held there, it could not walk.)
+		if (pOldPlayer && pOldPlayer->IsAlive() && !pOld->IsBound())
+		{
+			CoopTrack("P%d body brought back by the load (entity %d), health %d", nSlot + 1, (int)pOld->GetId(), pOldPlayer->m_stats.health);
 			return pOld;
+		}
 		m_pGame->m_pServer->m_pISystem->RemoveEntity(pOld->GetId(), true);
 	}
 
@@ -582,6 +601,7 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
 		return 0;
 	}
 	CryLogAlways("[Coop] spawned player %d (entity %d)", nSlot + 1, pEnt->GetId());
+	CoopTrack("P%d spawned (entity %d) next to %s", nSlot + 1, (int)pEnt->GetId(), pNear->GetName());
 	return pEnt;
 }
 
@@ -700,6 +720,12 @@ void CCoopManager::CheckPlayers()
 		p.szSwapLabel = "";
 		p.szNearLabel = "";
 		p.cmd.Reset();
+		p.idRide = 0;
+		p.fRideCheckAt = 0;
+		p.nRideWeapon = -1;
+		p.fAutoRideUntil = Now() + 8.0f;   // into player 1's vehicle, if they start in one
+		p.fBHeld = -1;
+		p.bBProne = false;
 		CPlayer *pNew = GetPlayer(p.id);
 		if (pNew)
 		{
@@ -723,7 +749,11 @@ void CCoopManager::OnLevelUnloaded()
 		m_players[i].id = INVALID_WID;
 		m_players[i].bDowned = false; m_players[i].bBledOut = false;
 		m_players[i].fDownedTime = 0;
+		m_players[i].idRide = 0;
+		m_players[i].nTrkHealth = m_players[i].nTrkArmor = m_players[i].nTrkStance = -999;
+		m_players[i].nTrkLight = m_players[i].nTrkVehicle = m_players[i].nTrkAlive = -999;
 	}
+	CoopTrack("level unloaded (load, checkpoint or level change)");
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -924,7 +954,55 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	if (pad.Held(COOP_PAD_RT))       cmd.AddAction(ACTION_FIRE0);
 	if (pad.Pressed(COOP_PAD_LB))    cmd.AddAction(ACTION_FIRE_GRENADE);
 	if (pad.Pressed(COOP_PAD_A))     cmd.AddAction(ACTION_JUMP);
-	if (pad.Pressed(COOP_PAD_B))     cmd.AddAction(ACTION_MOVEMODE_TOGGLE);
+	// Crouch button (B / Circle): a tap crouches or stands up again (on release),
+	// holding it lies down until it is let go. In a vehicle a press re-centres
+	// the camera, as the crouch key does.
+	{
+		EntityId idMe = pPlayer->GetEntity()->GetId();
+		if (pPlayer->m_pVehicle || IsRiding(idMe) || p.bDowned)
+		{
+			if (pad.Pressed(COOP_PAD_B) && pPlayer->m_pVehicle)
+				cmd.AddAction(ACTION_MOVEMODE_TOGGLE);
+			p.fBHeld = -1;
+			p.bBProne = false;
+		}
+		else if (pad.Held(COOP_PAD_B))
+		{
+			float fHold = coop_prone_hold ? coop_prone_hold->GetFVal() : 0.35f;
+			if (p.fBHeld < 0)
+			{
+				p.fBHeld = 0;
+				p.bBProne = false;
+			}
+			else
+				p.fBHeld += fFrameTime;
+			if (!p.bBProne && p.fBHeld >= fHold)
+			{
+				p.bBProne = true;
+				if (pPlayer->m_bStayCrouch)
+					cmd.AddAction(ACTION_MOVEMODE_TOGGLE);   // the crouch toggle off, or it pulls them back up
+				if (pPlayer->m_CurStance != CPlayer::eProne)
+					cmd.AddAction(ACTION_MOVEMODE2);
+				CoopTrack("P%d crouch button held: lie down (stance %d)", nSlot + 1, (int)pPlayer->m_CurStance);
+			}
+		}
+		else if (p.fBHeld >= 0)
+		{
+			if (p.bBProne)
+			{
+				if (pPlayer->m_CurStance == CPlayer::eProne)
+					cmd.AddAction(ACTION_MOVEMODE2);       // let go: up again
+				CoopTrack("P%d crouch button let go: stand up", nSlot + 1);
+			}
+			else
+			{
+				cmd.AddAction(ACTION_MOVEMODE_TOGGLE);     // tap: crouch on / off
+				CoopTrack("P%d crouch button tap: crouch %s", nSlot + 1, pPlayer->m_bStayCrouch ? "off" : "on");
+			}
+			p.fBHeld = -1;
+			p.bBProne = false;
+		}
+	}
 	if (pad.Pressed(COOP_PAD_X))     cmd.AddAction(ACTION_RELOAD);
 	if (pad.Pressed(COOP_PAD_RB))    cmd.AddAction(ACTION_USE);   // once per press, like the key (held = revive)
 	if (pad.Pressed(COOP_PAD_START) && !pad.Held(COOP_PAD_BACK))
@@ -957,6 +1035,7 @@ void CCoopManager::UpdateAfterClient()
 	if (!CanSpawnNow())
 		return;
 	UpdateDamageHook();
+	TrackPlayers();
 
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
 
@@ -970,6 +1049,8 @@ void CCoopManager::UpdateAfterClient()
 			continue;
 
 		UpdateDowned(i, pPlayer, fFrameTime);
+		UpdatePlayerFixes(i, pPlayer);
+		UpdateRide(i, pPlayer);
 		if (i == 0)
 		{
 			// Player 1 in a use trigger that another player came into first.
@@ -1025,9 +1106,34 @@ void CCoopManager::UpdateAfterClient()
 		}
 		p.nZoomEvent = -1;
 		bool bUsePress = p.cmd.CheckAction(ACTION_USE);
-		pPlayer->ProcessAngles(p.cmd);
-		if (pPlayer->IsAlive())
-			pPlayer->ProcessCmd(0, p.cmd);
+		if (p.idRide)
+		{
+			// Riding: sitting still, looking around (the camera, see RenderView);
+			// USE gets out.
+			if (bUsePress && Now() - p.fRideSince > 0.6f)
+				EndRide(i, pPlayer, "use");
+			bUsePress = false;
+		}
+		else
+		{
+			// USE next to a vehicle a teammate is in: ride along (the game's own
+			// seats are for its driver and gunner).
+			if (bUsePress && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
+			{
+				IEntity *pRide = FindRideVehicle(pPlayer, 5.0f, true);
+				if (pRide && StartRide(i, pPlayer, pRide, "use"))
+				{
+					p.cmd.RemoveAction(ACTION_USE);
+					bUsePress = false;
+				}
+			}
+			if (!p.idRide)
+			{
+				pPlayer->ProcessAngles(p.cmd);
+				if (pPlayer->IsAlive())
+					pPlayer->ProcessCmd(0, p.cmd);
+			}
+		}
 
 		// Use: the game's use handler takes the things the player's box touches.
 		// If nothing took it (use_pressed stays set), try again with a slightly
@@ -1040,9 +1146,13 @@ void CCoopManager::UpdateAfterClient()
 				nUsed = 1;
 			CryLogAlways("[Coop] P%d use: game %s, nearby %s", i + 1, bGameUsed ? "used" : "nothing",
 				bGameUsed ? "-" : (nUsed > 0 ? "used" : (nUsed == 0 ? "nothing usable" : "refused")));
+			CoopTrack("P%d use pressed: game %s, nearby %s", i + 1, bGameUsed ? "used something" : "nothing",
+				bGameUsed ? "-" : (nUsed > 0 ? "used" : (nUsed == 0 ? "nothing usable" : "refused")));
 		}
 		p.szNearLabel = "";
-		if (pPlayer->IsAlive() && !p.bDowned)
+		if (pPlayer->IsAlive() && !p.bDowned && p.idRide)
+			p.szNearLabel = "Press USE to get out";
+		else if (pPlayer->IsAlive() && !p.bDowned)
 		{
 			UseNearby(pPlayer, false, &p.szNearLabel);
 			if (p.szNearLabel.empty())
@@ -1050,7 +1160,7 @@ void CCoopManager::UpdateAfterClient()
 		}
 
 		// Aim: zoom this player's own view and steady their aim.
-		if (!pPlayer->IsAlive() || p.bDowned || pPlayer->m_pVehicle)
+		if (!pPlayer->IsAlive() || p.bDowned || pPlayer->m_pVehicle || p.idRide)
 			p.bAiming = false;
 		float fTarget = p.bAiming ? GetAimZoom(pPlayer) : 1.0f;
 		float fStep = fFrameTime * 8.0f;
@@ -1148,6 +1258,8 @@ bool CCoopManager::OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth)
 void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 {
 	SCoopPlayer &p = m_players[nSlot];
+	if (p.idRide)
+		EndRide(nSlot, pPlayer, "went down");
 	p.bDowned = true;
 	p.bBledOut = false;
 	p.vDownPos = pPlayer->GetEntity()->GetPos();
@@ -1187,6 +1299,8 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] P%d down at %.1f %.1f %.1f, weapon %d, %s", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, p.nLastWeapon,
 		p.bRagdoll ? "limp body" : "prone");
+	CoopTrack("P%d DOWN at %.1f %.1f %.1f, weapon %d, %s, in vehicle %d", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, p.nLastWeapon,
+		p.bRagdoll ? "limp body" : "prone", pPlayer->m_pVehicle ? 1 : 0);
 }
 
 // Back up: everything a living player has, as before going down.
@@ -1246,6 +1360,7 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 		"  if (e == _localplayer) then System:SetScreenFx(\"ScreenFade\", 0); Input:SetActionMap(\"default\"); end;"
 		"  setglobal(\"g_CoopStateFixed\", 1);"
 		" end;"
+		" if (e.DoRandomExpressions) then e:DoRandomExpressions(\"Scripts/Expressions/DefaultRandomExpressions.lua\", 0); end;"
 		"end;", (int)pEnt->GetId());
 	m_pGame->GetSystem()->GetIScriptSystem()->SetGlobalValue("g_CoopStateFixed", 0);
 	RunScript(szCode);
@@ -1260,6 +1375,9 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	else if (nSlot > 0)
 		p.fWeaponRefreshAt = Now();   // in their own turn, as them
 	CryLogAlways("[Coop] P%d back up (%s): health %d, weapon %d, dead state %s, body %s, %s", nSlot + 1, szHow,
+		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used",
+		bWasRagdoll ? "living again" : "was prone", bStood ? "standing" : "standing up soon");
+	CoopTrack("P%d BACK UP (%s): health %d, weapon %d, dead state %s, body %s, %s, eyes: living expressions", nSlot + 1, szHow,
 		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used",
 		bWasRagdoll ? "living again" : "was prone", bStood ? "standing" : "standing up soon");
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back up", nSlot + 1);
@@ -1354,6 +1472,37 @@ static const char *s_szDamageHook =
 	"if (GameRules and GameRules.ApplyDamage and GameRules.ApplyDamage ~= Coop_ApplyDamage) then"
 	" Coop_OrigApplyDamage = GameRules.ApplyDamage; GameRules.ApplyDamage = Coop_ApplyDamage;"
 	" g_CoopHookNew = 1;"
+	"end;"
+	// Damage to co-op players: written to the tracker, and an enemy bullet that
+	// the game's damage rules turned into nothing for players 2-4 (no health or
+	// armor taken) still hurts them, as it would player 1 (coop_hit_fix).
+	"if (not Coop_OnDamage) then "
+	"function Coop_OnDamage(self, hit)"
+	" local t = nil; if (hit) then t = hit.target; end;"
+	" local slot = nil;"
+	" if (t and t.id and g_CoopSlots) then slot = g_CoopSlots[t.id]; end;"
+	" if (not slot or not t.cnt) then return Coop_OrigOnDamage(self, hit); end;"
+	" local h0 = t.cnt.health; local a0 = t.cnt.armor;"
+	" local r = Coop_OrigOnDamage(self, hit);"
+	" local h1 = t.cnt.health; local a1 = t.cnt.armor;"
+	" local sh = hit.shooter; local shn = \"?\"; local ai = \"\";"
+	" if (sh and sh.GetName) then shn = sh:GetName(); end;"
+	" if (sh and sh.ai) then ai = \" (enemy)\"; end;"
+	" local mat = \"none\"; if (hit.target_material) then mat = \"yes\"; end;"
+	" if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" damage from \"..shn..ai..\": \"..tostring(hit.damage)..\", type \"..tostring(hit.damage_type)..\", body material \"..mat..\", health \"..tostring(h0)..\" -> \"..tostring(h1)..\", armor \"..tostring(a0)..\" -> \"..tostring(a1)); end;"
+	" if (g_CoopHitFix == 1 and slot > 1 and sh and sh.ai and hit.damage and hit.damage > 0 and h0 and h0 > 0 and h1 == h0 and a1 == a0"
+	"     and (not hit.explosion) and g_CoopDownable and g_CoopDownable[t.id] ~= 0) then"
+	"  local f = 1;"
+	"  if (GameRules.ai_to_player_damage and GameRules.ai_to_player_damage[3]) then f = GameRules.ai_to_player_damage[3]; end;"
+	"  GameRules:ApplyDamage(t, hit.damage * f, hit.damage_type);"
+	"  if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\": the damage rules took nothing, applied \"..tostring(hit.damage * f)..\" -> health \"..tostring(t.cnt.health)); end;"
+	" end;"
+	" return r;"
+	"end;"
+	"end;"
+	"if (GameRules and GameRules.OnDamage and GameRules.OnDamage ~= Coop_OnDamage) then"
+	" Coop_OrigOnDamage = GameRules.OnDamage; GameRules.OnDamage = Coop_OnDamage;"
+	" g_CoopHookNew = 1;"
 	"end;";
 
 void CCoopManager::UpdateDamageHook()
@@ -1391,6 +1540,27 @@ void CCoopManager::UpdateDamageHook()
 			char sz[32];
 			_snprintf(sz, sizeof(sz), "[%d]=%d,", (int)pPlayer->GetEntity()->GetId(), i + 1);
 			szList += sz;
+		}
+	}
+	// Every player's slot (tracker and hit fix), and the hit fix switch.
+	{
+		string szSlots;
+		for (int i = 0; i < COOP_MAX_PLAYERS && IsCoopOn(); i++)
+		{
+			CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+			if (!pi)
+				continue;
+			char sz[32];
+			_snprintf(sz, sizeof(sz), "[%d]=%d,", (int)pi->GetEntity()->GetId(), i + 1);
+			szSlots += sz;
+		}
+		szSlots += coop_hit_fix && coop_hit_fix->GetIVal() ? "}; g_CoopHitFix = 1;" : "}; g_CoopHitFix = 0;";
+		static string s_szSlots;
+		if (szSlots != s_szSlots)
+		{
+			s_szSlots = szSlots;
+			string szCode = "g_CoopSlots = {" + szSlots;
+			RunScript(szCode.c_str());
 		}
 	}
 	if (szList != m_szDownable)
@@ -1437,8 +1607,20 @@ bool CCoopManager::TeleportToP1(int nSlot)
 		szWhy = "you are down";
 	else if (!pP1 || !pP1->IsAlive() || m_players[0].bDowned)
 		szWhy = "player 1 is down";
-	else if (pMe->m_pVehicle || pP1->m_pVehicle)
+	else if (p.idRide)
+		szWhy = "you are in a vehicle (USE gets out)";
+	else if (pMe->m_pVehicle)
 		szWhy = "not in a vehicle";
+	else if (Now() < p.fNextTeleport)
+		szWhy = "wait a moment";
+	else if (pP1->m_pVehicle && pP1->m_pVehicle->GetEntity())
+	{
+		// Player 1 in a vehicle: ride along with them.
+		p.fNextTeleport = Now() + 3.0f;
+		if (StartRide(nSlot, pMe, pP1->m_pVehicle->GetEntity(), "BACK: to player 1"))
+			return true;
+		szWhy = "no room in player 1's vehicle";
+	}
 	else if (Now() < p.fNextTeleport)
 		szWhy = "wait a moment";
 	char szMsg[96];
@@ -1654,6 +1836,7 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d bled out", nSlot + 1);
 		m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 		CryLogAlways("[Coop] P%d bled out (out until the checkpoint restart)", nSlot + 1);
+		CoopTrack("P%d BLED OUT after %.1f s down", nSlot + 1, Now() - p.fDownedTime);
 	}
 }
 
@@ -1967,9 +2150,30 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		// Down: the camera stays on the limp body's head and looks where the
 		// player looks (their command's view angles; the body is not turned).
 		Vec3 vHead;
+		bool bOwnLook = false;
 		if (pPlayer && m_players[nSlot].bDowned && m_players[nSlot].bRagdoll && pPlayer->CoopGetHeadPos(vHead))
 		{
 			cam.SetPos(vHead);
+			bOwnLook = true;
+		}
+		else if (pPlayer && nSlot > 0 && m_players[nSlot].idRide && GetEntity(m_players[nSlot].idRide))
+		{
+			// Riding along: eyes at the sitting body's head, in the vehicle's
+			// space (the body faces the vehicle's front), looking freely.
+			IEntity *pV = GetEntity(m_players[nSlot].idRide);
+			Vec3 vLocal = RideSeatPos(pV, m_players[nSlot].nRideSeat) + Vec3(0, 0, 1.05f);
+			if (pPlayer->m_pBoneHead)
+			{
+				Vec3 b = pPlayer->m_pBoneHead->GetBonePosition();
+				if (b.z > 0.3f && b.z < 2.0f)
+					vLocal = RideSeatPos(pV, m_players[nSlot].nRideSeat) + Vec3(-b.x, -b.y, b.z + 0.08f);
+			}
+			Matrix44 mat = Matrix44::CreateRotationZYX(-pV->GetAngles() * gf_DEGTORAD);
+			cam.SetPos(mat.TransformPointOLD(vLocal) + pV->GetPos());
+			bOwnLook = true;
+		}
+		if (bOwnLook)
+		{
 			Vec3 vLook = (nSlot == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles()
 				: m_players[nSlot].cmd.GetDeltaAngles();
 			float fPitch = vLook.x;
@@ -2045,7 +2249,11 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 				// HUD text is placed and centred with the screen size: give it
 				// the view's size while the view's HUD is drawn.
 				s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
+				if (GetPlayerCount() > 1)
+					HudStateIn(nSlot);
 				m_pGame->m_pCurrentUI->Update();
+				if (GetPlayerCount() > 1)
+					HudStateOut(nSlot);
 				s_bSizeOverride = false;
 				// The HUD clears the use text once it is shown; the game sets it
 				// again each frame while it is wanted.
@@ -2474,6 +2682,7 @@ void CCoopManager::RestartAfterDeath(int nSlot)
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d died - back to the last checkpoint", nSlot + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] %s: restarting from the last checkpoint", nSlot < 0 ? "everyone is down" : "player 1 died");
+	CoopTrack("RESTART from the last checkpoint: %s", nSlot < 0 ? "everyone is down" : "player 1 died");
 }
 
 void CCoopManager::UpdateRestart()

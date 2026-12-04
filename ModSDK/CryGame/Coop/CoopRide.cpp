@@ -1,0 +1,442 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry splitscreen co-op: players 2-4 riding along in vehicles, the
+// development tracker's per-player checks, per-player HUD bars and small
+// repairs after a load (flashlight beam).
+//
+// Riding: a vehicle has room for the game's own driver and gunner only (the
+// boat takes no passengers), so players 2-4 ride along: held in the vehicle
+// as its own seats hold players (bound to it, their walking physics paused),
+// sitting, looking around freely. USE gets in near a vehicle that player 1
+// (or another player) is in and gets out again; at the start of a level or
+// after a load they are put into player 1's vehicle.
+//////////////////////////////////////////////////////////////////////
+#include "stdafx.h"
+
+#ifdef FC_LOCAL_COOP
+
+#include "CoopManager.h"
+#include "XPlayer.h"
+#include "XVehicle.h"
+#include "WeaponClass.h"
+#include <IEntitySystem.h>
+#include <IAgent.h>
+#include <ICryAnimation.h>
+#include <IScriptSystem.h>
+
+static const float kRideUseRange   = 5.0f;   // metres from the vehicle's centre
+static const float kRideAutoWindow = 8.0f;   // seconds after a spawn or load
+static const float kRideEyeHeight  = 1.05f;  // seated eyes above the seat point when the head bone is not known
+
+static Vec3 VehicleToWorld(IEntity *pVehicle, const Vec3 &vLocal)
+{
+	Matrix44 mat = Matrix44::CreateRotationZYX(-pVehicle->GetAngles() * gf_DEGTORAD);
+	return mat.TransformPointOLD(vLocal) + pVehicle->GetPos();
+}
+
+bool CCoopManager::IsRiding(EntityId id) const
+{
+	if (!IsCoopOn() || id == INVALID_WID)
+		return false;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive && m_players[i].idRide && m_players[i].id == id)
+			return true;
+	return false;
+}
+
+// Where a rider sits, in the vehicle's own space: the gunner's place first, then
+// beside the middle (between driver and gunner), left and right.
+Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
+{
+	Vec3 vDriver(0, 0, 0), vGunner(0, 0, 0);
+	pVehicle->GetHelperPosition("driver", vDriver, true);
+	pVehicle->GetHelperPosition("gunner", vGunner, true);
+	bool bDriver = !IsEquivalent(vDriver, Vec3(0, 0, 0));
+	bool bGunner = !IsEquivalent(vGunner, Vec3(0, 0, 0));
+	if (!bDriver)
+		vDriver = Vec3(0, -0.8f, 0.5f);
+	if (!bGunner)
+		vGunner = vDriver + Vec3(0, 1.6f, 0);
+	Vec3 vMid = (vDriver + vGunner) * 0.5f;
+	switch (nSeat)
+	{
+	case 0:  return vGunner;
+	case 1:  return vMid + Vec3(0.55f, 0, 0);
+	default: return vMid + Vec3(-0.55f, 0, 0);
+	}
+}
+
+// A vehicle a co-op player is in, close to this player.
+IEntity *CCoopManager::FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNeedCoopUser)
+{
+	IEntity *pBest = 0;
+	float fBest = fRange;
+	Vec3 vMe = pPlayer->GetEntity()->GetPos();
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+	{
+		if (!m_players[j].bActive)
+			continue;
+		CPlayer *pj = GetPlayer(j == 0 ? GetP1Id() : m_players[j].id);
+		if (!pj || pj == pPlayer || !pj->m_pVehicle || !pj->m_pVehicle->GetEntity())
+			continue;
+		IEntity *pV = pj->m_pVehicle->GetEntity();
+		if (pV->IsGarbage())
+			continue;
+		float fDist = (pV->GetPos() - vMe).Length();
+		if (fDist < fBest)
+		{
+			fBest = fDist;
+			pBest = pV;
+		}
+	}
+	return pBest;
+}
+
+bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	if (nSlot <= 0 || !pVehicle || pPlayer->m_pVehicle || p.idRide || p.bDowned || !pPlayer->IsAlive())
+		return false;
+	IEntity *pEnt = pPlayer->GetEntity();
+
+	// First free place among the riders of this vehicle.
+	bool bTaken[3] = { false, false, false };
+	for (int j = 1; j < COOP_MAX_PLAYERS; j++)
+		if (j != nSlot && m_players[j].bActive && m_players[j].idRide == pVehicle->GetId() && m_players[j].nRideSeat >= 0 && m_players[j].nRideSeat < 3)
+			bTaken[m_players[j].nRideSeat] = true;
+	int nSeat = 0;
+	while (nSeat < 2 && bTaken[nSeat])
+		nSeat++;
+
+	// Hands free while riding (as the game's passengers); the weapon comes back on leaving.
+	int nWeapon = pPlayer->GetSelectedWeaponId();
+	p.nRideWeapon = nWeapon >= 0 ? nWeapon : p.nLastWeapon;
+	if (nWeapon >= 0)
+		pPlayer->SelectWeapon(-1, false);
+	p.bAiming = false;
+	p.bSprint = false;
+	p.fZoom = 1.0f;
+	pPlayer->m_bStayCrouch = false;
+
+	// Held in the vehicle as its own seats hold a player: bound to it, placed in
+	// its space, walking physics paused, sitting.
+	pVehicle->Bind(pEnt->GetId(), 0);
+	pEnt->SetAngles(Vec3(0, 0, 180));
+	pEnt->SetPos(RideSeatPos(pVehicle, nSeat), false);
+	pPlayer->m_AnimationSystemEnabled = 0;
+	pEnt->ActivatePhysics(false);
+	pEnt->ResetAnimations(0);
+	pEnt->StartAnimation(0, nSeat == 0 ? "gunboat_gunner_sit" : "gunboat_driver_sit", 0, 0.15f);
+
+	p.idRide = pVehicle->GetId();
+	p.nRideSeat = nSeat;
+	p.fRideSince = Now();
+	p.fAutoRideUntil = 0;
+	p.fRideCheckAt = 0;
+	_snprintf(m_szNotice, sizeof(m_szNotice), "In the %s - USE to get out", pVehicle->GetEntityClassName());
+	m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
+	CryLogAlways("[Coop] P%d rides in %s (%s), place %d", nSlot + 1, pVehicle->GetName(), szWhy, nSeat);
+	CoopTrack("P%d vehicle: rides in %s '%s' (%s), place %d, weapon %d put away", nSlot + 1, pVehicle->GetEntityClassName(),
+		pVehicle->GetName(), szWhy, nSeat, p.nRideWeapon);
+	return true;
+}
+
+void CCoopManager::EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool bPlaceOutside)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	if (!p.idRide)
+		return;
+	EntityId idVehicle = p.idRide;
+	p.idRide = 0;
+	p.fRideCheckAt = 0;
+	IEntity *pVehicle = GetEntity(idVehicle);
+	if (!pPlayer)
+	{
+		CoopTrack("P%d vehicle: ride ended (%s), player gone", nSlot + 1, szWhy);
+		return;
+	}
+	IEntity *pEnt = pPlayer->GetEntity();
+
+	// Out at the side with room (right, then left), else above the vehicle.
+	Vec3 vOut = pEnt->GetPos() + Vec3(0, 0, 1.0f);
+	if (pVehicle && !pVehicle->IsGarbage())
+	{
+		Vec3 vSeat = RideSeatPos(pVehicle, p.nRideSeat);
+		Vec3 vFrom = VehicleToWorld(pVehicle, vSeat + Vec3(0, 0, 1.0f));
+		static const float s_side[2] = { 2.2f, -2.2f };
+		bool bFound = false;
+		IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+		for (int k = 0; k < 2 && !bFound && bPlaceOutside; k++)
+		{
+			Vec3 vTo = VehicleToWorld(pVehicle, vSeat + Vec3(s_side[k], 0, 1.0f));
+			ray_hit hit;
+			IPhysicalEntity *pSkip = pVehicle->GetPhysics();
+			if (!pWorld || !pWorld->RayWorldIntersection(vFrom, vTo - vFrom, ent_static | ent_terrain | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hit, 1, pSkip))
+			{
+				vOut = vTo;
+				bFound = true;
+			}
+		}
+		if (!bFound)
+			vOut = VehicleToWorld(pVehicle, vSeat + Vec3(0, 0, 1.8f));
+		pVehicle->Unbind(pEnt->GetId(), 0);
+	}
+	Vec3 vLook = p.cmd.GetDeltaAngles();
+	pEnt->SetPos(vOut);
+	pEnt->SetAngles(Vec3(0, 0, vLook.z));
+	pEnt->ActivatePhysics(true);
+	pPlayer->m_AnimationSystemEnabled = 1;
+	pEnt->ResetAnimations(0);
+	pPlayer->CoopForceStand();
+	if (p.nRideWeapon >= 0)
+	{
+		p.nLastWeapon = p.nRideWeapon;
+		p.fWeaponRefreshAt = Now();   // taken out in their own turn, as them
+	}
+	p.nRideWeapon = -1;
+	CryLogAlways("[Coop] P%d out of the vehicle (%s) at %.1f %.1f %.1f", nSlot + 1, szWhy, vOut.x, vOut.y, vOut.z);
+	CoopTrack("P%d vehicle: out (%s) at %.1f %.1f %.1f", nSlot + 1, szWhy, vOut.x, vOut.y, vOut.z);
+}
+
+// Each frame for a player 2-4: getting in on their own (after a spawn or load,
+// into player 1's vehicle) and the vehicle going away under them.
+void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	if (nSlot <= 0)
+		return;
+	if (p.idRide)
+	{
+		IEntity *pVehicle = GetEntity(p.idRide);
+		if (!pVehicle || pVehicle->IsGarbage())
+			EndRide(nSlot, pPlayer, "vehicle gone");
+		else if (!pPlayer->IsAlive() || p.bDowned)
+			EndRide(nSlot, pPlayer, "down");
+		else
+		{
+			// Keep sitting (the game's update may start other animations).
+			pPlayer->m_AnimationSystemEnabled = 0;
+			// The look is only the camera's here (the body is not turned): keep it in range.
+			Vec3 &a = p.cmd.GetDeltaAngles();
+			while (a.x > 180.0f) a.x -= 360.0f;
+			while (a.x < -180.0f) a.x += 360.0f;
+			if (a.x > 80.0f) a.x = 80.0f;
+			if (a.x < -80.0f) a.x = -80.0f;
+		}
+		return;
+	}
+	if (p.fAutoRideUntil > 0)
+	{
+		if (Now() > p.fAutoRideUntil)
+			p.fAutoRideUntil = 0;
+		else
+		{
+			CPlayer *pP1 = GetPlayer(GetP1Id());
+			if (pP1 && pP1->m_pVehicle && pP1->m_pVehicle->GetEntity() && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
+				StartRide(nSlot, pPlayer, pP1->m_pVehicle->GetEntity(), "start with player 1");
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Tracker: each player's state, logged when it changes.
+//////////////////////////////////////////////////////////////////////
+void CCoopManager::TrackPlayers()
+{
+	g_bCoopTracker = coop_tracker ? coop_tracker->GetIVal() != 0 : true;
+	if (!g_bCoopTracker)
+		return;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (!p.bActive)
+			continue;
+		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : p.id);
+		if (!pPlayer)
+			continue;
+		int nHealth = pPlayer->m_stats.health, nArmor = pPlayer->m_stats.armor;
+		if (nHealth != p.nTrkHealth || nArmor != p.nTrkArmor)
+		{
+			if (p.nTrkHealth != -999)
+				CoopTrack("P%d health %d -> %d (max %d), armor %d -> %d%s", i + 1, p.nTrkHealth, nHealth, pPlayer->m_stats.maxHealth,
+					p.nTrkArmor, nArmor, p.bDowned ? " [down]" : "");
+			p.nTrkHealth = nHealth;
+			p.nTrkArmor = nArmor;
+		}
+		int nAlive = pPlayer->IsAlive() ? 1 : 0;
+		if (nAlive != p.nTrkAlive)
+		{
+			CoopTrack("P%d %s (entity %d '%s')", i + 1, nAlive ? "alive" : "DEAD", (int)pPlayer->GetEntity()->GetId(), pPlayer->GetEntity()->GetName());
+			p.nTrkAlive = nAlive;
+		}
+		int nStance = (int)pPlayer->m_CurStance;
+		if (nStance != p.nTrkStance)
+		{
+			static const char *s_names[] = { "none", "stand", "?", "stealth", "crouch", "prone", "relaxed", "swim", "?" };
+			CoopTrack("P%d stance %s (%d), crouch %d prone %d stay-crouch %d", i + 1, (nStance >= 0 && nStance < 9) ? s_names[nStance] : "?",
+				nStance, pPlayer->m_stats.crouch ? 1 : 0, pPlayer->m_stats.prone ? 1 : 0, pPlayer->m_bStayCrouch ? 1 : 0);
+			p.nTrkStance = nStance;
+		}
+		int nLight = (pPlayer->m_bLightOn ? 1 : 0) | (pPlayer->m_pDynLight ? 2 : 0) | (pPlayer->m_stats.has_flashlight ? 4 : 0);
+		if (nLight != p.nTrkLight)
+		{
+			CoopTrack("P%d flashlight: on %d, beam %s, has flashlight %d", i + 1, (nLight & 1) ? 1 : 0, (nLight & 2) ? "ready" : "MISSING",
+				(nLight & 4) ? 1 : 0);
+			p.nTrkLight = nLight;
+		}
+		int nVehicle = pPlayer->m_pVehicle ? (int)pPlayer->m_pVehicle->GetEntity()->GetId() : (p.idRide ? -(int)p.idRide : 0);
+		if (nVehicle != p.nTrkVehicle)
+		{
+			if (pPlayer->m_pVehicle)
+				CoopTrack("P%d vehicle: in the game's seat of %s (state %d)", i + 1, pPlayer->m_pVehicle->GetEntity()->GetName(),
+					(int)pPlayer->m_stats.inVehicleState);
+			else if (!p.idRide && p.nTrkVehicle != -999)
+				CoopTrack("P%d vehicle: on foot", i + 1);
+			p.nTrkVehicle = nVehicle;
+		}
+	}
+}
+
+void CCoopManager::TrackAIShot(IEntity *pShooter, IEntity *pHit, float fDist, int nHits)
+{
+	if (!g_bCoopTracker || !pShooter || !IsCoopOn() || GetPlayerCount() < 2)
+		return;
+	IAIObject *pAI = pShooter->GetAI();
+	IPipeUser *pPipe = 0;
+	IAIObject *pTarget = 0;
+	if (pAI && pAI->CanBeConvertedTo(AIOBJECT_PIPEUSER, (void **)&pPipe) && pPipe)
+		pTarget = pPipe->GetAttentionTarget();
+	IEntity *pTargetEnt = (pTarget && pTarget->GetType() == AIOBJECT_PLAYER) ? (IEntity *)pTarget->GetAssociation() : 0;
+	int nTargetSlot = pTargetEnt ? GetSlotOfEntity(pTargetEnt->GetId()) : -1;
+	int nHitSlot = pHit ? GetSlotOfEntity(pHit->GetId()) : -1;
+	if (nTargetSlot < 0 && nHitSlot < 0)
+		return;
+	// A line per shooter and second at most.
+	static EntityId s_ids[32];
+	static float s_times[32];
+	static int s_n = 0;
+	float fNow = Now();
+	int k;
+	for (k = 0; k < s_n; k++)
+		if (s_ids[k] == pShooter->GetId())
+			break;
+	if (k == s_n)
+	{
+		if (s_n < 32)
+			s_n++;
+		else
+			k = (int)(pShooter->GetId() % 32);
+		s_ids[k] = pShooter->GetId();
+		s_times[k] = -100.0f;
+	}
+	if (fNow - s_times[k] < 1.0f && fNow >= s_times[k])
+		return;
+	s_times[k] = fNow;
+	CoopTrack("enemy %s fires at %s: ray hit %s%s (%.1f m, %d hits)", pShooter->GetName(),
+		nTargetSlot >= 0 ? (nTargetSlot == 0 ? "P1" : (nTargetSlot == 1 ? "P2" : (nTargetSlot == 2 ? "P3" : "P4"))) : "not a player",
+		pHit ? pHit->GetName() : "world/nothing", nHitSlot >= 0 ? " (a co-op player)" : "", fDist, nHits);
+}
+
+void CCoopManager::TrackHit(IEntity *pShooter, IEntity *pTarget, float fDamage)
+{
+	if (!g_bCoopTracker || !pTarget || !IsCoopOn())
+		return;
+	int nSlot = GetSlotOfEntity(pTarget->GetId());
+	if (nSlot < 0)
+		return;
+	CPlayer *pPlayer = GetPlayer(pTarget->GetId());
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	string szState = "?";
+	if (pSS && pTarget->GetScriptObject())
+	{
+		char szCode[256];
+		_snprintf(szCode, sizeof(szCode), "local e = System:GetEntity(%d); g_CoopTrkState = (e and e.GetState and e:GetState()) or \"?\";",
+			(int)pTarget->GetId());
+		RunScript(szCode);
+		const char *sz = 0;
+		if (pSS->GetGlobalValue("g_CoopTrkState", sz) && sz)
+			szState = sz;
+	}
+	CoopTrack("P%d hit by %s: %.1f damage (health %d, armor %d, state %s, riding %d, physics %s)", nSlot + 1,
+		pShooter ? pShooter->GetName() : "?", fDamage, pPlayer ? pPlayer->m_stats.health : -1, pPlayer ? pPlayer->m_stats.armor : -1,
+		szState.c_str(), IsRiding(pTarget->GetId()) ? 1 : 0, pTarget->GetPhysics() ? "yes" : "none");
+}
+
+//////////////////////////////////////////////////////////////////////
+// Repairs for players 2-4 (and 1 where it applies).
+//////////////////////////////////////////////////////////////////////
+void CCoopManager::UpdatePlayerFixes(int nSlot, CPlayer *pPlayer)
+{
+	// Flashlight: the beam is made when the player's client side starts; a body
+	// brought back by a checkpoint or save has none, so switching it on lit
+	// nothing while the HUD said it was on. Make the beam the game makes.
+	if (pPlayer->m_bLightOn && !pPlayer->m_pDynLight)
+	{
+		pPlayer->InitLight("Textures/Lights/gk_spotlight_lg.dds", "");
+		CryLogAlways("[Coop] P%d flashlight beam made again", nSlot + 1);
+		CoopTrack("P%d flashlight: beam was missing, made again", nSlot + 1);
+	}
+	// The HUD's flashlight icon follows the script's flag: keep it the same as the light.
+	if (nSlot > 0)
+	{
+		IScriptObject *pSO = pPlayer->GetEntity()->GetScriptObject();
+		if (pSO)
+		{
+			int nFlag = 0;
+			int nWant = pPlayer->m_bLightOn ? 1 : 0;
+			if (!pSO->GetValue("FlashLightActive", nFlag) || nFlag != nWant)
+				pSO->SetValue("FlashLightActive", nWant);
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// HUD bars: the game's HUD eases its health, armor and stamina bars towards
+// the player's values over time, keeping the eased values on the HUD itself.
+// With a HUD per view these were one set for all players, pulled to each
+// view's player in turn: bars half grey, never settling. Each player has their
+// own set now.
+//////////////////////////////////////////////////////////////////////
+static const char *s_hudKeys[] = {
+	"curr_health", "curr_armor", "curr_stamina", "curr_healthAlpha", "curr_vehicledamage", "curr_stealth",
+	"bBlinkEnergy", "fBlinkEnergyUpdate", "bBlinkArmor", "fBlinkArmorUpdate", 0 };
+
+void CCoopManager::HudStateIn(int nSlot)
+{
+	string szCode = "if (Hud and g_CoopHudState) then local s = g_CoopHudState[";
+	char szN[8];
+	_snprintf(szN, sizeof(szN), "%d", nSlot + 1);
+	szCode += szN;
+	szCode += "]; if (s) then ";
+	for (int k = 0; s_hudKeys[k]; k++)
+	{
+		szCode += "if (s.";
+		szCode += s_hudKeys[k];
+		szCode += " ~= nil) then Hud.";
+		szCode += s_hudKeys[k];
+		szCode += " = s.";
+		szCode += s_hudKeys[k];
+		szCode += "; end; ";
+	}
+	szCode += "end; end;";
+	RunScript(szCode.c_str());
+}
+
+void CCoopManager::HudStateOut(int nSlot)
+{
+	string szCode = "if (Hud) then if (not g_CoopHudState) then g_CoopHudState = {}; end; g_CoopHudState[";
+	char szN[8];
+	_snprintf(szN, sizeof(szN), "%d", nSlot + 1);
+	szCode += szN;
+	szCode += "] = { ";
+	for (int k = 0; s_hudKeys[k]; k++)
+	{
+		szCode += s_hudKeys[k];
+		szCode += " = Hud.";
+		szCode += s_hudKeys[k];
+		szCode += ", ";
+	}
+	szCode += "}; end;";
+	RunScript(szCode.c_str());
+}
+
+#endif // FC_LOCAL_COOP

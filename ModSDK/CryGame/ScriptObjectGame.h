@@ -62,6 +62,9 @@ public:
 public:
 
 	int GetCDPath(IFunctionHandler *pH);
+#ifdef FC_LOCAL_COOP
+	int CoopTrack(IFunctionHandler *pH);   // Game:CoopTrack(text): a line in coop_tracker.log
+#endif
 	int GetUserName(IFunctionHandler *pH);
 	int ReloadMaterials(IFunctionHandler *pH);
 	int GetRandomRespawnPoint(IFunctionHandler *pH); //void (return vector)

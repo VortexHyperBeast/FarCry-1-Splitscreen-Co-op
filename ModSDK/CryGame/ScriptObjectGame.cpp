@@ -214,6 +214,9 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 {
 	_ScriptableEx<CScriptObjectGame>::InitializeTemplate(pSS);
 	REG_FUNC(CScriptObjectGame,GetCDPath);
+#ifdef FC_LOCAL_COOP
+	REG_FUNC(CScriptObjectGame,CoopTrack);
+#endif
 	REG_FUNC(CScriptObjectGame,GetUserName);
 	REG_FUNC(CScriptObjectGame,Load);
 	REG_FUNC(CScriptObjectGame,GetPlayers);
@@ -322,6 +325,17 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,EnableQuicksave);
 	REG_FUNC(CScriptObjectGame,GetServerIP);
 }
+
+//////////////////////////////////////////////////////////////////////
+#ifdef FC_LOCAL_COOP
+int CScriptObjectGame::CoopTrack(IFunctionHandler *pH)
+{
+	const char *szText = 0;
+	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szText) && szText)
+		::CoopTrack("%s", szText);
+	return pH->EndFunction();
+}
+#endif
 
 //////////////////////////////////////////////////////////////////////
 int CScriptObjectGame::GetCDPath(IFunctionHandler *pH)

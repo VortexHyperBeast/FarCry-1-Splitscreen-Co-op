@@ -53,18 +53,24 @@ PLAYING
   revived. A player who bled out is out until the checkpoint restart. A revived player
   stands up with their weapon and all controls back. When everyone is down, the
   game goes back to the last checkpoint.
+- Vehicles: players 2-4 ride along in a vehicle another player is in. Press USE next
+  to it to get in and USE again to get out; BACK (tap) gets into player 1's vehicle.
+  When a level or checkpoint starts with player 1 in a vehicle (the boat), the others
+  start in it too. Riders sit and look around; their weapon comes back when they get out.
 
 CONTROLLER
   Left stick      move (light push walks)     Left stick click   sprint
   Right stick     look                        Right stick click  fire mode
   RT              fire                        LT (hold)          aim / zoom
   LB              throw grenade               RB (hold)          use / revive
-  A               jump                        B                  crouch
+  A               jump                        B (tap)            crouch / stand up
+                                              B (hold)           lie down until let go
   X               reload                      Y                  next weapon
   D-pad up        flashlight                  D-pad down         change grenade
   D-pad left/right  lean                      START              tap: use / join (new pad)
                                               START (hold)       pause menu (P1 only)
-  BACK (tap)      teleport to player 1 (P2-4) BACK + START       players & inputs screen
+  BACK (tap)      teleport to player 1 (P2-4, rides along if P1 is in a vehicle)
+                                              BACK + START       players & inputs screen
   BACK (hold 2s)  leave game (P2-4)
 
 CONSOLE (open with ~)
@@ -86,5 +92,8 @@ CONSOLE (open with ~)
   coop_revive 1        downed/revive for player 1 as well (0 = off)
   coop_enemy_health N  co-op difficulty: 0 = normal, 1 = 150%, 2 = 200% enemy
                        health for 2 players, +25% for each extra player
+  coop_prone_hold 0.35 seconds holding B (Circle) before lying down
+  coop_tracker 0       stop writing coop_tracker.log (development log, on by default)
 
-Test builds are for testing only. Please send Far Cry's log.txt after a test.
+Test builds are for testing only. Please send Far Cry's log.txt and coop_tracker.log
+(both in the Far Cry folder) after a test.
