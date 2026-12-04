@@ -1104,6 +1104,18 @@ void CPlayer::GetCurrentWeaponParams(WeaponParams& wp)
 */
 void CPlayer::ProcessCmd(unsigned int nPing,CXEntityProcessingCmd &ProcessingCmd)
 {
+#ifdef FC_LOCAL_COOP
+	// Co-op: a downed player only looks around (no moving, shooting, using or
+	// changing weapons) until revived.
+	if (g_pCoop && g_pCoop->IsPlayerDowned(GetEntity()->GetId()))
+	{
+		for (unsigned int nAction = 1; nAction <= ACTION_AIM_TOGGLE; nAction++)
+			if (nAction != ACTION_TURNLR && nAction != ACTION_TURNUD)
+				ProcessingCmd.RemoveAction(nAction);
+		m_stats.firing = false;
+		m_stats.firing_grenade = false;
+	}
+#endif
 	ProcessMovements(ProcessingCmd);
 
 	// client in MP processes fire event differently

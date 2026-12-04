@@ -47,9 +47,10 @@ PLAYING
 - 2 players: top and bottom. 3 players: P1 on top, P2 and P3 below. 4 players: quarters.
 - Partners appear next to a living teammate with a copy of their weapons.
 - Players 2-4 go down instead of dying while someone is still up. Stand next to
-  them and hold USE (RB on a controller, E on the keyboard) to revive them.
-  A downed player bleeds out after 25 seconds. A dead partner comes back next to
-  a teammate after 8 seconds.
+  them and hold USE (RB on a controller, F on the keyboard) to revive them; a bar
+  shows the progress in both views. A downed player can only look around, takes
+  no more damage and bleeds out after 25 seconds. A revived player gets their
+  weapon and all controls back. A player who dies restarts the last checkpoint.
 
 CONTROLLER
   Left stick      move (light push walks)     Left stick click   sprint
@@ -61,7 +62,8 @@ CONTROLLER
   D-pad up        flashlight                  D-pad down         change grenade
   D-pad left/right  lean                      START              tap: use / join (new pad)
                                               START (hold)       pause menu
-  BACK (hold)     leave game (P2-4)           BACK + START       players & inputs screen
+  BACK (tap)      teleport to player 1 (P2-4) BACK + START       players & inputs screen
+  BACK (hold 2s)  leave game (P2-4)
 
 CONSOLE (open with ~)
   coop_menu 1          open the players & inputs screen (same as F2)

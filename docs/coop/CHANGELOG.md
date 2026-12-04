@@ -1,5 +1,21 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.38
+- Revive: a player now goes down before the game's death code runs (no dead state, the
+  weapon is not put away, no death fade), so after a revive they walk, shoot, use and
+  switch weapons as before. If the dead state did run anyway, the revive undoes it
+  (alive state, body, weapon, screen fade). Log: "[Coop] P2 down ..." and
+  "[Coop] P2 back up (...)".
+- A downed player only looks around: no moving, shooting, using or weapon changes, and no
+  more damage (bleeding out is the danger). Keyboard player 1 included.
+- Revive progress bar in the views of the downed player and of the one reviving, with
+  "Hold RB to revive player N" when close enough.
+- Controller BACK (Share / View) tap: players 2-4 teleport next to player 1 (behind or
+  beside, on the ground, never through a wall). Not while down, in a vehicle or when
+  player 1 is down; 3 s between teleports. Holding BACK 2 s still leaves the game.
+- The log lists the game's modules and their addresses once, so crash addresses in
+  error.log can be traced.
+
 ## v0.37
 - Main menu: SPLITSCREEN CO-OP is second again, right under SINGLEPLAYER (it had ended up
   last, under QUIT). SINGLEPLAYER is now also found by its text. The log names the order

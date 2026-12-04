@@ -3,6 +3,10 @@
 // drop-in/out, downed/revive and enemy scaling.
 //////////////////////////////////////////////////////////////////////
 #include "stdafx.h"
+#ifdef _WIN32
+#include <windows.h>
+#include <tlhelp32.h>
+#endif
 
 #ifdef FC_LOCAL_COOP
 
@@ -223,7 +227,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuSave(0),
-  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_fRestartAt(0), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
+  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_fRestartAt(0), m_fNextHookCheck(0), m_bModulesLogged(false), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int n = 0; n < 16; n++)
 	{
@@ -252,6 +256,10 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bDowned = false;
 		p.fDownedTime = 0;
 		p.fReviveProgress = 0;
+		p.nReviver = p.nHelperNear = -1;
+		p.nLastWeapon = -1;
+		p.bBackCombo = false;
+		p.fNextTeleport = 0;
 		p.bSprint = false;
 		p.bAiming = false;
 		p.nZoomEvent = -1;
@@ -684,6 +692,8 @@ void CCoopManager::CheckPlayers()
 
 void CCoopManager::OnLevelUnloaded()
 {
+	m_szDownable = "";
+	RunScript("g_CoopDownable = {};");
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		m_players[i].id = INVALID_WID;
@@ -766,12 +776,23 @@ void CCoopManager::UpdateBeforeClient()
 		const SCoopPadState &pad = m_input.GetPad(p.nPad);
 		if (pad.connected && pad.Held(COOP_PAD_BACK))
 		{
+			if (pad.pressed & ~COOP_PAD_BACK)
+				p.bBackCombo = true;   // BACK + START (menu) or another button
 			p.fBackHeld += fFrameTime;
 			if (p.fBackHeld >= kLeaveHoldTime)
+			{
 				Leave(i);
+				continue;
+			}
 		}
 		else
+		{
+			// BACK (Share / View) tapped: teleport next to player 1.
+			if (pad.connected && p.fBackHeld > 0 && p.fBackHeld < 0.5f && !p.bBackCombo && bInGame && !m_pGame->m_bMenuOverlay)
+				TeleportToP1(i);
 			p.fBackHeld = 0;
+			p.bBackCombo = false;
+		}
 	}
 
 	if (bCoop && (m_fLastSpawnCheck + 0.25f < fNow || m_fLastSpawnCheck > fNow))
@@ -904,8 +925,10 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 
 void CCoopManager::UpdateAfterClient()
 {
+	LogModules();
 	if (!CanSpawnNow())
 		return;
+	UpdateDamageHook();
 
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
 
@@ -1049,15 +1072,281 @@ bool CCoopManager::OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth)
 	if (!bTeammateUp)
 		return false;
 
+	// Reached through the game's dead state (the damage hook missed it): the
+	// revive puts the state, body and weapon back.
+	CryLogAlways("[Coop] P%d down (through the dead state)", nSlot + 1);
+	GoDown(nSlot, pPlayer);
+	nNewHealth = 1;
+	return true;
+}
+
+// Down: lying on the ground with 1 health, no moving, shooting or using, until a
+// teammate holds USE next to them or the bleed-out time runs out.
+void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer)
+{
+	SCoopPlayer &p = m_players[nSlot];
 	p.bDowned = true;
 	p.vDownPos = pPlayer->GetEntity()->GetPos();
 	p.fDownedTime = Now();
 	p.fReviveProgress = 0;
-	nNewHealth = 1;
+	p.nReviver = p.nHelperNear = -1;
+	p.bAiming = false;
+	p.bSprint = false;
+	p.fZoom = 1.0f;
+	if (pPlayer->GetSelectedWeaponId() >= 0)
+		p.nLastWeapon = pPlayer->GetSelectedWeaponId();
+	pPlayer->m_stats.health = 1;
+	pPlayer->m_stats.aiming = false;
 	pPlayer->GoProne();
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is down! Hold USE next to them to revive", nSlot + 1);
 	m_fNoticeTime = Now();
-	return true;
+	CryLogAlways("[Coop] P%d down at %.1f %.1f %.1f, weapon %d", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, p.nLastWeapon);
+}
+
+// Back up: everything a living player has, as before going down.
+void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	p.bDowned = false;
+	p.fReviveProgress = 0;
+	p.fDownedTime = 0;
+	p.nReviver = p.nHelperNear = -1;
+	p.cmd.Reset();
+	int nMax = pPlayer->m_stats.maxHealth > 0 ? pPlayer->m_stats.maxHealth : 255;
+	pPlayer->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
+
+	// If the game's dead state ran (body limp, weapon put away, screen fading),
+	// back to the alive state. Nothing happens for a player still alive there.
+	IEntity *pEnt = pPlayer->GetEntity();
+	char szCode[1024];
+	_snprintf(szCode, sizeof(szCode),
+		"local e = System:GetEntity(%d);"
+		"if (e) then "
+		" e.isDedbody = nil;"
+		" if (e.GetState and e:GetState() ~= \"Alive\") then "
+		"  e:GotoState(\"Alive\");"
+		"  if (e.PhysParams and e.CreateLivingEntity) then e:CreateLivingEntity(e.PhysParams, 0); end;"
+		"  if (e.BulletImpactParams and e.SetCharacterPhysicParams) then e:SetCharacterPhysicParams(0, \"\", PHYSICPARAM_SIMULATION, e.BulletImpactParams); end;"
+		"  e:EnablePhysics(1); e:DrawCharacter(0, 1);"
+		"  if (e.cnt) then e.cnt.alive = 1; end;"
+		"  if (e == _localplayer) then System:SetScreenFx(\"ScreenFade\", 0); Input:SetActionMap(\"default\"); end;"
+		"  setglobal(\"g_CoopStateFixed\", 1);"
+		" end;"
+		"end;", (int)pEnt->GetId());
+	m_pGame->GetSystem()->GetIScriptSystem()->SetGlobalValue("g_CoopStateFixed", 0);
+	RunScript(szCode);
+	int nFixed = 0;
+	m_pGame->GetSystem()->GetIScriptSystem()->GetGlobalValue("g_CoopStateFixed", nFixed);
+	pPlayer->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
+
+	pPlayer->GoStand();
+	if (pPlayer->GetSelectedWeaponId() < 0 && p.nLastWeapon >= 0)
+		pPlayer->SelectWeapon(p.nLastWeapon);
+	CryLogAlways("[Coop] P%d back up (%s): health %d, weapon %d, dead state %s", nSlot + 1, szHow,
+		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used");
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back up", nSlot + 1);
+	m_fNoticeTime = Now();
+}
+
+bool CCoopManager::IsPlayerDowned(EntityId id) const
+{
+	if (!IsCoopOn())
+		return false;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive && m_players[i].bDowned && (i == 0 ? GetP1Id() : m_players[i].id) == id)
+			return true;
+	return false;
+}
+
+//////////////////////////////////////////////////////////////////////
+// The game kills a player in GameRules:ApplyDamage (health below 1: dead
+// state, weapon put away, body limp, death fade). Players who can go down are
+// kept out of it: the hook stops the switch to the dead state for them and
+// tells us, and they go down instead, so a revive has nothing to undo.
+//////////////////////////////////////////////////////////////////////
+static const char *s_szDamageHook =
+	"if (not Coop_ApplyDamage) then "
+	"function Coop_FakeGotoState(t, s)"
+	" if (s == \"Dead\") then Coop_WentDead = 1; else Coop_RealGotoState(t, s); end;"
+	"end;"
+	"function Coop_ApplyDamage(self, target, damage, dtype)"
+	" local slot = nil;"
+	" if (g_CoopDownable and target and target.id) then slot = g_CoopDownable[target.id]; end;"
+	" if (not slot) then return Coop_OrigApplyDamage(self, target, damage, dtype); end;"
+	" if (slot == 0) then return; end;"
+	" local td = self.TimeDied; local dp = self.player_death_pos;"
+	" Coop_RealGotoState = target.GotoState; Coop_WentDead = nil;"
+	" target.GotoState = Coop_FakeGotoState;"
+	" local r = Coop_OrigApplyDamage(self, target, damage, dtype);"
+	" target.GotoState = Coop_RealGotoState;"
+	" if (Coop_WentDead) then"
+	"  self.TimeDied = td; self.player_death_pos = dp;"
+	"  if (target.cnt) then target.cnt.health = 1; end;"
+	"  setglobal(\"g_CoopWentDown\"..slot, 1);"
+	" end;"
+	" return r;"
+	"end;"
+	"end;"
+	"if (GameRules and GameRules.ApplyDamage and GameRules.ApplyDamage ~= Coop_ApplyDamage) then"
+	" Coop_OrigApplyDamage = GameRules.ApplyDamage; GameRules.ApplyDamage = Coop_ApplyDamage;"
+	" System:Log(\"$5[Coop] damage hook installed\");"
+	"end;";
+
+void CCoopManager::UpdateDamageHook()
+{
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	if (!pSS)
+		return;
+	// Who can go down now: revive on, 2+ players, not down already, someone else up.
+	string szList;
+	if (IsCoopOn() && coop_revive->GetIVal() && GetPlayerCount() >= 2)
+	{
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			SCoopPlayer &p = m_players[i];
+			CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
+			if (!pPlayer || !pPlayer->IsAlive())
+				continue;
+			if (p.bDowned)
+			{
+				// Down: no more damage (the bleed-out time is the danger).
+				char sz[32];
+				_snprintf(sz, sizeof(sz), "[%d]=0,", (int)pPlayer->GetEntity()->GetId());
+				szList += sz;
+				continue;
+			}
+			bool bOtherUp = false;
+			for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+			{
+				CPlayer *pj = (j != i && m_players[j].bActive && !m_players[j].bDowned) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+				if (pj && pj->IsAlive())
+					bOtherUp = true;
+			}
+			if (!bOtherUp)
+				continue;
+			char sz[32];
+			_snprintf(sz, sizeof(sz), "[%d]=%d,", (int)pPlayer->GetEntity()->GetId(), i + 1);
+			szList += sz;
+		}
+	}
+	if (szList != m_szDownable)
+	{
+		m_szDownable = szList;
+		string szCode = "g_CoopDownable = {" + szList + "};";
+		RunScript(szCode.c_str());
+	}
+	float fNow = Now();
+	if (fNow >= m_fNextHookCheck || fNow < m_fNextHookCheck - 5.0f)
+	{
+		m_fNextHookCheck = fNow + 1.0f;
+		RunScript(s_szDamageHook);
+	}
+	// Players the hook kept out of the dead state.
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		char szVar[32];
+		_snprintf(szVar, sizeof(szVar), "g_CoopWentDown%d", i + 1);
+		int n = 0;
+		if (!pSS->GetGlobalValue(szVar, n) || !n)
+			continue;
+		pSS->SetGlobalValue(szVar, 0);
+		SCoopPlayer &p = m_players[i];
+		CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
+		if (pPlayer && !p.bDowned)
+			GoDown(i, pPlayer);
+	}
+}
+
+// Players 2-4: next to player 1, on the ground with nothing in between, not
+// inside them. Not while down, in a vehicle, or when player 1 is down or dead.
+bool CCoopManager::TeleportToP1(int nSlot)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	CPlayer *pMe = GetPlayer(p.id);
+	CPlayer *pP1 = GetPlayer(GetP1Id());
+	const char *szWhy = 0;
+	if (!pMe || !pMe->IsAlive() || p.bDowned)
+		szWhy = "you are down";
+	else if (!pP1 || !pP1->IsAlive() || m_players[0].bDowned)
+		szWhy = "player 1 is down";
+	else if (pMe->m_pVehicle || pP1->m_pVehicle)
+		szWhy = "not in a vehicle";
+	else if (Now() < p.fNextTeleport)
+		szWhy = "wait a moment";
+	char szMsg[96];
+	if (szWhy)
+	{
+		_snprintf(szMsg, sizeof(szMsg), "Player %d: no teleport, %s", nSlot + 1, szWhy);
+		strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
+		m_fNoticeTime = Now();
+		CryLogAlways("[Coop] P%d teleport refused: %s", nSlot + 1, szWhy);
+		return false;
+	}
+
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	IEntity *pP1Ent = pP1->GetEntity();
+	Vec3 vP1 = pP1Ent->GetPos();
+	float fYaw = DEG2RAD(pP1Ent->GetAngles().z);
+	// Behind, left, right, behind-left, behind-right, in front: 1.4 m away.
+	static const float kDirs[6] = { 180.0f, 90.0f, -90.0f, 135.0f, -135.0f, 0.0f };
+	IPhysicalEntity *pSkip1 = pP1Ent->GetPhysics(), *pSkip2 = pMe->GetEntity()->GetPhysics();
+	for (int k = 0; k < 6; k++)
+	{
+		float a = fYaw + DEG2RAD(kDirs[k]);
+		Vec3 vOff(cry_cosf(a) * 1.4f, cry_sinf(a) * 1.4f, 0);
+		Vec3 vFrom = vP1 + Vec3(0, 0, 1.0f);
+		Vec3 vTo = vFrom + vOff;
+		ray_hit hit;
+		if (pWorld)
+		{
+			// Nothing between player 1 and the spot (walls, rocks, vehicles), with room around it.
+			Vec3 vLong = vOff * (1.0f + 0.4f / 1.4f);
+			if (pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(vLong), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid | ent_living,
+				rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+				continue;
+			// Ground below the spot, not far down.
+			if (!pWorld->RayWorldIntersection(vectorf(vTo), vectorf(Vec3(0, 0, -3.0f)), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid,
+				rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+				continue;
+			vTo.z = hit.pt.z + 0.1f;
+		}
+		else
+			vTo.z = vP1.z + 0.1f;
+		pMe->GetEntity()->SetPos(vTo);
+		Vec3 vAng = pMe->GetEntity()->GetAngles();
+		vAng.z = pP1Ent->GetAngles().z;
+		pMe->GetEntity()->SetAngles(vAng);
+		p.fNextTeleport = Now() + 3.0f;
+		_snprintf(szMsg, sizeof(szMsg), "Player %d teleported to player 1", nSlot + 1);
+		strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
+		m_fNoticeTime = Now();
+		CryLogAlways("[Coop] P%d teleported next to P1 (%.1f %.1f %.1f, side %d)", nSlot + 1, vTo.x, vTo.y, vTo.z, k);
+		return true;
+	}
+	_snprintf(szMsg, sizeof(szMsg), "Player %d: no room next to player 1", nSlot + 1);
+	strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
+	m_fNoticeTime = Now();
+	CryLogAlways("[Coop] P%d teleport refused: no free spot next to P1", nSlot + 1);
+	p.fNextTeleport = Now() + 1.0f;
+	return false;
+}
+
+// Every loaded module with its address range, once, so a crash address in
+// error.log can be traced to a module.
+void CCoopManager::LogModules()
+{
+	if (m_bModulesLogged)
+		return;
+	m_bModulesLogged = true;
+	HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+	if (hSnap == INVALID_HANDLE_VALUE)
+		return;
+	MODULEENTRY32 me;
+	me.dwSize = sizeof(me);
+	CryLogAlways("[Coop] modules (for crash addresses):");
+	for (BOOL b = Module32First(hSnap, &me); b; b = Module32Next(hSnap, &me))
+		CryLogAlways("[Coop]   %08X-%08X %s", (unsigned)(size_t)me.modBaseAddr, (unsigned)((size_t)me.modBaseAddr + me.modBaseSize), me.szModule);
+	CloseHandle(hSnap);
 }
 
 void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
@@ -1088,12 +1377,7 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 			float fYaw = DEG2RAD(pMateEnt->GetAngles().z);
 			vPos += Vec3(cry_cosf(fYaw), cry_sinf(fYaw), 0) * 1.0f + Vec3(0, 0, 0.3f);
 			pPlayer->GetEntity()->SetPos(vPos);
-			int nMax = pPlayer->m_stats.maxHealth > 0 ? pPlayer->m_stats.maxHealth : 255;
-			pPlayer->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
-			pPlayer->GoStand();
-			p.bDowned = false;
-			p.fReviveProgress = 0;
-			p.fDownedTime = 0;
+			ReviveSlot(nSlot, pPlayer, "bled out, moved to a teammate");
 			_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1 is back next to player %d", j + 1);
 			m_fNoticeTime = Now();
 			return;
@@ -1102,6 +1386,7 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 	if (Now() - p.fDownedTime > coop_bleedout_time->GetFVal())
 	{
 		// Bled out: die for real through the normal path.
+		CryLogAlways("[Coop] P%d bled out", nSlot + 1);
 		pPlayer->m_stats.health = 0;
 		pPlayer->StartDie(Vec3(0, 0, 0), pPlayer->GetEntity()->GetPos(), 0, 0);
 		p.bDowned = false;
@@ -1121,6 +1406,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			continue;
 
 		bool bReviving = false;
+		d.nReviver = d.nHelperNear = -1;
 		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
 		{
 			SCoopPlayer &r = m_players[j];
@@ -1138,6 +1424,8 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 				(vB.x*vB.x + vB.y*vB.y <= kReviveRange * kReviveRange && fabsf(vB.z) < fZTol);
 			if (!bNear)
 				continue;
+			if (d.nHelperNear < 0)
+				d.nHelperNear = j;
 			// Hold USE: RB on a controller (START held opens the pause menu), the use key (F) on the keyboard.
 			bool bUse = false;
 			if (r.nPad >= 0)
@@ -1154,8 +1442,11 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 				if (m_pGame->m_pClient && m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
 					bUse = true;
 			}
-			if (bUse)
+			if (bUse && !bReviving)
+			{
 				bReviving = true;
+				d.nReviver = j;
+			}
 		}
 
 		if (bReviving)
@@ -1163,14 +1454,9 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			d.fReviveProgress += fFrameTime / max(0.5f, coop_revive_time->GetFVal());
 			if (d.fReviveProgress >= 1.0f)
 			{
-				d.bDowned = false;
-				d.fReviveProgress = 0;
-				d.fDownedTime = 0;
-				int nMax = pDowned->m_stats.maxHealth > 0 ? pDowned->m_stats.maxHealth : 255;
-				pDowned->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
-				pDowned->GoStand();
-				_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back up", i + 1);
-				m_fNoticeTime = Now();
+				char szHow[32];
+				_snprintf(szHow, sizeof(szHow), "revived by P%d", d.nReviver + 1);
+				ReviveSlot(i, pDowned, szHow);
 			}
 		}
 		else
@@ -1579,7 +1865,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 				float fColor[4] = { 1, 0.3f, 0.2f, 1 };
 				float fLeft = coop_bleedout_time->GetFVal() - (Now() - p.fDownedTime);
 				pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.4f, 2.0f, fColor, true,
-					"DOWN - %d s  revive %d%%", (int)max(0.0f, fLeft), (int)(p.fReviveProgress * 100));
+					"DOWN - %d s", (int)max(0.0f, fLeft));
 			}
 			if (nViews > 1)
 			{
@@ -1587,10 +1873,90 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 				pRenderer->Draw2dLabel(rc.x + 8.0f, rc.y + 6.0f, 1.2f, fColor, false, "P%d", slots[v] + 1);
 			}
 		}
+		DrawReviveBars(nViews, slots);
 		if (m_szNotice[0] && Now() - m_fNoticeTime < 4.0f)
 		{
 			float fColor[4] = { 1, 0.9f, 0.4f, 1 };
 			pRenderer->Draw2dLabel(pRenderer->GetWidth() * 0.5f, pRenderer->GetHeight() * 0.5f - 12.0f, 1.6f, fColor, true, "%s", m_szNotice);
+		}
+	}
+}
+
+// Revive progress in the views of the downed player and of the one reviving
+// them: a bar that fills while USE is held, and the button to hold.
+void CCoopManager::DrawReviveBars(int nViews, const int *slots)
+{
+	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+	float W = (float)pRenderer->GetWidth(), H = (float)pRenderer->GetHeight();
+	if (W < 1 || H < 1)
+		return;
+	for (int v = 0; v < nViews; v++)
+	{
+		int s = slots[v];
+		SCoopRect rc;
+		GetViewRect(v, nViews, rc);
+		const SCoopPlayer &me = m_players[s];
+		int nOther = -1;        // the downed player (when I help) or my helper (when I am down)
+		bool bActive = false;   // USE held right now
+		float fProgress = 0;
+		if (me.bDowned)
+		{
+			fProgress = me.fReviveProgress;
+			nOther = me.nReviver >= 0 ? me.nReviver : me.nHelperNear;
+			bActive = me.nReviver >= 0;
+		}
+		else
+		{
+			for (int i = 0; i < COOP_MAX_PLAYERS && nOther < 0; i++)
+			{
+				const SCoopPlayer &d = m_players[i];
+				if (i == s || !d.bActive || !d.bDowned)
+					continue;
+				if (d.nReviver == s || d.nHelperNear == s)
+				{
+					nOther = i;
+					bActive = d.nReviver == s;
+					fProgress = d.fReviveProgress;
+				}
+			}
+			if (nOther < 0)
+				continue;
+		}
+		if (!me.bDowned && !bActive && fProgress <= 0 && nOther < 0)
+			continue;
+
+		char szText[96];
+		const char *szKey = (s == 0 && me.nPad < 0) ? "F" : (s == 0 ? "RB / F" : "RB");
+		if (me.bDowned)
+		{
+			if (bActive)
+				_snprintf(szText, sizeof(szText), "Player %d is reviving you", nOther + 1);
+			else if (nOther >= 0)
+				_snprintf(szText, sizeof(szText), "Player %d can revive you", nOther + 1);
+			else
+				_snprintf(szText, sizeof(szText), "Wait for a teammate to revive you");
+		}
+		else if (bActive)
+			_snprintf(szText, sizeof(szText), "Reviving player %d", nOther + 1);
+		else
+			_snprintf(szText, sizeof(szText), "Hold %s to revive player %d", szKey, nOther + 1);
+
+		// Bar in the middle of the view, a little below the centre (800x600 units).
+		float sx = 800.0f / W, sy = 600.0f / H;
+		float vw = rc.w * sx, vh = rc.h * sy;
+		float bw = vw * 0.32f, bh = max(5.0f, vh * 0.025f);
+		float bx = rc.x * sx + (vw - bw) * 0.5f, by = rc.y * sy + vh * 0.58f;
+		float fColor[4] = { 1, 1, 1, 0.95f };
+		pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, by / sy - 28.0f, nViews > 2 ? 1.2f : 1.5f,
+			fColor, true, "%s", szText);
+		if (bActive || fProgress > 0)
+		{
+			pRenderer->Set2DMode(1, (int)W, (int)H);
+			MenuRect(bx - 2, by - 2, bw + 4, bh + 4, 0, 0, 0, 0.7f);
+			MenuRect(bx, by, bw, bh, 0.2f, 0.2f, 0.2f, 0.8f);
+			float f = fProgress < 0 ? 0 : (fProgress > 1 ? 1 : fProgress);
+			MenuRect(bx, by, bw * f, bh, 0.35f, 0.9f, 0.4f, 0.95f);
+			pRenderer->Set2DMode(0, 0, 0);
 		}
 	}
 }

@@ -49,6 +49,11 @@ struct SCoopPlayer
 	string      szNearLabel;     // players 2-4: "open the door" text for a door they touch
 	float       fBackHeld;       // seconds BACK has been held (leave game)
 	Vec3        vDownPos;        // where they went down (revive there or at the body)
+	int         nReviver;        // slot holding USE on this downed player now (-1 = nobody)
+	int         nHelperNear;     // slot standing close enough to revive (-1 = nobody)
+	int         nLastWeapon;     // weapon held before going down (-1 = none)
+	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
+	float       fNextTeleport;   // BACK tap teleports to player 1 again from this time
 	CXEntityProcessingCmd cmd;
 };
 
@@ -150,6 +155,15 @@ private:
 	void BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &pad, CXEntityProcessingCmd &cmd, float fFrameTime);
 	void UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime);
 	void UpdateRevive(float fFrameTime);
+	void GoDown(int nSlot, CPlayer *pPlayer);
+	void ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow);
+	void UpdateDamageHook();
+	void DrawReviveBars(int nViews, const int *slots);
+	void LogModules();
+	bool TeleportToP1(int nSlot);
+public:
+	bool IsPlayerDowned(EntityId id) const;   // downed players cannot move, shoot or use
+private:
 	void GetViewRect(int nView, int nViews, SCoopRect &rc);
 	void SetActiveLocalPlayer(EntityId id);
 	void RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool bUpdateHud);
@@ -207,6 +221,9 @@ private:
 	float        m_fLastSpawnCheck;
 	char         m_szNotice[128];
 	float        m_fNoticeTime;
+	float        m_fNextHookCheck;                 // when to check the damage hook again
+	string       m_szDownable;                     // the downable list last given to the scripts
+	bool         m_bModulesLogged;
 	float        m_fRestartAt;                     // death: restart from the last checkpoint at this time (0 = no)
 	void         RestartAfterDeath(int nSlot);
 	void         UpdateRestart();
