@@ -12,6 +12,8 @@
   for when they are stuck (same rules as BACK for players 2-4: not while down, in a
   vehicle or within 3 seconds of the last one).
 - Main zip includes Bin32/CryGame.pdb (crash symbols) next to the DLL.
+- Bleed-out: when any player bleeds out, everyone goes back to the last checkpoint
+  (before, they stayed out until nobody was left standing).
 - Tracker: ride seats and the vehicle's place, and T teleports.
 
 ## v0.44

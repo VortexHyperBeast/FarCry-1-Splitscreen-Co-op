@@ -1924,6 +1924,9 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 		CryLogAlways("[Coop] P%d bled out (out until the checkpoint restart)", nSlot + 1);
 		CoopTrack("P%d BLED OUT after %.1f s down", nSlot + 1, Now() - p.fDownedTime);
+		// A bled-out player means the checkpoint again, for everyone.
+		if (coop_death_restart->GetIVal())
+			RestartAfterDeath(nSlot);
 	}
 }
 
@@ -2554,7 +2557,7 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 		char szText[96];
 		const char *szKey = (s == 0 && me.nPad < 0) ? "F" : (s == 0 ? "RB / F" : "RB");
 		if (me.bDowned && me.bBledOut)
-			_snprintf(szText, sizeof(szText), "You bled out - back at the checkpoint when everyone is down");
+			_snprintf(szText, sizeof(szText), "You bled out - back to the last checkpoint");
 		else if (me.bDowned)
 		{
 			if (bActive)
@@ -2760,11 +2763,13 @@ void CCoopManager::RestartAfterDeath(int nSlot)
 	m_fRestartAt = Now() + 2.5f;
 	if (nSlot < 0)
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Everyone is down - back to the last checkpoint");
+	else if (m_players[nSlot].bBledOut)
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d bled out - back to the last checkpoint", nSlot + 1);
 	else
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d died - back to the last checkpoint", nSlot + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
-	CryLogAlways("[Coop] %s: restarting from the last checkpoint", nSlot < 0 ? "everyone is down" : "player 1 died");
-	CoopTrack("RESTART from the last checkpoint: %s", nSlot < 0 ? "everyone is down" : "player 1 died");
+	CryLogAlways("[Coop] %s (P%d): restarting from the last checkpoint", nSlot < 0 ? "everyone is down" : "a player died or bled out", nSlot + 1);
+	CoopTrack("RESTART from the last checkpoint: %s (P%d)", nSlot < 0 ? "everyone is down" : "a player died or bled out", nSlot + 1);
 }
 
 void CCoopManager::UpdateRestart()

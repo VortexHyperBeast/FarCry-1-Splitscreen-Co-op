@@ -50,7 +50,7 @@ PLAYING
   them and hold USE (RB on a controller, F on the keyboard) to revive them; a bar
   shows the progress in both views. A downed player falls limp, can only look
   around, takes no more damage and bleeds out after 25 seconds (red ring) unless
-  revived. A player who bled out is out until the checkpoint restart. A revived player
+  revived. A bleed-out sends everyone back to the last checkpoint. A revived player
   stands up with their weapon and all controls back. When everyone is down, the
   game goes back to the last checkpoint.
 - Vehicles: players 2-4 ride along in a vehicle another player is in. Press USE next
