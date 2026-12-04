@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.32
+- No more respawning: when a player dies (bleeds out without a revive, or is killed
+  outright), everyone goes back to the last co-op checkpoint a few seconds later. Being
+  downed and revived works as before. coop_death_restart 0 brings back the old respawn.
+- This also takes away the respawn path that crashed after player 2 was respawned twice in a
+  row (log: "spawned player 2" twice, then a crash).
+
 ## v0.31
 - Revive: hold USE next to the downed player's body or the spot where they went down
   (3 m). Hold RB on a controller, or hold the use key (F) on the keyboard: the keyboard

@@ -207,6 +207,9 @@ private:
 	float        m_fLastSpawnCheck;
 	char         m_szNotice[128];
 	float        m_fNoticeTime;
+	float        m_fRestartAt;                     // death: restart from the last checkpoint at this time (0 = no)
+	void         RestartAfterDeath(int nSlot);
+	void         UpdateRestart();
 	int          m_nFrame;
 
 	// Players & inputs screen.
@@ -272,6 +275,7 @@ private:
 	ICVar *coop_revive_time;       // seconds to revive
 	ICVar *coop_bleedout_time;     // seconds until a downed player dies
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
+	ICVar *coop_death_restart;     // 1: a player's death restarts everyone from the last checkpoint
 	ICVar *coop_respawn_time;      // seconds before a dead player 2-4 respawns next to a teammate
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
 	ICVar *coop_level;             // last level started from the co-op screen

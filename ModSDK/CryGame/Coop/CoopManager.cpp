@@ -223,7 +223,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuSave(0),
-  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
+  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_fRestartAt(0), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int n = 0; n < 16; n++)
 	{
@@ -286,6 +286,7 @@ void CCoopManager::Init()
 	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
+	coop_death_restart = pConsole->CreateVariable("coop_death_restart", "1", VF_DUMPTODISK, "1: when a player dies (not revived in time) everyone restarts from the last checkpoint; 0: players 2-4 respawn next to a teammate");
 	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");
 	coop_borderless    = pConsole->CreateVariable("coop_borderless", "1", VF_DUMPTODISK, "Windowed mode (r_Fullscreen 0) becomes a borderless window covering the whole monitor");
@@ -599,7 +600,14 @@ void CCoopManager::CheckPlayers()
 		m_players[0].bDowned = false;
 		m_players[0].fJoinTime = Now();
 	}
-	if (!CanSpawnNow())
+	// Player 1 dead: restart for everyone (instead of the single-player death screen).
+	if (coop_death_restart->GetIVal() && GetPlayerCount() > 1)
+	{
+		CPlayer *pP1 = GetPlayer(idP1);
+		if (pP1 && !pP1->IsAlive())
+			RestartAfterDeath(0);
+	}
+	if (m_fRestartAt > 0 || !CanSpawnNow())
 		return;
 
 	float fNow = Now();
@@ -617,6 +625,11 @@ void CCoopManager::CheckPlayers()
 			p.id = INVALID_WID;
 
 		CPlayer *pPlayer = GetPlayer(p.id);
+		if (pPlayer && !pPlayer->IsAlive() && !p.bDowned && coop_death_restart->GetIVal())
+		{
+			RestartAfterDeath(i);
+			return;
+		}
 		if (pPlayer && !pPlayer->IsAlive() && !p.bDowned)
 		{
 			// Dead: come back next to a living teammate after a while.
@@ -1058,7 +1071,7 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		return;
 	}
 	pPlayer->m_stats.health = 1;
-	if (Now() - p.fDownedTime > coop_bleedout_time->GetFVal() && nSlot == 0)
+	if (Now() - p.fDownedTime > coop_bleedout_time->GetFVal() && nSlot == 0 && !coop_death_restart->GetIVal())
 	{
 		// Player 1 dying would end the game (the single-player death screen),
 		// so while a teammate is still up player 1 comes back next to them
@@ -1737,4 +1750,48 @@ float CCoopManager::GetAimZoom(CPlayer *pPlayer)
 bool CCoopManager::IsInMenuOverlay() const
 {
 	return m_pGame->m_bMenuOverlay;
+}
+
+//////////////////////////////////////////////////////////////////////
+// A player died (bled out, or killed outright): everyone goes back to the last
+// co-op checkpoint, a moment later so the death is seen.
+//////////////////////////////////////////////////////////////////////
+void CCoopManager::RestartAfterDeath(int nSlot)
+{
+	if (m_fRestartAt > 0)
+		return;
+	m_fRestartAt = Now() + 2.5f;
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d died - back to the last checkpoint", nSlot + 1);
+	m_fNoticeTime = Now();
+	CryLogAlways("[Coop] player %d died: restarting from the last checkpoint", nSlot + 1);
+}
+
+void CCoopManager::UpdateRestart()
+{
+	if (m_fRestartAt <= 0 || Now() < m_fRestartAt)
+		return;
+	m_fRestartAt = 0;
+	ScanCoopSaves();
+	if (m_saves.empty())
+	{
+		CryLogAlways("[Coop] no co-op checkpoint to go back to");
+		return;
+	}
+	string szSave = m_saves[0].szFile;
+	CryLogAlways("[Coop] loading co-op save %s (restart after a death)", szSave.c_str());
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		m_players[i].bDowned = false;
+		m_players[i].fDownedTime = 0;
+		m_players[i].fReviveProgress = 0;
+	}
+	m_nPendingSession = 1;
+	char szCode[512];
+	_snprintf(szCode, sizeof(szCode),
+		"UI:TerminateGame();"
+		"setglobal(\"g_LevelStated\", 0);"
+		"setglobal(\"g_GameType\", \"Default\");"
+		"Game:SendMessage(\"LoadGame %s\");",
+		szSave.c_str());
+	RunScript(szCode);
 }

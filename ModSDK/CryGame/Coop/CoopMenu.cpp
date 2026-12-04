@@ -188,6 +188,7 @@ void CCoopManager::PreUpdate()
 	// scripts show their own list), so SPLITSCREEN CO-OP is shown again every frame.
 	if (m_pGame->m_bMenuOverlay)
 		ShowCoopMenuButtons();
+	UpdateRestart();
 	// MAIN MENU from the pause menu: if the in-game menu is still up once the
 	// game has ended, go to the main menu again.
 	if (m_nEndGameRecheck && m_nFrame >= m_nEndGameRecheck)
@@ -1655,6 +1656,7 @@ void CCoopManager::OnMenuWidgetCommand(const string &szName)
 void CCoopManager::EndGameToMainMenu()
 {
 	m_nEndGameFrame = 0;
+	m_fRestartAt = 0;
 	CryLogAlways("[Coop] pause menu MAIN MENU: ending the game");
 	if (m_bMenuOpen)
 		CloseMenu(false);
