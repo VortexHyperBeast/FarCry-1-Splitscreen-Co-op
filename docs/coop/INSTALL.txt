@@ -48,9 +48,10 @@ PLAYING
 - Partners appear next to a living teammate with a copy of their weapons.
 - Players 2-4 go down instead of dying while someone is still up. Stand next to
   them and hold USE (RB on a controller, F on the keyboard) to revive them; a bar
-  shows the progress in both views. A downed player can only look around, takes
-  no more damage and bleeds out after 25 seconds. A revived player gets their
-  weapon and all controls back. A player who dies restarts the last checkpoint.
+  shows the progress in both views. A downed player falls limp, can only look
+  around, takes no more damage and stays down until revived. A revived player
+  stands up with their weapon and all controls back. When everyone is down, the
+  game goes back to the last checkpoint.
 
 CONTROLLER
   Left stick      move (light push walks)     Left stick click   sprint

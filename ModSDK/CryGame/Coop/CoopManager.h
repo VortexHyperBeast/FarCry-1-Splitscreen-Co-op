@@ -223,6 +223,7 @@ private:
 	float        m_fLastSpawnCheck;
 	char         m_szNotice[128];
 	float        m_fNoticeTime;
+	int          m_nNoticeSlot;                    // notice shown only in this player's view (-1 = all views)
 	float        m_fNextHookCheck;                 // when to check the damage hook again
 	string       m_szDownable;                     // the downable list last given to the scripts
 	bool         m_bModulesLogged;

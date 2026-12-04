@@ -227,7 +227,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuSave(0),
-  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_fRestartAt(0), m_fNextHookCheck(0), m_bModulesLogged(false), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
+  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_fRestartAt(0), m_nNoticeSlot(-1), m_fNextHookCheck(0), m_bModulesLogged(false), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int n = 0; n < 16; n++)
 	{
@@ -492,7 +492,7 @@ void CCoopManager::Join(int nSlot, int nPad)
 	p.fReviveProgress = 0;
 	p.fBackHeld = 0;
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d joined", nSlot + 1);
-	m_fNoticeTime = Now();
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] player %d joined on controller %d", nSlot + 1, nPad + 1);
 }
 
@@ -504,7 +504,7 @@ void CCoopManager::Leave(int nSlot)
 	m_players[nSlot].bActive = false;
 	m_input.SetRumble(m_players[nSlot].nPad, 0, 0);
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left", nSlot + 1);
-	m_fNoticeTime = Now();
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] player %d left", nSlot + 1);
 }
 
@@ -612,11 +612,27 @@ void CCoopManager::CheckPlayers()
 		m_players[0].bDowned = false;
 		m_players[0].fJoinTime = Now();
 	}
-	// Player 1 dead: restart for everyone (instead of the single-player death screen).
-	if (coop_death_restart->GetIVal() && GetPlayerCount() > 1)
+	// Everyone down or dead: back to the last checkpoint for everyone. Player 1
+	// dead for real (not down) also restarts: the single-player game cannot go on
+	// without them.
+	if (coop_death_restart->GetIVal() && GetPlayerCount() > 1 && m_fRestartAt <= 0 && InGameNow())
 	{
+		int nUp = 0, nKnown = 0;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			if (!m_players[i].bActive)
+				continue;
+			CPlayer *pi = GetPlayer(i == 0 ? idP1 : m_players[i].id);
+			if (!pi)
+				continue;
+			nKnown++;
+			if (pi->IsAlive() && !m_players[i].bDowned)
+				nUp++;
+		}
 		CPlayer *pP1 = GetPlayer(idP1);
-		if (pP1 && !pP1->IsAlive())
+		if (nKnown > 0 && nUp == 0)
+			RestartAfterDeath(-1);
+		else if (pP1 && !pP1->IsAlive() && !m_players[0].bDowned)
 			RestartAfterDeath(0);
 	}
 	if (m_fRestartAt > 0 || !CanSpawnNow())
@@ -638,10 +654,7 @@ void CCoopManager::CheckPlayers()
 
 		CPlayer *pPlayer = GetPlayer(p.id);
 		if (pPlayer && !pPlayer->IsAlive() && !p.bDowned && coop_death_restart->GetIVal())
-		{
-			RestartAfterDeath(i);
-			return;
-		}
+			continue;   // dead: stays so until everyone is down (restart above)
 		if (pPlayer && !pPlayer->IsAlive() && !p.bDowned)
 		{
 			// Dead: come back next to a living teammate after a while.
@@ -1140,7 +1153,7 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	else if (!p.bRagdoll)
 		pPlayer->GoProne();
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is down! Hold USE next to them to revive", nSlot + 1);
-	m_fNoticeTime = Now();
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] P%d down at %.1f %.1f %.1f, weapon %d, %s", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, p.nLastWeapon,
 		p.bRagdoll ? "limp body" : "prone");
 }
@@ -1218,7 +1231,7 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used",
 		bWasRagdoll ? "living again" : "was prone");
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back up", nSlot + 1);
-	m_fNoticeTime = Now();
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 }
 
 bool CCoopManager::IsPlayerDowned(EntityId id) const
@@ -1262,7 +1275,7 @@ static const char *s_szDamageHook =
 	"end;"
 	"if (GameRules and GameRules.ApplyDamage and GameRules.ApplyDamage ~= Coop_ApplyDamage) then"
 	" Coop_OrigApplyDamage = GameRules.ApplyDamage; GameRules.ApplyDamage = Coop_ApplyDamage;"
-	" System:Log(\"$5[Coop] damage hook installed\");"
+	" g_CoopHookNew = 1;"
 	"end;";
 
 void CCoopManager::UpdateDamageHook()
@@ -1312,7 +1325,11 @@ void CCoopManager::UpdateDamageHook()
 	if (fNow >= m_fNextHookCheck || fNow < m_fNextHookCheck - 5.0f)
 	{
 		m_fNextHookCheck = fNow + 1.0f;
+		pSS->SetGlobalValue("g_CoopHookNew", 0);
 		RunScript(s_szDamageHook);
+		int nNew = 0;
+		if (pSS->GetGlobalValue("g_CoopHookNew", nNew) && nNew)
+			CryLogAlways("[Coop] damage hook installed (players go down instead of dying)");
 	}
 	// Players the hook kept out of the dead state.
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -1351,7 +1368,7 @@ bool CCoopManager::TeleportToP1(int nSlot)
 	{
 		_snprintf(szMsg, sizeof(szMsg), "Player %d: no teleport, %s", nSlot + 1, szWhy);
 		strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
-		m_fNoticeTime = Now();
+		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CryLogAlways("[Coop] P%d teleport refused: %s", nSlot + 1, szWhy);
 		return false;
 	}
@@ -1392,13 +1409,13 @@ bool CCoopManager::TeleportToP1(int nSlot)
 		p.fNextTeleport = Now() + 3.0f;
 		_snprintf(szMsg, sizeof(szMsg), "Player %d teleported to player 1", nSlot + 1);
 		strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
-		m_fNoticeTime = Now();
+		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CryLogAlways("[Coop] P%d teleported next to P1 (%.1f %.1f %.1f, side %d)", nSlot + 1, vTo.x, vTo.y, vTo.z, k);
 		return true;
 	}
 	_snprintf(szMsg, sizeof(szMsg), "Player %d: no room next to player 1", nSlot + 1);
 	strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
-	m_fNoticeTime = Now();
+	m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 	CryLogAlways("[Coop] P%d teleport refused: no free spot next to P1", nSlot + 1);
 	p.fNextTeleport = Now() + 1.0f;
 	return false;
@@ -1434,37 +1451,9 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		return;
 	}
 	pPlayer->m_stats.health = 1;
-	if (Now() - p.fDownedTime > coop_bleedout_time->GetFVal() && nSlot == 0 && !coop_death_restart->GetIVal())
-	{
-		// Player 1 dying would end the game (the single-player death screen),
-		// so while a teammate is still up player 1 comes back next to them
-		// instead, like players 2-4 do.
-		for (int j = 1; j < COOP_MAX_PLAYERS; j++)
-		{
-			SCoopPlayer &t = m_players[j];
-			CPlayer *pMate = (t.bActive && !t.bDowned) ? GetPlayer(t.id) : 0;
-			if (!pMate || !pMate->IsAlive())
-				continue;
-			IEntity *pMateEnt = pMate->GetEntity();
-			Vec3 vPos = pMateEnt->GetPos();
-			float fYaw = DEG2RAD(pMateEnt->GetAngles().z);
-			vPos += Vec3(cry_cosf(fYaw), cry_sinf(fYaw), 0) * 1.0f + Vec3(0, 0, 0.3f);
-			pPlayer->GetEntity()->SetPos(vPos);
-			ReviveSlot(nSlot, pPlayer, "bled out, moved to a teammate");
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1 is back next to player %d", j + 1);
-			m_fNoticeTime = Now();
-			return;
-		}
-	}
-	if (Now() - p.fDownedTime > coop_bleedout_time->GetFVal())
-	{
-		// Bled out: die for real through the normal path.
-		CryLogAlways("[Coop] P%d bled out", nSlot + 1);
-		pPlayer->m_stats.health = 0;
-		pPlayer->StartDie(Vec3(0, 0, 0), pPlayer->GetEntity()->GetPos(), 0, 0);
-		p.bDowned = false;
-		p.fDownedTime = Now();
-	}
+	// No bleeding out: a downed player stays down until revived. Only when
+	// nobody is left standing does the game go back to the last checkpoint
+	// (CheckPlayers).
 }
 
 void CCoopManager::UpdateRevive(float fFrameTime)
@@ -1937,8 +1926,8 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			{
 				float fColor[4] = { 1, 0.3f, 0.2f, 1 };
 				float fLeft = coop_bleedout_time->GetFVal() - (Now() - p.fDownedTime);
-				pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.4f, 2.0f, fColor, true,
-					"DOWN - %d s", (int)max(0.0f, fLeft));
+				(void)fLeft;
+				pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.4f, 2.0f, fColor, true, "DOWN");
 			}
 			if (nViews > 1)
 			{
@@ -1947,10 +1936,18 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			}
 		}
 		DrawReviveBars(nViews, slots);
+		// Co-op messages: top left of each player's own view, under the P1-P4 tag.
 		if (m_szNotice[0] && Now() - m_fNoticeTime < 4.0f)
 		{
 			float fColor[4] = { 1, 0.9f, 0.4f, 1 };
-			pRenderer->Draw2dLabel(pRenderer->GetWidth() * 0.5f, pRenderer->GetHeight() * 0.5f - 12.0f, 1.6f, fColor, true, "%s", m_szNotice);
+			for (int v = 0; v < nViews; v++)
+			{
+				if (m_nNoticeSlot >= 0 && slots[v] != m_nNoticeSlot)
+					continue;
+				SCoopRect rc;
+				GetViewRect(v, nViews, rc);
+				pRenderer->Draw2dLabel(rc.x + 10.0f, rc.y + 26.0f, nViews > 2 ? 1.2f : 1.4f, fColor, false, "%s", m_szNotice);
+			}
 		}
 	}
 }
@@ -2201,9 +2198,12 @@ void CCoopManager::RestartAfterDeath(int nSlot)
 	if (m_fRestartAt > 0)
 		return;
 	m_fRestartAt = Now() + 2.5f;
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d died - back to the last checkpoint", nSlot + 1);
-	m_fNoticeTime = Now();
-	CryLogAlways("[Coop] player %d died: restarting from the last checkpoint", nSlot + 1);
+	if (nSlot < 0)
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Everyone is down - back to the last checkpoint");
+	else
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d died - back to the last checkpoint", nSlot + 1);
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+	CryLogAlways("[Coop] %s: restarting from the last checkpoint", nSlot < 0 ? "everyone is down" : "player 1 died");
 }
 
 void CCoopManager::UpdateRestart()

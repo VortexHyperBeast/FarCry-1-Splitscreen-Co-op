@@ -9,6 +9,12 @@
   hands. On revive the player stands up where the body lies, with normal movement,
   collision and stance sizes, and takes their weapon out again. coop_down_ragdoll 0 =
   lie prone instead (as v0.38). Not in a vehicle.
+- Back to the last checkpoint only when everyone is down or dead. A downed player no
+  longer bleeds out: they stay down until a teammate revives them. The last player
+  standing who falls ends it ("Everyone is down - back to the last checkpoint").
+- Co-op messages (joined, down, back up, checkpoint...) are shown at the top left of each
+  player's own view instead of across the middle of the screen; teleport messages only
+  in that player's view.
 
 ## v0.38
 - Revive: a player now goes down before the game's death code runs (no dead state, the
