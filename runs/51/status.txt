@@ -1,0 +1,7 @@
+run=51
+sha=e67c2d40e11e507f023e6b373e8309e93016f975
+ref=claude/project-thread-wwrtd8
+outcome=cancelled
+error_lines=0
+release=skipped
+package=skipped
