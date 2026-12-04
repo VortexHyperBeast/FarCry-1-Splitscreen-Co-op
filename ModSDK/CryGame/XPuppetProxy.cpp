@@ -22,6 +22,9 @@
 #include "WeaponClass.h"
 #include "ScriptObjectVector.h"
 #include "XEntityProcessingCmd.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 #include <CryCharAnimationParams.h>
 #include <float.h>
 #include <IAISystem.h>
@@ -449,6 +452,10 @@ int CXPuppetProxy::Update(SOBJECTSTATE *state)
 
 			if (state->fire)
 			{
+#ifdef FC_LOCAL_COOP
+				if (g_pCoop)
+					g_pCoop->CorrectAIFire(m_pEntity, state->vFireDir);
+#endif
 				Vec3d fireangles = state->vFireDir;
 				fireangles=ConvertVectorToCameraAngles(fireangles);
 				m_pPlayer->m_vDEBUGAIFIREANGLES =fireangles;

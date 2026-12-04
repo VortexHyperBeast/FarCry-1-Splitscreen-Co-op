@@ -1173,6 +1173,12 @@ void CPlayer::ProcessAngles(CXEntityProcessingCmd &ProcessingCmd)
 {
 	if (IsMyPlayer() && !IsAlive())
 		return;
+#ifdef FC_LOCAL_COOP
+	// Co-op: a downed body is not turned by the look; the look turns only their
+	// camera (see CCoopManager::RenderView).
+	if (g_pCoop && g_pCoop->IsPlayerDowned(m_pEntity->GetId()))
+		return;
+#endif
 
 	FUNCTION_PROFILER( GetISystem(),PROFILE_GAME );
 

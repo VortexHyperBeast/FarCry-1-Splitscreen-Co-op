@@ -53,6 +53,7 @@ struct SCoopPlayer
 	int         nHelperNear;     // slot standing close enough to revive (-1 = nobody)
 	int         nLastWeapon;     // weapon held before going down (-1 = none)
 	float       fStandUntil;     // after a revive: keep trying to stand up until this time (0 = done)
+	bool        bBledOut;        // down too long: out until the checkpoint restart, no revive
 	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
@@ -164,8 +165,10 @@ private:
 	void DrawReviveBars(int nViews, const int *slots);
 	void LogModules();
 	bool TeleportToP1(int nSlot);
+	int  UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel);   // use-button triggers (buttons, elevators)
 public:
 	bool IsPlayerDowned(EntityId id) const;   // downed players cannot move, shoot or use
+	void CorrectAIFire(IEntity *pShooter, Vec3 &vFireDir);   // enemies aim at players 2-4 as at player 1
 private:
 	void GetViewRect(int nView, int nViews, SCoopRect &rc);
 	void SetActiveLocalPlayer(EntityId id);
@@ -228,6 +231,8 @@ private:
 	float        m_fNextHookCheck;                 // when to check the damage hook again
 	string       m_szDownable;                     // the downable list last given to the scripts
 	bool         m_bModulesLogged;
+	std::vector<EntityId> m_useTriggers;           // the level's proximity triggers
+	float        m_fNextTriggerScan;
 	float        m_fRestartAt;                     // death: restart from the last checkpoint at this time (0 = no)
 	void         RestartAfterDeath(int nSlot);
 	void         UpdateRestart();

@@ -49,7 +49,8 @@ PLAYING
 - Players 2-4 go down instead of dying while someone is still up. Stand next to
   them and hold USE (RB on a controller, F on the keyboard) to revive them; a bar
   shows the progress in both views. A downed player falls limp, can only look
-  around, takes no more damage and stays down until revived. A revived player
+  around, takes no more damage and bleeds out after 25 seconds (red ring) unless
+  revived. A player who bled out is out until the checkpoint restart. A revived player
   stands up with their weapon and all controls back. When everyone is down, the
   game goes back to the last checkpoint.
 
@@ -62,7 +63,7 @@ CONTROLLER
   X               reload                      Y                  next weapon
   D-pad up        flashlight                  D-pad down         change grenade
   D-pad left/right  lean                      START              tap: use / join (new pad)
-                                              START (hold)       pause menu
+                                              START (hold)       pause menu (P1 only)
   BACK (tap)      teleport to player 1 (P2-4) BACK + START       players & inputs screen
   BACK (hold 2s)  leave game (P2-4)
 

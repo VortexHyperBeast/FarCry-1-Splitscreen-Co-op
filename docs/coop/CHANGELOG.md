@@ -1,5 +1,26 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.43
+- Other players' bodies get the lights of the place they stand in: each view now puts
+  the other players in the world by where they are. Before, a first-person player was
+  placed by their own camera, so in another view they could sit in the wrong indoor
+  area and draw black or unlit, mostly from a distance or across rooms.
+- Use buttons, elevator calls and other use triggers: such a trigger only listened to the
+  first player who walked into it, so another player in it, or one who came in after the
+  first left, could not press it. Every player can press them now (and player 1 too
+  when a partner came in first), and players 2-4 see the trigger's prompt.
+- Enemies shooting at players 2-4 aim at their body: the AI aims at the player's AI
+  object, whose place could differ from the body for players 2-4. The enemy's own aim
+  error is kept, so they hit them as often as player 1. Log: "[Coop] enemy ... shoots at P2".
+- Only player 1's controller opens the pause menu (holding START). START tap is still use
+  for everyone.
+- Downed: the camera stays on the limp body's head and the look turns the view freely
+  (mouse or stick), for player 1 too. The body is no longer turned by the look.
+- Bleed-out for every player (coop_bleedout_time, 25 s), shown as a red ring that empties
+  in the downed player's view. It pauses while someone revives them. A player who bleeds
+  out is out (no revive) until the checkpoint restart, which comes when nobody is left
+  standing. The revive bar is red.
+
 ## v0.42
 - Crash fix (in CrySystem, called from the AI update): each enemy's AI state was copied
   whole every time its movement changed. That state comes from the game's AI system,
