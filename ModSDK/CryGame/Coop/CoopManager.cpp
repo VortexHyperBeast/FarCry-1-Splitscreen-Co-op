@@ -2113,7 +2113,9 @@ int CCoopManager::UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel)
 	std::vector<EntityId> ids;
 	for (int i = 0; i < nCount; i++)
 	{
-		IEntity *pOther = (IEntity *)ppList[i]->GetForeignData();
+		// Only physics that belongs to a game entity: static brushes and plants carry
+		// other data (taking it for an entity crashed in the script system).
+		IEntity *pOther = ppList[i] ? (IEntity *)ppList[i]->GetForeignData(OT_ENTITY) : 0;
 		if (!pOther || pOther->IsGarbage() || pOther->GetId() == pEnt->GetId())
 			continue;
 		if (GetSlotOfEntity(pOther->GetId()) >= 0)
@@ -2130,7 +2132,7 @@ int CCoopManager::UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel)
 		if (!pSO)
 			continue;
 		HSCRIPTFUNCTION hUse = 0;
-		if (!pSO->GetValue("OnUse", hUse) && !pSO->GetValueChain("OnUse", hUse))
+		if (pOther->IsGarbage() || !pSO->GetValue("OnUse", hUse) || !hUse)
 			continue;
 		if (bUse)
 		{

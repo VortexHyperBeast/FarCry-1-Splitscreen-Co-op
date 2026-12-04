@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.41
+- Crash fix (the two crashes after a checkpoint load, in CryScriptSystem): the "use /
+  open door" check for players 2-4 took every physical thing around the player for a game
+  entity. Static brushes and plants carry other data, and reading a script value from
+  that crashed. Only real entities are checked now.
+
 ## v0.40
 - Pause menu: the OPTIONS button is gone (its page only held MAIN MENU and SPLITSCREEN
   CO-OP); SPLITSCREEN CO-OP is in the pause menu itself, the column closes up. Closing the
