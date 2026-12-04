@@ -1,0 +1,5 @@
+run=4
+sha=739aae44869b5afb8e70041dd3357ae83d7a93c5
+ref=claude/project-thread-wwrtd8
+outcome=failure
+error_lines=143
