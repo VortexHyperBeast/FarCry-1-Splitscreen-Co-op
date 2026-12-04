@@ -48,6 +48,7 @@ struct SCoopPlayer
 	float       fSwapLabelUntil;
 	string      szNearLabel;     // players 2-4: "open the door" text for a door they touch
 	float       fBackHeld;       // seconds BACK has been held (leave game)
+	Vec3        vDownPos;        // where they went down (revive there or at the body)
 	CXEntityProcessingCmd cmd;
 };
 
@@ -136,6 +137,7 @@ private:
 	void ReregisterForView(IEntity *pEnt, const CCamera &cam);
 	string   m_szHudLabel;
 	bool     m_bHudLabel;
+	bool     m_bHudLabelShown;   // a view's HUD showed (and cleared) the use text this frame
 	EntityId m_idHudLabelOwner;
 
 	bool IsCoopOn() const;          // co-op allowed and this game is a co-op game

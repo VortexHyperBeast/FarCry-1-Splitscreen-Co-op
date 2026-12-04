@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.31
+- Revive: hold USE next to the downed player's body or the spot where they went down
+  (3 m). Hold RB on a controller, or hold the use key (F) on the keyboard: the keyboard
+  key only counted for one frame before, so player 1 could not revive.
+- The "Press USE ..." text no longer stays on screen after a door opens: the HUD clears the
+  text once shown, and the mod was putting it back after drawing the views.
+- Includes everything from v0.30.
+
 ## v0.30
 - Mouse and keys work at launch without alt-tab: the game window is made the active window
   a few times at start, borrowing the focus from whatever window had it.

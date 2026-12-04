@@ -41,7 +41,7 @@ bool      CCoopManager::s_bViewportOverride = false;
 SCoopRect CCoopManager::s_viewport = { 0, 0, 0, 0 };
 
 static const float kJoinDelay        = 3.0f;    // no joining in the first seconds after a spawn
-static const float kReviveRange      = 2.5f;    // metres
+static const float kReviveRange      = 3.0f;    // metres
 static const float kReviveHealthPart = 0.35f;   // health after a revive
 static const float kLeaveHoldTime    = 2.0f;    // hold BACK to leave
 static const float kPauseHoldTime    = 0.6f;    // hold START for the pause menu (a tap uses things)
@@ -223,7 +223,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuSave(0),
-  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
+  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int n = 0; n < 16; n++)
 	{
@@ -1036,6 +1036,7 @@ bool CCoopManager::OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth)
 		return false;
 
 	p.bDowned = true;
+	p.vDownPos = pPlayer->GetEntity()->GetPos();
 	p.fDownedTime = Now();
 	p.fReviveProgress = 0;
 	nNewHealth = 1;
@@ -1114,14 +1115,31 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			CPlayer *pRescuer = GetPlayer(j == 0 ? GetP1Id() : r.id);
 			if (!pRescuer || !pRescuer->IsAlive())
 				continue;
-			Vec3 vDist = pRescuer->GetEntity()->GetPos() - pDowned->GetEntity()->GetPos();
-			if (vDist.len2() > kReviveRange * kReviveRange)
+			// Next to the body, or where they went down.
+			Vec3 vR = pRescuer->GetEntity()->GetPos();
+			Vec3 vA = vR - pDowned->GetEntity()->GetPos();
+			Vec3 vB = vR - d.vDownPos;
+			float fZTol = 1.5f;
+			bool bNear = (vA.x*vA.x + vA.y*vA.y <= kReviveRange * kReviveRange && fabsf(vA.z) < fZTol) ||
+				(vB.x*vB.x + vB.y*vB.y <= kReviveRange * kReviveRange && fabsf(vB.z) < fZTol);
+			if (!bNear)
 				continue;
+			// Hold USE: RB on a controller (START held opens the pause menu), the use key (F) on the keyboard.
 			bool bUse = false;
-			if (r.nPad >= 0 && m_input.GetPad(r.nPad).Held(COOP_PAD_RB))
-				bUse = true;
-			if (j == 0 && m_pGame->m_pClient && m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
-				bUse = true;
+			if (r.nPad >= 0)
+			{
+				const SCoopPadState &rp = m_input.GetPad(r.nPad);
+				if (rp.connected && rp.Held(COOP_PAD_RB))
+					bUse = true;
+			}
+			if (j == 0)
+			{
+				IInput *pIn = m_pGame->GetSystem()->GetIInput();
+				if (pIn && pIn->KeyDown(XKEY_F))
+					bUse = true;
+				if (m_pGame->m_pClient && m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
+					bUse = true;
+			}
 			if (bUse)
 				bReviving = true;
 		}
@@ -1431,6 +1449,11 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 				s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
 				m_pGame->m_pCurrentUI->Update();
 				s_bSizeOverride = false;
+				// The HUD clears the use text once it is shown; the game sets it
+				// again each frame while it is wanted.
+				const char *szAfter = 0;
+				if (m_bHudLabel && pSS->GetGlobalValue("Hud", soHud) && (!soHud->GetValue("label", szAfter) || !szAfter || !szAfter[0]))
+					m_bHudLabelShown = true;
 			}
 		}
 	}
@@ -1475,6 +1498,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 
 	if (bUpdateHud)
 		FindHudLabelOwner();
+	m_bHudLabelShown = false;
 	m_bRenderingViews = true;
 	for (int v = 0; v < nViews; v++)
 	{
@@ -1512,7 +1536,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 		_SmartScriptObject soHud(pSS, true);
 		if (pSS->GetGlobalValue("Hud", soHud))
 		{
-			if (m_bHudLabel)
+			if (m_bHudLabel && !m_bHudLabelShown)
 				soHud->SetValue("label", m_szHudLabel.c_str());
 			else
 				soHud->SetToNull("label");
