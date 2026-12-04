@@ -37,7 +37,8 @@ static HWND    s_hBorderlessWnd = 0;
 static WNDPROC s_pfnOrigWndProc = 0;
 static bool    s_bForceBorderless = false;
 static RECT    s_rcMonitor;
-static int     s_nBorderlessApplied = 0;   // times the frame was taken off since borderless was turned on
+static int     s_nBorderlessApplied = 0;
+static bool    s_bNeedActivate = false;    // activate the window once after it was made borderless   // times the frame was taken off since borderless was turned on
 
 static LRESULT CALLBACK CoopWndProc(HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam)
 {
@@ -192,7 +193,27 @@ void CCoopManager::UpdateDisplay()
 	HookWindow(hWnd);
 	s_bForceBorderless = true;
 	if (!bFramed && bPlaced)
+	{
+		// The window was changed while it was starting up, so the game never saw
+		// itself become the active window and ignored the mouse and keyboard until
+		// an alt-tab. Make it the active window once, the way alt-tab does.
+		if (s_bNeedActivate)
+		{
+			s_bNeedActivate = false;
+			SetForegroundWindow(hWnd);
+			if (GetForegroundWindow() == hWnd)
+			{
+				SendMessage(hWnd, WM_ACTIVATEAPP, FALSE, 0);
+				SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, 0), 0);
+				SendMessage(hWnd, WM_ACTIVATEAPP, TRUE, 0);
+				SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
+				SetFocus(hWnd);
+				CryLogAlways("[Coop] borderless: window activated");
+			}
+		}
 		return;
+	}
+	s_bNeedActivate = true;
 
 	// Something still puts the frame back: say so in the log, at most a few times.
 	if (++s_nBorderlessApplied > 8)

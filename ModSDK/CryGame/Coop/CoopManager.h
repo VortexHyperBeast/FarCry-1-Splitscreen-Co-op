@@ -216,6 +216,8 @@ private:
 	struct SCoopSave { string szFile; string szLabel; string szLevel; __int64 nTime; };
 	std::vector<SCoopSave> m_saves;                // co-op saves, newest first
 	int          m_nMenuSave;
+	bool         m_bLocalSwapped;    // another player is the client's player for a moment
+	EntityId     m_idRealP1;         // player 1 while swapped
 	bool         m_bCoopSession;
 	int          m_nPendingSession;                // -1 none, 0 single player, 1 co-op: set by the menus, used at the next start/load
 	string       m_szSingleplayerButton;           // the renamed Campaign button

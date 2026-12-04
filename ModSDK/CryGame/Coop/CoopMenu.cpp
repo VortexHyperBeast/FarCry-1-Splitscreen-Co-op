@@ -1550,6 +1550,7 @@ bool CCoopManager::UseCoopSaves() const
 
 void CCoopManager::OnStartOrLoad(bool bStartLevel)
 {
+	m_bLocalSwapped = false;
 	if (m_nPendingSession < 0)
 		return;   // a level change or a checkpoint reload: the same kind of game
 	bool bCoop = m_nPendingSession == 1;

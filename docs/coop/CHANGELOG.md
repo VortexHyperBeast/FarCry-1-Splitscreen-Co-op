@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.18
+- Fixed v0.16's partner update taking over player 1: after a partner's turn the game went back
+  to "the current player" instead of player 1, so player 2 stayed in charge. Both views showed
+  player 2, the pad moved both screens, the keyboard and mouse did nothing and animations looked
+  frozen.
+- Borderless: the game window is made active once after it loses its frame, so mouse and
+  keyboard work at start without an alt-tab.
+
 ## v0.17
 - Split views look native: no more stretched or fisheye picture in the 2-player (horizontal or
   vertical) and 3-player layouts. The engine always built its camera for the whole screen and
