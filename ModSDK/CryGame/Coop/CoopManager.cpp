@@ -1149,6 +1149,11 @@ void CCoopManager::SetActiveLocalPlayer(EntityId id)
 		pSS->SetGlobalValue("_localplayer", pEnt->GetScriptObject());
 }
 
+EntityId CCoopManager::GetActivePlayerId() const
+{
+	return m_pGame->m_pClient ? m_pGame->m_pClient->m_wPlayerID : INVALID_WID;
+}
+
 EntityId CCoopManager::BeginPartnerScope(EntityId id)
 {
 	CXClient *pClient = m_pGame->m_pClient;

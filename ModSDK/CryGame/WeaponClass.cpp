@@ -802,7 +802,7 @@ void CWeaponClass::Update(CPlayer *pPlayer)
 	{
 		float fLast = m_coopLastUpdate[nUpdSlot];
 		if (fLast <= 0 || time - fLast > 1.0f || time < fLast)
-			fLast = time - pPlayer->m_pTimer->GetFrameTime();
+			fLast = time - m_rWeaponSystem.GetGame()->GetSystem()->GetITimer()->GetFrameTime();
 		ScriptOnUpdate(time-fLast, pEntity);
 		m_coopLastUpdate[nUpdSlot] = time;
 		m_fLastUpdateTime = time;
@@ -1570,9 +1570,9 @@ void CWeaponClass::OnCoopMuzzleFlashAttached(ULONG_PTR nHandle)
 	if (!g_pCoop || !g_pCoop->IsSplitActive() || !nHandle)
 		return;
 	CXGame *pGame = m_rWeaponSystem.GetGame();
-	if (!pGame->m_pClient)
+	EntityId idShooter = g_pCoop->GetActivePlayerId();   // the player whose shot this is
+	if (idShooter == INVALID_WID)
 		return;
-	EntityId idShooter = pGame->m_pClient->m_wPlayerID;   // the player whose shot this is
 	IEntity *pShooter = pGame->GetSystem()->GetIEntitySystem()->GetEntity(idShooter);
 	if (!pShooter)
 		return;
