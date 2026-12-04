@@ -68,18 +68,41 @@ jobs:
           name: coop-build-${{ github.run_number }}
           path: "*.zip"
 
+      - name: Draft release
+        id: release
+        continue-on-error: true
+        if: success() && ((github.event_name == 'workflow_dispatch' && inputs.draft_release) || contains(github.event.head_commit.message, '[release]'))
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=${{ github.run_number }}
+          V="${{ inputs.version }}"
+          [ -z "$V" ] && V="$(cat docs/coop/VERSION 2>/dev/null || echo 0.1)"
+          exec > >(tee release.log) 2>&1
+          gh release create "coop-run$N" --draft --target "$GITHUB_SHA" \
+            --title "FAR CRY SPLITSCREEN CO-OP v$V (test build $N)" \
+            --notes "Test build $N from ${GITHUB_SHA::8}. Copy Bin32/CryGame.dll into your Far Cry Bin32 folder (back up the original first)." \
+            FarCry-Splitscreen-Coop-build$N.zip FarCry-Splitscreen-Coop-build$N-pdb.zip
+          # Keep only the newest 5 test-build drafts. Published releases are never touched.
+          gh release list --limit 100 --json tagName,isDraft,createdAt \
+            --jq '[.[] | select(.isDraft and (.tagName|startswith("coop-run")))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' \
+            | while read t; do gh release delete "$t" --yes; done
+
       # Results go to the build-results branch so they can be read without the Actions tab.
       - name: Save build results
         if: always()
         shell: bash
         env:
           OUTCOME: ${{ steps.build.outcome }}
+          RELEASE: ${{ steps.release.outcome }}
         run: |
           N=${{ github.run_number }}
           mkdir -p /tmp/res/runs/$N
+          cp release.log /tmp/res/runs/$N/ 2>/dev/null || true
           cp build.log /tmp/res/runs/$N/ 2>/dev/null || echo "no build log" > /tmp/res/runs/$N/build.log
           grep -E "error [A-Z]+[0-9]+|CMake Error" build.log | sort -u | head -300 > /tmp/res/runs/$N/errors.txt || true
-          printf 'run=%s\nsha=%s\nref=%s\noutcome=%s\nerror_lines=%s\n' "$N" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$OUTCOME" "$(wc -l < /tmp/res/runs/$N/errors.txt)" > /tmp/res/runs/$N/status.txt
+          printf 'run=%s\nsha=%s\nref=%s\noutcome=%s\nerror_lines=%s\nrelease=%s\n' "$N" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$OUTCOME" "$(wc -l < /tmp/res/runs/$N/errors.txt)" "$RELEASE" > /tmp/res/runs/$N/status.txt
           git config user.name "coop-build-bot"
           git config user.email "coop-build-bot@users.noreply.github.com"
           cd /tmp/res
@@ -92,20 +115,3 @@ jobs:
           git commit -q -m "Build $N ($OUTCOME) [skip ci]"
           for i in 1 2 3 4; do git push -q origin build-results && break; git pull -q --rebase origin build-results; done
 
-      - name: Draft release
-        if: success() && ((github.event_name == 'workflow_dispatch' && inputs.draft_release) || contains(github.event.head_commit.message, '[release]'))
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          N=${{ github.run_number }}
-          V="${{ inputs.version }}"
-          [ -z "$V" ] && V="$(cat docs/coop/VERSION 2>/dev/null || echo 0.1)"
-          gh release create "coop-run$N" --draft --target "$GITHUB_SHA" \
-            --title "FAR CRY SPLITSCREEN CO-OP v$V (test build $N)" \
-            --notes "Test build $N from ${GITHUB_SHA::8}. Copy Bin32/CryGame.dll into your Far Cry Bin32 folder (back up the original first)." \
-            FarCry-Splitscreen-Coop-build$N.zip FarCry-Splitscreen-Coop-build$N-pdb.zip
-          # Keep only the newest 5 test-build drafts. Published releases are never touched.
-          gh release list --limit 100 --json tagName,isDraft,createdAt \
-            --jq '[.[] | select(.isDraft and (.tagName|startswith("coop-run")))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' \
-            | while read t; do gh release delete "$t" --yes; done
