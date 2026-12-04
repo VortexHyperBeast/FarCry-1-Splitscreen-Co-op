@@ -284,7 +284,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = 0;
 	m_players[0].bActive = true;   // player 1 is always in
 	m_szNotice[0] = 0;
 	g_pCoop = this;
@@ -313,6 +313,8 @@ void CCoopManager::Init()
 	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_tracker       = pConsole->CreateVariable("coop_tracker", "1", VF_DUMPTODISK, "1: write coop_tracker.log (players' state, damage, use, vehicles; for development)");
+	coop_count         = pConsole->CreateVariable("coop_count", "2", VF_DUMPTODISK, "players chosen on the co-op screen last time (2-4)");
+	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "0", VF_DUMPTODISK, "1: co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
 	coop_hit_fix       = pConsole->CreateVariable("coop_hit_fix", "1", VF_DUMPTODISK, "1: an enemy bullet that the damage rules drop for players 2-4 still hurts them");
 	coop_prone_hold    = pConsole->CreateVariable("coop_prone_hold", "0.35", VF_DUMPTODISK, "Seconds holding the pad's crouch button (B / Circle) to lie down");
 	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
@@ -769,7 +771,27 @@ void CCoopManager::UpdateBeforeClient()
 	ICVar *pJoin = pConsole->GetCVar("coop_join");
 	ICVar *pLeave = pConsole->GetCVar("coop_leave");
 	ICVar *pStatus = pConsole->GetCVar("coop_status");
-	if (pJoin && pJoin->GetIVal() >= 1)   { Join(pJoin->GetIVal() - 1); pJoin->Set(-1); }
+	if (pJoin && pJoin->GetIVal() >= 0)
+	{
+		// coop_join N from the console: say what happened, since nothing is
+		// seen when the player cannot join now.
+		int nSlot = pJoin->GetIVal() - 1;
+		pJoin->Set(-1);
+		ILog *pLog = m_pGame->GetSystem()->GetILog();
+		if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS)
+			pLog->LogToConsole("[Coop] coop_join: give a player number from 2 to 4");
+		else if (m_players[nSlot].bActive)
+			pLog->LogToConsole("[Coop] coop_join: player %d is already playing", nSlot + 1);
+		else if (InGameNow() && !m_bCoopSession)
+			pLog->LogToConsole("[Coop] coop_join: this is a single-player game; start co-op from SPLITSCREEN CO-OP");
+		else
+		{
+			Join(nSlot);
+			SavePadAssignment();
+			pLog->LogToConsole("[Coop] coop_join: player %d joined on controller %d (they appear in the game in a moment)", nSlot + 1, m_players[nSlot].nPad + 1);
+		}
+		CoopTrack("console coop_join %d", nSlot + 1);
+	}
 	if (pLeave && pLeave->GetIVal() >= 1) { Leave(pLeave->GetIVal() - 1); pLeave->Set(-1); }
 	if (pStatus && pStatus->GetIVal())    { DumpStatus(); pStatus->Set(0); }
 
@@ -1125,6 +1147,13 @@ void CCoopManager::UpdateAfterClient()
 			if (bUsePress && Now() - p.fRideSince > 0.6f)
 				EndRide(i, pPlayer, "use");
 			bUsePress = false;
+			// The flashlight works while riding (the player's own actions are not
+			// run then, so the game never saw the press).
+			if (p.idRide && p.cmd.CheckAction(ACTION_FLASHLIGHT) && pPlayer->m_stats.has_flashlight)
+			{
+				pPlayer->SwitchFlashLight(!pPlayer->m_bLightOn);
+				CoopTrack("P%d flashlight %s while riding", i + 1, pPlayer->m_bLightOn ? "on" : "off");
+			}
 		}
 		else
 		{
@@ -1503,16 +1532,33 @@ static const char *s_szDamageHook =
 	" local slot = nil;"
 	" if (t and t.id and g_CoopSlots) then slot = g_CoopSlots[t.id]; end;"
 	" if (not slot or not t.cnt) then return Coop_OrigOnDamage(self, hit); end;"
-	" local h0 = t.cnt.health; local a0 = t.cnt.armor;"
-	" local r = Coop_OrigOnDamage(self, hit);"
-	" local h1 = t.cnt.health; local a1 = t.cnt.armor;"
 	" local sh = hit.shooter; local shn = \"?\"; local ai = \"\";"
 	" if (sh and sh.GetName) then shn = sh:GetName(); end;"
 	" if (sh and sh.ai) then ai = \" (enemy)\"; end;"
-	" local mat = \"none\"; if (hit.target_material) then mat = \"yes\"; end;"
-	" if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" damage from \"..shn..ai..\": \"..tostring(hit.damage)..\", type \"..tostring(hit.damage_type)..\", body material \"..mat..\", health \"..tostring(h0)..\" -> \"..tostring(h1)..\", armor \"..tostring(a0)..\" -> \"..tostring(a1)); end;"
+	" local shslot = nil; if (sh and sh.id and g_CoopSlots) then shslot = g_CoopSlots[sh.id]; end;"
+	// Friendly fire: another co-op player's bullets and grenades do not hurt
+	// teammates unless coop_friendly_fire is on. A vehicle blowing up is not
+	// stopped (its owner is the vehicle, or its driver with the vehicle as weapon).
+	" if (shslot and shslot ~= slot and g_CoopFriendlyFire ~= 1 and not (sh.driverT) and not (hit.weapon and hit.weapon.driverT)) then"
+	"  if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" damage from \"..shn..\" (player \"..shslot..\"): \"..tostring(hit.damage)..\" not taken, friendly fire is off (coop_friendly_fire 0)\"); end;"
+	"  return;"
+	" end;"
+	" local h0 = t.cnt.health; local a0 = t.cnt.armor;"
+	" local r = Coop_OrigOnDamage(self, hit);"
+	" local h1 = t.cnt.health; local a1 = t.cnt.armor;"
+	" if (shslot) then ai = \" (player \"..shslot..\")\"; end;"
+	" local mat = \"none\"; if (hit.target_material) then mat = tostring(hit.target_material.type); end;"
+	" local why = \"\";"
+	" if (h1 == h0 and a1 == a0 and hit.damage and hit.damage > 0) then"
+	"  if (hit.explosion) then local e = 0; if (t.IsAffectedByExplosion) then e = t:IsAffectedByExplosion(); end;"
+	"   if (e <= 0) then why = \" - not taken: the blast did not reach the body (shielded)\"; else why = \" - not taken\"; end;"
+	"  elseif (not hit.target_material and hit.landed ~= 1) then why = \" - not taken: the hit has no body part\";"
+	"  else why = \" - not taken\"; end;"
+	" end;"
+	" if (hit.explosion) then mat = mat..\", explosion\"; end;"
+	" if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" damage from \"..shn..ai..\": \"..tostring(hit.damage)..\", type \"..tostring(hit.damage_type)..\", body part \"..mat..\", health \"..tostring(h0)..\" -> \"..tostring(h1)..\", armor \"..tostring(a0)..\" -> \"..tostring(a1)..why); end;"
 	" if (g_CoopHitFix == 1 and slot > 1 and sh and sh.ai and hit.damage and hit.damage > 0 and h0 and h0 > 0 and h1 == h0 and a1 == a0"
-	"     and (not hit.explosion) and g_CoopDownable and g_CoopDownable[t.id] ~= 0) then"
+	"     and (not hit.explosion) and (not hit.target_material) and g_CoopDownable and g_CoopDownable[t.id] ~= 0) then"
 	"  local f = 1;"
 	"  if (GameRules.ai_to_player_damage and GameRules.ai_to_player_damage[3]) then f = GameRules.ai_to_player_damage[3]; end;"
 	"  GameRules:ApplyDamage(t, hit.damage * f, hit.damage_type);"
@@ -1576,6 +1622,7 @@ void CCoopManager::UpdateDamageHook()
 			szSlots += sz;
 		}
 		szSlots += coop_hit_fix && coop_hit_fix->GetIVal() ? "}; g_CoopHitFix = 1;" : "}; g_CoopHitFix = 0;";
+		szSlots += coop_friendly_fire && coop_friendly_fire->GetIVal() ? " g_CoopFriendlyFire = 1;" : " g_CoopFriendlyFire = 0;";
 		static string s_szSlots;
 		if (szSlots != s_szSlots)
 		{
@@ -2447,8 +2494,9 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	if (bUpdateHud && m_pGame->GetIngameDialogManager())
 		m_pGame->GetIngameDialogManager()->Update();
 
-	// Downed bars and notices, full screen.
-	if (bRenderFrame)
+	// Downed bars and notices, full screen. Labels are drawn last in the frame,
+	// over everything: not while a menu (pause or co-op screen) is shown.
+	if (bRenderFrame && !m_pGame->m_bMenuOverlay && !m_bMenuOpen)
 	{
 		for (int v = 0; v < nViews; v++)
 		{

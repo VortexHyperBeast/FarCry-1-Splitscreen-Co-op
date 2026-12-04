@@ -87,14 +87,40 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	}
 	// The driver sits at the back: the front is the other way along the vehicle.
 	float fFront = (vDriver.y <= 0) ? 1.0f : -1.0f;
-	// Side of the driver: beside them is the other side (or one side when they sit in the middle).
-	float fSide = (vDriver.x > 0.25f) ? 1.0f : ((vDriver.x < -0.25f) ? -1.0f : 0.0f);
+	// The vehicle's size in its own space keeps the places inside it.
+	Vec3 vLo(0, 0, 0), vHi(0, 0, 0);
+	pVehicle->GetLocalBBox(vLo, vHi);
+	bool bBox = (vHi.x - vLo.x) > 1.0f && (vHi.y - vLo.y) > 1.5f;
 	Vec3 vLocal;
 	switch (nSeat)
 	{
-	case 0:  vLocal = Vec3(fSide != 0 ? -fSide * 0.6f : -0.6f, vDriver.y + fFront * 0.4f, vDriver.z); break;
-	case 1:  vLocal = Vec3(0.5f, vDriver.y + fFront * 1.35f, vDriver.z); break;
-	default: vLocal = Vec3(-0.5f, vDriver.y + fFront * 1.35f, vDriver.z); break;
+	case 0:
+		// Beside the driver, level with them, on the other side of the middle
+		// (left when they sit in the middle): shoulder to shoulder, not in their view.
+		vLocal = Vec3(vDriver.x + ((vDriver.x < -0.1f) ? 0.7f : -0.7f), vDriver.y, vDriver.z);
+		break;
+	default:
+		// Players 3 and 4: well forward on the left and right side, a little
+		// lower, so the middle of the driver's view (straight ahead) stays clear.
+		vLocal = Vec3(nSeat == 1 ? 0.62f : -0.62f, vDriver.y + fFront * 1.75f, vDriver.z - 0.15f);
+		break;
+	}
+	if (bBox)
+	{
+		float fMinX = vLo.x + 0.3f, fMaxX = vHi.x - 0.3f;
+		if (vLocal.x < fMinX) vLocal.x = fMinX;
+		if (vLocal.x > fMaxX) vLocal.x = fMaxX;
+		// keep a body's length off the front end
+		if (fFront > 0 && vLocal.y > vHi.y - 0.8f && nSeat > 0) vLocal.y = vHi.y - 0.8f;
+		if (fFront < 0 && vLocal.y < vLo.y + 0.8f && nSeat > 0) vLocal.y = vLo.y + 0.8f;
+		if (vLocal.z < vLo.z + 0.05f) vLocal.z = vLo.z + 0.05f;
+	}
+	static int s_nSeatLog = 0;
+	if (s_nSeatLog < 12)
+	{
+		s_nSeatLog++;
+		CoopTrack("seat %d: driver at %.2f %.2f %.2f, vehicle box %.2f %.2f %.2f - %.2f %.2f %.2f, place %.2f %.2f %.2f (vehicle space)",
+			nSeat, vDriver.x, vDriver.y, vDriver.z, vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, vLocal.x, vLocal.y, vLocal.z);
 	}
 	return VehicleToWorld(pVehicle, vLocal);
 }
@@ -544,7 +570,7 @@ void CCoopManager::HudStateIn(int nSlot)
 	{
 		CPlayer *pPlayer = GetPlayer((nSlot == 0) ? m_players[0].id : m_players[nSlot].id);
 		int nWeapon = pPlayer ? pPlayer->GetSelectedWeaponId() : -2;
-		if (s_nHudWeapon[nSlot] != -2 && nWeapon >= 0 && nWeapon != s_nHudWeapon[nSlot])
+		if (s_nHudWeapon[nSlot] >= 0 && nWeapon >= 0 && nWeapon != s_nHudWeapon[nSlot])
 		{
 			bWeaponChanged = true;
 			CoopTrack("P%d weapon %d -> %d (strip shown)", nSlot + 1, s_nHudWeapon[nSlot], nWeapon);

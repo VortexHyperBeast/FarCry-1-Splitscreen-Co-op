@@ -242,6 +242,10 @@ void CCoopManager::UpdateDisplay()
 	HWND hWnd = (HWND)pRenderer->GetHWND();
 	if (!hWnd || !IsWindow(hWnd))
 		return;
+	// Minimized (or not shown yet): nothing to place; tries are not used up,
+	// so the window becomes borderless when it is brought back.
+	if (IsIconic(hWnd) || !IsWindowVisible(hWnd))
+		return;
 
 	MONITORINFO mi;
 	mi.cbSize = sizeof(mi);
@@ -259,6 +263,7 @@ void CCoopManager::UpdateDisplay()
 	s_bForceBorderless = true;
 	if (!bFramed && bPlaced)
 	{
+		s_nBorderlessApplied = 0;   // in place: later changes get their tries again
 		// The window was changed while it was starting up, so the game never saw
 		// itself become the active window and ignored the mouse and keyboard until
 		// an alt-tab. Make it the active window once, the way alt-tab does.

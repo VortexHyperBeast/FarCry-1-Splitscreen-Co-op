@@ -97,6 +97,7 @@ CONSOLE (open with ~)
                        health for 2 players, +25% for each extra player
   coop_prone_hold 0.35 seconds holding B (Circle) before lying down
   coop_tracker 0       stop writing coop_tracker.log (development log, on by default)
+  coop_friendly_fire 1 co-op players' bullets and grenades hurt each other (off by default)
 
 Test builds are for testing only. Please send Far Cry's log.txt and coop_tracker.log
 (both in the Far Cry folder) after a test.

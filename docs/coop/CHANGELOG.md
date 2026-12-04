@@ -1,5 +1,29 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.48
+- Boat seats: player 2 sits level with player 1 (shoulder to shoulder, not in front of
+  them); players 3 and 4 sit well forward on the left and right side and a little lower,
+  so the middle of the driver's view stays clear. The places stay inside the boat's size
+  (the tracker logs the boat's size and each place).
+- Friendly fire is off: co-op players' bullets and grenades no longer hurt teammates
+  (coop_friendly_fire 1 turns it on). A vehicle blowing up still hurts everyone in it.
+- Every hit a player did not take is logged with its reason (friendly fire, blast blocked,
+  no body part). The tracker names the body part hit: arm and leg hits take half, as in
+  single player (that was the 20 vs 40).
+- The co-op screen comes back with the number of players chosen last time (it showed 2
+  after MAIN MENU from the pause menu).
+- Pause menu during a co-op game: the campaign button reads CHECKPOINTS and lists this
+  game's co-op checkpoints (it showed the single-player saves, so Load did nothing). The
+  co-op button is on every pause page, and OPTIONS is hidden there.
+- View labels (P1-P4, DOWN, notices) are not drawn over menus. After MAIN MENU, any pause
+  page left behind (checkpoint picture frame) is closed.
+- The weapon strip no longer opens when a gun is taken out again (after a ride or load).
+- The flashlight (D-pad up) works while riding.
+- coop_join N says in the console what happened (joined, already playing, single-player
+  game).
+- Borderless window: a window that starts minimized becomes borderless when it is brought
+  back (it gave up before).
+
 ## v0.47
 - Weapon strip per player: when players 2-4 change weapon, the strip of weapons now opens
   in their own view with their new gun lit. Before, the game kept one strip for everyone,

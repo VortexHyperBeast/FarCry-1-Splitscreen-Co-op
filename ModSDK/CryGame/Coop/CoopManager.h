@@ -124,6 +124,7 @@ public:
 	// no drop-in and its own saves; co-op saves go to savegames_coop.
 	bool IsCoopSession() const { return m_bCoopSession; }
 	bool UseCoopSaves() const;                   // save/load path and the save list
+	bool CoopGameRunning() const;                // a co-op game is being played (maybe paused)
 	void OnStartOrLoad(bool bStartLevel);        // StartLevel / LoadGame message is being run
 	void OnMenuWidgetCommand(const string &szName); // a main menu button was clicked
 	// Players 2-4's weapon updates run with that player as the local one (first-person
@@ -352,6 +353,8 @@ private:
 	ICVar *coop_difficulty;               // co-op games' difficulty, 0 easy .. 4 realistic
 	ICVar *coop_autobalance;              // co-op games' AI auto-balance
 	ICVar *coop_tracker;                  // 1 = coop_tracker.log (development)
+	ICVar *coop_count;                    // players chosen on the co-op screen last time
+	ICVar *coop_friendly_fire;            // 1 = co-op players' bullets and grenades hurt teammates
 	ICVar *coop_hit_fix;                  // 1 = enemy hits that the game's rules drop still hurt players 2-4
 	ICVar *coop_prone_hold;               // seconds holding the crouch button (pad) to lie down
 };

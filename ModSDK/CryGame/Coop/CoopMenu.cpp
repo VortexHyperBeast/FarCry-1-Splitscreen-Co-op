@@ -194,11 +194,28 @@ void CCoopManager::PreUpdate()
 	if (m_nEndGameRecheck && m_nFrame >= m_nEndGameRecheck)
 	{
 		m_nEndGameRecheck = 0;
+		// Any page of the pause menu (the checkpoint page with its picture frame,
+		// too) left up once the game has ended: the main menu alone again.
 		CUISystem *pUI = m_pGame->GetUISystem();
-		CUIScreen *pIn = pUI ? pUI->GetScreen(string("MainScreenInGame")) : 0;
-		if (pIn && pUI->IsScreenActive(pIn) && !IsGameRunning())
+		bool bLeftOver = false;
+		string szLeft;
+		CUIScreenList *pScreens = pUI ? pUI->GetScreenList() : 0;
+		for (size_t k = 0; pScreens && k < pScreens->size(); k++)
 		{
-			CryLogAlways("[Coop] pause menu MAIN MENU: in-game menu still up, going to the main menu again");
+			CUIScreen *pScr = (*pScreens)[k];
+			if (!pScr || !pUI->IsScreenActive(pScr))
+				continue;
+			const string &szN = pScr->GetName();
+			if (stricmp(szN.c_str(), "MainScreen") == 0 || stricmp(szN.c_str(), "BackScreen") == 0)
+				continue;
+			bLeftOver = true;
+			if (!szLeft.empty())
+				szLeft += ", ";
+			szLeft += szN;
+		}
+		if (bLeftOver && !IsGameRunning())
+		{
+			CryLogAlways("[Coop] pause menu MAIN MENU: %s still up, going to the main menu again", szLeft.c_str());
 			RunScript("setglobal(\"g_LevelStated\", 0); UI:DeactivateAllScreens(); if (GotoPage) then GotoPage(\"MainScreen\"); else UI:ActivateScreen(\"MainScreen\"); end;");
 		}
 	}
@@ -253,11 +270,15 @@ void CCoopManager::OpenMenu()
 	}
 	if (m_nMenuCount < 2)
 	{
-		// Start from 2 players: that is what the screen is for.
+		// Nobody else in the game (a fresh start, or after MAIN MENU ended
+		// the last one): the players and controllers saved last time, at
+		// least 2 players since that is what the screen is for.
+		int nWant = coop_count ? CLAMP(coop_count->GetIVal(), 2, COOP_MAX_PLAYERS) : 2;
 		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
-			m_menuPads[i] = -1;
+			if (i >= nWant || m_menuPads[i] < 0 || m_menuPads[i] >= COOP_MAX_PADS)
+				m_menuPads[i] = -1;
 		m_nMenuCount = 1;
-		MenuSetCount(2);
+		MenuSetCount(nWant);
 	}
 	for (int i = m_nMenuCount; i < COOP_MAX_PLAYERS; i++)
 		m_menuPads[i] = -1;
@@ -315,6 +336,8 @@ void CCoopManager::CloseMenu(bool bApply)
 			Join(i, nPad);
 	}
 	SavePadAssignment();
+	if (coop_count)
+		coop_count->Set(m_nMenuCount);
 
 	int nPlayers = GetPlayerCount();
 	_snprintf(m_szNotice, sizeof(m_szNotice), nPlayers == 1 ? "1 player" : "%d players", nPlayers);
@@ -353,10 +376,13 @@ void CCoopManager::AddMainMenuButton()
 
 	// The Campaign button of each menu screen (the main menu has one before and
 	// one during a game), and the in-game menu's MAIN MENU button.
-	CUIButton *campaign[8];
-	int nScore[8];
+	// Room for every screen: the in-game page with the checkpoints comes late in
+	// the list and was missed when only 8 were kept.
+	const int kMaxScreens = 64;
+	CUIButton *campaign[kMaxScreens];
+	int nScore[kMaxScreens];
 	int nCampaigns = 0;
-	CUIButton *mainMenu[8];
+	CUIButton *mainMenu[kMaxScreens];
 	int nMainMenus = 0;
 	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
 	{
@@ -364,7 +390,7 @@ void CCoopManager::AddMainMenuButton()
 		if (pW->GetClassName() != UICLASSNAME_BUTTON || !pW->m_pScreen)
 			continue;
 		CUIButton *pB = (CUIButton *)pW;
-		if (pW->m_szName == "MainMenu" && nMainMenus < 8)
+		if (pW->m_szName == "MainMenu" && nMainMenus < kMaxScreens)
 			mainMenu[nMainMenus++] = pB;
 		// Best match per screen: the text "Campaign" on a widget whose name also says so.
 		int n = 0;
@@ -382,7 +408,7 @@ void CCoopManager::AddMainMenuButton()
 			k++;
 		if (k == nCampaigns)
 		{
-			if (nCampaigns == 8)
+			if (nCampaigns == kMaxScreens)
 				continue;
 			nCampaigns++;
 			nScore[k] = 0;
@@ -426,10 +452,13 @@ void CCoopManager::AddMainMenuButton()
 		for (size_t i = 0; i < pCampaign->m_szText.size(); i++)
 			if (pCampaign->m_szText[i] >= L'a' && pCampaign->m_szText[i] <= L'z')
 				bUpper = false;
-		wstring szSP = bUpper ? L"SINGLEPLAYER" : L"Singleplayer";
+		// During a co-op game the pause menu's one leads to this game's checkpoints
+		// (co-op saves), so it says so.
+		bool bCoopPause = CoopGameRunning() && pCampaign->m_pScreen->GetName() == "MainScreenInGame";
+		wstring szSP = bCoopPause ? (bUpper ? L"CHECKPOINTS" : L"Checkpoints") : (bUpper ? L"SINGLEPLAYER" : L"Singleplayer");
 		if (pCampaign->m_szText != szSP)
 			pCampaign->SetText(szSP);
-		pCampaign->m_szwToolTip = L"Single-player campaign: new game and saved games";
+		pCampaign->m_szwToolTip = bCoopPause ? L"This co-op game's checkpoints: load one" : L"Single-player campaign: new game and saved games";
 		m_szSingleplayerButton = pCampaign->m_szName;
 
 		// "Splitscreen Co-op" right below it.
@@ -1625,6 +1654,12 @@ void CCoopManager::MenuOutline(float x, float y, float w, float h, float t, floa
 // started the same way the campaign starts it, and saves of a co-op game go
 // to profiles/player/<profile>/savegames_coop instead of savegames.
 //////////////////////////////////////////////////////////////////////
+// A co-op game is being played (it may be paused).
+bool CCoopManager::CoopGameRunning() const
+{
+	return m_bCoopSession && GetPlayer(GetP1Id()) != 0 && !m_pGame->IsMultiplayer();
+}
+
 bool CCoopManager::UseCoopSaves() const
 {
 	if (m_nPendingSession >= 0)
@@ -1654,7 +1689,9 @@ void CCoopManager::OnStartOrLoad(bool bStartLevel)
 
 void CCoopManager::OnMenuWidgetCommand(const string &szName)
 {
-	if (!m_szSingleplayerButton.empty() && szName == m_szSingleplayerButton)
+	// SINGLEPLAYER: the next game is single player. In a co-op game's pause menu
+	// the same button lists this game's checkpoints, which stay co-op.
+	if (!m_szSingleplayerButton.empty() && szName == m_szSingleplayerButton && !CoopGameRunning())
 		m_nPendingSession = 0;
 	// Pause menu MAIN MENU: end the mission and go to the start-up main menu
 	// (nothing running behind it), a frame later so the game's own handler
@@ -1706,6 +1743,29 @@ void CCoopManager::ShowCoopMenuButtons()
 	// CO-OP, both in the pause menu itself). The main menu keeps its OPTIONS.
 	{
 		CUIScreen *pIn = pUI->GetScreen(string("MainScreenInGame"));
+		// The pause menu's other pages (the checkpoint page) have an OPTIONS in
+		// their side column too, with MAIN MENU: hidden there as well while a
+		// game is running.
+		if (GetPlayer(GetP1Id()))
+		{
+			for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+			{
+				CUIWidget *pW = *it;
+				if (!pW->m_pScreen || pW->m_pScreen == pIn || pW->m_szName != "Options" || !pUI->IsScreenActive(pW->m_pScreen))
+					continue;
+				if (!(pW->GetFlags() & (UIFLAG_VISIBLE | UIFLAG_ENABLED)))
+					continue;
+				bool bSideMenu = false;
+				for (CUIWidgetItor jt = pList->begin(); jt != pList->end() && !bSideMenu; ++jt)
+					bSideMenu = (*jt)->m_pScreen == pW->m_pScreen && (*jt)->m_szName == "MainMenu";
+				if (!bSideMenu)
+					continue;
+				pW->SetFlags(pW->GetFlags() & ~(UIFLAG_VISIBLE | UIFLAG_ENABLED));
+				static int s_nSubHidden = 0;
+				if (s_nSubHidden++ < 4)
+					CryLogAlways("[Coop] pause menu page %s: Options hidden", pW->m_pScreen->GetName().c_str());
+			}
+		}
 		if (pIn && pUI->IsScreenActive(pIn))
 		{
 			static int s_nPauseDumpFrame = 0;
