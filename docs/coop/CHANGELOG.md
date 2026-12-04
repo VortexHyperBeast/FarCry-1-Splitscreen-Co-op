@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.46
+- Boat riders face the front: they were turned to a fixed world direction (the driver's
+  angle inside the boat taken as a world angle), so most looked out over the back. Checked
+  against the tracker log of the last test (boat heading 149: seats came out where the
+  log says, the front of the boat is where the driver looks).
+- Riders sit: the pose is the boat's own seat animation (read from the boat's seat table,
+  the one player 1 uses), else other seat poses, else crouching; it is started again if
+  something stops it. The tracker says which pose played.
+- Seats moved apart: player 2 beside player 1 a little forward (not in their body),
+  players 3 and 4 side by side further forward. The look starts to the front and turns
+  with the boat.
+
 ## v0.45
 - Riding in the boat: riders sit in the boat at the driver's height instead of floating
   above it. Player 2 sits beside player 1, players 3 and 4 side by side in front of them,

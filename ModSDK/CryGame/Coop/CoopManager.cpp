@@ -278,6 +278,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fRideCheckAt = 0;
 		p.fAutoRideUntil = 0;
 		p.fRideSince = 0;
+		p.fRideYaw = 0;
+		p.nRideAnimTries = 0;
 		p.fBHeld = -1;
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;

@@ -65,6 +65,9 @@ struct SCoopPlayer
 	float       fRideCheckAt;    // after a use press: get in if the game did not seat them (0 = no)
 	float       fAutoRideUntil;  // after a spawn or load: get into player 1's vehicle until then
 	float       fRideSince;      // when they got in (use within a moment does not get out)
+	float       fRideYaw;        // the vehicle's heading last frame (the look turns with it)
+	string      szRideAnim;      // the sitting animation that played
+	int         nRideAnimTries;  // times the sitting animation was started again
 	// Crouch button (pad B / Circle): a tap crouches, holding it lies down.
 	float       fBHeld;          // seconds held, -1 = not held
 	bool        bBProne;         // this hold made them lie down
@@ -183,6 +186,7 @@ private:
 	// Riding along in vehicles (players 2-4).
 	IEntity *FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNeedCoopUser);
 	bool StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy);
+	bool StartRideAnim(int nSlot, CPlayer *pPlayer, IEntity *pVehicle);   // sitting pose: the vehicle's own, else a crouch
 	void EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool bPlaceOutside = true);
 	void UpdateRide(int nSlot, CPlayer *pPlayer);
 	Vec3 RideSeatPos(IEntity *pVehicle, int nSeat);   // world position of a rider's seat

@@ -92,23 +92,68 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	Vec3 vLocal;
 	switch (nSeat)
 	{
-	case 0:  vLocal = Vec3(fSide != 0 ? -fSide * 0.55f : -0.6f, vDriver.y + fFront * 0.1f, vDriver.z); break;
-	case 1:  vLocal = Vec3(0.55f, vDriver.y + fFront * 1.05f, vDriver.z); break;
-	default: vLocal = Vec3(-0.55f, vDriver.y + fFront * 1.05f, vDriver.z); break;
+	case 0:  vLocal = Vec3(fSide != 0 ? -fSide * 0.6f : -0.6f, vDriver.y + fFront * 0.4f, vDriver.z); break;
+	case 1:  vLocal = Vec3(0.5f, vDriver.y + fFront * 1.35f, vDriver.z); break;
+	default: vLocal = Vec3(-0.5f, vDriver.y + fFront * 1.35f, vDriver.z); break;
 	}
 	return VehicleToWorld(pVehicle, vLocal);
 }
 
-// Riders face the way the driver faces (the vehicle's front).
+// Riders face the vehicle's front: the game seats its users turned round (180)
+// in the vehicle's space, so the same here, in the world.
 Vec3 CCoopManager::RideFacing(IEntity *pVehicle)
 {
-	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
-	{
-		CPlayer *pj = m_players[j].bActive ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
-		if (pj && pj->m_pVehicle && pj->m_pVehicle->GetEntity() == pVehicle && pj->m_stats.inVehicleState == CPlayer::PVS_DRIVER)
-			return Vec3(0, 0, pj->GetEntity()->GetAngles().z);
-	}
 	return Vec3(0, 0, pVehicle->GetAngles().z + 180.0f);
+}
+
+// The sitting pose: the vehicle's own seat animation (its driver's, which the
+// game plays for player 1), then other seats' ones, then crouching. The first the
+// character has is used.
+bool CCoopManager::StartRideAnim(int nSlot, CPlayer *pPlayer, IEntity *pVehicle)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	string szList[6];
+	int n = 0;
+	if (pSS)
+	{
+		char szCode[512];
+		_snprintf(szCode, sizeof(szCode),
+			"local v = System:GetEntity(%d); g_CoopSitA = nil; g_CoopSitB = nil; g_CoopSitC = nil;"
+			"if (v) then "
+			" if (v.driverT and v.driverT.sit_anim) then g_CoopSitA = v.driverT.sit_anim; end;"
+			" if (v.gunnerT and v.gunnerT.sit_anim) then g_CoopSitB = v.gunnerT.sit_anim; end;"
+			" if (v.passengersTT and v.passengersTT[1] and v.passengersTT[1].sit_anim) then g_CoopSitC = v.passengersTT[1].sit_anim; end;"
+			"end;", (int)pVehicle->GetId());
+		RunScript(szCode);
+		const char *szNames[3] = { "g_CoopSitA", "g_CoopSitB", "g_CoopSitC" };
+		for (int k = 0; k < 3; k++)
+		{
+			const char *sz = 0;
+			if (pSS->GetGlobalValue(szNames[k], sz) && sz && sz[0])
+				szList[n++] = sz;
+		}
+	}
+	szList[n++] = "gunboat_driver_sit";
+	szList[n++] = "buggy_passenger_sit";
+	szList[n++] = "cidle";
+	IEntity *pEnt = pPlayer->GetEntity();
+	ICryCharInstance *pChar = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
+	if (pChar)
+		pChar->EnableStartAnimation(true);
+	for (int k = 0; k < n; k++)
+	{
+		if (pEnt->StartAnimation(0, szList[k].c_str(), 0, 0.15f))
+		{
+			if (p.szRideAnim != szList[k])
+				CoopTrack("P%d vehicle: sitting animation '%s' (choice %d of %d)", nSlot + 1, szList[k].c_str(), k + 1, n);
+			p.szRideAnim = szList[k];
+			return true;
+		}
+	}
+	CoopTrack("P%d vehicle: no sitting animation could start (tried %s, ...)", nSlot + 1, szList[0].c_str());
+	p.szRideAnim = "";
+	return false;
 }
 
 // A vehicle a co-op player is in, close to this player.
@@ -171,7 +216,12 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	pEnt->SetPos(RideSeatPos(pVehicle, nSeat));
 	pEnt->SetAngles(RideFacing(pVehicle));
 	pEnt->ResetAnimations(0);
-	pEnt->StartAnimation(0, "gunboat_driver_sit", 0, 0.15f);
+	p.szRideAnim = "";
+	p.nRideAnimTries = 0;
+	StartRideAnim(nSlot, pPlayer, pVehicle);
+	// Looking to the front at first; the look then turns with the vehicle.
+	p.cmd.SetDeltaAngles(Vec3(0, 0, pVehicle->GetAngles().z + 180.0f));
+	p.fRideYaw = pVehicle->GetAngles().z;
 
 	p.idRide = pVehicle->GetId();
 	p.nRideSeat = nSeat;
@@ -269,8 +319,26 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			IEntity *pEnt = pPlayer->GetEntity();
 			pEnt->SetPos(RideSeatPos(pVehicle, p.nRideSeat));
 			pEnt->SetAngles(RideFacing(pVehicle));
-			// The look is only the camera's here (the body is not turned): keep it in range.
+			// Still sitting? (Something can stop the pose; start it again, a few times.)
+			ICryCharInstance *pChar = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
+			if (pChar && !p.szRideAnim.empty() && p.nRideAnimTries < 20)
+			{
+				const char *szCur = pChar->GetCurAnimation();
+				if (!szCur || stricmp(szCur, p.szRideAnim.c_str()) != 0)
+				{
+					p.nRideAnimTries++;
+					CoopTrack("P%d vehicle: pose was '%s', sitting again (%d)", nSlot + 1, szCur ? szCur : "none", p.nRideAnimTries);
+					StartRideAnim(nSlot, pPlayer, pVehicle);
+				}
+			}
+			// The look turns with the vehicle and is only the camera's (the body is not turned).
 			Vec3 &a = p.cmd.GetDeltaAngles();
+			float fYaw = pVehicle->GetAngles().z;
+			float fTurn = fYaw - p.fRideYaw;
+			while (fTurn > 180.0f) fTurn -= 360.0f;
+			while (fTurn < -180.0f) fTurn += 360.0f;
+			a.z += fTurn;
+			p.fRideYaw = fYaw;
 			while (a.x > 180.0f) a.x -= 360.0f;
 			while (a.x < -180.0f) a.x += 360.0f;
 			if (a.x > 80.0f) a.x = 80.0f;
