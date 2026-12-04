@@ -71,11 +71,18 @@ jobs:
       - name: Draft release
         id: release
         continue-on-error: true
-        if: success() && ((github.event_name == 'workflow_dispatch' && inputs.draft_release) || contains(github.event.head_commit.message, '[release]'))
+        if: success()
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+          WANT_DRAFT: ${{ inputs.draft_release }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            [ "$WANT_DRAFT" = "true" ] || { echo "no draft release asked for"; exit 0; }
+          else
+            case "$HEAD_MSG" in *"[release]"*) ;; *) echo "no [release] in the commit message"; exit 0;; esac
+          fi
           N=${{ github.run_number }}
           V="${{ inputs.version }}"
           [ -z "$V" ] && V="$(cat docs/coop/VERSION 2>/dev/null || echo 0.1)"
