@@ -1,5 +1,20 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.16
+- First-person weapons: each player now sees their own arms and weapon. When two players held
+  the same weapon (the pistol at the start), the game kept one first-person position per weapon,
+  so player 2 saw player 1's arms floating at player 1's head ("4 arms") and none of their own.
+- Players 2-4 get their first-person reload, grenade and fire animations (the weapon scripts
+  only play them for the local player).
+- Players 2-4 can use things: elevator buttons, switches and other use/proximity triggers
+  (the game only checked those areas for player 1).
+- The radar stays round in splitscreen (it was sized for the whole screen).
+- The game's pause menu has SPLITSCREEN CO-OP above MAIN MENU (and the main menu has it on
+  both its screens). In a co-op game the setup screen's button is APPLY: players join, leave,
+  change pads, skins and settings there.
+- Co-op screen: the PAD strip is narrower. CO-OP GAME page: options top left, level (with its
+  picture) and NEW CO-OP GAME top right, co-op saves in the middle with the save's picture.
+
 ## v0.15
 - The co-op screen covers the whole display (the game or menu no longer shows behind it) and
   the help lines are gone. The monitor is much bigger, so the skins are easy to see; the

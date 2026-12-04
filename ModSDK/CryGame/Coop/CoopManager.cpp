@@ -772,10 +772,18 @@ void CCoopManager::UpdateAfterClient()
 		if (p.nPad >= 0 && m_input.GetPad(p.nPad).connected && pPlayer->IsAlive() && !p.bDowned)
 			BuildPadCmd(i, pPlayer, m_input.GetPad(p.nPad), p.cmd, fFrameTime);
 
-		// Same as the client does for the local player in single player.
+		// Same as the client does for the local player in single player. The
+		// weapon scripts play the first-person reload, grenade and fire animations
+		// only for the local player, so this player is the local one meanwhile.
+		SetActiveLocalPlayer(p.id);
 		pPlayer->ProcessAngles(p.cmd);
 		if (pPlayer->IsAlive())
 			pPlayer->ProcessCmd(0, p.cmd);
+		// Areas (use buttons, elevators, triggers) only follow the local player in
+		// the game, so they are checked for this player here too.
+		pPlayer->m_AreaUser.SetEntity(pPlayer->GetEntity());
+		m_pGame->m_XAreaMgr.UpdatePlayer(pPlayer->m_AreaUser);
+		SetActiveLocalPlayer(GetP1Id());
 	}
 
 	UpdateRevive(fFrameTime);

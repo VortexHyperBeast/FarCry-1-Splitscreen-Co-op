@@ -15,7 +15,7 @@
 #include "XEntityProcessingCmd.h"
 
 #define COOP_MAX_PLAYERS 4
-#define COOP_MENU_BUTTON_NAME "CoopSplitscreenButton"
+#define COOP_MENU_BUTTON_NAME "CoopSplitscreenButton"      // one per menu screen: the screen name follows
 #define COOP_DISPLAY_BUTTON_NAME "CoopDisplayModeButton"
 
 class CXGame;
@@ -142,6 +142,8 @@ private:
 	void UpdateCutscene();         // players 2-4 hidden while a cutscene plays
 	bool IsCutscene() const;
 	void AddMainMenuButton();
+	class CUIButton *InsertMenuButton(class CUIButton *pAnchor, bool bBelow, const string &szName, const wchar_t *szUpper, const wchar_t *szMixed, const wchar_t *szTip);
+	bool IsGameRunning();          // a co-op game is loaded (the screen applies players instead of going on)
 	void AddDisplayModeButton();   // Options > Video: display mode instead of the Fullscreen box   // "Splitscreen Co-op" below "Campaign" in the main menu
 	int  MenuSlotOfPad(int nPad) const;
 	void MenuPlacePad(int nPad, int nSlot);   // nSlot -1 = back to the tray
@@ -153,6 +155,8 @@ private:
 	bool MenuButtonVisible(int nButton) const;
 	void DrawSkinPreview(int nSlot, float x, float y, float w, float h);
 	void ReleaseSkinModels();
+	int  MenuTexture(const string &szName);   // texture id, 0 = not found
+	void DrawPicture(float x, float y, float w, float h, int nTex, const char *szMissing);
 	void MenuChangeSetting(int nSlot, int nSet, int nDir);
 	void MenuSetCount(int nCount);
 	int  MenuDropTarget(float x, float y) const;
@@ -203,11 +207,13 @@ private:
 	ICryCharInstance *m_pSkinModel[16];     // skin previews, loaded when first shown
 	bool         m_bSkinModelTried[16];
 	float        m_fSkinAngle;
+	struct SCoopTex { string szName; int nId; };
+	std::vector<SCoopTex> m_textures;            // pictures on the co-op game page
 	int          m_nMenuEnemy;
 	int          m_nMenuDifficulty;                // 0 easy .. 4 realistic, as the campaign
 	int          m_nMenuAutoBalance;               // ai_autobalance
 	int          m_menuSkin[COOP_MAX_PLAYERS];     // index in the skin list
-	struct SCoopSave { string szFile; string szLabel; __int64 nTime; };
+	struct SCoopSave { string szFile; string szLabel; string szLevel; __int64 nTime; };
 	std::vector<SCoopSave> m_saves;                // co-op saves, newest first
 	int          m_nMenuSave;
 	bool         m_bCoopSession;

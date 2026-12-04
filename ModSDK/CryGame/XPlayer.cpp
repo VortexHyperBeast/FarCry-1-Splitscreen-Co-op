@@ -4608,6 +4608,12 @@ void CPlayer::OnDraw(const SRendParams & _RendParams)
 	{
 		CWeaponClass* pWeapon		= GetSelectedWeapon();
 		ICryCharInstance *pInst	= pWeapon->GetCharacter();
+#ifdef FC_LOCAL_COOP
+		// The weapon class (and its first-person position) is shared by every player
+		// holding the same weapon: put it in front of this view's player.
+		if (g_pCoop && g_pCoop->IsRenderingViews())
+			pWeapon->MoveToFirstPersonPos(m_pEntity);
+#endif
 		
 		if (pInst && pInst->GetFlags()&CS_FLAG_DRAW_MODEL)
 		{

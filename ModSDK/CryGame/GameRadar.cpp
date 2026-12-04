@@ -15,6 +15,9 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h" 
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 
 #include "Game.h"
 #include "XNetwork.h"
@@ -105,6 +108,16 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
 
   int iPx=0, iPy=0, iW=0, iH=0;
   m_pRenderer->GetViewport(&iPx, &iPy, &iW, &iH);
+#ifdef FC_LOCAL_COOP
+  // Splitscreen: the HUD is drawn into this player's part of the screen, so the
+  // radar keeps its round shape for that size, not the whole screen's.
+  if (g_pCoop && g_pCoop->IsRenderingViews() && CCoopManager::s_bViewportOverride &&
+      CCoopManager::s_viewport.w > 0 && CCoopManager::s_viewport.h > 0)
+  {
+    iW = CCoopManager::s_viewport.w;
+    iH = CCoopManager::s_viewport.h;
+  }
+#endif
 
   // used to scale y coordinates correctly acoording to aspect ratio
   float fScaleY=((float)iW/(float)iH)*0.75f;
