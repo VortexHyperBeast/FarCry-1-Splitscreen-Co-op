@@ -1151,13 +1151,44 @@ void CCoopManager::MenuText(float x, float y, float w, float h, const char *szTe
 #define COOP_VERSION_STR "dev"
 #endif
 
-// Top right of every game menu (main menu, pause menu, options...).
+// Top right of every game menu (main menu, pause menu, options...): the mod's
+// panel, as in the Area 51 mod. In 800x600 units, so it scales with the screen.
 void CCoopManager::DrawMenuLabel()
 {
 	if (!m_pGame->m_bMenuOverlay || m_bMenuOpen)
 		return;
-	MenuText(380, 24, 412, 16, "Splitscreen Co-op by VortexHyperBeast", 14, 1.0f, 0.85f, 0.45f, 0.95f, 2);
-	MenuText(380, 40, 412, 14, "Version " COOP_VERSION_STR, 12, 0.92f, 0.92f, 0.92f, 0.9f, 2);
+	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+	if (!pRenderer)
+		return;
+	static const char *s_lines[] =
+	{
+		0,   // title with the version
+		"",
+		"Thank you all for playing this passion",
+		"project, this mod will ALWAYS be free.",
+		"Made with love and passion,",
+		"",
+		"by VortexHyperBeast.",
+		"",
+		"Consider supporting me on my Kofi page",
+		"or endorsing this mod on NexusMods!",
+	};
+	const int nLines = sizeof(s_lines) / sizeof(s_lines[0]);
+	const float x = 560, y = 24, w = 232, fLine = 11.0f;
+	const float h = 10 + nLines * fLine;
+	pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
+	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
+	MenuRect(x, y, w, h, 0.02f, 0.10f, 0.07f, 0.70f);
+	MenuOutline(x, y, w, h, 1, 0.35f, 0.75f, 0.55f, 0.6f);
+	for (int i = 0; i < nLines; i++)
+	{
+		const char *szLine = s_lines[i];
+		if (i == 0)
+			MenuText(x + 8, y + 5, w - 16, fLine, "SPLITSCREEN CO-OP  v" COOP_VERSION_STR, 11, 0.85f, 1.0f, 0.9f, 1, 0);
+		else if (szLine[0])
+			MenuText(x + 8, y + 5 + i * fLine, w - 16, fLine, szLine, 9, 0.85f, 1.0f, 0.9f, 1, 0);
+	}
+	pRenderer->Set2DMode(0, 0, 0);
 }
 
 void CCoopManager::DrawMenu()

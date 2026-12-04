@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.27
+- The menus' top right shows the mod's panel, as in the Area 51 mod: "SPLITSCREEN CO-OP v0.27",
+  the thank-you note, "by VortexHyperBeast" and the Ko-fi / NexusMods line. It scales with the
+  screen resolution.
+- Includes everything from v0.26.
+
 ## v0.26
 - HUD text ("Press USE to ...") is placed in each player's own view: the font placed text with
   the whole screen's width, so in a half-width view it landed twice as far right.
