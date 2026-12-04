@@ -1,7 +1,7 @@
 name: Co-op build
 
 # Started by hand from the Actions tab. Pushes to claude/** work branches also build,
-# unless the commit message has [skip ci].
+# unless the commit message has [skip ci]; a push whose message has [release] also makes a draft release.
 on:
   workflow_dispatch:
     inputs:
@@ -93,13 +93,14 @@ jobs:
           for i in 1 2 3 4; do git push -q origin build-results && break; git pull -q --rebase origin build-results; done
 
       - name: Draft release
-        if: success() && github.event_name == 'workflow_dispatch' && inputs.draft_release
+        if: success() && ((github.event_name == 'workflow_dispatch' && inputs.draft_release) || contains(github.event.head_commit.message, '[release]'))
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           N=${{ github.run_number }}
           V="${{ inputs.version }}"
+          [ -z "$V" ] && V="$(cat docs/coop/VERSION 2>/dev/null || echo 0.1)"
           gh release create "coop-run$N" --draft --target "$GITHUB_SHA" \
             --title "FAR CRY SPLITSCREEN CO-OP v$V (test build $N)" \
             --notes "Test build $N from ${GITHUB_SHA::8}. Copy Bin32/CryGame.dll into your Far Cry Bin32 folder (back up the original first)." \

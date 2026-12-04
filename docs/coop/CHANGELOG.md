@@ -1,0 +1,15 @@
+# Far Cry splitscreen co-op: changelog
+
+## v0.1 (first test build)
+- VS2022 32-bit build of CryGame.dll (CMake) and a co-op build workflow with draft releases.
+- 2-4 player splitscreen: 2 top/bottom (or side by side with `coop_layout 1`), 3 with P1 on top, 4 quarters.
+- Each view is drawn as its own player: own camera, first-person hands, game HUD and radar.
+  The 3D engine forces a full-screen viewport, so CryGame hooks the renderer's SetViewport
+  while a view is drawn; no engine DLL is changed.
+- Xbox controllers through XInput, controller N = player N; controller 1 also drives P1.
+- Drop-in with START, drop-out by holding BACK (players 2-4). Partners spawn next to a
+  living teammate with a copy of their weapons; a dead partner returns after 8 s.
+- Downed/revive for players 2-4 (hold USE for 4 s, 35% health, 25 s bleed-out);
+  `coop_revive 1` includes P1.
+- Co-op difficulty: `coop_enemy_health` 0/1/2 = 100/150/200% enemy health for 2 players,
+  +25% per extra player. Rumble on damage.

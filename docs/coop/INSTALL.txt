@@ -1,7 +1,45 @@
 FAR CRY SPLITSCREEN CO-OP - test build
+======================================
 
+INSTALL
 1. Back up Bin32\CryGame.dll in your Far Cry folder.
 2. Copy Bin32\CryGame.dll from this zip into that folder.
-3. Start Far Cry as usual. To undo, put your backup back.
+3. Start Far Cry and load a single-player level or checkpoint.
+To undo, put your backup back.
 
-Test builds are for testing only.
+PLAYING
+- Player 1 uses keyboard and mouse, and controller 1 also works for player 1.
+- Press START on controller 2, 3 or 4 to join. Controller N is player N.
+- Players 2-4 leave by holding BACK for 2 seconds.
+- 2 players: top and bottom. 3 players: P1 on top, P2 and P3 below. 4 players: quarters.
+- Partners appear next to a living teammate with a copy of their weapons.
+- Players 2-4 go down instead of dying while someone is still up. Stand next to
+  them and hold USE (RB on a controller, E on the keyboard) to revive them.
+  A downed player bleeds out after 25 seconds. A dead partner comes back next to
+  a teammate after 8 seconds.
+
+CONTROLLER
+  Left stick      move (light push walks)     Left stick click   sprint
+  Right stick     look                        Right stick click  fire mode
+  RT              fire                        LT (hold)          aim / zoom
+  LB              throw grenade               RB (hold)          use / revive
+  A               jump                        B                  crouch
+  X               reload                      Y                  next weapon
+  D-pad up        flashlight                  D-pad down         change grenade
+  D-pad left/right  lean                      START              join (P2-4) / menu (P1)
+  BACK (hold)     leave game (P2-4)
+
+CONSOLE (open with ~)
+  coop_join N          add player N (2-4) without pressing START (no controller needed)
+  coop_leave N         remove player N
+  coop_status 1        print the players to the console and log
+  coop_enable 0        plain single player (no splitscreen)
+  coop_layout 1        2 players side by side instead of top and bottom
+  coop_look_speed 160  right stick turn speed
+  coop_invert_y 1      invert right stick up/down
+  coop_hud 0           simple text HUD for players 2-4 instead of the game HUD
+  coop_revive 1        downed/revive for player 1 as well (0 = off)
+  coop_enemy_health N  co-op difficulty: 0 = normal, 1 = 150%, 2 = 200% enemy
+                       health for 2 players, +25% for each extra player
+
+Test builds are for testing only. Please send Far Cry's log.txt after a test.
