@@ -253,6 +253,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fReviveProgress = 0;
 		p.bSprint = false;
 		p.bAiming = false;
+		p.nZoomEvent = -1;
 		p.fBackHeld = 0;
 	}
 	m_players[0].bActive = true;   // player 1 is always in
@@ -274,6 +275,7 @@ void CCoopManager::Init()
 	coop_p1_pad        = pConsole->CreateVariable("coop_p1_pad", "1", VF_DUMPTODISK, "Controller 1 also drives player 1");
 	coop_look_speed    = pConsole->CreateVariable("coop_look_speed", "160", VF_DUMPTODISK, "Right stick turn speed, degrees per second");
 	coop_invert_y      = pConsole->CreateVariable("coop_invert_y", "0", VF_DUMPTODISK, "Invert right stick up/down");
+	pConsole->CreateVariable("coop_menu_background", "1", VF_DUMPTODISK, "1 = the mod's menu picture behind the menus, 0 = the game's own");
 	coop_fov_fix       = pConsole->CreateVariable("coop_fov_fix", "1", VF_DUMPTODISK, "1 = native picture in split views (no stretching), 0 = old behaviour");
 	coop_fov_max       = pConsole->CreateVariable("coop_fov_max", "105", VF_DUMPTODISK, "Widest horizontal view angle, in degrees, for views wider than the screen");
 	coop_hud           = pConsole->CreateVariable("coop_hud", "1", VF_DUMPTODISK, "1 = game HUD in every view, 0 = simple HUD for players 2-4");
@@ -649,6 +651,7 @@ void CCoopManager::CheckPlayers()
 		p.bDowned = false;
 		p.fReviveProgress = 0;
 		p.bSprint = p.bAiming = false;
+		p.nZoomEvent = -1;
 		p.cmd.Reset();
 		CPlayer *pNew = GetPlayer(p.id);
 		if (pNew)
@@ -772,6 +775,11 @@ void CCoopManager::UpdateBeforeClient()
 			if (m_players[0].bDowned)
 				return;
 			BuildPadCmd(0, pP1, pad, m_pGame->m_pClient->m_PlayerProcessingCmd, fFrameTime);
+			if (m_players[0].nZoomEvent >= 0)
+			{
+				pP1->GetEntity()->SendScriptEvent(ScriptEvent_ZoomToggle, m_players[0].nZoomEvent);
+				m_players[0].nZoomEvent = -1;
+			}
 		}
 	}
 }
@@ -827,7 +835,7 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	if (pad.Pressed(COOP_PAD_A))     cmd.AddAction(ACTION_JUMP);
 	if (pad.Pressed(COOP_PAD_B))     cmd.AddAction(ACTION_MOVEMODE_TOGGLE);
 	if (pad.Pressed(COOP_PAD_X))     cmd.AddAction(ACTION_RELOAD);
-	if (pad.Held(COOP_PAD_RB))       cmd.AddAction(ACTION_USE);
+	if (pad.Pressed(COOP_PAD_RB))    cmd.AddAction(ACTION_USE);   // once per press, like the key (held = revive)
 	if (pad.Pressed(COOP_PAD_Y))     cmd.AddAction(ACTION_NEXT_WEAPON);
 	if (pad.Pressed(COOP_PAD_UP))    cmd.AddAction(ACTION_FLASHLIGHT);
 	if (pad.Pressed(COOP_PAD_DOWN))  cmd.AddAction(ACTION_CYCLE_GRENADE);
@@ -837,11 +845,12 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	if (pad.Held(COOP_PAD_BACK) && nSlot == 0) cmd.AddAction(ACTION_HOLDBREATH);
 
 	// Aim: hold the left trigger (zoom toggles on press and release).
+	// The event is sent while this player is the local one (the zoom script only
+	// zooms the local player), with the values the keyboard's zoom key sends.
 	bool bAim = pad.Held(COOP_PAD_LT);
 	if (bAim != p.bAiming)
 	{
-		if (bAim != (pPlayer->m_stats.aiming ? true : false))
-			pPlayer->GetEntity()->SendScriptEvent(ScriptEvent_ZoomToggle, bAim ? 1 : 2);
+		p.nZoomEvent = bAim ? 1 : 0;
 		p.bAiming = bAim;
 	}
 }
@@ -874,6 +883,11 @@ void CCoopManager::UpdateAfterClient()
 		// weapon scripts play the first-person reload, grenade and fire animations
 		// only for the local player, so this player is the local one meanwhile.
 		SetActiveLocalPlayer(p.id);
+		if (p.nZoomEvent >= 0)
+		{
+			pPlayer->GetEntity()->SendScriptEvent(ScriptEvent_ZoomToggle, p.nZoomEvent);
+			p.nZoomEvent = -1;
+		}
 		pPlayer->ProcessAngles(p.cmd);
 		if (pPlayer->IsAlive())
 			pPlayer->ProcessCmd(0, p.cmd);

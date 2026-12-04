@@ -1054,6 +1054,10 @@ bool CXGame::Update()
 #endif
 			m_pUISystem->Update();			
 			m_pUISystem->Draw();
+#ifdef FC_LOCAL_COOP
+			if (m_pCoop)
+				m_pCoop->DrawMenuLabel();
+#endif
 		}
 	}
 

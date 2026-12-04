@@ -2420,6 +2420,19 @@ int CUISystem::DrawBackground()
 {
 	//m_pRenderer->SetScissor();
 
+#ifdef FC_LOCAL_COOP
+	// The mod's own menu picture in place of the game's background.
+	if (g_pCoop)
+	{
+		float uv[4];
+		int nBg = g_pCoop->GetMenuBackground(uv);
+		if (nBg)
+		{
+			DrawImage(UIRect(0, 0, 800, 600), nBg, uv, color4f(1, 1, 1, 1));
+			return 1;
+		}
+	}
+#endif
 	DrawImage(UIRect(0, 0, 800, 600), m_iBackgroundTextureID, m_cBackgroundColor);
 
 	return 1;

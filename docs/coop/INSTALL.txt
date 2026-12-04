@@ -3,7 +3,8 @@ FAR CRY SPLITSCREEN CO-OP - test build
 
 INSTALL
 1. Back up Bin32\CryGame.dll in your Far Cry folder.
-2. Copy Bin32\CryGame.dll from this zip into that folder.
+2. Copy Bin32\CryGame.dll from this zip into that folder, and the Textures folder from this
+   zip into your Far Cry folder (the menu background; coop_menu_background 0 turns it off).
 3. Start Far Cry and load a single-player level or checkpoint.
 To undo, put your backup back.
 

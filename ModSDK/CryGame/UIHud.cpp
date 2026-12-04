@@ -17,6 +17,33 @@
 #include "UIHud.h"
 #include <IFont.h>
 #include <IScriptSystem.h>
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+
+// Splitscreen: the font places text with the whole screen's size but draws it
+// into the view, so in a half-width view text landed twice as far right (the
+// letters themselves were the right size). The position is scaled here so the
+// text lands where it would in its view.
+static void CoopFitText(float &x, float &y, float &xs, float &ys, float &wrap)
+{
+	if (!g_pCoop || !g_pCoop->IsRenderingViews() || !CCoopManager::s_bViewportOverride)
+		return;
+	const SCoopRect &rc = CCoopManager::s_viewport;
+	int w = 0, h = 0;
+	CCoopManager::GetScreenSize(GetISystem()->GetIRenderer(), w, h);
+	if (w <= 0 || h <= 0 || rc.w <= 0 || rc.h <= 0)
+		return;
+	float kx = (float)rc.w / (float)w, ky = (float)rc.h / (float)h;
+	x *= kx;
+	y *= ky;
+	static bool s_bLogged = false;
+	if (!s_bLogged)
+	{
+		s_bLogged = true;
+		CryLogAlways("[Coop] HUD text fitted to the view (x %.2f, y %.2f)", kx, ky);
+	}
+}
+#endif
 
 //////////////////////////////////////////////////////////////////////
 CUIHud::CUIHud(CXGame *pGame,ISystem *pISystem)
@@ -119,6 +146,10 @@ void CUIHud::WriteNumber(int px, int py, int number, float r, float g, float b, 
 //////////////////////////////////////////////////////////////////////
 void CUIHud::WriteString(int px, int py, const wchar_t *swStr, float r, float g, float b, float a, float xsize/* =1 */, float ysize/* =1 */, float fWrapWidth)
 {
+	float fx = (float)px, fy = (float)py;
+#ifdef FC_LOCAL_COOP
+	CoopFitText(fx, fy, xsize, ysize, fWrapWidth);
+#endif
 	m_pFont->Reset();
 	vector2f hsize (xsize,ysize);
 	m_pFont->SetSize(hsize);
@@ -127,17 +158,21 @@ void CUIHud::WriteString(int px, int py, const wchar_t *swStr, float r, float g,
 
 	if (fWrapWidth > 0)
 	{
-		m_pFont->DrawWrappedStringW((float)(px),(float)(py), fWrapWidth, swStr );
+		m_pFont->DrawWrappedStringW(fx,fy, fWrapWidth, swStr );
 	}
 	else
 	{
-		m_pFont->DrawStringW((float)(px),(float)(py),swStr );
+		m_pFont->DrawStringW(fx,fy,swStr );
 	}
 }
 
 //////////////////////////////////////////////////////////////////////
 void CUIHud::WriteStringFixed(int px, int py, const wchar_t *swStr, float r, float g, float b, float a,float xsize/* =1 */, float ysize/* =1 */, float fWidthScale)
 {
+	float fx = (float)px, fy = (float)py, fWrap = 0;
+#ifdef FC_LOCAL_COOP
+	CoopFitText(fx, fy, xsize, ysize, fWrap);
+#endif
 	m_pFont->Reset();
 	m_pFont->SetSameSize(TRUE);
 	m_pFont->SetCharWidthScale(fWidthScale);
@@ -145,7 +180,7 @@ void CUIHud::WriteStringFixed(int px, int py, const wchar_t *swStr, float r, flo
 	m_pFont->SetSize(hsize);
 	color4f hcolor(r,g,b,a);
 	m_pFont->SetColor(hcolor);
-	m_pFont->DrawStringW((float)(px),(float)(py),swStr );
+	m_pFont->DrawStringW(fx,fy,swStr );
 }
 
 // updates the hud every frame

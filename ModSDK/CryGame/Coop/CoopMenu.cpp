@@ -1141,10 +1141,23 @@ void CCoopManager::MenuText(float x, float y, float w, float h, const char *szTe
 	vector2f vSize = pFont->GetTextSize(szText);
 	float fW = vSize.x * 800.0f / (float)pRenderer->GetWidth();
 	float fH = vSize.y * 600.0f / (float)pRenderer->GetHeight();
-	float fX = (nAlign == 1) ? x + (w - fW) * 0.5f : x;
+	float fX = (nAlign == 1) ? x + (w - fW) * 0.5f : (nAlign == 2 ? x + w - fW : x);
 	float fY = y + (h - fH) * 0.5f;
 	pFont->DrawString(fX, fY, szText);
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
+}
+
+#ifndef COOP_VERSION_STR
+#define COOP_VERSION_STR "dev"
+#endif
+
+// Top right of every game menu (main menu, pause menu, options...).
+void CCoopManager::DrawMenuLabel()
+{
+	if (!m_pGame->m_bMenuOverlay || m_bMenuOpen)
+		return;
+	MenuText(380, 24, 412, 16, "Splitscreen Co-op by VortexHyperBeast", 14, 1.0f, 0.85f, 0.45f, 0.95f, 2);
+	MenuText(380, 40, 412, 14, "Version " COOP_VERSION_STR, 12, 0.92f, 0.92f, 0.92f, 0.9f, 2);
 }
 
 void CCoopManager::DrawMenu()
@@ -1164,6 +1177,16 @@ void CCoopManager::DrawMenu()
 
 	// The whole display, nothing of the game or menu behind it.
 	MenuRect(0, 0, 800, 600, 0.06f, 0.08f, 0.07f, 1);
+	{
+		// The mod's menu picture behind the screen, darkened so the screen reads well.
+		float uv[4];
+		int nBg = GetMenuBackground(uv);
+		if (nBg)
+		{
+			pRenderer->Draw2dImage(0, 0, 800, 600, nBg, uv[0], uv[1], uv[2], uv[3], 0, 1, 1, 1, 1, 0);
+			MenuRect(0, 0, 800, 600, 0.03f, 0.04f, 0.035f, 0.72f);
+		}
+	}
 	MenuOutline(kPanelX + 2, kPanelY + 2, kPanelW - 4, kPanelH - 4, 2, gold[0], gold[1], gold[2], 0.9f);
 	MenuText(200, 14, 400, 30, bSettings ? "PLAYERS SETTINGS" : (bGame ? "CO-OP GAME" : "SPLITSCREEN CO-OP"), 22, 1, 0.85f, 0.45f, 1, 1);
 
@@ -1767,6 +1790,29 @@ void CCoopManager::MenuStartGame(bool bLoad)
 // Pictures on the co-op game page: the level loading picture and the
 // checkpoint pictures the game's own load screen shows.
 //////////////////////////////////////////////////////////////////////
+int CCoopManager::GetMenuBackground(float uv[4])
+{
+	ICVar *pVar = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_menu_background");
+	if (pVar && !pVar->GetIVal())
+		return 0;
+	int nTex = MenuTexture("Textures/Coop/menu_background.dds");
+	if (!nTex)
+		return 0;
+	// The picture is 16:9 (1672x941); crop the sides or the top and bottom so it
+	// covers any screen shape, recomputed every frame (resolution changes).
+	const float fImgAspect = 1672.0f / 941.0f;
+	int w = 0, h = 0;
+	GetScreenSize(m_pGame->GetSystem()->GetIRenderer(), w, h);
+	float fAspect = (w > 0 && h > 0) ? (float)w / (float)h : fImgAspect;
+	float mx = 0, my = 0;
+	if (fAspect > fImgAspect)
+		my = 0.5f * (1.0f - fImgAspect / fAspect);
+	else
+		mx = 0.5f * (1.0f - fAspect / fImgAspect);
+	uv[0] = mx; uv[1] = 1.0f - my; uv[2] = 1.0f - mx; uv[3] = my;
+	return nTex;
+}
+
 int CCoopManager::MenuTexture(const string &szName)
 {
 	for (size_t i = 0; i < m_textures.size(); i++)

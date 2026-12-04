@@ -42,6 +42,7 @@ struct SCoopPlayer
 	// Pad state kept between frames.
 	bool        bSprint;
 	bool        bAiming;
+	int         nZoomEvent;      // zoom to send in this player's turn (1 on, 0 off, -1 none)
 	float       fBackHeld;       // seconds BACK has been held (leave game)
 	CXEntityProcessingCmd cmd;
 };
@@ -99,7 +100,11 @@ public:
 	// Players 2-4's weapon updates run with that player as the local one (first-person
 	// fire animations, muzzle flash, their own first-person weapon). Returns the id to restore.
 	EntityId BeginPartnerScope(EntityId id);
-	EntityId GetActivePlayerId() const;   // the client's player right now (a partner during their turn)
+	EntityId GetActivePlayerId() const;
+	// Menu background picture (the mod's own art): texture id, 0 if missing, and the
+	// texture coordinates {s0, t0, s1, t1} that fill the screen without stretching.
+	int  GetMenuBackground(float uv[4]);
+	void DrawMenuLabel();   // "Splitscreen Co-op by VortexHyperBeast" + version, top right of the menus   // the client's player right now (a partner during their turn)
 	void EndPartnerScope(EntityId idPrev);
 	void EndGameToMainMenu();
 	void CycleDisplayMode();                     // Options > Video: FULLSCREEN / WINDOWED / BORDERLESS

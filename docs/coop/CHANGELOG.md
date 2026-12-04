@@ -1,5 +1,15 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.26
+- HUD text ("Press USE to ...") is placed in each player's own view: the font placed text with
+  the whole screen's width, so in a half-width view it landed twice as far right.
+- Pads: RB uses things once per press, like the keyboard key (holding it pressed buttons on and
+  off every frame; holding RB still revives). LT aims for players 2-4: the zoom is now sent while
+  that player is the local one, with the same values as the zoom key.
+- New menu background picture (Textures\Coop\menu_background.dds in the zip) on the main menu,
+  pause menu and the co-op screen; it fills any screen shape without stretching.
+- "Splitscreen Co-op by VortexHyperBeast" and the version at the top right of the game's menus.
+
 ## v0.25
 - "Press USE to ..." and other HUD text are centred in each player's own view. The text was
   placed with the whole screen's width, so it sat off to the side or across the split.
