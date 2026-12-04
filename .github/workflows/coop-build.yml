@@ -1,0 +1,113 @@
+name: Co-op build
+
+# Started by hand from the Actions tab. Pushes to claude/** work branches also build,
+# unless the commit message has [skip ci].
+on:
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: "Make a draft Windows release from this build"
+        type: boolean
+        default: true
+      version:
+        description: "Version shown in the release name, e.g. 0.1"
+        type: string
+        default: "0.1"
+      qa:
+        description: "Build with QA commands and logging (FC_LOCAL_COOP_QA)"
+        type: boolean
+        default: false
+  push:
+    branches: ["claude/**"]
+
+concurrency:
+  group: coop-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            CMakeLists.txt
+            cmake
+            CryGame
+            CryCommon
+            BinkSDK
+            docs
+          fetch-depth: 1
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          $qa = if ("${{ inputs.qa }}" -eq "true") { "ON" } else { "OFF" }
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DFC_LOCAL_COOP=ON -DFC_LOCAL_COOP_QA=$qa
+
+      - name: Build CryGame.dll
+        id: build
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target CryGame -- /m /v:minimal /fl "/flp:logfile=build.log;verbosity=normal"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Package
+        if: success()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg/Bin32 | Out-Null
+          Copy-Item build/Release/CryGame.dll pkg/Bin32/
+          Copy-Item docs/coop/INSTALL.txt pkg/ -ErrorAction SilentlyContinue
+          Compress-Archive -Path pkg/* -DestinationPath FarCry-Splitscreen-Coop-build${{ github.run_number }}.zip
+          Compress-Archive -Path build/Release/CryGame.pdb -DestinationPath FarCry-Splitscreen-Coop-build${{ github.run_number }}-pdb.zip
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: coop-build-${{ github.run_number }}
+          path: "*.zip"
+
+      # Results go to the build-results branch so they can be read without the Actions tab.
+      - name: Save build results
+        if: always()
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          N=${{ github.run_number }}
+          mkdir -p /tmp/res/runs/$N
+          cp build.log /tmp/res/runs/$N/ 2>/dev/null || echo "no build log" > /tmp/res/runs/$N/build.log
+          grep -E " error |: error|fatal error" build.log | sort -u | head -300 > /tmp/res/runs/$N/errors.txt || true
+          printf 'run=%s\nsha=%s\nref=%s\noutcome=%s\nerror_lines=%s\n' "$N" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$OUTCOME" "$(wc -l < /tmp/res/runs/$N/errors.txt)" > /tmp/res/runs/$N/status.txt
+          git config user.name "coop-build-bot"
+          git config user.email "coop-build-bot@users.noreply.github.com"
+          cd /tmp/res
+          git init -q
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin build-results; then git checkout -q -b build-results FETCH_HEAD; else git checkout -q --orphan build-results; fi
+          git config user.name "coop-build-bot"
+          git config user.email "coop-build-bot@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Build $N ($OUTCOME) [skip ci]"
+          for i in 1 2 3 4; do git push -q origin build-results && break; git pull -q --rebase origin build-results; done
+
+      - name: Draft release
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.draft_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=${{ github.run_number }}
+          V="${{ inputs.version }}"
+          gh release create "coop-run$N" --draft --target "$GITHUB_SHA" \
+            --title "FAR CRY SPLITSCREEN CO-OP v$V (test build $N)" \
+            --notes "Test build $N from ${GITHUB_SHA::8}. Copy Bin32/CryGame.dll into your Far Cry Bin32 folder (back up the original first)." \
+            FarCry-Splitscreen-Coop-build$N.zip FarCry-Splitscreen-Coop-build$N-pdb.zip
+          # Keep only the newest 5 test-build drafts. Published releases are never touched.
+          gh release list --limit 100 --json tagName,isDraft,createdAt \
+            --jq '[.[] | select(.isDraft and (.tagName|startswith("coop-run")))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' \
+            | while read t; do gh release delete "$t" --yes; done

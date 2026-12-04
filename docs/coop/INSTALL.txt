@@ -1,0 +1,7 @@
+FAR CRY SPLITSCREEN CO-OP - test build
+
+1. Back up Bin32\CryGame.dll in your Far Cry folder.
+2. Copy Bin32\CryGame.dll from this zip into that folder.
+3. Start Far Cry as usual. To undo, put your backup back.
+
+Test builds are for testing only.

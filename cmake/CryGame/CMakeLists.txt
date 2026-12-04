@@ -1,0 +1,39 @@
+set(SRC ${PROJECT_SOURCE_DIR}/CryGame)
+
+file(GLOB CRYGAME_SOURCES CONFIGURE_DEPENDS ${SRC}/*.cpp)
+# Not in the original project.
+list(REMOVE_ITEM CRYGAME_SOURCES ${SRC}/UIMenu.cpp ${SRC}/XGUIControl.cpp)
+file(GLOB CRYGAME_COOP_SOURCES CONFIGURE_DEPENDS ${SRC}/Coop/*.cpp)
+
+add_library(CryGame SHARED ${CRYGAME_SOURCES} ${CRYGAME_COOP_SOURCES})
+set_target_properties(CryGame PROPERTIES
+  MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+
+target_include_directories(CryGame PRIVATE
+  ${SRC}
+  ${PROJECT_SOURCE_DIR}/CryCommon
+  ${PROJECT_SOURCE_DIR}/BinkSDK)
+
+target_compile_definitions(CryGame PRIVATE
+  WIN32 _WINDOWS _USRDLL CRYGAME_EXPORTS
+  $<$<CONFIG:Release,RelWithDebInfo>:_RELEASE NDEBUG USE_GAME_DLL>
+  $<$<CONFIG:Debug>:_DEBUG>
+  _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS
+  _WINSOCK_DEPRECATED_NO_WARNINGS _USE_32BIT_TIME_T
+  _HAS_STD_BYTE=0 _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS
+  $<$<BOOL:${FC_LOCAL_COOP}>:FC_LOCAL_COOP>
+  $<$<BOOL:${FC_LOCAL_COOP_QA}>:FC_LOCAL_COOP_QA>)
+
+# 2004-era code: keep the old language rules where the new compiler would refuse it.
+target_compile_options(CryGame PRIVATE
+  /MP /W1 /EHsc /GR /arch:IA32 /fp:fast
+  /permissive /Zc:forScope- /Zc:wchar_t- /Zc:strictStrings-
+  /std:c++14 /bigobj /Zi /FS
+  /wd4996 /wd4005 /wd4244 /wd4267 /wd4305 /wd4838 /wd4091)
+
+target_precompile_headers(CryGame PRIVATE ${SRC}/StdAfx.h)
+
+target_link_directories(CryGame PRIVATE ${PROJECT_SOURCE_DIR}/BinkSDK ${SRC})
+target_link_libraries(CryGame PRIVATE
+  Shlwapi wininet Ws2_32 Winmm dbghelp version comctl32 dsound dxguid)
+target_link_options(CryGame PRIVATE /SAFESEH:NO /LARGEADDRESSAWARE /DEBUG /OPT:REF /OPT:ICF)
