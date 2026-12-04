@@ -77,6 +77,8 @@ void CCoopManager::PreUpdate()
 	m_nFrame++;
 	InstallViewportHook();
 	m_input.Update();
+	UpdateDisplay();
+	UpdateCutscene();
 
 	ISystem *pSystem = m_pGame->GetSystem();
 	IConsole *pConsole = pSystem->GetIConsole();

@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.7
+- Borderless window: with windowed mode (r_Fullscreen 0) the window loses its frame and
+  covers the monitor (`coop_borderless 0` turns it off).
+- No more ghost images in the views: motion blur, glare, heat haze and image enhance work on
+  the whole screen, so they are switched off while splitscreen is on and come back after
+  (`coop_split_effects 1` keeps them). Your own settings are what gets saved.
+- Players 2-4 are hidden during cutscenes.
+
 ## v0.6
 - Fixed the crash while a level loads (access violation reading 0x65726966, "fire"):
   the Far Cry 1.4 engine DLLs use STLport strings (3 pointers), while CryGame built with

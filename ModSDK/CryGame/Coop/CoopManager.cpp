@@ -109,7 +109,7 @@ void CCoopManager::InstallViewportHook()
 //////////////////////////////////////////////////////////////////////
 CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
-  m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
+  m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0)
 {
 	for (int k = 0; k < COOP_MAX_PADS; k++)
@@ -158,6 +158,8 @@ void CCoopManager::Init()
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
 	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
+	coop_borderless    = pConsole->CreateVariable("coop_borderless", "1", VF_DUMPTODISK, "Windowed mode (r_Fullscreen 0) becomes a borderless window covering the whole monitor");
+	coop_split_effects = pConsole->CreateVariable("coop_split_effects", "0", VF_DUMPTODISK, "1 = keep motion blur, glare, heat haze and image enhance in splitscreen (they leave ghost images)");
 	coop_layout        = pConsole->CreateVariable("coop_layout", "0", VF_DUMPTODISK, "2 players: 0 = top/bottom, 1 = side by side");
 	// One-shot commands, read and reset every frame.
 	pConsole->CreateVariable("coop_join", "-1", 0, "Add player N (2-4) on their saved controller");

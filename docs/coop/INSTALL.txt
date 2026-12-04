@@ -17,6 +17,11 @@ PLAYERS & INPUTS SCREEN
 - DONE (START or ENTER) saves and adds or removes players. CANCEL (B or ESC).
 - Keyboard and mouse always belong to player 1.
 
+BORDERLESS WINDOW
+- In Options > Video turn Fullscreen off (or console: r_Fullscreen 0) and pick
+  your desktop resolution. The window then covers the monitor with no border.
+  coop_borderless 0 gives the normal window back.
+
 PLAYING
 - By default player 1 uses keyboard and mouse plus controller 1, and
   controller N is player N. Change it on the players & inputs screen.
@@ -49,6 +54,8 @@ CONSOLE (open with ~)
   coop_layout 1        2 players side by side instead of top and bottom
   coop_look_speed 160  right stick turn speed
   coop_invert_y 1      invert right stick up/down
+  coop_borderless 0    normal window frame in windowed mode
+  coop_split_effects 1 keep motion blur/glare in splitscreen (ghost images)
   coop_hud 0           simple text HUD for players 2-4 instead of the game HUD
   coop_revive 1        downed/revive for player 1 as well (0 = off)
   coop_enemy_health N  co-op difficulty: 0 = normal, 1 = 150%, 2 = 200% enemy

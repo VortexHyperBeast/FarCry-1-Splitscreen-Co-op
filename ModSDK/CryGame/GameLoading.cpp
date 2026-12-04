@@ -19,6 +19,9 @@
 
 #include "Game.h"
 #include <EngineStl.h>
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 #include "XNetwork.h"
 #include "XServer.h"
 #include "XClient.h"
@@ -1575,6 +1578,11 @@ void CXGame::SaveConfiguration( const char *pszSystemCfg,const char *pszGameCfg,
 			 assert(0);			// shouldn't be - saving config while connected to a client means you save the server synced variables of the server
 	}
 
+#ifdef FC_LOCAL_COOP
+	// Save the player's own screen effect settings, not the splitscreen ones.
+	if (m_pCoop)
+		m_pCoop->RestoreScreenEffects();
+#endif
 	string sSystemCfg = pszSystemCfg;
 	string sGameCfg = pszGameCfg;
 	if (sProfileName)

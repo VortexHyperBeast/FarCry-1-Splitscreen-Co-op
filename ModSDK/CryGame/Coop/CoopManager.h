@@ -75,6 +75,10 @@ public:
 	float GetEnemyHealthScale() const;
 	bool  OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth); // false = keep normal death
 
+	// Screen effects that break splitscreen are turned off while it is on;
+	// this puts the player's own values back (before the config is saved).
+	void RestoreScreenEffects();
+
 	// Players & inputs screen (F2, BACK+START on a pad, or coop_menu 1).
 	// While it is open a single-player game is paused.
 	bool IsMenuOpen() const { return m_bMenuOpen; }
@@ -118,6 +122,9 @@ private:
 
 	// Players & inputs screen.
 	void UpdateMenu();
+	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
+	void UpdateCutscene();         // players 2-4 hidden while a cutscene plays
+	bool IsCutscene() const;
 	void AddMainMenuButton();   // "Splitscreen Co-op" below "Campaign" in the main menu
 	int  MenuSlotOfPad(int nPad) const;
 	void MenuPlacePad(int nPad, int nSlot);   // nSlot -1 = back to the tray
@@ -142,6 +149,10 @@ private:
 	// Players & inputs screen.
 	bool         m_bMenuOpen;
 	int          m_nMenuOpenFrame;
+	bool         m_bEffectsOff;
+	int          m_savedEffects[4];
+	bool         m_bHiddenForCutscene;
+	float        m_fNextWindowCheck;
 	float        m_fNextMenuButtonCheck;
 	bool         m_bMenuButtonLogged;
 	int          m_nMenuCloseFrame;               // START that closed it is not a join or pause
@@ -166,6 +177,8 @@ private:
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
 	ICVar *coop_respawn_time;      // seconds before a dead player 2-4 respawns next to a teammate
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
+	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor
+	ICVar *coop_split_effects;     // 1 = keep motion blur, glare and image enhance in splitscreen
 	ICVar *coop_pad[COOP_MAX_PLAYERS]; // coop_pad_p1..p4: controller (1-4) per player, 0 = none
 };
 
