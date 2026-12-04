@@ -1159,6 +1159,14 @@ void CCoopManager::DrawMenuLabel()
 {
 	if (!m_pGame->m_bMenuOverlay || m_bMenuOpen)
 		return;
+	// Only on the main menu itself (before or during a game), not its sub-pages.
+	{
+		CUISystem *pUI = m_pGame->GetUISystem();
+		CUIScreen *pMainScr = pUI ? pUI->GetScreen(string("MainScreen")) : 0;
+		CUIScreen *pInScr = pUI ? pUI->GetScreen(string("MainScreenInGame")) : 0;
+		if (!pUI || !((pMainScr && pUI->IsScreenActive(pMainScr)) || (pInScr && pUI->IsScreenActive(pInScr))))
+			return;
+	}
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	if (!pRenderer)
 		return;
@@ -1693,39 +1701,37 @@ void CCoopManager::ShowCoopMenuButtons()
 			pW->SetFlags(pW->GetFlags() | UIFLAG_VISIBLE | UIFLAG_ENABLED);
 	}
 
-	// The main menu's side buttons were found all moved to the top (y -1), on top of
-	// each other, leaving only SINGLEPLAYER readable. Stack the column again under
-	// SINGLEPLAYER, in the game's order (tab stops), with SPLITSCREEN CO-OP second.
+	// The side menus' buttons were found with tops that are not a number (the log
+	// printed -1), so the column vanished or piled up. On every active screen with a
+	// co-op button: if any button of its column is misplaced, stack the column again
+	// in the game's order (tab stops), SINGLEPLAYER first with SPLITSCREEN CO-OP under
+	// it, or SPLITSCREEN CO-OP right above MAIN MENU on the other pages.
+	static float s_fSideTop = -1.0f;
 	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
 	{
 		CUIWidget *pCoop = *it;
 		if (strncmp(pCoop->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nPrefix) != 0 || !pCoop->m_pScreen ||
 			!pUI->IsScreenActive(pCoop->m_pScreen))
 			continue;
-		CUIWidget *pTop = 0;
-		for (CUIWidgetItor jt = pList->begin(); jt != pList->end(); ++jt)
-			if ((*jt)->m_pScreen == pCoop->m_pScreen && (*jt)->m_szName == m_szSingleplayerButton)
-				pTop = *jt;
-		if (!pTop || !(pTop->GetFlags() & UIFLAG_VISIBLE) || !(pTop->m_pRect.fTop == pTop->m_pRect.fTop))
-			continue;
+		CUIWidget *pTop = 0, *pMain = 0;
 		std::vector<CUIWidget *> col;
-		bool bBroken = false;
 		for (CUIWidgetItor jt = pList->begin(); jt != pList->end(); ++jt)
 		{
 			CUIWidget *pW = *jt;
-			if (pW == pTop || pW == pCoop || pW->m_pScreen != pTop->m_pScreen || pW->m_pParent != pTop->m_pParent ||
-				pW->GetClassName() != UICLASSNAME_BUTTON || fabsf(pW->m_pRect.fLeft - pTop->m_pRect.fLeft) > 2.0f ||
+			if (pW == pCoop || pW->m_pScreen != pCoop->m_pScreen || pW->m_pParent != pCoop->m_pParent ||
+				pW->GetClassName() != UICLASSNAME_BUTTON || !(fabsf(pW->m_pRect.fLeft - pCoop->m_pRect.fLeft) <= 2.0f) ||
 				!(pW->GetFlags() & UIFLAG_VISIBLE))
 				continue;
-			// Not a number (the log printed it as -1) or above SINGLEPLAYER: misplaced.
-			if (!(pW->m_pRect.fTop > pTop->m_pRect.fTop))
-				bBroken = true;
-			col.push_back(pW);
+			if (!m_szSingleplayerButton.empty() && pW->m_szName == m_szSingleplayerButton)
+				pTop = pW;
+			else
+			{
+				if (pW->m_szName == "MainMenu")
+					pMain = pW;
+				col.push_back(pW);
+			}
 		}
-		if (!(pCoop->m_pRect.fTop > pTop->m_pRect.fTop))
-			bBroken = true;
-		if (!bBroken)
-			continue;
+		// Game order, then the co-op button in its place.
 		for (size_t a = 0; a < col.size(); a++)
 			for (size_t b = a + 1; b < col.size(); b++)
 				if (col[b]->m_iTabStop < col[a]->m_iTabStop)
@@ -1734,18 +1740,60 @@ void CCoopManager::ShowCoopMenuButtons()
 					col[a] = col[b];
 					col[b] = t;
 				}
-		const float fStep = pTop->m_pRect.fHeight;
-		float y = pTop->m_pRect.fTop + fStep;
-		pCoop->m_pRect.fTop = y;
+		std::vector<CUIWidget *> order;
+		if (pTop)
+		{
+			order.push_back(pTop);
+			order.push_back(pCoop);
+		}
 		for (size_t a = 0; a < col.size(); a++)
 		{
-			y += fStep;
-			col[a]->m_pRect.fTop = y;
+			if (!pTop && col[a] == pMain)
+				order.push_back(pCoop);
+			order.push_back(col[a]);
 		}
+		if (!pTop && !pMain)
+			order.push_back(pCoop);
+
+		// Misplaced: a top that is not a number, or two buttons on top of each other,
+		// or out of order.
+		bool bBroken = false;
+		for (size_t a = 0; a < order.size(); a++)
+		{
+			float y = order[a]->m_pRect.fTop;
+			if (!(y == y) || y < -1000.0f || y > 1000.0f)
+				bBroken = true;
+			else if (a > 0 && !(y > order[a - 1]->m_pRect.fTop + order[a - 1]->m_pRect.fHeight * 0.5f))
+				bBroken = true;
+		}
+		if (!bBroken)
+		{
+			if (pTop && pTop->m_pScreen->GetName() == "MainScreen")
+				s_fSideTop = pTop->m_pRect.fTop;
+			continue;
+		}
+		float fStep = pCoop->m_pRect.fHeight;
+		if (!(fStep > 4.0f) || fStep > 80.0f)
+			fStep = 32.0f;
+		// Start: kept from a button that still has a good place, else the main menu's.
+		float y0 = s_fSideTop > 0 ? s_fSideTop : 120.0f;
+		for (size_t a = 0; a < order.size(); a++)
+		{
+			float y = order[a]->m_pRect.fTop;
+			if (y == y && y > 60.0f && y < 560.0f)
+			{
+				y0 = y - fStep * (float)a;
+				break;
+			}
+		}
+		if (y0 < 100.0f)
+			y0 = 100.0f;
+		for (size_t a = 0; a < order.size(); a++)
+			order[a]->m_pRect.fTop = y0 + fStep * (float)a;
 		static int s_nRestacked = 0;
-		if (s_nRestacked++ < 4)
-			CryLogAlways("[Coop] menu: side buttons of %s stacked again under %s (%d buttons)",
-				pTop->m_pScreen->GetName().c_str(), pTop->m_szName.c_str(), (int)col.size() + 2);
+		if (s_nRestacked++ < 16)
+			CryLogAlways("[Coop] menu: side buttons of %s stacked again from %.0f (%d buttons)",
+				pCoop->m_pScreen->GetName().c_str(), y0, (int)order.size());
 	}
 
 	// Once, a few seconds into the main menu: every button of the active screens

@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.36
+- Every menu page's left column (Main Menu, Options, Multiplayer...) is checked the same
+  way as the main menu: buttons whose place is not a number, or that sit on top of each
+  other, are stacked again in the game's order. On the pages, SPLITSCREEN CO-OP sits right
+  above MAIN MENU. Fixes the Singleplayer page having no buttons, so no way back.
+- The top-right SPLITSCREEN CO-OP panel only shows on the main menu (and the pause menu),
+  not on its sub-pages.
+
 ## v0.35
 - Main menu items: their height on screen was not a number (the log printed it as -1), so
   the v0.34 check (above SINGLEPLAYER?) never matched. Such buttons are now stacked again
