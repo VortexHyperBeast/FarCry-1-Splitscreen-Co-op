@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.21
+- Players 2-4 get their first-person fire animation and muzzle flash on their own gun. Their
+  weapons fire during the game's weapon update, where player 1 was still the "local" player,
+  so the shot played on player 1's first-person gun. That update now runs as the player who
+  owns the weapon.
+- Radar is back (v0.20 moved it off the view). The turning map inside it is now drawn through
+  a viewport with the screen's own shape, so it stays round in split views.
+
 ## v0.20
 - Pause menu MAIN MENU ends the mission and goes to the start-up main menu, with no game
   running behind it, so a new co-op (or single-player) game can be set up from scratch.

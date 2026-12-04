@@ -2645,9 +2645,22 @@ void CPlayer::UpdateMelee()
 //////////////////////////////////////////////////////////////////////
 /*! Updates the selected weapon
 */
+#ifdef FC_LOCAL_COOP
+// Splitscreen co-op: a partner's weapon update runs with that partner as the local player.
+struct SCoopPartnerScope
+{
+	EntityId idPrev;
+	SCoopPartnerScope(EntityId id) { idPrev = g_pCoop ? g_pCoop->BeginPartnerScope(id) : INVALID_WID; }
+	~SCoopPartnerScope() { if (g_pCoop) g_pCoop->EndPartnerScope(idPrev); }
+};
+#endif
+
 void CPlayer::UpdateWeapon()
 {
 	FUNCTION_PROFILER( GetISystem(),PROFILE_GAME );
+#ifdef FC_LOCAL_COOP
+	SCoopPartnerScope coopScope(m_pEntity->GetId());
+#endif
 	
 	float frametime=m_pTimer->GetFrameTime();
 

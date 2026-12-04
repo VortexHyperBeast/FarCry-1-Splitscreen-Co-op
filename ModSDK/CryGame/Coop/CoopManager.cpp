@@ -1149,6 +1149,24 @@ void CCoopManager::SetActiveLocalPlayer(EntityId id)
 		pSS->SetGlobalValue("_localplayer", pEnt->GetScriptObject());
 }
 
+EntityId CCoopManager::BeginPartnerScope(EntityId id)
+{
+	CXClient *pClient = m_pGame->m_pClient;
+	if (!pClient || m_bRenderingViews || !IsCoopOn() || !IsLocalPlayer(id))
+		return INVALID_WID;
+	EntityId idPrev = pClient->m_wPlayerID;
+	if (idPrev == id)
+		return INVALID_WID;
+	SetActiveLocalPlayer(id);
+	return idPrev;
+}
+
+void CCoopManager::EndPartnerScope(EntityId idPrev)
+{
+	if (idPrev != INVALID_WID)
+		SetActiveLocalPlayer(idPrev);
+}
+
 void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool bUpdateHud)
 {
 	ISystem *pSystem = m_pGame->GetSystem();

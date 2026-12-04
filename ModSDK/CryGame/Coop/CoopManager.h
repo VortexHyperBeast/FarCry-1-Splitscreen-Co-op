@@ -96,6 +96,10 @@ public:
 	bool UseCoopSaves() const;                   // save/load path and the save list
 	void OnStartOrLoad(bool bStartLevel);        // StartLevel / LoadGame message is being run
 	void OnMenuWidgetCommand(const string &szName); // a main menu button was clicked
+	// Players 2-4's weapon updates run with that player as the local one (first-person
+	// fire animations, muzzle flash, their own first-person weapon). Returns the id to restore.
+	EntityId BeginPartnerScope(EntityId id);
+	void EndPartnerScope(EntityId idPrev);
 	void EndGameToMainMenu();
 	void CycleDisplayMode();                     // Options > Video: FULLSCREEN / WINDOWED / BORDERLESS
 	const char *GetSessionPlayerModel(int nSlot) const; // skin for the player, 0 = game default

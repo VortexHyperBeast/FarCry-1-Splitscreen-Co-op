@@ -80,29 +80,7 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   
   // set render state
   m_pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
-#ifdef FC_LOCAL_COOP
-  // The radar picture turns with the player. Turning it in the 800x600 HUD
-  // space, whose units are wider than tall on a wide screen (and taller than
-  // wide in a tall splitscreen view), squeezed it into an oval. The radar is
-  // drawn in a space with square units instead: 800 wide, as tall as the
-  // view's shape makes it, so it keeps its size and position on the screen.
-  int iVPx=0, iVPy=0, iVPW=0, iVPH=0;
-  m_pRenderer->GetViewport(&iVPx, &iVPy, &iVPW, &iVPH);
-  if (g_pCoop && g_pCoop->IsRenderingViews() && CCoopManager::s_bViewportOverride &&
-      CCoopManager::s_viewport.w > 0 && CCoopManager::s_viewport.h > 0)
-  {
-    iVPW = CCoopManager::s_viewport.w;
-    iVPH = CCoopManager::s_viewport.h;
-  }
-  int iSquareH = (iVPW > 0 && iVPH > 0) ? (int)(800.0f * (float)iVPH / (float)iVPW + 0.5f) : 600;
-  if (iSquareH < 1) iSquareH = 600;
-  float fToSquareY = (float)iSquareH / 600.0f;
-  y *= fToSquareY;
-  h *= fToSquareY;
-  m_pRenderer->Set2DMode(true, 800, iSquareH);
-#else
   m_pRenderer->Set2DMode(true, 800, 600);
-#endif
 
   // radar texture id's
   INT_PTR iRadarID=pRadarTextures[0], 
@@ -131,12 +109,20 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   int iPx=0, iPy=0, iW=0, iH=0;
   m_pRenderer->GetViewport(&iPx, &iPy, &iW, &iH);
 #ifdef FC_LOCAL_COOP
-  // Square units (see above): nothing to correct.
-  float fScaleY=1.0f;
-#else
+  // Splitscreen: the HUD is drawn into this player's part of the screen, so the
+  // radar keeps its round shape for that size, not the whole screen's.
+  bool bCoopView = g_pCoop && g_pCoop->IsRenderingViews() && CCoopManager::s_bViewportOverride &&
+      CCoopManager::s_viewport.w > 0 && CCoopManager::s_viewport.h > 0;
+  int iScreenW = m_pRenderer->GetWidth(), iScreenH = m_pRenderer->GetHeight();
+  if (bCoopView)
+  {
+    iW = CCoopManager::s_viewport.w;
+    iH = CCoopManager::s_viewport.h;
+  }
+#endif
+
   // used to scale y coordinates correctly acoording to aspect ratio
   float fScaleY=((float)iW/(float)iH)*0.75f;
-#endif
   
   // get radar mask data
   float fMaskPosX=fMapCenter.x-0.5f*186.0f;
@@ -162,6 +148,31 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   static float fCurrCompassAngle=pPlayer->GetAngles().z;
   float fCurrAngle=pPlayer->GetAngles().z;
   fCurrCompassAngle+=(pPlayer->GetAngles().z-fCurrCompassAngle)*pTimer->GetFrameTime()*8.0f;    
+#ifdef FC_LOCAL_COOP
+  // The renderer turns 2D pictures in whole-screen pixels, and a splitscreen view
+  // squeezes those pixels unevenly, so the turning map became an oval. The map is
+  // drawn through a viewport with the screen's own shape instead (even scale),
+  // placed in the view's bottom-left corner, at the same spot on the screen.
+  if (bCoopView && iScreenW > 0 && iScreenH > 0)
+  {
+    const SCoopRect &rcV = CCoopManager::s_viewport;
+    float fK = min((float)rcV.w / (float)iScreenW, (float)rcV.h / (float)iScreenH);
+    int iSubW = (int)(iScreenW * fK), iSubH = (int)(iScreenH * fK);
+    int iSubX = rcV.x, iSubY = rcV.y + rcV.h - iSubH;
+    // radar centre and size in screen pixels
+    float fCx = rcV.x + fMapCenter.x * rcV.w / 800.0f;
+    float fCy = rcV.y + fMapCenter.y * rcV.h / 600.0f;
+    float fSizePx = fRadarW * rcV.w / 800.0f;
+    // the same in the sub-viewport's 800x600
+    float fSubW = fSizePx * 800.0f / iSubW, fSubH = fSizePx * 600.0f / iSubH;
+    float fSubX = (fCx - iSubX) * 800.0f / iSubW - fSubW * 0.5f;
+    float fSubY = (fCy - iSubY) * 600.0f / iSubH - fSubH * 0.5f;
+    m_pRenderer->SetViewport(iSubX, iSubY, iSubW, iSubH);
+    m_pRenderer->Draw2dImage(fSubX, fSubY, fSubW, fSubH, iRadarID, 0, 1, 1, 0, fCurrCompassAngle+90.0f, fFadeAmount,fFadeAmount, fFadeAmount, 1);
+    m_pRenderer->SetViewport(rcV.x, rcV.y, rcV.w, rcV.h);
+  }
+  else
+#endif
   m_pRenderer->Draw2dImage(fRadarPosX, fRadarPosY, fRadarW, fRadarH, iRadarID, 0, 1, 1, 0, fCurrCompassAngle+90.0f, fFadeAmount,fFadeAmount, fFadeAmount, 1); 
      
   // add radar noise..
