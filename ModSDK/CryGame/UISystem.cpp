@@ -684,6 +684,37 @@ void CUISystem::Update()
 	}
 }
 
+#ifdef FC_LOCAL_COOP
+// The game's own menu art: pictures (statics with a texture) that cover most of
+// the screen. Each one is logged once, so the log shows what was left out.
+static bool CoopIsMenuArt(CUIWidget *pWidget)
+{
+	string szClass = pWidget->GetClassName();
+	if (szClass == UICLASSNAME_STATIC)
+	{
+		if (((CUIStatic *)pWidget)->CoopTextureId() < 0)
+			return false;
+	}
+	else if (szClass != UICLASSNAME_VIDEOPANEL)
+		return false;
+	UIRect rc;
+	pWidget->GetRect(&rc);
+	bool bArt = rc.fWidth >= 600.0f && rc.fHeight >= 400.0f;
+	static std::vector<string> s_logged;
+	string szName = pWidget->GetName();
+	bool bNew = true;
+	for (size_t i = 0; i < s_logged.size(); i++)
+		if (s_logged[i] == szName)
+			bNew = false;
+	if (bNew && s_logged.size() < 64)
+	{
+		s_logged.push_back(szName);
+		CryLogAlways("[Coop] menu picture '%s' %.0f,%.0f %.0fx%.0f: %s", szName.c_str(), rc.fLeft, rc.fTop, rc.fWidth, rc.fHeight, bArt ? "replaced by the mod's background" : "kept");
+	}
+	return bArt;
+}
+#endif
+
 ////////////////////////////////////////////////////////////////////// 
 void CUISystem::Draw()
 {
@@ -695,6 +726,17 @@ void CUISystem::Draw()
 
 	int iCurrentFlags = m_iFlags;
 
+#ifdef FC_LOCAL_COOP
+	// The mod's menu picture replaces the game's menu art: drawn first, and the
+	// game's full-screen pictures (background and frame) are left out below.
+	float fCoopUv[4];
+	int nCoopBg = (g_pCoop && g_pCoop->IsInMenuOverlay()) ? g_pCoop->GetMenuBackground(fCoopUv) : 0;
+	if (nCoopBg)
+	{
+		DrawImage(UIRect(0, 0, 800, 600), nCoopBg, fCoopUv, color4f(1, 1, 1, 1));
+	}
+	else
+#endif
 	if ((iCurrentFlags & UI_BACKGROUND_VISIBLE) && (!m_pScriptObjectUI || (m_pScriptObjectUI && m_pScriptObjectUI->OnDrawBackground())))
 	{
 		DrawBackground();
@@ -718,6 +760,10 @@ void CUISystem::Draw()
 		{
 			if ((!pWidget->m_pScreen) || ((pWidget->m_pScreen) && (IsScreenActive(pWidget->m_pScreen))))
 			{
+#ifdef FC_LOCAL_COOP
+				if (nCoopBg && CoopIsMenuArt(pWidget))
+					continue;
+#endif
 				SendMessage(pWidget, UIM_DRAW, 0, 0);
 
 				m_vVisibleWidgetList.push_back(pWidget);

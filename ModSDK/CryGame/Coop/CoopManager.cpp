@@ -254,6 +254,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bSprint = false;
 		p.bAiming = false;
 		p.nZoomEvent = -1;
+		p.fZoom = 1.0f;
+		p.fSwapLabelUntil = 0;
 		p.fBackHeld = 0;
 	}
 	m_players[0].bActive = true;   // player 1 is always in
@@ -652,6 +654,9 @@ void CCoopManager::CheckPlayers()
 		p.fReviveProgress = 0;
 		p.bSprint = p.bAiming = false;
 		p.nZoomEvent = -1;
+		p.fZoom = 1.0f;
+		p.szSwapLabel = "";
+		p.szNearLabel = "";
 		p.cmd.Reset();
 		CPlayer *pNew = GetPlayer(p.id);
 		if (pNew)
@@ -811,6 +816,8 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	IEntityCamera *pCam = pPlayer->GetEntity()->GetCamera();
 	if (pCam)
 		fFovMul = (float)(pCam->GetFov() / 1.5707963267948966);
+	if (nSlot > 0 && p.fZoom > 1.0f)
+		fFovMul /= p.fZoom;
 	float fSpeed = coop_look[nSlot]->GetFVal() * fFrameTime * fFovMul;
 	// Response curve: fine aim near the centre.
 	float rx = pad.rx * fabsf(pad.rx);
@@ -847,10 +854,13 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	// Aim: hold the left trigger (zoom toggles on press and release).
 	// The event is sent while this player is the local one (the zoom script only
 	// zooms the local player), with the values the keyboard's zoom key sends.
+	// Players 2-4 aim in their own view only (see UpdateAfterClient): the game's
+	// zoom script works on one global scope layer and camera, which is player 1's.
 	bool bAim = pad.Held(COOP_PAD_LT);
 	if (bAim != p.bAiming)
 	{
-		p.nZoomEvent = bAim ? 1 : 0;
+		if (nSlot == 0)
+			p.nZoomEvent = bAim ? 1 : 0;
 		p.bAiming = bAim;
 	}
 }
@@ -882,15 +892,63 @@ void CCoopManager::UpdateAfterClient()
 		// Same as the client does for the local player in single player. The
 		// weapon scripts play the first-person reload, grenade and fire animations
 		// only for the local player, so this player is the local one meanwhile.
-		SetActiveLocalPlayer(p.id);
-		if (p.nZoomEvent >= 0)
+		// HUD use text written during this player's turn is theirs.
+		IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+		_SmartScriptObject soHud(pSS, true);
+		bool bHud = pSS->GetGlobalValue("Hud", soHud);
+		string szSavedLabel;
+		if (bHud)
 		{
-			pPlayer->GetEntity()->SendScriptEvent(ScriptEvent_ZoomToggle, p.nZoomEvent);
-			p.nZoomEvent = -1;
+			const char *sz = 0;
+			if (soHud->GetValue("label", sz) && sz)
+				szSavedLabel = sz;
+			soHud->SetToNull("label");
 		}
+
+		SetActiveLocalPlayer(p.id);
+		p.nZoomEvent = -1;
+		bool bUsePress = p.cmd.CheckAction(ACTION_USE);
 		pPlayer->ProcessAngles(p.cmd);
 		if (pPlayer->IsAlive())
 			pPlayer->ProcessCmd(0, p.cmd);
+
+		// Use: the game's use handler takes the things the player's box touches.
+		// If nothing took it (use_pressed stays set), try again with a slightly
+		// bigger box, calling OnUse ourselves.
+		if (bUsePress && pPlayer->IsAlive() && !p.bDowned)
+		{
+			bool bGameUsed = !pPlayer->m_stats.use_pressed;
+			int nUsed = bGameUsed ? 0 : UseNearby(pPlayer, true, 0);
+			CryLogAlways("[Coop] P%d use: game %s, nearby %s", i + 1, bGameUsed ? "used" : "nothing",
+				bGameUsed ? "-" : (nUsed > 0 ? "used" : (nUsed == 0 ? "nothing usable" : "refused")));
+		}
+		p.szNearLabel = "";
+		if (pPlayer->IsAlive() && !p.bDowned)
+			UseNearby(pPlayer, false, &p.szNearLabel);
+
+		// Aim: zoom this player's own view and steady their aim.
+		if (!pPlayer->IsAlive() || p.bDowned || pPlayer->m_pVehicle)
+			p.bAiming = false;
+		float fTarget = p.bAiming ? GetAimZoom(pPlayer) : 1.0f;
+		float fStep = fFrameTime * 8.0f;
+		p.fZoom += (fTarget - p.fZoom) * (fStep > 1.0f ? 1.0f : fStep);
+		if (fabsf(p.fZoom - fTarget) < 0.01f)
+			p.fZoom = fTarget;
+		pPlayer->m_stats.aiming = p.bAiming;
+
+		if (bHud)
+		{
+			const char *sz = 0;
+			if (soHud->GetValue("label", sz) && sz && sz[0])
+			{
+				p.szSwapLabel = sz;
+				p.fSwapLabelUntil = Now() + 0.5f;
+			}
+			if (szSavedLabel.empty())
+				soHud->SetToNull("label");
+			else
+				soHud->SetValue("label", szSavedLabel.c_str());
+		}
 		// Areas (use buttons, elevators, triggers) only follow the local player in
 		// the game, so they are checked for this player here too.
 		pPlayer->m_AreaUser.SetEntity(pPlayer->GetEntity());
@@ -1280,6 +1338,8 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 			cam.SetAngle(cam.GetAngles() + pPlayer->m_vShake);
 		if (coop_fov_fix->GetIVal())
 			cam.SetFov(CoopViewFov(cam.GetFov(), ScreenWidth(pRenderer), ScreenHeight(pRenderer), rc.w, rc.h, coop_fov_max->GetFVal()));
+		if (nSlot > 0 && m_players[nSlot].fZoom > 1.001f)
+			cam.SetFov(2.0f * atanf(tanf(cam.GetFov() * 0.5f) / m_players[nSlot].fZoom));
 		cam.SetProjRatio((float)rc.h / (float)rc.w);
 		cam.Update(rc.w, rc.h);
 		pSystem->SetViewCamera(cam);
@@ -1298,13 +1358,27 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		{
 			if (m_pGame->m_pCurrentUI && m_pGame->m_pClient->m_bDisplayHud)
 			{
-				// The use text only in its owner's view (everyone's if unknown).
+				// The use text only in its owner's view. Text with no known owner
+				// was written for the game's local player, player 1 (doors and
+				// pickups only prompt the local player); players 2-4 get the text
+				// from their own turn or from a door they touch.
 				IScriptSystem *pSS = pSystem->GetIScriptSystem();
 				_SmartScriptObject soHud(pSS, true);
-				if (m_bHudLabel && pSS->GetGlobalValue("Hud", soHud))
+				if (pSS->GetGlobalValue("Hud", soHud))
 				{
-					if (m_idHudLabelOwner == INVALID_WID || m_idHudLabelOwner == id)
-						soHud->SetValue("label", m_szHudLabel.c_str());
+					const char *szShow = 0;
+					if (m_bHudLabel && (m_idHudLabelOwner == id || (m_idHudLabelOwner == INVALID_WID && nSlot == 0)))
+						szShow = m_szHudLabel.c_str();
+					else if (nSlot > 0)
+					{
+						SCoopPlayer &pp = m_players[nSlot];
+						if (!pp.szSwapLabel.empty() && Now() < pp.fSwapLabelUntil)
+							szShow = pp.szSwapLabel.c_str();
+						else if (!pp.szNearLabel.empty())
+							szShow = pp.szNearLabel.c_str();
+					}
+					if (szShow)
+						soHud->SetValue("label", szShow);
 					else
 						soHud->SetToNull("label");
 				}
@@ -1387,6 +1461,20 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	}
 	m_bBodiesForced = true;
 
+	// The game's own use text back as it was (its triggers and timers own it).
+	if (bUpdateHud && bRenderFrame)
+	{
+		IScriptSystem *pSS = pSystem->GetIScriptSystem();
+		_SmartScriptObject soHud(pSS, true);
+		if (pSS->GetGlobalValue("Hud", soHud))
+		{
+			if (m_bHudLabel)
+				soHud->SetValue("label", m_szHudLabel.c_str());
+			else
+				soHud->SetToNull("label");
+		}
+	}
+
 	// Back to player 1 for everything else this frame (sound, menus, game logic).
 	SetActiveLocalPlayer(idP1);
 	pSystem->SetViewCamera(camP1);
@@ -1440,3 +1528,145 @@ void CCoopManager::DrawCoopHud(int nSlot, const SCoopRect &rc)
 }
 
 #endif // FC_LOCAL_COOP
+
+//////////////////////////////////////////////////////////////////////
+// Players 2-4 and usable things. The game's use handler (and its prompts) are
+// made for its one local player; these give the other players the same.
+// bUse: call OnUse(player) on what they touch (returns 1 used, -1 refused, 0 none).
+// pLabel: the "open the door" text when they touch a closed door that opens by use.
+//////////////////////////////////////////////////////////////////////
+static bool CoopScriptFlag(IScriptObject *pObj, const char *szKey, bool &bVal)
+{
+	int n = 0;
+	bool b = false;
+	if (pObj->GetValue(szKey, n))
+	{
+		bVal = n != 0;
+		return true;
+	}
+	if (pObj->GetValue(szKey, b))
+	{
+		bVal = b;
+		return true;
+	}
+	return false;
+}
+
+int CCoopManager::UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel)
+{
+	ISystem *pSystem = m_pGame->GetSystem();
+	IScriptSystem *pSS = pSystem->GetIScriptSystem();
+	IPhysicalWorld *pWorld = pSystem->GetIPhysicalWorld();
+	IEntity *pEnt = pPlayer->GetEntity();
+	if (!pSS || !pWorld || !pEnt)
+		return 0;
+	Vec3 mins, maxs;
+	pEnt->GetBBox(mins, maxs);
+	const float fGrow = bUse ? 0.35f : 0.25f;
+	mins -= Vec3(fGrow, fGrow, 0.1f);
+	maxs += Vec3(fGrow, fGrow, 0.1f);
+	IPhysicalEntity **ppList = 0;
+	int nCount = pWorld->GetEntitiesInBox(vectorf(mins), vectorf(maxs), ppList, ent_living | ent_rigid | ent_sleeping_rigid | ent_static);
+	if (nCount <= 0 || !ppList)
+		return 0;
+
+	// The list is the physics' own buffer: copy the ids before calling scripts.
+	std::vector<EntityId> ids;
+	for (int i = 0; i < nCount; i++)
+	{
+		IEntity *pOther = (IEntity *)ppList[i]->GetForeignData();
+		if (!pOther || pOther->IsGarbage() || pOther->GetId() == pEnt->GetId())
+			continue;
+		if (GetSlotOfEntity(pOther->GetId()) >= 0)
+			continue;
+		ids.push_back(pOther->GetId());
+	}
+
+	int nResult = 0;
+	IEntitySystem *pES = pSystem->GetIEntitySystem();
+	for (size_t i = 0; i < ids.size(); i++)
+	{
+		IEntity *pOther = pES->GetEntity(ids[i]);
+		IScriptObject *pSO = pOther ? pOther->GetScriptObject() : 0;
+		if (!pSO)
+			continue;
+		HSCRIPTFUNCTION hUse = 0;
+		if (!pSO->GetValue("OnUse", hUse) && !pSO->GetValueChain("OnUse", hUse))
+			continue;
+		if (bUse)
+		{
+			int nRet = 0;
+			pSS->BeginCall(hUse);
+			pSS->PushFuncParam(pSO);
+			pSS->PushFuncParam(pEnt->GetScriptObject());
+			pSS->EndCall(nRet);
+			pSS->ReleaseFunc(hUse);
+			CryLogAlways("[Coop] use %s (%s): %d", pOther->GetName(), pOther->GetEntityClassName(), nRet);
+			if (nRet == 1)
+				return 1;
+			nResult = -1;
+			continue;
+		}
+		pSS->ReleaseFunc(hUse);
+		if (!pLabel)
+			continue;
+
+		// Doors: the same text the door shows the local player.
+		_SmartScriptObject soProps(pSS, true);
+		bool bAuto = true, bLocked = false, bClosed = false;
+		if (!pSO->GetValue("Properties", soProps) || !CoopScriptFlag(soProps, "bAutomatic", bAuto))
+			continue;
+		CoopScriptFlag(soProps, "bLocked", bLocked);
+		if (bLocked)
+			continue;
+		bool bPrompt;
+		if (CoopScriptFlag(pSO, "isclosed", bClosed))
+			bPrompt = bClosed && bAuto;          // Door: opens by use while closed
+		else
+			bPrompt = !bAuto;                    // AutomaticDoor set to open by use
+		if (!bPrompt)
+			continue;
+		static string s_szOpenDoor;
+		if (s_szOpenDoor.empty())
+		{
+			const char *sz = 0;
+			if (pSS->BeginCall("Localize"))
+			{
+				pSS->PushFuncParam("OpenDoor");
+				pSS->EndCall(sz);
+			}
+			s_szOpenDoor = (sz && sz[0]) ? sz : "Press USE button to open the door";
+		}
+		*pLabel = s_szOpenDoor;
+		return 0;
+	}
+	return nResult;
+}
+
+// How much players 2-4's view zooms when they aim: the weapon's first zoom step
+// if it has one, else a light zoom (iron sights) or a scope zoom.
+float CCoopManager::GetAimZoom(CPlayer *pPlayer)
+{
+	CWeaponClass *pWeapon = pPlayer->GetSelectedWeapon();
+	IScriptObject *pSO = pWeapon ? pWeapon->GetScriptObject() : 0;
+	float fZoom = 1.35f;
+	if (pSO)
+	{
+		IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+		_SmartScriptObject soSteps(pSS, true);
+		float fStep = 0;
+		bool bAimMode = false;
+		if (pSO->GetValue("ZoomSteps", soSteps) && soSteps->GetAt(1, fStep) && fStep > 1.0f)
+			fZoom = fStep;
+		else if (!(CoopScriptFlag(pSO, "AimMode", bAimMode) && bAimMode))
+			fZoom = 1.6f;
+	}
+	if (fZoom > 8.0f)
+		fZoom = 8.0f;
+	return fZoom;
+}
+
+bool CCoopManager::IsInMenuOverlay() const
+{
+	return m_pGame->m_bMenuOverlay;
+}

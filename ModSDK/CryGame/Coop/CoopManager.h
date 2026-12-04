@@ -43,6 +43,10 @@ struct SCoopPlayer
 	bool        bSprint;
 	bool        bAiming;
 	int         nZoomEvent;      // zoom to send in this player's turn (1 on, 0 off, -1 none)
+	float       fZoom;           // players 2-4: current aim zoom of their view (1 = none)
+	string      szSwapLabel;     // players 2-4: HUD use text set during their turn
+	float       fSwapLabelUntil;
+	string      szNearLabel;     // players 2-4: "open the door" text for a door they touch
 	float       fBackHeld;       // seconds BACK has been held (leave game)
 	CXEntityProcessingCmd cmd;
 };
@@ -104,6 +108,7 @@ public:
 	// Menu background picture (the mod's own art): texture id, 0 if missing, and the
 	// texture coordinates {s0, t0, s1, t1} that fill the screen without stretching.
 	int  GetMenuBackground(float uv[4]);
+	bool IsInMenuOverlay() const;
 	void DrawMenuLabel();   // "Splitscreen Co-op by VortexHyperBeast" + version, top right of the menus   // the client's player right now (a partner during their turn)
 	void EndPartnerScope(EntityId idPrev);
 	void EndGameToMainMenu();
@@ -124,6 +129,8 @@ public:
 
 private:
 	void FindHudLabelOwner();          // who the HUD's use text ("Press USE ...") belongs to
+	int  UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel);   // players 2-4: use / find usable things they touch
+	float GetAimZoom(CPlayer *pPlayer); // players 2-4: zoom of their weapon when aiming
 	void ReregisterForView(IEntity *pEnt, const CCamera &cam);
 	string   m_szHudLabel;
 	bool     m_bHudLabel;

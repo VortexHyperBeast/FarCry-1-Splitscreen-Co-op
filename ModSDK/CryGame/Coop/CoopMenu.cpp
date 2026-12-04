@@ -1174,8 +1174,8 @@ void CCoopManager::DrawMenuLabel()
 		"or endorsing this mod on NexusMods!",
 	};
 	const int nLines = sizeof(s_lines) / sizeof(s_lines[0]);
-	const float x = 560, y = 24, w = 232, fLine = 11.0f;
-	const float h = 10 + nLines * fLine;
+	const float fLine = 14.0f, w = 286, x = 800 - 8 - w, y = 22;
+	const float h = 12 + nLines * fLine;
 	pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
 	MenuRect(x, y, w, h, 0.02f, 0.10f, 0.07f, 0.70f);
@@ -1184,9 +1184,9 @@ void CCoopManager::DrawMenuLabel()
 	{
 		const char *szLine = s_lines[i];
 		if (i == 0)
-			MenuText(x + 8, y + 5, w - 16, fLine, "SPLITSCREEN CO-OP  v" COOP_VERSION_STR, 11, 0.85f, 1.0f, 0.9f, 1, 0);
+			MenuText(x + 10, y + 6, w - 20, fLine + 2, "SPLITSCREEN CO-OP  v" COOP_VERSION_STR, 14, 0.85f, 1.0f, 0.9f, 1, 0);
 		else if (szLine[0])
-			MenuText(x + 8, y + 5 + i * fLine, w - 16, fLine, szLine, 9, 0.85f, 1.0f, 0.9f, 1, 0);
+			MenuText(x + 10, y + 6 + i * fLine, w - 20, fLine, szLine, 12, 0.85f, 1.0f, 0.9f, 1, 0);
 	}
 	pRenderer->Set2DMode(0, 0, 0);
 }
@@ -1827,6 +1827,12 @@ int CCoopManager::GetMenuBackground(float uv[4])
 	if (pVar && !pVar->GetIVal())
 		return 0;
 	int nTex = MenuTexture("Textures/Coop/menu_background.dds");
+	static bool s_bLogged = false;
+	if (!s_bLogged)
+	{
+		s_bLogged = true;
+		CryLogAlways("[Coop] menu background Textures/Coop/menu_background.dds: %s", nTex ? "loaded" : "NOT FOUND (copy the zip's Textures folder into the game folder)");
+	}
 	if (!nTex)
 		return 0;
 	// The picture is 16:9 (1672x941); crop the sides or the top and bottom so it

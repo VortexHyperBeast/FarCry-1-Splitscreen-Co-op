@@ -45,6 +45,9 @@ public:
 	~CUIStatic();
 
 	string GetClassName();
+#ifdef FC_LOCAL_COOP
+	int CoopTextureId() const { return m_pTexture.iTextureID; }
+#endif
 
 	int SetStyle(int iStyle);
 

@@ -1,5 +1,19 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.28
+- Menu background: the mod's picture is drawn in place of the game's menu art (the game's
+  full-screen menu pictures are left out). The log says if the picture file is missing
+  ("[Coop] menu background ...") and lists the menu pictures it replaced.
+- Bigger text in the top-right panel.
+- Players 2-4 aim in their own view only: holding LT zooms that player's view (more for
+  scoped weapons), slows their look and steadies their aim. It no longer zooms player 1 and
+  works with every weapon. (The game's scope overlay is only for player 1.)
+- "Press USE ..." text: text with no known owner shows only for player 1 (the game writes it
+  for its local player); players 2-4 see the door text when they touch a door that opens by
+  use, and any text set by their own actions.
+- Players 2-4 use (RB): if the game's use finds nothing, the mod tries the things around the
+  player itself. Every press is logged ("[Coop] P2 use: ...") to track down what still fails.
+
 ## v0.27
 - The menus' top right shows the mod's panel, as in the Area 51 mod: "SPLITSCREEN CO-OP v0.27",
   the thank-you note, "by VortexHyperBeast" and the Ko-fi / NexusMods line. It scales with the
