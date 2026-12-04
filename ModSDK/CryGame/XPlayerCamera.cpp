@@ -345,6 +345,15 @@ bool CPlayer::CoopForceStand()
 	if (m_CurStance == eStand)
 		m_CurStance = eCrouch;   // so GoStand sets the standing size on the new physics
 	bool bOk = GoStand(true);
+	if (!bOk)
+	{
+		// No headroom: really crouched (size and state agree, so crouch and
+		// stand keep working); standing is tried again later.
+		m_CurStance = eStand;
+		if (!GoCrouch())
+			m_CurStance = eCrouch;
+		m_bStayCrouch = false;
+	}
 	// Camera height from the standing size right away (players 2-4 are not the
 	// game's own player, whose camera follows it every frame).
 	IEntityCamera *camera = m_pEntity->GetCamera();

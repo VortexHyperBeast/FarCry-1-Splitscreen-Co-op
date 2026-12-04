@@ -7,7 +7,9 @@
   pause menu's buttons once ("[Coop] pause menu buttons:").
 - Revive: the player always stands up (a crouch toggled before going down is cleared, and
   the standing size and eye height are set on the new body). With no headroom they stay
-  low and stand as soon as there is room. Players 2-4 could stay crouched before.
+  low and stand as soon as there is room. Players 2-4 could stay crouched, or later could
+  not crouch at all: the game's stance flag and the body size disagreed after the revive.
+  Both now always match, so crouching works normally afterwards.
 - While down, the camera follows the limp body's head; looking around still works.
 
 ## v0.39
