@@ -58,6 +58,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force pkg/Bin32 | Out-Null
           Copy-Item build/bin/Release/CryGame.dll pkg/Bin32/
+          # Crash symbols next to the DLL (development builds): one zip to drop in.
+          Copy-Item build/bin/Release/CryGame.pdb pkg/Bin32/
           Copy-Item docs/coop/INSTALL.txt pkg/ -ErrorAction SilentlyContinue
           Copy-Item -Recurse docs/coop/data/* pkg/
           Copy-Item ModSDK/EULA.txt pkg/MOD-SDK-EULA.txt
@@ -91,7 +93,7 @@ jobs:
           exec > >(tee release.log) 2>&1
           gh release create "coop-run$N" --draft --target "$GITHUB_SHA" \
             --title "FAR CRY SPLITSCREEN CO-OP v$V (test build $N)" \
-            --notes "Test build $N from ${GITHUB_SHA::8}. Copy Bin32/CryGame.dll into your Far Cry Bin32 folder (back up the original first)." \
+            --notes "Test build $N from ${GITHUB_SHA::8}. Copy everything in the zip into your Far Cry folder (back up the original Bin32/CryGame.dll first). Bin32/CryGame.pdb is included for crash reports." \
             FarCry-Splitscreen-Coop-build$N.zip FarCry-Splitscreen-Coop-build$N-pdb.zip
           # Keep only the newest 5 test-build drafts. Published releases are never touched.
           gh release list --limit 100 --json tagName,isDraft,createdAt \
