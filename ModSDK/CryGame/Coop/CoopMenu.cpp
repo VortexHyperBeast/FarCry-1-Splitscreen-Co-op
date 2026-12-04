@@ -1718,18 +1718,29 @@ void CCoopManager::ShowCoopMenuButtons()
 		for (CUIWidgetItor jt = pList->begin(); jt != pList->end(); ++jt)
 		{
 			CUIWidget *pW = *jt;
-			if (pW == pCoop || pW->m_pScreen != pCoop->m_pScreen || pW->m_pParent != pCoop->m_pParent ||
-				pW->GetClassName() != UICLASSNAME_BUTTON || !(fabsf(pW->m_pRect.fLeft - pCoop->m_pRect.fLeft) <= 2.0f) ||
+			if (pW == pCoop || pW->m_pScreen != pCoop->m_pScreen || pW->GetClassName() != UICLASSNAME_BUTTON ||
 				!(pW->GetFlags() & UIFLAG_VISIBLE))
 				continue;
-			if (!m_szSingleplayerButton.empty() && pW->m_szName == m_szSingleplayerButton)
-				pTop = pW;
-			else
+			// SINGLEPLAYER (the renamed Campaign button), by name or by its text.
+			bool bSP = !m_szSingleplayerButton.empty() && pW->m_szName == m_szSingleplayerButton;
+			if (!bSP)
 			{
-				if (pW->m_szName == "MainMenu")
-					pMain = pW;
-				col.push_back(pW);
+				string szText;
+				const wstring &wt = ((CUIButton *)pW)->m_szText;
+				for (size_t i = 0; i < wt.size(); i++)
+					szText += (char)tolower((int)(wt[i] & 0x7f));
+				bSP = szText == "singleplayer";
 			}
+			if (bSP && !pTop && fabsf(pW->m_pRect.fLeft - pCoop->m_pRect.fLeft) <= 40.0f)
+			{
+				pTop = pW;
+				continue;
+			}
+			if (pW->m_pParent != pCoop->m_pParent || !(fabsf(pW->m_pRect.fLeft - pCoop->m_pRect.fLeft) <= 2.0f))
+				continue;
+			if (pW->m_szName == "MainMenu")
+				pMain = pW;
+			col.push_back(pW);
 		}
 		// Game order, then the co-op button in its place.
 		for (size_t a = 0; a < col.size(); a++)
@@ -1792,8 +1803,13 @@ void CCoopManager::ShowCoopMenuButtons()
 			order[a]->m_pRect.fTop = y0 + fStep * (float)a;
 		static int s_nRestacked = 0;
 		if (s_nRestacked++ < 16)
-			CryLogAlways("[Coop] menu: side buttons of %s stacked again from %.0f (%d buttons)",
-				pCoop->m_pScreen->GetName().c_str(), y0, (int)order.size());
+		{
+			string szOrder;
+			for (size_t a = 0; a < order.size(); a++)
+				szOrder += (a ? ", " : "") + order[a]->m_szName;
+			CryLogAlways("[Coop] menu: side buttons of %s stacked again from %.0f: %s",
+				pCoop->m_pScreen->GetName().c_str(), y0, szOrder.c_str());
+		}
 	}
 
 	// Once, a few seconds into the main menu: every button of the active screens

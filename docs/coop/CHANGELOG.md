@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.37
+- Main menu: SPLITSCREEN CO-OP is second again, right under SINGLEPLAYER (it had ended up
+  last, under QUIT). SINGLEPLAYER is now also found by its text. The log names the order
+  whenever a menu column is stacked again.
+
 ## v0.36
 - Every menu page's left column (Main Menu, Options, Multiplayer...) is checked the same
   way as the main menu: buttons whose place is not a number, or that sit on top of each
