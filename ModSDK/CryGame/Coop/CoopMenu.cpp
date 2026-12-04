@@ -462,14 +462,15 @@ CUIButton *CCoopManager::InsertMenuButton(CUIButton *pAnchor, bool bBelow, const
 		CUIWidget *pW = *it;
 		if (pW == pAnchor || pW->m_pScreen != pAnchor->m_pScreen || pW->m_pParent != pAnchor->m_pParent)
 			continue;
-		if (fabsf(pW->m_pRect.fLeft - rc.fLeft) > 2.0f || pW->m_pRect.fTop <= rc.fTop)
+		if (fabsf(pW->m_pRect.fLeft - rc.fLeft) > 2.0f || !(pW->m_pRect.fTop > rc.fTop))
 			continue;
 		float fDist = pW->m_pRect.fTop - rc.fTop;
 		if (fStep == 0 || fDist < fStep)
 			fStep = fDist;
 	}
-	if (fStep <= 0 || fStep > rc.fHeight * 3.0f)
+	if (!(fStep > 0) || fStep > rc.fHeight * 3.0f)
 		fStep = rc.fHeight + 4.0f;
+	CryLogAlways("[Coop] menu: %s at %.1f, step %.1f", pAnchor->m_szName.c_str(), rc.fTop, fStep);
 	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
 	{
 		CUIWidget *pW = *it;
@@ -1705,7 +1706,7 @@ void CCoopManager::ShowCoopMenuButtons()
 		for (CUIWidgetItor jt = pList->begin(); jt != pList->end(); ++jt)
 			if ((*jt)->m_pScreen == pCoop->m_pScreen && (*jt)->m_szName == m_szSingleplayerButton)
 				pTop = *jt;
-		if (!pTop || !(pTop->GetFlags() & UIFLAG_VISIBLE))
+		if (!pTop || !(pTop->GetFlags() & UIFLAG_VISIBLE) || !(pTop->m_pRect.fTop == pTop->m_pRect.fTop))
 			continue;
 		std::vector<CUIWidget *> col;
 		bool bBroken = false;
@@ -1716,11 +1717,12 @@ void CCoopManager::ShowCoopMenuButtons()
 				pW->GetClassName() != UICLASSNAME_BUTTON || fabsf(pW->m_pRect.fLeft - pTop->m_pRect.fLeft) > 2.0f ||
 				!(pW->GetFlags() & UIFLAG_VISIBLE))
 				continue;
-			if (pW->m_pRect.fTop <= pTop->m_pRect.fTop)
+			// Not a number (the log printed it as -1) or above SINGLEPLAYER: misplaced.
+			if (!(pW->m_pRect.fTop > pTop->m_pRect.fTop))
 				bBroken = true;
 			col.push_back(pW);
 		}
-		if (pCoop->m_pRect.fTop <= pTop->m_pRect.fTop)
+		if (!(pCoop->m_pRect.fTop > pTop->m_pRect.fTop))
 			bBroken = true;
 		if (!bBroken)
 			continue;
@@ -1760,8 +1762,9 @@ void CCoopManager::ShowCoopMenuButtons()
 			CUIWidget *pW = *it;
 			if (!pW->m_pScreen || !pUI->IsScreenActive(pW->m_pScreen) || pW->GetClassName() != UICLASSNAME_BUTTON)
 				continue;
-			CryLogAlways("[Coop]   %s (%s) %s at %.0f,%.0f %.0fx%.0f", pW->m_szName.c_str(), pW->m_pScreen->GetName().c_str(),
-				(pW->GetFlags() & UIFLAG_VISIBLE) ? "shown" : "HIDDEN", pW->m_pRect.fLeft, pW->m_pRect.fTop, pW->m_pRect.fWidth, pW->m_pRect.fHeight);
+			CryLogAlways("[Coop]   %s (%s) %s at %.0f,%.0f %.0fx%.0f%s tab %d", pW->m_szName.c_str(), pW->m_pScreen->GetName().c_str(),
+				(pW->GetFlags() & UIFLAG_VISIBLE) ? "shown" : "HIDDEN", pW->m_pRect.fLeft, pW->m_pRect.fTop, pW->m_pRect.fWidth, pW->m_pRect.fHeight,
+				(pW->m_pRect.fTop == pW->m_pRect.fTop) ? "" : " (NOT A NUMBER)", pW->m_iTabStop);
 		}
 	}
 }

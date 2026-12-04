@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.35
+- Main menu items: their height on screen was not a number (the log printed it as -1), so
+  the v0.34 check (above SINGLEPLAYER?) never matched. Such buttons are now stacked again
+  under SINGLEPLAYER. Adding the SPLITSCREEN CO-OP button also ignores buttons without a
+  valid place, which is how one bad value spread to the whole column.
+
 ## v0.34
 - Main menu items are back: the log showed every button under SINGLEPLAYER moved to the
   top of the screen (y -1), all on top of each other. The column is stacked again under
