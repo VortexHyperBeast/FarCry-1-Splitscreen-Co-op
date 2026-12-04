@@ -320,6 +320,45 @@ void CPlayer::SetEyePos()
 		SetEyePosOffset();
 }
 
+#ifdef FC_LOCAL_COOP
+// Co-op: the head of a downed (limp) body, where their camera goes.
+bool CPlayer::CoopGetHeadPos(Vec3 &vPos)
+{
+	if (!m_pBoneHead)
+		return false;
+	Vec3d bPos = m_pBoneHead->GetBonePosition();
+	Matrix44 mat = Matrix44::CreateRotationZYX(-m_pEntity->GetAngles()*gf_DEGTORAD);
+	vPos = mat.TransformPointOLD(bPos) + m_pEntity->GetPos();
+	vPos.z += 0.25f;
+	return true;
+}
+
+// Co-op: after a revive the stance is set again from scratch (the living
+// physics was made new), so the player stands with normal size and eye height.
+bool CPlayer::CoopForceStand()
+{
+	m_bStayCrouch = false;
+	m_bCoopCrouchHeld = false;
+	m_stats.crouch = false;
+	m_stats.prone = false;
+	m_fLastProneTime = 0;
+	if (m_CurStance == eStand)
+		m_CurStance = eCrouch;   // so GoStand sets the standing size on the new physics
+	bool bOk = GoStand(true);
+	// Camera height from the standing size right away (players 2-4 are not the
+	// game's own player, whose camera follows it every frame).
+	IEntityCamera *camera = m_pEntity->GetCamera();
+	IPhysicalEntity *physEnt = m_pEntity->GetPhysics();
+	if (bOk && camera && physEnt)
+	{
+		pe_status_living status;
+		if (physEnt->GetStatus(&status))
+			camera->SetCamOffset(status.camOffset);
+	}
+	return bOk;
+}
+#endif
+
 //////////////////////////////////////////////////////////////////////////
 // sets players EYE position (camera for fpv)
 void CPlayer::SetEyePosDead()

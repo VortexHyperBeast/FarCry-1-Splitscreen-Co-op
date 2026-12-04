@@ -5,6 +5,10 @@
   CO-OP); SPLITSCREEN CO-OP is in the pause menu itself, the column closes up. Closing the
   co-op screen returns to the pause menu. The main menu keeps OPTIONS. The log lists the
   pause menu's buttons once ("[Coop] pause menu buttons:").
+- Revive: the player always stands up (a crouch toggled before going down is cleared, and
+  the standing size and eye height are set on the new body). With no headroom they stay
+  low and stand as soon as there is room. Players 2-4 could stay crouched before.
+- While down, the camera follows the limp body's head; looking around still works.
 
 ## v0.39
 - Players 2-4 at the first load (and after every spawn or checkpoint load, and after a

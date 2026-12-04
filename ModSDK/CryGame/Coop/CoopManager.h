@@ -52,6 +52,7 @@ struct SCoopPlayer
 	int         nReviver;        // slot holding USE on this downed player now (-1 = nobody)
 	int         nHelperNear;     // slot standing close enough to revive (-1 = nobody)
 	int         nLastWeapon;     // weapon held before going down (-1 = none)
+	float       fStandUntil;     // after a revive: keep trying to stand up until this time (0 = done)
 	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)

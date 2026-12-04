@@ -262,6 +262,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fNextTeleport = 0;
 		p.fWeaponRefreshAt = 0;
 		p.bRagdoll = false;
+		p.fStandUntil = 0;
 		p.bSprint = false;
 		p.bAiming = false;
 		p.nZoomEvent = -1;
@@ -1222,14 +1223,15 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	m_pGame->GetSystem()->GetIScriptSystem()->GetGlobalValue("g_CoopStateFixed", nFixed);
 	pPlayer->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
 
-	pPlayer->GoStand();
+	bool bStood = pPlayer->CoopForceStand();
+	p.fStandUntil = bStood ? 0 : Now() + 10.0f;
 	if (nSlot == 0 && pPlayer->GetSelectedWeaponId() < 0 && p.nLastWeapon >= 0)
 		pPlayer->SelectWeapon(p.nLastWeapon);
 	else if (nSlot > 0)
 		p.fWeaponRefreshAt = Now();   // in their own turn, as them
-	CryLogAlways("[Coop] P%d back up (%s): health %d, weapon %d, dead state %s, body %s", nSlot + 1, szHow,
+	CryLogAlways("[Coop] P%d back up (%s): health %d, weapon %d, dead state %s, body %s, %s", nSlot + 1, szHow,
 		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used",
-		bWasRagdoll ? "living again" : "was prone");
+		bWasRagdoll ? "living again" : "was prone", bStood ? "standing" : "standing up soon");
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back up", nSlot + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 }
@@ -1442,6 +1444,21 @@ void CCoopManager::LogModules()
 void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 {
 	SCoopPlayer &p = m_players[nSlot];
+	if (!p.bDowned && p.fStandUntil > 0)
+	{
+		// Revived but there was no room or the new body was not ready: stand up
+		// as soon as it works.
+		if (pPlayer->IsAlive() && pPlayer->CoopForceStand())
+		{
+			p.fStandUntil = 0;
+			CryLogAlways("[Coop] P%d standing again after the revive", nSlot + 1);
+		}
+		else if (Now() > p.fStandUntil)
+		{
+			p.fStandUntil = 0;
+			CryLogAlways("[Coop] P%d could not stand up after the revive (no room?)", nSlot + 1);
+		}
+	}
 	if (!p.bDowned)
 		return;
 	if (!pPlayer->IsAlive())
@@ -1760,6 +1777,10 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		CPlayer *pPlayer = GetPlayer(id);
 		if (pPlayer)
 			cam.SetAngle(cam.GetAngles() + pPlayer->m_vShake);
+		// Down: the camera is at the limp body's head; looking around still works.
+		Vec3 vHead;
+		if (pPlayer && m_players[nSlot].bDowned && m_players[nSlot].bRagdoll && pPlayer->CoopGetHeadPos(vHead))
+			cam.SetPos(vHead);
 		if (coop_fov_fix->GetIVal())
 			cam.SetFov(CoopViewFov(cam.GetFov(), ScreenWidth(pRenderer), ScreenHeight(pRenderer), rc.w, rc.h, coop_fov_max->GetFVal()));
 		if (nSlot > 0 && m_players[nSlot].fZoom > 1.001f)
