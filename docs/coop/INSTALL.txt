@@ -14,8 +14,8 @@ SPLITSCREEN CO-OP SCREEN
 - SINGLEPLAYER (the game's old Campaign button) is plain single player, with its
   own saves. Co-op games are started and loaded only from this screen, and keep
   their saves in profiles/player/<profile>/savegames_coop.
-- Left: pick 1-4 players. With 2 players pick HORIZONTAL (top and bottom) or
-  VERTICAL (side by side). The monitor in the middle shows the split.
+- PLAYERS (top left) opens the 1-4 list. With 2 players HORIZONTAL (top and
+  bottom) or VERTICAL (side by side) appear under it. The monitor shows the split.
 - Above the monitor: PAD 1-4. Drag a PAD onto a player's part of the monitor.
   Press any button on a controller to see which PAD it is.
 - In each player's part: their character (skin). Click < > or press left/right
@@ -23,12 +23,13 @@ SPLITSCREEN CO-OP SCREEN
   level start or load.
 - PLAYERS SETTINGS (top right): each player's look speed, invert look and
   rumble, saved per player. BACK returns.
-- Right: DIFFICULTY and AI AUTO-BALANCE (as the campaign), enemy health,
-  LEVEL < name >, NEW CO-OP GAME, CO-OP SAVES < save >, LOAD CO-OP SAVE.
-- DONE (START or ENTER) saves and adds or removes players. CANCEL (B or ESC).
+- CONTINUE (START or ENTER) opens CO-OP GAME: DIFFICULTY and AI AUTO-BALANCE (as
+  the campaign), enemy health, LEVEL < name >, NEW CO-OP GAME, CO-OP SAVES
+  < save >, LOAD CO-OP SAVE. BACK returns, SAVE & CLOSE saves the players and
+  closes. CANCEL (B or ESC) closes without saving.
 - On a controller: A joins, left/right changes your skin, X takes your PAD out,
-  BACK changes the player count, Y the 2-player split, LB/RB level,
-  RT new co-op game. Up/down look speed, R3 invert look, L3 rumble.
+  BACK changes the player count, Y the 2-player split. On CO-OP GAME: LB/RB
+  level, RT new co-op game. Up/down look speed, R3 invert look, L3 rumble.
 - Keyboard and mouse always belong to player 1.
 
 BORDERLESS WINDOW

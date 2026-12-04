@@ -1,5 +1,15 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.15
+- The co-op screen covers the whole display (the game or menu no longer shows behind it) and
+  the help lines are gone. The monitor is much bigger, so the skins are easy to see; the
+  skin pictures are upright so the whole character fits.
+- PLAYERS is one small button at the top left that opens the 1-4 list. HORIZONTAL / VERTICAL
+  appear under it only with 2 players.
+- DONE is now CONTINUE: it opens the CO-OP GAME page with difficulty, AI auto-balance, enemy
+  health, level, NEW CO-OP GAME and the co-op saves. BACK returns to the players, SAVE & CLOSE
+  saves the players and closes.
+
 ## v0.14
 - Co-op screen reworked: it opens on the player count, the monitor and the PAD chips. The
   2-player split choice (HORIZONTAL / VERTICAL) only shows with 2 players.

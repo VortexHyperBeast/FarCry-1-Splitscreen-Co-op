@@ -198,7 +198,8 @@ private:
 	int          m_menuInvert[COOP_MAX_PLAYERS];
 	int          m_menuRumble[COOP_MAX_PLAYERS];
 	int          m_nMenuLayout;
-	int          m_nMenuPage;                      // 0 = players and skins, 1 = players settings
+	int          m_nMenuPage;                      // 0 = players and skins, 1 = players settings, 2 = co-op game
+	bool         m_bCountListOpen;                 // the PLAYERS 1-4 list is open
 	ICryCharInstance *m_pSkinModel[16];     // skin previews, loaded when first shown
 	bool         m_bSkinModelTried[16];
 	float        m_fSkinAngle;

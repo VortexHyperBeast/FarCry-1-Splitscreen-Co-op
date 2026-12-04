@@ -36,20 +36,22 @@
 #include <time.h>
 #include <algorithm>
 
-// Layout, in the game's 800x600 menu coordinates.
-static const float kPanelX = 30, kPanelY = 22, kPanelW = 740, kPanelH = 556;
+// Layout, in the game's 800x600 menu coordinates (the screen covers the whole display).
+static const float kPanelX = 0, kPanelY = 0, kPanelW = 800, kPanelH = 600;
 
 // Controller tray above the monitor.
-static const float kTrayChipW = 120, kTrayChipH = 34, kTrayStep = 136;
-static const float kTrayX0 = 400 - (3 * 136 + 120) * 0.5f, kTrayChipY = 96;
+static const float kTrayChipW = 120, kTrayChipH = 28, kTrayStep = 136;
+static const float kTrayX0 = 400 - (3 * 136 + 120) * 0.5f, kTrayChipY = 62;
 
-// The monitor in the middle: its screen shows the split.
-static const float kMonX = 212, kMonY = 148, kMonW = 376, kMonH = 232;
-static const float kScrX = 222, kScrY = 158, kScrW = 356, kScrH = 200;
+// The monitor: its screen shows the split, each player's controller and skin.
+static const float kMonX = 30, kMonY = 104, kMonW = 740, kMonH = 432;
+static const float kScrX = 40, kScrY = 114, kScrW = 720, kScrH = 404;
 
-// Side columns and bottom row.
-static const float kLeftX = 46, kSideW = 150;
-static const float kRightX = 596, kRightW = 162;
+// Co-op game page: one column in the middle.
+static const float kGameX = 250, kGameW = 300;
+
+// Which page a button is on.
+enum { PAGE_PLAYERS = 0, PAGE_SETTINGS = 1, PAGE_GAME = 2 };
 
 enum
 {
@@ -73,35 +75,42 @@ enum
 	MENU_BTN_DEFAULTS,
 	MENU_BTN_SETTINGS,        // top right: players settings
 	MENU_BTN_BACK,            // players settings: back to the players
+	MENU_BTN_PLAYERS,         // top left: "PLAYERS: N", opens the 1-4 list
+	MENU_BTN_GAME_BACK,       // co-op game page: back to the players
+	MENU_BTN_GAME_CLOSE,      // co-op game page: save the players and close
 	MENU_BTN_COUNT
 };
 
-static const float s_btnRect[MENU_BTN_COUNT][4] =
+static const float s_btnRect[MENU_BTN_COUNT][5] =
 {
-	{ kLeftX, 172, kSideW, 32 },
-	{ kLeftX, 210, kSideW, 32 },
-	{ kLeftX, 248, kSideW, 32 },
-	{ kLeftX, 286, kSideW, 32 },
-	{ kLeftX, 352, kSideW, 28 },
-	{ kLeftX, 384, kSideW, 28 },
-	{ kRightX, 168, kRightW, 28 },
-	{ kRightX, 200, kRightW, 28 },
-	{ kRightX, 232, kRightW, 28 },
-	{ kRightX, 282, 26, 28 },
-	{ kRightX + 28, 282, kRightW - 28, 28 },
-	{ kRightX, 316, kRightW, 30 },
-	{ kRightX, 368, 26, 28 },
-	{ kRightX + 28, 368, kRightW - 28, 28 },
-	{ kRightX, 402, kRightW, 30 },
-	{ 170, 524, 160, 34 },
-	{ 342, 524, 130, 34 },
-	{ 484, 524, 146, 34 },
-	{ 596, 30, 162, 26 },
-	{ 330, 524, 140, 34 },
+	// page, x, y, w, h
+	{ PAGE_PLAYERS, 16, 42, 160, 22 },          // 1-4: the list under PLAYERS
+	{ PAGE_PLAYERS, 16, 64, 160, 22 },
+	{ PAGE_PLAYERS, 16, 86, 160, 22 },
+	{ PAGE_PLAYERS, 16, 108, 160, 22 },
+	{ PAGE_PLAYERS, 16, 44, 78, 22 },           // split, under PLAYERS (2 players)
+	{ PAGE_PLAYERS, 98, 44, 78, 22 },
+	{ PAGE_GAME, kGameX, 112, kGameW, 32 },     // difficulty
+	{ PAGE_GAME, kGameX, 152, kGameW, 32 },     // AI auto-balance
+	{ PAGE_GAME, kGameX, 192, kGameW, 32 },     // enemy health
+	{ PAGE_GAME, kGameX, 262, 32, 32 },         // level <
+	{ PAGE_GAME, kGameX + 36, 262, kGameW - 36, 32 },
+	{ PAGE_GAME, kGameX, 306, kGameW, 38 },     // new game
+	{ PAGE_GAME, kGameX, 386, 32, 32 },         // save <
+	{ PAGE_GAME, kGameX + 36, 386, kGameW - 36, 32 },
+	{ PAGE_GAME, kGameX, 430, kGameW, 38 },     // load
+	{ PAGE_PLAYERS, 170, 552, 160, 34 },        // continue
+	{ PAGE_PLAYERS, 342, 552, 130, 34 },        // cancel
+	{ PAGE_PLAYERS, 484, 552, 146, 34 },        // defaults
+	{ PAGE_PLAYERS, 620, 16, 164, 26 },         // players settings
+	{ PAGE_SETTINGS, 330, 552, 140, 34 },       // back
+	{ PAGE_PLAYERS, 16, 16, 160, 26 },          // players: N
+	{ PAGE_GAME, 230, 552, 160, 34 },           // back
+	{ PAGE_GAME, 410, 552, 160, 34 },           // save players and close
 };
 
 // Players settings: one box per player.
-static const float kSetX = 60, kSetY = 96, kSetW = 680, kSetH = 352;
+static const float kSetX = 40, kSetY = 70, kSetW = 720, kSetH = 440;
 
 // Per-player settings lines inside each player's part of the monitor.
 enum
@@ -203,6 +212,7 @@ void CCoopManager::OpenMenu()
 	m_bMenuOpen = true;
 	m_nMenuOpenFrame = m_nFrame;
 	m_nMenuPage = 0;
+	m_bCountListOpen = false;
 	ScanLevels();
 	ScanCoopSaves();
 	m_nMenuDifficulty = CLAMP(coop_difficulty->GetIVal(), 0, 4);
@@ -665,19 +675,23 @@ int CCoopManager::MenuDropTarget(float x, float y) const
 
 bool CCoopManager::MenuButtonVisible(int nButton) const
 {
-	if (m_nMenuPage == 1)
-		return nButton == MENU_BTN_BACK;
-	if (nButton == MENU_BTN_BACK)
+	if ((int)s_btnRect[nButton][0] != m_nMenuPage)
 		return false;
+	if (nButton >= MENU_BTN_P1 && nButton <= MENU_BTN_P4)
+		return m_bCountListOpen;
 	if (nButton == MENU_BTN_HORIZONTAL || nButton == MENU_BTN_VERTICAL)
-		return m_nMenuCount == 2;   // the split choice is only for 2 players
+		return m_nMenuCount == 2 && !m_bCountListOpen;   // the split choice is only for 2 players
 	return true;
 }
 
 int CCoopManager::MenuButtonAt(float x, float y) const
 {
+	// The open player list is on top of everything.
+	for (int b = MENU_BTN_P1; b <= MENU_BTN_P4 && m_bCountListOpen && m_nMenuPage == PAGE_PLAYERS; b++)
+		if (InRect(x, y, s_btnRect[b][1], s_btnRect[b][2], s_btnRect[b][3], s_btnRect[b][4]))
+			return b;
 	for (int b = 0; b < MENU_BTN_COUNT; b++)
-		if (MenuButtonVisible(b) && InRect(x, y, s_btnRect[b][0], s_btnRect[b][1], s_btnRect[b][2], s_btnRect[b][3]))
+		if (MenuButtonVisible(b) && InRect(x, y, s_btnRect[b][1], s_btnRect[b][2], s_btnRect[b][3], s_btnRect[b][4]))
 			return b;
 	return -1;
 }
@@ -770,7 +784,11 @@ void CCoopManager::MenuPressButton(int nButton)
 	{
 	case MENU_BTN_P1: case MENU_BTN_P2: case MENU_BTN_P3: case MENU_BTN_P4:
 		MenuSetCount(nButton - MENU_BTN_P1 + 1);
+		m_bCountListOpen = false;
 		break;
+	case MENU_BTN_PLAYERS:    m_bCountListOpen = !m_bCountListOpen; break;
+	case MENU_BTN_GAME_BACK:  m_nMenuPage = PAGE_PLAYERS; break;
+	case MENU_BTN_GAME_CLOSE: CloseMenu(true); break;
 	case MENU_BTN_HORIZONTAL: m_nMenuLayout = 0; break;
 	case MENU_BTN_VERTICAL:   m_nMenuLayout = 1; break;
 	case MENU_BTN_DIFFICULTY:  m_nMenuDifficulty = (m_nMenuDifficulty + 1) % 5; break;
@@ -794,8 +812,8 @@ void CCoopManager::MenuPressButton(int nButton)
 			m_nMenuLevel = (m_nMenuLevel + 1) % (int)m_levels.size();
 		break;
 	case MENU_BTN_START:      MenuStartGame(false); break;
-	case MENU_BTN_DONE:     CloseMenu(true); break;
-	case MENU_BTN_SETTINGS: m_nMenuPage = 1; m_nDragPad = -1; break;
+	case MENU_BTN_DONE:     m_nMenuPage = PAGE_GAME; m_nDragPad = -1; m_bCountListOpen = false; break;   // CONTINUE
+	case MENU_BTN_SETTINGS: m_nMenuPage = 1; m_nDragPad = -1; m_bCountListOpen = false; break;
 	case MENU_BTN_BACK:     m_nMenuPage = 0; break;
 	case MENU_BTN_CANCEL:   CloseMenu(false); break;
 	case MENU_BTN_DEFAULTS:
@@ -858,15 +876,20 @@ void CCoopManager::UpdateMenu()
 			}
 			if (pInput->KeyPressed(XKEY_F2) || pInput->KeyPressed(XKEY_RETURN))
 			{
-				CloseMenu(true);
-				return;
+				if (m_nMenuPage != PAGE_GAME)
+					MenuPressButton(MENU_BTN_DONE);   // continue to the co-op game page
+				else
+				{
+					CloseMenu(true);
+					return;
+				}
 			}
 		}
 
 		if (m_nDragPad < 0 && pInput->MousePressed(XKEY_MOUSE1))
 		{
 			// Pick up a controller chip, change a player's setting, or press a button.
-			for (int k = COOP_MAX_PADS - 1; k >= 0 && m_nDragPad < 0 && m_nMenuPage == 0; k--)
+			for (int k = COOP_MAX_PADS - 1; k >= 0 && m_nDragPad < 0 && m_nMenuPage == 0 && !m_bCountListOpen; k--)
 			{
 				float x, y, w, h;
 				MenuChipRect(k, x, y, w, h);
@@ -878,7 +901,13 @@ void CCoopManager::UpdateMenu()
 				}
 			}
 			int nSlot, nSet, nDir;
-			if (m_nDragPad < 0 && MenuSettingAt(m_fCursorX, m_fCursorY, nSlot, nSet, nDir))
+			int nListButton = m_bCountListOpen ? MenuButtonAt(m_fCursorX, m_fCursorY) : -1;
+			if (m_bCountListOpen && (nListButton < MENU_BTN_P1 || nListButton > MENU_BTN_P4) && nListButton != MENU_BTN_PLAYERS)
+			{
+				m_bCountListOpen = false;   // a click outside the open list closes it
+				m_nDragPad = -1;
+			}
+			else if (m_nDragPad < 0 && MenuSettingAt(m_fCursorX, m_fCursorY, nSlot, nSet, nDir))
 				MenuChangeSetting(nSlot, nSet, nDir);
 			else if (m_nDragPad < 0 && MenuSkinAt(m_fCursorX, m_fCursorY, nSlot, nDir))
 				MenuChangeSetting(nSlot, MENU_SET_SKIN, nDir);
@@ -914,6 +943,11 @@ void CCoopManager::UpdateMenu()
 			continue;
 		if (pad.Pressed(COOP_PAD_START))
 		{
+			if (m_nMenuPage != PAGE_GAME)
+			{
+				MenuPressButton(MENU_BTN_DONE);   // continue
+				continue;
+			}
 			CloseMenu(true);
 			return;
 		}
@@ -927,7 +961,7 @@ void CCoopManager::UpdateMenu()
 			CloseMenu(false);
 			return;
 		}
-		if (pad.Pressed(COOP_PAD_RT))
+		if (pad.Pressed(COOP_PAD_RT) && m_nMenuPage == PAGE_GAME)
 		{
 			MenuPressButton(MENU_BTN_START);
 			return;
@@ -983,11 +1017,11 @@ void CCoopManager::UpdateMenu()
 			MenuPlacePad(k, -1);
 		else if (pad.Pressed(COOP_PAD_Y) && m_nMenuCount == 2)
 			m_nMenuLayout = m_nMenuLayout ? 0 : 1;
-		else if (pad.Pressed(COOP_PAD_BACK))
+		else if (pad.Pressed(COOP_PAD_BACK) && m_nMenuPage == PAGE_PLAYERS)
 			MenuSetCount(m_nMenuCount % COOP_MAX_PLAYERS + 1);
-		else if (pad.Pressed(COOP_PAD_LB))
+		else if (pad.Pressed(COOP_PAD_LB) && m_nMenuPage == PAGE_GAME)
 			MenuPressButton(MENU_BTN_LEVEL_PREV);
-		else if (pad.Pressed(COOP_PAD_RB))
+		else if (pad.Pressed(COOP_PAD_RB) && m_nMenuPage == PAGE_GAME)
 			MenuPressButton(MENU_BTN_LEVEL);
 		else if (nCur >= 0)
 		{
@@ -1050,20 +1084,23 @@ void CCoopManager::DrawMenu()
 		return;
 	float fNow = RealTime(m_pGame);
 	const float gold[3] = { 0.9f, 0.75f, 0.35f };
-	bool bSettings = m_nMenuPage == 1;
+	bool bSettings = m_nMenuPage == PAGE_SETTINGS;
+	bool bGame = m_nMenuPage == PAGE_GAME;
 
 	pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
 
-	// Dim the game or menu behind, then the panel.
-	MenuRect(0, 0, 800, 600, 0, 0, 0, 0.6f);
-	MenuRect(kPanelX, kPanelY, kPanelW, kPanelH, 0.06f, 0.08f, 0.07f, 0.95f);
-	MenuOutline(kPanelX, kPanelY, kPanelW, kPanelH, 2, gold[0], gold[1], gold[2], 0.9f);
-	MenuText(kPanelX, kPanelY + 6, kPanelW, 26, bSettings ? "PLAYERS SETTINGS" : "SPLITSCREEN CO-OP", 22, 1, 0.85f, 0.45f, 1, 1);
-	MenuText(kPanelX, kPanelY + 36, kPanelW, 16, bSettings ? "Each player's settings are saved with their player number." :
-		"Pick how many players, then drag a controller onto a player. Press any button to find yours.", 11, 0.85f, 0.85f, 0.85f, 1, 1);
+	// The whole display, nothing of the game or menu behind it.
+	MenuRect(0, 0, 800, 600, 0.06f, 0.08f, 0.07f, 1);
+	MenuOutline(kPanelX + 2, kPanelY + 2, kPanelW - 4, kPanelH - 4, 2, gold[0], gold[1], gold[2], 0.9f);
+	MenuText(200, 14, 400, 30, bSettings ? "PLAYERS SETTINGS" : (bGame ? "CO-OP GAME" : "SPLITSCREEN CO-OP"), 22, 1, 0.85f, 0.45f, 1, 1);
 
-	if (bSettings)
+	if (bGame)
+	{
+		MenuText(kGameX, 240, kGameW, 18, "LEVEL", 12, 1, 0.85f, 0.45f, 1, 1);
+		MenuText(kGameX, 364, kGameW, 18, "CO-OP SAVES", 12, 1, 0.85f, 0.45f, 1, 1);
+	}
+	else if (bSettings)
 	{
 		// One box per player: their controls, look speed, invert, rumble.
 		for (int i = 0; i < m_nMenuCount; i++)
@@ -1124,14 +1161,12 @@ void CCoopManager::DrawMenu()
 				MenuText(sx, sy, sw, sh, szLine, 12, 0.92f, 0.92f, 0.92f, 1, 1);
 			}
 		}
-		MenuText(kPanelX, 462, kPanelW, 14, "On a controller:  up/down look speed   R3 invert look   L3 rumble   B back", 10, 0.75f, 0.75f, 0.75f, 1, 1);
 	}
 	else
 	{
 		int nDropTarget = (m_nDragPad >= 0) ? MenuDropTarget(m_fCursorX, m_fCursorY) : -2;
 
 		// Controller tray, above the monitor.
-		MenuText(kTrayX0 - 12, kTrayChipY - 22, 300, 16, "CONTROLLERS", 12, 1, 0.85f, 0.45f, 1, 0);
 		MenuOutline(kTrayX0 - 12, kTrayChipY - 6, 3 * kTrayStep + kTrayChipW + 24, kTrayChipH + 12, 1,
 			0.5f, 0.5f, 0.5f, nDropTarget == -1 ? 1.0f : 0.4f);
 		for (int k = 0; k < COOP_MAX_PADS; k++)
@@ -1143,8 +1178,8 @@ void CCoopManager::DrawMenu()
 		MenuOutline(kMonX, kMonY, kMonW, kMonH, 2, 0.35f, 0.35f, 0.38f, 1);
 		MenuRect(kScrX, kScrY, kScrW, kScrH, 0.02f, 0.03f, 0.03f, 1);
 		MenuRect(kMonX + kMonW * 0.5f - 6, kMonY + kMonH - 9, 12, 3, 0.3f, 0.8f, 0.3f, 1);   // power light
-		MenuRect(380, kMonY + kMonH, 40, 14, 0.18f, 0.18f, 0.19f, 1);
-		MenuRect(350, kMonY + kMonH + 14, 100, 6, 0.22f, 0.22f, 0.23f, 1);
+		MenuRect(380, kMonY + kMonH, 40, 8, 0.18f, 0.18f, 0.19f, 1);
+		MenuRect(340, kMonY + kMonH + 8, 120, 5, 0.22f, 0.22f, 0.23f, 1);
 
 		// Each player's part of the screen: controller slot and skin.
 		for (int i = 0; i < m_nMenuCount; i++)
@@ -1205,7 +1240,9 @@ void CCoopManager::DrawMenu()
 			float sx, sy, sw, sh;
 			if (MenuSkinRect(i, sx, sy, sw, sh) && sw > 70)
 			{
-				DrawSkinPreview(i, sx + 28, sy + 1, sw - 56, sh - 15);
+				// Upright picture so the whole character fits.
+				float ph = sh - 15, pw = min(sw - 56, ph * 0.8f);
+				DrawSkinPreview(i, sx + (sw - pw) * 0.5f, sy + 1, pw, ph);
 				bDrewModel = true;
 			}
 		}
@@ -1246,30 +1283,22 @@ void CCoopManager::DrawMenu()
 			MenuText(x, y, w, h, szName, h > 30 ? 13 : 11, 1, 1, 1, bConnected ? 1.0f : 0.6f, 1);
 		}
 
-		// Side columns: player count (and the 2-player split) on the left, the game on the right.
-		MenuText(kLeftX, 150, kSideW, 18, "PLAYERS", 12, 1, 0.85f, 0.45f, 1, 1);
-		if (m_nMenuCount == 2)
-			MenuText(kLeftX, 330, kSideW, 18, "2-PLAYER SPLIT", 12, 1, 0.85f, 0.45f, 1, 1);
-		MenuText(kRightX, 148, kRightW, 18, "CO-OP GAME", 12, 1, 0.85f, 0.45f, 1, 1);
-		MenuText(kRightX, 264, kRightW, 16, "LEVEL", 11, 0.85f, 0.85f, 0.85f, 1, 1);
-		MenuText(kRightX, 350, kRightW, 16, "CO-OP SAVES", 11, 0.85f, 0.85f, 0.85f, 1, 1);
-
-		// Controller help.
-		MenuText(kPanelX, 446, kPanelW, 14, "On a controller:  A join   left/right skin   X take out   BACK players   Y split (2 players)", 10, 0.75f, 0.75f, 0.75f, 1, 1);
-		MenuText(kPanelX, 462, kPanelW, 14, "LB/RB level   RT new co-op game   START done   B cancel", 10, 0.75f, 0.75f, 0.75f, 1, 1);
-		MenuText(kPanelX, 484, kPanelW, 14, "Co-op games have their own saves. Single player is SINGLEPLAYER in the main menu.", 10, 0.75f, 0.75f, 0.75f, 1, 1);
 	}
 
 	// Buttons.
-	for (int bn = 0; bn < MENU_BTN_COUNT; bn++)
+	for (int nOrder = 0; nOrder < MENU_BTN_COUNT; nOrder++)
 	{
+		// The open 1-4 list last, on top.
+		int bn = (nOrder + MENU_BTN_P4 + 1) % MENU_BTN_COUNT;
 		if (!MenuButtonVisible(bn))
 			continue;
-		const float *rc = s_btnRect[bn];
+		const float *rc = s_btnRect[bn] + 1;
+		if (bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4)
+			MenuRect(rc[0], rc[1], rc[2], rc[3], 0.05f, 0.05f, 0.05f, 1);
 		bool bHover = m_nDragPad < 0 && InRect(m_fCursorX, m_fCursorY, rc[0], rc[1], rc[2], rc[3]);
 		bool bSelected = (bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4 && bn - MENU_BTN_P1 + 1 == m_nMenuCount) ||
 			(bn == MENU_BTN_HORIZONTAL && m_nMenuLayout == 0) || (bn == MENU_BTN_VERTICAL && m_nMenuLayout == 1);
-		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START || bn == MENU_BTN_BACK || (bn == MENU_BTN_LOAD && !m_saves.empty());
+		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START || bn == MENU_BTN_BACK || bn == MENU_BTN_GAME_CLOSE || (bn == MENU_BTN_LOAD && !m_saves.empty());
 		float fBg = bSelected ? 0.42f : (bMain ? 0.3f : 0.18f);
 		MenuRect(rc[0], rc[1], rc[2], rc[3], fBg, bSelected ? 0.32f : fBg * 0.9f, bSelected ? 0.08f : fBg * 0.6f, bHover ? 1.0f : 0.88f);
 		MenuOutline(rc[0], rc[1], rc[2], rc[3], (bHover || bSelected) ? 2.0f : 1.0f, gold[0], gold[1], gold[2], (bHover || bSelected) ? 1.0f : 0.55f);
@@ -1301,7 +1330,12 @@ void CCoopManager::DrawMenu()
 			_snprintf(szLabel, sizeof(szLabel), "%s  >", m_saves.empty() ? "(no co-op saves)" : m_saves[m_nMenuSave].szLabel.c_str());
 			break;
 		case MENU_BTN_LOAD:       strcpy(szLabel, "LOAD CO-OP SAVE"); break;
-		case MENU_BTN_DONE:       strcpy(szLabel, "DONE"); break;
+		case MENU_BTN_DONE:       strcpy(szLabel, "CONTINUE"); break;
+		case MENU_BTN_PLAYERS:
+			_snprintf(szLabel, sizeof(szLabel), "PLAYERS: %d   %s", m_nMenuCount, m_bCountListOpen ? "^" : "v");
+			break;
+		case MENU_BTN_GAME_BACK:  strcpy(szLabel, "BACK"); break;
+		case MENU_BTN_GAME_CLOSE: strcpy(szLabel, "SAVE & CLOSE"); break;
 		case MENU_BTN_CANCEL:     strcpy(szLabel, "CANCEL"); break;
 		case MENU_BTN_SETTINGS:   strcpy(szLabel, "PLAYERS SETTINGS"); break;
 		case MENU_BTN_BACK:       strcpy(szLabel, "BACK"); break;
@@ -1309,11 +1343,12 @@ void CCoopManager::DrawMenu()
 		}
 		szLabel[sizeof(szLabel) - 1] = 0;
 		bool bDim = (bn == MENU_BTN_LOAD || bn == MENU_BTN_SAVE || bn == MENU_BTN_SAVE_PREV) && m_saves.empty();
-		bool bSmall = bn == MENU_BTN_AUTOBALANCE || bn == MENU_BTN_ENEMY || bn == MENU_BTN_SAVE || bn == MENU_BTN_LEVEL || bn == MENU_BTN_SETTINGS;
+		bool bSmall = bn == MENU_BTN_SETTINGS || bn == MENU_BTN_PLAYERS || bn == MENU_BTN_HORIZONTAL || bn == MENU_BTN_VERTICAL ||
+			(bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4);
 		if (bn == MENU_BTN_DIFFICULTY)
-			MenuText(rc[0] + 6, rc[1], 60, rc[3], "DIFFICULTY", 9, 0.85f, 0.85f, 0.85f, 1, 0);
-		MenuText(bn == MENU_BTN_DIFFICULTY ? rc[0] + 60 : rc[0], rc[1], bn == MENU_BTN_DIFFICULTY ? rc[2] - 60 : rc[2], rc[3],
-			szLabel, bSmall ? 11.0f : 12.0f, 1, 1, 1, bDim ? 0.55f : 1.0f, 1);
+			MenuText(rc[0] + 10, rc[1], 90, rc[3], "DIFFICULTY", 11, 0.85f, 0.85f, 0.85f, 1, 0);
+		MenuText(bn == MENU_BTN_DIFFICULTY ? rc[0] + 90 : rc[0], rc[1], bn == MENU_BTN_DIFFICULTY ? rc[2] - 90 : rc[2], rc[3],
+			szLabel, bSmall ? 10.0f : 12.0f, 1, 1, 1, bDim ? 0.55f : 1.0f, 1);
 	}
 
 	// Mouse cursor: a small arrow made of bars.
