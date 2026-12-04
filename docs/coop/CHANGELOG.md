@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.39
+- Players 2-4 at the first load (and after every spawn or checkpoint load, and after a
+  revive): their first-person weapon is put away and taken out again as them a moment
+  after they appear, the same as switching weapons by hand, so it is no longer shown
+  pushed forward in player 1's pose. Log: "[Coop] P2 weapon N taken out again ...".
+
 ## v0.38
 - Revive: a player now goes down before the game's death code runs (no dead state, the
   weapon is not put away, no death fade), so after a revive they walk, shoot, use and

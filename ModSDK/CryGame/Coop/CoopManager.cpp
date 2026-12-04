@@ -260,6 +260,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nLastWeapon = -1;
 		p.bBackCombo = false;
 		p.fNextTeleport = 0;
+		p.fWeaponRefreshAt = 0;
 		p.bSprint = false;
 		p.bAiming = false;
 		p.nZoomEvent = -1;
@@ -687,6 +688,9 @@ void CCoopManager::CheckPlayers()
 			pNew->m_bFirstPerson = true;
 			CopyLoadout(pNearPlayer, pNew);
 		}
+		// Their first-person weapon is set up as them a moment later (switching
+		// away and back), so it is not shown in player 1's pose at the first load.
+		p.fWeaponRefreshAt = Now() + 0.4f;
 	}
 }
 
@@ -966,6 +970,20 @@ void CCoopManager::UpdateAfterClient()
 		}
 
 		SetActiveLocalPlayer(p.id);
+		if (p.fWeaponRefreshAt > 0 && Now() >= p.fWeaponRefreshAt && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
+		{
+			p.fWeaponRefreshAt = 0;
+			int nCur = pPlayer->GetSelectedWeaponId();
+			int nWant = nCur >= 0 ? nCur : p.nLastWeapon;
+			if (nWant >= 0)
+			{
+				pPlayer->SelectWeapon(-1, false);
+				bool bOk = pPlayer->SelectWeapon(nWant);
+				CryLogAlways("[Coop] P%d weapon %d taken out again as their own: %s", i + 1, nWant, bOk ? "ok" : "failed");
+				if (!bOk && nCur >= 0)
+					pPlayer->SelectWeapon(nCur, false);
+			}
+		}
 		p.nZoomEvent = -1;
 		bool bUsePress = p.cmd.CheckAction(ACTION_USE);
 		pPlayer->ProcessAngles(p.cmd);
@@ -1140,8 +1158,10 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	pPlayer->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
 
 	pPlayer->GoStand();
-	if (pPlayer->GetSelectedWeaponId() < 0 && p.nLastWeapon >= 0)
+	if (nSlot == 0 && pPlayer->GetSelectedWeaponId() < 0 && p.nLastWeapon >= 0)
 		pPlayer->SelectWeapon(p.nLastWeapon);
+	else if (nSlot > 0)
+		p.fWeaponRefreshAt = Now();   // in their own turn, as them
 	CryLogAlways("[Coop] P%d back up (%s): health %d, weapon %d, dead state %s", nSlot + 1, szHow,
 		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used");
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back up", nSlot + 1);
