@@ -2448,8 +2448,23 @@ bool CPlayer::SelectWeapon( int weapon, bool bCheckForAvailability )
 }
 
 //////////////////////////////////////////////////////////////////////
+#ifdef FC_LOCAL_COOP
+// Splitscreen co-op: a partner's weapon update runs with that partner as the local player.
+struct SCoopPartnerScope
+{
+	EntityId idPrev;
+	SCoopPartnerScope(EntityId id) { idPrev = g_pCoop ? g_pCoop->BeginPartnerScope(id) : INVALID_WID; }
+	~SCoopPartnerScope() { if (g_pCoop) g_pCoop->EndPartnerScope(idPrev); }
+};
+#endif
+
 void CPlayer::SetWeapon(int iClsID)
 {
+#ifdef FC_LOCAL_COOP
+	// A partner's weapon change (also when spawning) is made as that partner,
+	// so their own first-person weapon is the one set up and shown.
+	SCoopPartnerScope coopScope(m_pEntity->GetId());
+#endif
 
 	// check if we want to select the weapon we are holding
 	if(iClsID == m_nSelectedWeaponID)
@@ -2645,15 +2660,6 @@ void CPlayer::UpdateMelee()
 //////////////////////////////////////////////////////////////////////
 /*! Updates the selected weapon
 */
-#ifdef FC_LOCAL_COOP
-// Splitscreen co-op: a partner's weapon update runs with that partner as the local player.
-struct SCoopPartnerScope
-{
-	EntityId idPrev;
-	SCoopPartnerScope(EntityId id) { idPrev = g_pCoop ? g_pCoop->BeginPartnerScope(id) : INVALID_WID; }
-	~SCoopPartnerScope() { if (g_pCoop) g_pCoop->EndPartnerScope(idPrev); }
-};
-#endif
 
 void CPlayer::UpdateWeapon()
 {

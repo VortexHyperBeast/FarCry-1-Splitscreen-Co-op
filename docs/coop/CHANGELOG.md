@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.22
+- Players 2-4's weapon changes (also the weapon they spawn with) are made as that player, so
+  their own first-person weapon is the one set up and shown, and it animates every frame.
+
 ## v0.21
 - Players 2-4 get their first-person fire animation and muzzle flash on their own gun. Their
   weapons fire during the game's weapon update, where player 1 was still the "local" player,

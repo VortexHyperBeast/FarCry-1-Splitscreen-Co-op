@@ -777,7 +777,7 @@ void CWeaponClass::Update(CPlayer *pPlayer)
 	ICryCharInstance *pChar = pEntity->GetCharInterface()->GetCharacter(1);
 #ifdef FC_LOCAL_COOP
 	// Players 2-4 animate their own first-person weapon.
-	if (g_pCoop && !pPlayer->IsMyPlayer() && g_pCoop->IsLocalPlayer(pEntity->GetId()))
+	if (g_pCoop && g_pCoop->IsLocalPlayer(pEntity->GetId()))
 	{
 		int nSlot = g_pCoop->GetSlotOfEntity(pEntity->GetId());
 		ICryCharInstance *pMine = (nSlot > 0) ? GetCoopCharacter(nSlot) : NULL;
