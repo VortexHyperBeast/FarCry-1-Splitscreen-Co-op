@@ -10,6 +10,8 @@
 #include "XClient.h"
 #include "XServer.h"
 #include "XPlayer.h"
+#include "WeaponSystemEx.h"
+#include "WeaponClass.h"
 #include "UIHud.h"
 #include "IngameDialog.h"
 #include <IEntitySystem.h>
@@ -274,7 +276,7 @@ void CCoopManager::Init()
 	coop_fov_fix       = pConsole->CreateVariable("coop_fov_fix", "1", VF_DUMPTODISK, "1 = native picture in split views (no stretching), 0 = old behaviour");
 	coop_fov_max       = pConsole->CreateVariable("coop_fov_max", "105", VF_DUMPTODISK, "Widest horizontal view angle, in degrees, for views wider than the screen");
 	coop_hud           = pConsole->CreateVariable("coop_hud", "1", VF_DUMPTODISK, "1 = game HUD in every view, 0 = simple HUD for players 2-4");
-	coop_revive        = pConsole->CreateVariable("coop_revive", "2", VF_DUMPTODISK, "Downed/revive: 0 = off, 1 = all players, 2 = players 2-4 only");
+	coop_revive        = pConsole->CreateVariable("coop_revive", "1", VF_DUMPTODISK, "Downed/revive: 0 = off, 1 = on (player 1 too, so the game only ends when everyone is down)");
 	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
@@ -918,7 +920,7 @@ bool CCoopManager::OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth)
 	if (!IsCoopOn() || !coop_revive->GetIVal() || GetPlayerCount() < 2)
 		return false;
 	int nSlot = GetSlotOfEntity(pPlayer->GetEntity()->GetId());
-	if (nSlot < 0 || (nSlot == 0 && coop_revive->GetIVal() == 2))
+	if (nSlot < 0)
 		return false;
 	SCoopPlayer &p = m_players[nSlot];
 	if (p.bDowned)
@@ -959,6 +961,33 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		return;
 	}
 	pPlayer->m_stats.health = 1;
+	if (Now() - p.fDownedTime > coop_bleedout_time->GetFVal() && nSlot == 0)
+	{
+		// Player 1 dying would end the game (the single-player death screen),
+		// so while a teammate is still up player 1 comes back next to them
+		// instead, like players 2-4 do.
+		for (int j = 1; j < COOP_MAX_PLAYERS; j++)
+		{
+			SCoopPlayer &t = m_players[j];
+			CPlayer *pMate = (t.bActive && !t.bDowned) ? GetPlayer(t.id) : 0;
+			if (!pMate || !pMate->IsAlive())
+				continue;
+			IEntity *pMateEnt = pMate->GetEntity();
+			Vec3 vPos = pMateEnt->GetPos();
+			float fYaw = DEG2RAD(pMateEnt->GetAngles().z);
+			vPos += Vec3(cry_cosf(fYaw), cry_sinf(fYaw), 0) * 1.0f + Vec3(0, 0, 0.3f);
+			pPlayer->GetEntity()->SetPos(vPos);
+			int nMax = pPlayer->m_stats.maxHealth > 0 ? pPlayer->m_stats.maxHealth : 255;
+			pPlayer->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
+			pPlayer->GoStand();
+			p.bDowned = false;
+			p.fReviveProgress = 0;
+			p.fDownedTime = 0;
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1 is back next to player %d", j + 1);
+			m_fNoticeTime = Now();
+			return;
+		}
+	}
 	if (Now() - p.fDownedTime > coop_bleedout_time->GetFVal())
 	{
 		// Bled out: die for real through the normal path.
@@ -1098,6 +1127,22 @@ void CCoopManager::SetActiveLocalPlayer(EntityId id)
 		m_idRealP1 = pClient->m_wPlayerID;
 	m_bLocalSwapped = (id != m_idRealP1);
 	pClient->m_wPlayerID = id;
+
+	// Each player has their own first-person weapons: the weapon classes give
+	// out the active player's ones.
+	int nSlot = m_bLocalSwapped ? GetSlotOfEntity(id) : 0;
+	if (nSlot < 0)
+		nSlot = 0;
+	CWeaponSystemEx *pWS = m_pGame->GetWeaponSystemEx();
+	if (pWS)
+	{
+		for (unsigned int i = 0; i < pWS->GetNumWeaponClasses(); i++)
+		{
+			CWeaponClass *pWC = pWS->GetWeaponClass(i);
+			if (pWC)
+				pWC->SetCoopSlot(nSlot);
+		}
+	}
 	IEntity *pEnt = GetEntity(id);
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	if (pEnt)

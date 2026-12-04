@@ -255,11 +255,16 @@ int CScriptObjectWeaponClass::SetAnimationKeyEvent(IFunctionHandler *pH)
 	if(pH->GetParamCount()>2)
 		pH->GetParam(3,udUserData);
 
+#ifdef FC_LOCAL_COOP
+	// Every player's copy of the first-person weapon gets the event.
+	m_pWeaponClass->AddAnimationKeyEvent(szAnimation, nFrameID, (void*)udUserData);
+#else
 	if(m_pWeaponClass->GetCharacter())
 	{
 		m_pWeaponClass->GetCharacter()->AddAnimationEventSink(szAnimation, m_pWeaponClass);
 		m_pWeaponClass->GetCharacter()->AddAnimationEvent(szAnimation, nFrameID, (void*)udUserData);
 	}
+#endif
 
 	return pH->EndFunction();
 }

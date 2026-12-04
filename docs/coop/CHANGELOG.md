@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.19
+- Every player has their own first-person weapon. The game made one animated first-person
+  model per weapon type, so two players holding the pistol shared one: player 1 firing or
+  switching played on player 2's gun, player 2's own fire animation was lost, and player 1
+  putting the pistol away hid player 2's pistol.
+- Radar: the map inside the round radar no longer turns into a tall oval. It turned in the
+  stretched 800x600 HUD space; it is now drawn in a space with square units.
+- Player 1 can be downed and revived like players 2-4 (coop_revive 1, also for old configs
+  with 2). If player 1 bleeds out while a teammate is up, player 1 comes back next to them;
+  the death screen only comes when everyone is down.
+- The death screen keeps SPLITSCREEN CO-OP in a co-op game.
+
 ## v0.18
 - Fixed v0.16's partner update taking over player 1: after a partner's turn the game went back
   to "the current player" instead of player 1, so player 2 stayed in charge. Both views showed

@@ -180,6 +180,26 @@ void CCoopManager::PreUpdate()
 		m_fNextMenuButtonCheck = fNow + 0.5f;
 		AddMainMenuButton();
 		AddDisplayModeButton();
+		// The death screen hides buttons it does not know; in a co-op game the
+		// pause menu's SPLITSCREEN CO-OP stays there.
+		if (IsCoopOn())
+		{
+			CUISystem *pUI = m_pGame->GetUISystem();
+			CUIWidgetList *pList = pUI ? pUI->GetWidgetList() : 0;
+			if (pList)
+			for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+			{
+				CUIWidget *pW = *it;
+				size_t nPrefix = strlen(COOP_MENU_BUTTON_NAME);
+				if (strncmp(pW->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nPrefix) != 0 || !pW->m_pScreen)
+					continue;
+				const string &szScreen = pW->m_pScreen->GetName();
+				if (szScreen == "MainScreen" || szScreen == "MainScreenInGame")
+					continue;
+				if ((pW->GetFlags() & (UIFLAG_VISIBLE | UIFLAG_ENABLED)) != (UIFLAG_VISIBLE | UIFLAG_ENABLED))
+					pW->SetFlags(pW->GetFlags() | UIFLAG_VISIBLE | UIFLAG_ENABLED);
+			}
+		}
 	}
 
 	if (m_bMenuOpen)

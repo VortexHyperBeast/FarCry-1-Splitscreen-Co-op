@@ -80,7 +80,29 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   
   // set render state
   m_pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
+#ifdef FC_LOCAL_COOP
+  // The radar picture turns with the player. Turning it in the 800x600 HUD
+  // space, whose units are wider than tall on a wide screen (and taller than
+  // wide in a tall splitscreen view), squeezed it into an oval. The radar is
+  // drawn in a space with square units instead: 800 wide, as tall as the
+  // view's shape makes it, so it keeps its size and position on the screen.
+  int iVPx=0, iVPy=0, iVPW=0, iVPH=0;
+  m_pRenderer->GetViewport(&iVPx, &iVPy, &iVPW, &iVPH);
+  if (g_pCoop && g_pCoop->IsRenderingViews() && CCoopManager::s_bViewportOverride &&
+      CCoopManager::s_viewport.w > 0 && CCoopManager::s_viewport.h > 0)
+  {
+    iVPW = CCoopManager::s_viewport.w;
+    iVPH = CCoopManager::s_viewport.h;
+  }
+  int iSquareH = (iVPW > 0 && iVPH > 0) ? (int)(800.0f * (float)iVPH / (float)iVPW + 0.5f) : 600;
+  if (iSquareH < 1) iSquareH = 600;
+  float fToSquareY = (float)iSquareH / 600.0f;
+  y *= fToSquareY;
+  h *= fToSquareY;
+  m_pRenderer->Set2DMode(true, 800, iSquareH);
+#else
   m_pRenderer->Set2DMode(true, 800, 600);
+#endif
 
   // radar texture id's
   INT_PTR iRadarID=pRadarTextures[0], 
@@ -109,18 +131,12 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   int iPx=0, iPy=0, iW=0, iH=0;
   m_pRenderer->GetViewport(&iPx, &iPy, &iW, &iH);
 #ifdef FC_LOCAL_COOP
-  // Splitscreen: the HUD is drawn into this player's part of the screen, so the
-  // radar keeps its round shape for that size, not the whole screen's.
-  if (g_pCoop && g_pCoop->IsRenderingViews() && CCoopManager::s_bViewportOverride &&
-      CCoopManager::s_viewport.w > 0 && CCoopManager::s_viewport.h > 0)
-  {
-    iW = CCoopManager::s_viewport.w;
-    iH = CCoopManager::s_viewport.h;
-  }
-#endif
-
+  // Square units (see above): nothing to correct.
+  float fScaleY=1.0f;
+#else
   // used to scale y coordinates correctly acoording to aspect ratio
   float fScaleY=((float)iW/(float)iH)*0.75f;
+#endif
   
   // get radar mask data
   float fMaskPosX=fMapCenter.x-0.5f*186.0f;

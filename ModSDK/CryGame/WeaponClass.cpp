@@ -23,6 +23,9 @@
 #include "ScriptObjectWeaponClass.h"
 #include <CryCharAnimationParams.h>
 #include <IAISystem.h>
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 #define SCRIPT_BEGINCALL(host, func)\
@@ -40,6 +43,14 @@ m_rWeaponSystem(rWeaponSystem)
 	m_pObject = NULL;
 	m_pCharacter = NULL;
 	m_pMuzzleFlash = NULL;
+#ifdef FC_LOCAL_COOP
+	for (int i = 0; i < COOP_SLOTS; i++)
+	{
+		m_pCoopChar[i] = NULL;
+		m_bCoopCharTried[i] = false;
+	}
+	m_nCoopSlot = 0;
+#endif
 	m_ID = 0;
 	m_bIsLoaded = false;
 	m_pScriptSystem = NULL;
@@ -126,6 +137,21 @@ void CWeaponClass::Reset()
 		m_rWeaponSystem.GetGame()->GetSystem()->GetI3DEngine()->ReleaseObject(m_pObject);
 		m_pObject = NULL;
 	}
+#ifdef FC_LOCAL_COOP
+	// The players' own copies; [0] is m_pCharacter's loaded one.
+	if (m_pCoopChar[0])
+		m_pCharacter = m_pCoopChar[0];
+	for (int i = 1; i < COOP_SLOTS; i++)
+	{
+		if (m_pCoopChar[i])
+			m_rWeaponSystem.GetGame()->GetSystem()->GetIAnimationSystem()->RemoveCharacter(m_pCoopChar[i]);
+		m_pCoopChar[i] = NULL;
+		m_bCoopCharTried[i] = false;
+	}
+	m_pCoopChar[0] = NULL;
+	m_nCoopSlot = 0;
+	m_vAnimKeyEvents.clear();
+#endif
 	if (m_pCharacter)
 	{
 		m_rWeaponSystem.GetGame()->GetSystem()->GetIAnimationSystem()->RemoveCharacter(m_pCharacter);
@@ -614,6 +640,12 @@ bool CWeaponClass::InitModels()
 	{
 		//pLog->Log("WeaponClass '%s': Character -> '%s'", m_sName.c_str(), pszCharacter);
 		m_pCharacter = pSystem->GetIAnimationSystem()->MakeCharacter(pszCharacter, ICryCharManager::nHintModelTransient);
+#ifdef FC_LOCAL_COOP
+		m_sCharacterFile = pszCharacter;
+		m_pCoopChar[0] = m_pCharacter;
+		m_bCoopCharTried[0] = true;
+		m_nCoopSlot = 0;
+#endif
 		if (m_pCharacter)
 		{
 			m_pCharacter->ResetAnimations();
@@ -743,6 +775,17 @@ void CWeaponClass::Update(CPlayer *pPlayer)
 	m_fLastUpdateTime = time;
 
 	ICryCharInstance *pChar = pEntity->GetCharInterface()->GetCharacter(1);
+#ifdef FC_LOCAL_COOP
+	// Players 2-4 animate their own first-person weapon.
+	if (g_pCoop && !pPlayer->IsMyPlayer() && g_pCoop->IsLocalPlayer(pEntity->GetId()))
+	{
+		int nSlot = g_pCoop->GetSlotOfEntity(pEntity->GetId());
+		ICryCharInstance *pMine = (nSlot > 0) ? GetCoopCharacter(nSlot) : NULL;
+		if (pMine)
+			pMine->Update(GetPos());
+		return;
+	}
+#endif
 	if (pPlayer->IsMyPlayer() && m_pCharacter && pChar)
 	{
 		FRAME_PROFILER( "CWeaponClass::UpdateCharacter",GetISystem(),PROFILE_GAME );
@@ -1405,3 +1448,78 @@ void CWeaponClass::CalculateWeaponAngles(BYTE random_seed, Vec3d* pVector, float
 	}
 }
 
+
+#ifdef FC_LOCAL_COOP
+//////////////////////////////////////////////////////////////////////
+// Splitscreen co-op: first-person weapon per local player.
+//////////////////////////////////////////////////////////////////////
+void CWeaponClass::SetupFirstPersonCharacter(ICryCharInstance *pChar)
+{
+	pChar->ResetAnimations();
+	pChar->SetFlags(pChar->GetFlags() | CS_FLAG_DRAW_MODEL | CS_FLAG_UPDATE);
+	if (m_rWeaponSystem.IsLeftHanded())
+		pChar->SetScale(Vec3d(-1,1,1));
+	CryCharAnimationParams ccap;
+	ccap.fBlendInTime = 0;
+	ccap.fBlendOutTime = 0;
+	ccap.nLayerID = 0;
+	pChar->SetAnimationSpeed(1.0f);
+	pChar->SetDefaultIdleAnimation(0,"Idle11");
+	pChar->StartAnimation("Idle11",ccap);
+	pChar->Update();
+	pChar->ForceUpdate();
+}
+
+ICryCharInstance* CWeaponClass::GetCoopCharacter(int nSlot)
+{
+	if (nSlot <= 0 || nSlot >= COOP_SLOTS)
+		return m_pCoopChar[0] ? m_pCoopChar[0] : m_pCharacter;
+	if (!m_pCoopChar[nSlot] && !m_bCoopCharTried[nSlot] && m_pCoopChar[0] && !m_sCharacterFile.empty())
+	{
+		m_bCoopCharTried[nSlot] = true;
+		ICryCharInstance *pChar = m_rWeaponSystem.GetGame()->GetSystem()->GetIAnimationSystem()->MakeCharacter(
+			m_sCharacterFile.c_str(), ICryCharManager::nHintModelTransient);
+		if (pChar)
+		{
+			SetupFirstPersonCharacter(pChar);
+			for (size_t i = 0; i < m_vAnimKeyEvents.size(); i++)
+			{
+				pChar->AddAnimationEventSink(m_vAnimKeyEvents[i].sAnimation.c_str(), this);
+				pChar->AddAnimationEvent(m_vAnimKeyEvents[i].sAnimation.c_str(), m_vAnimKeyEvents[i].nFrameID, m_vAnimKeyEvents[i].pUserData);
+			}
+			m_pCoopChar[nSlot] = pChar;
+		}
+	}
+	return m_pCoopChar[nSlot] ? m_pCoopChar[nSlot] : m_pCoopChar[0];
+}
+
+void CWeaponClass::SetCoopSlot(int nSlot)
+{
+	if (nSlot < 0 || nSlot >= COOP_SLOTS)
+		nSlot = 0;
+	if (nSlot == m_nCoopSlot || !m_pCoopChar[0])
+		return;
+	ICryCharInstance *pChar = GetCoopCharacter(nSlot);
+	if (pChar)
+	{
+		m_pCharacter = pChar;
+		m_nCoopSlot = nSlot;
+	}
+}
+
+void CWeaponClass::AddAnimationKeyEvent(const char *szAnimation, int nFrameID, void *pUserData)
+{
+	SAnimKeyEvent ev;
+	ev.sAnimation = szAnimation;
+	ev.nFrameID = nFrameID;
+	ev.pUserData = pUserData;
+	m_vAnimKeyEvents.push_back(ev);
+	for (int i = 0; i < COOP_SLOTS; i++)
+	{
+		if (!m_pCoopChar[i])
+			continue;
+		m_pCoopChar[i]->AddAnimationEventSink(szAnimation, this);
+		m_pCoopChar[i]->AddAnimationEvent(szAnimation, nFrameID, pUserData);
+	}
+}
+#endif

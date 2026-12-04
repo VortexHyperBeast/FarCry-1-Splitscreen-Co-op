@@ -171,6 +171,14 @@ public:
 	// rendering related
 	IStatObj*						GetObject() const			{	return m_pObject;	}
 	ICryCharInstance*		GetCharacter() const	{	return m_pCharacter;	}
+#ifdef FC_LOCAL_COOP
+	// Splitscreen co-op: every local player has a first-person weapon of their
+	// own, so one player's animations and weapon changes do not show on another
+	// player's weapon. GetCharacter() gives the active player's one.
+	void								SetCoopSlot(int nSlot);
+	ICryCharInstance*		GetCoopCharacter(int nSlot);
+	void								AddAnimationKeyEvent(const char *szAnimation, int nFrameID, void *pUserData);
+#endif
 	IStatObj*						GetMuzzleFlash() const{	return m_pMuzzleFlash;	}
 	const string&				GetBindBone() const		{	return m_sBindBone;	}
 	void								SetBindBone(const string& sBindBone)	{	m_sBindBone = sBindBone;	}
@@ -268,6 +276,16 @@ private:
 	// rendering related
 	IStatObj*						m_pObject;				//!< third person weapon model
 	ICryCharInstance*		m_pCharacter;			//!< first person animated weapon
+#ifdef FC_LOCAL_COOP
+	enum { COOP_SLOTS = 4 };
+	ICryCharInstance*		m_pCoopChar[COOP_SLOTS];	//!< per local player; [0] is the loaded one
+	bool								m_bCoopCharTried[COOP_SLOTS];
+	int									m_nCoopSlot;
+	string							m_sCharacterFile;
+	struct SAnimKeyEvent { string sAnimation; int nFrameID; void *pUserData; };
+	std::vector<SAnimKeyEvent> m_vAnimKeyEvents;
+	void								SetupFirstPersonCharacter(ICryCharInstance *pChar);
+#endif
 	IStatObj*						m_pMuzzleFlash;		//!< muzzle flash (used in both 3rd and 1st person)
 	string							m_sBindBone;			//!< name of bone to bind object to
 
