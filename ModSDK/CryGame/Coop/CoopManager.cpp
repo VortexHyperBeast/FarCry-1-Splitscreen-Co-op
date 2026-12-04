@@ -15,6 +15,7 @@
 #include <IEntitySystem.h>
 #include <IMovieSystem.h>
 #include <ISound.h>
+#include <ICryAnimation.h>
 
 CCoopManager *g_pCoop = 0;
 
@@ -643,7 +644,8 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	// Response curve: fine aim near the centre.
 	float rx = pad.rx * fabsf(pad.rx);
 	float ry = pad.ry * fabsf(pad.ry);
-	if (coop_invert_y->GetIVal())
+	// Stick up looks up; coop_invert_y 1 for flight-style.
+	if (!coop_invert_y->GetIVal())
 		ry = -ry;
 	if (rx != 0.0f)
 	{
@@ -1000,15 +1002,44 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	m_players[0].id = idP1;
 
 	CCamera camP1 = pSystem->GetViewCamera();
+
+	// Body drawing per view: in your own first-person view your body is hidden
+	// (otherwise your head shows in front of the camera when you jump or crouch),
+	// in the others' views it is drawn. The game's own setting comes back after.
+	int savedBody[COOP_MAX_PLAYERS];
+	for (int v = 0; v < nViews; v++)
+	{
+		savedBody[v] = -1;
+		CPlayer *pPlayer = GetPlayer(m_players[slots[v]].id);
+		ICryCharInstance *pChar = (pPlayer && !pPlayer->m_pVehicle) ? pPlayer->GetEntity()->GetCharInterface()->GetCharacter(0) : 0;
+		if (pChar)
+			savedBody[v] = (pChar->GetFlags() & CS_FLAG_DRAW_MODEL) ? 1 : 0;
+	}
+
 	m_bRenderingViews = true;
 	for (int v = 0; v < nViews; v++)
 	{
+		for (int w = 0; w < nViews; w++)
+		{
+			if (savedBody[w] < 0)
+				continue;
+			CPlayer *pPlayer = GetPlayer(m_players[slots[w]].id);
+			bool bShow = (w == v) ? (!pPlayer->m_bFirstPerson && savedBody[w] == 1) : !pPlayer->m_stats.bModelHidden;
+			pPlayer->GetEntity()->DrawCharacter(0, bShow ? ETY_DRAW_NORMAL : ETY_DRAW_NONE);
+		}
 		SCoopRect rc;
 		GetViewRect(v, nViews, rc);
 		if (bRenderFrame)
 			RenderView(slots[v], rc, v == 0, bUpdateHud);
 	}
 	m_bRenderingViews = false;
+
+	for (int v = 0; v < nViews; v++)
+	{
+		CPlayer *pPlayer = (savedBody[v] >= 0) ? GetPlayer(m_players[slots[v]].id) : 0;
+		if (pPlayer)
+			pPlayer->GetEntity()->DrawCharacter(0, savedBody[v] ? ETY_DRAW_NORMAL : ETY_DRAW_NONE);
+	}
 
 	// Back to player 1 for everything else this frame (sound, menus, game logic).
 	SetActiveLocalPlayer(idP1);

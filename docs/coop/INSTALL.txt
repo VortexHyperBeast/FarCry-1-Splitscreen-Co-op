@@ -53,7 +53,7 @@ CONSOLE (open with ~)
   coop_enable 0        plain single player (no splitscreen)
   coop_layout 1        2 players side by side instead of top and bottom
   coop_look_speed 160  right stick turn speed
-  coop_invert_y 1      invert right stick up/down
+  coop_invert_y 1      inverted look (stick up looks down)
   coop_borderless 0    normal window frame in windowed mode
   coop_split_effects 1 keep motion blur/glare in splitscreen (ghost images)
   coop_hud 0           simple text HUD for players 2-4 instead of the game HUD

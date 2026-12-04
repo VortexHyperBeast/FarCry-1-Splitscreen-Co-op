@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.8
+- Player 1 is visible in the other players' views (the game hides P1's body for first person).
+- Players 2-4 no longer see their own head in front of the camera when jumping or crouching:
+  each view hides its own player's body and shows everyone else's.
+- Right stick up now looks up (was inverted). `coop_invert_y 1` gives the inverted look.
+
 ## v0.7
 - Borderless window: with windowed mode (r_Fullscreen 0) the window loses its frame and
   covers the monitor (`coop_borderless 0` turns it off).
