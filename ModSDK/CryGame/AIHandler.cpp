@@ -753,7 +753,7 @@ void	CAIHandler::DoReadibilityPack( const char* text )
 					IGoalPipe *pipe=m_pGame->GetSystem()->GetAISystem()->CreateGoalPipe( "special_pipe_anipack_wait" );
 					GoalParameters	par;
 					par.fValue = m_pEntity->GetAnimationLength(aniName);
-					pipe->PushGoal( "timeout", 1, par );
+					EnginePushGoal( pipe, "timeout", true, par );
 					SAIEVENT sev;
 					sev.fInterest = par.fValue;
 					m_pEntity->GetAI()->Event(AIEVENT_ONBODYSENSOR,&sev);

@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.6
+- Fixed the crash while a level loads (access violation reading 0x65726966, "fire"):
+  the Far Cry 1.4 engine DLLs use STLport strings (3 pointers), while CryGame built with
+  VS2022 uses a different std::string. AI goal names ("firecmd", ...) were passed to the
+  AI system as std::string, so the engine read text as a pointer. Strings that cross into
+  the engine are now converted (CryCommon/EngineStl.h): AI goals, LoadConfiguration,
+  AI aux signals and the server list.
+- [Coop] log lines are always written to log.txt (they were hidden by log_Verbosity 0).
+
 ## v0.5
 - Main menu: a "Splitscreen Co-op" button right below Campaign opens the players & inputs
   screen. It copies the Campaign button's look and moves the buttons below it down one place.

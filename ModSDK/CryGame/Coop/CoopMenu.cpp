@@ -136,7 +136,7 @@ void CCoopManager::OpenMenu()
 	m_fCursorY = 300;
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 		m_menuStickLatch[k] = true;   // wait for the stick to come back to the middle
-	m_pGame->GetSystem()->GetILog()->Log("[Coop] players & inputs screen opened");
+	CryLogAlways("[Coop] players & inputs screen opened");
 }
 
 void CCoopManager::CloseMenu(bool bApply)
@@ -185,7 +185,7 @@ void CCoopManager::CloseMenu(bool bApply)
 	int nPlayers = GetPlayerCount();
 	_snprintf(m_szNotice, sizeof(m_szNotice), nPlayers == 1 ? "1 player" : "%d players", nPlayers);
 	m_fNoticeTime = Now();
-	m_pGame->GetSystem()->GetILog()->Log("[Coop] players & inputs saved: P1 pad %d, P2 pad %d, P3 pad %d, P4 pad %d, %d players",
+	CryLogAlways("[Coop] players & inputs saved: P1 pad %d, P2 pad %d, P3 pad %d, P4 pad %d, %d players",
 		m_players[0].nPad + 1, m_players[1].nPad + 1, m_players[2].nPad + 1, m_players[3].nPad + 1, nPlayers);
 }
 
@@ -251,7 +251,7 @@ void CCoopManager::AddMainMenuButton()
 		{
 			// Once, so the log shows what the menu has if the button cannot be placed.
 			m_bMenuButtonLogged = true;
-			pLog->Log("[Coop] main menu: no Campaign button found yet; buttons are:");
+			CryLogAlways("[Coop] main menu: no Campaign button found yet; buttons are:");
 			for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
 			{
 				CUIWidget *pW = *it;
@@ -261,7 +261,7 @@ void CCoopManager::AddMainMenuButton()
 				string szText;
 				for (size_t i = 0; i < pB->m_szText.size() && i < 40; i++)
 					szText += (char)(pB->m_szText[i] & 0x7f);
-				pLog->Log("[Coop]   %s \"%s\" screen=%s", pW->m_szName.c_str(), szText.c_str(),
+				CryLogAlways("[Coop]   %s \"%s\" screen=%s", pW->m_szName.c_str(), szText.c_str(),
 					pW->m_pScreen ? pW->m_pScreen->GetName().c_str() : "-");
 			}
 		}
@@ -329,7 +329,7 @@ void CCoopManager::AddMainMenuButton()
 	}
 
 	pUI->OnZChanged(pNew);
-	pLog->Log("[Coop] main menu: added Splitscreen Co-op below %s (screen %s)", pCampaign->m_szName.c_str(),
+	CryLogAlways("[Coop] main menu: added Splitscreen Co-op below %s (screen %s)", pCampaign->m_szName.c_str(),
 		pCampaign->m_pScreen->GetName().c_str());
 }
 

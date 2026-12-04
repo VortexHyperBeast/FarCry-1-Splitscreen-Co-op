@@ -507,7 +507,7 @@ int CXPuppetProxy::Update(SOBJECTSTATE *state)
 	if (state->nAuxSignal)
 	{
 		FRAME_PROFILER( "AIReadibilityProcessing",m_pGame->GetSystem(),PROFILE_AI );
-		SendAuxSignal(state->nAuxSignal,state->szAuxSignalText.c_str());
+		SendAuxSignal(state->nAuxSignal,EngineStringCStr(state->szAuxSignalText));
 		state->nAuxSignal = 0;
 	}
 

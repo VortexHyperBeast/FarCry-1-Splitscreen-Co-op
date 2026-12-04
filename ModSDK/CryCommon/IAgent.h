@@ -187,6 +187,38 @@ typedef struct IGoalPipe
 	virtual void PushGoal(const string &name, bool bBlocking, GoalParameters &params) =0;
 } IGoalPipe;
 
+#include "EngineStl.h"
+
+// Pushes a goal with the engine's string layout (see EngineStl.h).
+// Use this instead of IGoalPipe::PushGoal.
+inline void EnginePushGoal(IGoalPipe *pPipe, const char *szName, bool bBlocking, const GoalParameters &params)
+{
+#ifdef FC_MODERN_MSVC
+	struct SEngineGoalParameters
+	{
+		Vec3 m_vPosition;
+		IAIObject *m_pTarget;
+		float fValue;
+		float fValueAux;
+		int nValue;
+		bool bValue;
+		SEngineString szString;
+	} ep;
+	ep.m_vPosition = params.m_vPosition;
+	ep.m_pTarget   = params.m_pTarget;
+	ep.fValue      = params.fValue;
+	ep.fValueAux   = params.fValueAux;
+	ep.nValue      = params.nValue;
+	ep.bValue      = params.bValue;
+	ep.szString.Set(params.szString.c_str());
+	SEngineString name(szName);
+	pPipe->PushGoal(name.Ref(), bBlocking, *reinterpret_cast<GoalParameters *>(&ep));
+#else
+	GoalParameters p = params;
+	pPipe->PushGoal(szName, bBlocking, p);
+#endif
+}
+
 
 struct IAIObject;
 

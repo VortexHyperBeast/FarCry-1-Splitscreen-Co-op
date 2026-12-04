@@ -18,6 +18,7 @@
 #include "stdafx.h" 
 
 #include "Game.h"
+#include <EngineStl.h>
 #include "XNetwork.h"
 #include "XServer.h"
 #include "XClient.h"
@@ -1633,7 +1634,8 @@ void CXGame::SaveConfiguration( const char *pszSystemCfg,const char *pszGameCfg,
 //////////////////////////////////////////////////////////////////////////
 void CXGame::LoadConfiguration(const string &sSystemCfg,const string &sGameCfg)
 {			
-	m_pSystem->LoadConfiguration(sSystemCfg);
+	ENGINE_STRING_ARG(sEngineCfg, sSystemCfg.c_str());
+	m_pSystem->LoadConfiguration(ENGINE_STRING_REF(sEngineCfg));
 
 	FILE *pFile=fxopen(sGameCfg.c_str(), "rb");
 	if (!pFile)

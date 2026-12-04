@@ -16,6 +16,7 @@
 #include "stdafx.h" 
 
 #include "Game.h"
+#include <EngineStl.h>
 #include "XNetwork.h"
 #include "XServer.h"
 #include "XClient.h"
@@ -169,7 +170,7 @@ void CXGame::OnServerFound(CIPAddress &ip, const string &szServerInfoString, int
 {
 	SXServerInfos ServerInfos;
 
-	if(ServerInfos.Read(szServerInfoString))
+	if(ServerInfos.Read(EngineStringCopy(szServerInfoString)))
 	{
 		ServerInfos.IP = CIPAddress(ServerInfos.nPort,ip.GetAsString());		// get the game port from the packet
 		ServerInfos.nPing = ping;
@@ -183,7 +184,7 @@ void CXGame::OnNETServerFound(const CIPAddress &ip, const string &szServerInfoSt
 {
 	SXServerInfos ServerInfos;
 
-	bool bOk=ServerInfos.Read(szServerInfoString);
+	bool bOk=ServerInfos.Read(EngineStringCopy(szServerInfoString));
 
 	if(bOk || IsDevModeEnable())			// in DevMode we still wanna see these servers
 	{

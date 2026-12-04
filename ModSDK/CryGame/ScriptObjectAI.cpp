@@ -228,13 +228,13 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 			pH->GetParam(4,temp);
 			IAIObject *pObject = m_pAISystem->GetAIObjectByName(AIOBJECT_WAYPOINT,temp);
 			params.m_pTarget = pObject;
-			pPipe->PushGoal(AIOP_ACQUIRETARGET,blocking,params);
+			EnginePushGoal(pPipe,AIOP_ACQUIRETARGET,blocking,params);
 	}
 	else if (goalname == AIOP_FORM)
 	{
 			pH->GetParam(4,temp);
 			params.szString = temp;
-			pPipe->PushGoal(AIOP_FORM,blocking,params);
+			EnginePushGoal(pPipe,AIOP_FORM,blocking,params);
 	}
 	else if (goalname == AIOP_PATHFIND)
 	{
@@ -244,7 +244,7 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 				pObject = m_pAISystem->GetAIObjectByName(0,temp);
 			params.m_pTarget = pObject;
 			params.szString = temp;
-			pPipe->PushGoal(AIOP_PATHFIND,blocking,params);
+			EnginePushGoal(pPipe,AIOP_PATHFIND,blocking,params);
 	}
 	else if (goalname == AIOP_LOCATE)
 	{
@@ -261,7 +261,7 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 			pH->GetParam(4,params.nValue);
 		}
 
-		pPipe->PushGoal(AIOP_LOCATE,blocking,params);
+		EnginePushGoal(pPipe,AIOP_LOCATE,blocking,params);
 	}
 	else if (goalname == AIOP_HIDE)
 	{
@@ -271,7 +271,7 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 				pH->GetParam(6,params.bValue);
 			else
 				params.bValue = false;
-			pPipe->PushGoal(AIOP_HIDE,blocking,params);
+			EnginePushGoal(pPipe,AIOP_HIDE,blocking,params);
 	}
 	else if (goalname == AIOP_JUMP)
 	{
@@ -285,7 +285,7 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 				pH->GetParam(7,params.fValueAux);
 			else
 				params.fValueAux = 20.f;	// default degrees for jump
-			pPipe->PushGoal(AIOP_JUMP,blocking,params);
+			EnginePushGoal(pPipe,AIOP_JUMP,blocking,params);
 	}
 	else if (goalname == AIOP_TRACE)
 	{
@@ -302,13 +302,13 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 				params.fValue = 0;
 				params.nValue = 0;
 			}
-			pPipe->PushGoal(AIOP_TRACE,blocking,params);
+			EnginePushGoal(pPipe,AIOP_TRACE,blocking,params);
 	}
 	else if (goalname == AIOP_LOOKAT)
 	{
 			pH->GetParam(4,params.fValue);
 			pH->GetParam(5,params.nValue);
-			pPipe->PushGoal(AIOP_LOOKAT,blocking,params);
+			EnginePushGoal(pPipe,AIOP_LOOKAT,blocking,params);
 	}
 	else if (goalname == AIOP_SIGNAL)
 	{
@@ -327,7 +327,7 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 				pH->GetParam(6,params.nValue);	// get the desired filter
 			}
 
-			pPipe->PushGoal(AIOP_SIGNAL,blocking,params);
+			EnginePushGoal(pPipe,AIOP_SIGNAL,blocking,params);
 	}
 	else if (goalname == AIOP_APPROACH)
 	{
@@ -344,7 +344,7 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 		}
 		else 
 			params.bValue = false;
-		pPipe->PushGoal(goalname,blocking,params);
+		EnginePushGoal(pPipe,goalname.c_str(),blocking,params);
 	}
 	else if (goalname == AIOP_BACKOFF)
 	{
@@ -353,7 +353,7 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 			params.nValue = 1;
 		else
 			params.nValue = 0;
-		pPipe->PushGoal(goalname,blocking,params);
+		EnginePushGoal(pPipe,goalname.c_str(),blocking,params);
 	}
 	else if (goalname == AIOP_TIMEOUT)
 	{
@@ -362,7 +362,7 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 			pH->GetParam(5,params.fValueAux);
 		else 
 			params.fValueAux = 0;
-		pPipe->PushGoal(goalname,blocking,params);
+		EnginePushGoal(pPipe,goalname.c_str(),blocking,params);
 	}
 	else if (goalname == AIOP_LOOP)
 	{
@@ -371,18 +371,18 @@ int CScriptObjectAI::PushGoal(IFunctionHandler *pH)
 			pH->GetParam(5,params.nValue);
 		else 
 			params.nValue = 0;
-		pPipe->PushGoal(goalname,blocking,params);
+		EnginePushGoal(pPipe,goalname.c_str(),blocking,params);
 	}
 	else if ( pH->GetParamCount() > 3 )
 	{
 		// with float parametar one
 		pH->GetParam(4,params.fValue);
-		pPipe->PushGoal(goalname,blocking,params);
+		EnginePushGoal(pPipe,goalname.c_str(),blocking,params);
 	}
 	else 
 	{
 		// without parameters
-		pPipe->PushGoal(goalname,blocking,params);
+		EnginePushGoal(pPipe,goalname.c_str(),blocking,params);
 	}
 
 	return pH->EndFunctionNull();	

@@ -103,7 +103,7 @@ void CCoopManager::InstallViewportHook()
 	pVTable[nSlot] = (void *)&Hook_SetViewport;
 	VirtualProtect(&pVTable[nSlot], sizeof(void *), dwOld, &dwOld);
 	m_bHookInstalled = true;
-	m_pGame->GetSystem()->GetILog()->Log("[Coop] viewport hook installed (slot %d)", nSlot);
+	CryLogAlways("[Coop] viewport hook installed (slot %d)", nSlot);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -175,7 +175,7 @@ void CCoopManager::Init()
 	LoadPadAssignment();
 
 	if (m_input.Init())
-		m_pGame->GetSystem()->GetILog()->Log("[Coop] XInput ready");
+		CryLogAlways("[Coop] XInput ready");
 	else
 		m_pGame->GetSystem()->GetILog()->LogWarning("[Coop] XInput not found, controllers are not available");
 }
@@ -325,7 +325,7 @@ void CCoopManager::Join(int nSlot, int nPad)
 	p.fBackHeld = 0;
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d joined", nSlot + 1);
 	m_fNoticeTime = Now();
-	m_pGame->GetSystem()->GetILog()->Log("[Coop] player %d joined on controller %d", nSlot + 1, nPad + 1);
+	CryLogAlways("[Coop] player %d joined on controller %d", nSlot + 1, nPad + 1);
 }
 
 void CCoopManager::Leave(int nSlot)
@@ -337,7 +337,7 @@ void CCoopManager::Leave(int nSlot)
 	m_input.SetRumble(m_players[nSlot].nPad, 0, 0);
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left", nSlot + 1);
 	m_fNoticeTime = Now();
-	m_pGame->GetSystem()->GetILog()->Log("[Coop] player %d left", nSlot + 1);
+	CryLogAlways("[Coop] player %d left", nSlot + 1);
 }
 
 void CCoopManager::DumpStatus()
@@ -407,7 +407,7 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
 		m_pGame->GetSystem()->GetILog()->LogWarning("[Coop] could not spawn player %d", nSlot + 1);
 		return 0;
 	}
-	m_pGame->GetSystem()->GetILog()->Log("[Coop] spawned player %d (entity %d)", nSlot + 1, pEnt->GetId());
+	CryLogAlways("[Coop] spawned player %d (entity %d)", nSlot + 1, pEnt->GetId());
 	return pEnt;
 }
 
