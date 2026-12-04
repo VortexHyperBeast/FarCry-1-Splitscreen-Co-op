@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.25
+- "Press USE to ..." and other HUD text are centred in each player's own view. The text was
+  placed with the whole screen's width, so it sat off to the side or across the split.
+- The use text shows in the view of the player standing at the button, not in player 1's.
+- Players 2-4's weapon no longer disappears when they look in some directions. The 3D engine
+  filed a first-person player under the room (vis area) of player 1's camera, so when player
+  1's room was out of player 2's sight, player 2's own weapon was skipped. Each player is now
+  filed with their own camera before their view is drawn.
+
 ## v0.24
 - Weapon sway and bob are per player: with the same weapon, player 1 walking no longer moves
   player 2's arms and gun (the sway offset was kept once per weapon type).

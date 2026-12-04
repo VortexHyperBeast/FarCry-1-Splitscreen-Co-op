@@ -113,7 +113,8 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   // radar keeps its round shape for that size, not the whole screen's.
   bool bCoopView = g_pCoop && g_pCoop->IsRenderingViews() && CCoopManager::s_bViewportOverride &&
       CCoopManager::s_viewport.w > 0 && CCoopManager::s_viewport.h > 0;
-  int iScreenW = m_pRenderer->GetWidth(), iScreenH = m_pRenderer->GetHeight();
+  int iScreenW = 0, iScreenH = 0;
+  CCoopManager::GetScreenSize(m_pRenderer, iScreenW, iScreenH);
   if (bCoopView)
   {
     iW = CCoopManager::s_viewport.w;

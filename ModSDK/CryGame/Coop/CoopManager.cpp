@@ -18,6 +18,7 @@
 #include <IMovieSystem.h>
 #include <ISound.h>
 #include <ICryAnimation.h>
+#include <I3DEngine.h>
 
 CCoopManager *g_pCoop = 0;
 
@@ -221,7 +222,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuSave(0),
-  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
+  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_idHudLabelOwner(INVALID_WID), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int n = 0; n < 16; n++)
 	{
@@ -1172,6 +1173,71 @@ void CCoopManager::EndPartnerScope(EntityId idPrev)
 		SetActiveLocalPlayer(idPrev);
 }
 
+void CCoopManager::GetScreenSize(IRenderer *pRenderer, int &w, int &h)
+{
+	w = ScreenWidth(pRenderer);
+	h = ScreenHeight(pRenderer);
+}
+
+//////////////////////////////////////////////////////////////////////
+// The HUD's use text (Hud.label, "Press USE to ...") is set by the use trigger a
+// player stands in and drawn once by the HUD. Find whose it is, so it shows in
+// that player's view only.
+//////////////////////////////////////////////////////////////////////
+void CCoopManager::FindHudLabelOwner()
+{
+	m_bHudLabel = false;
+	m_idHudLabelOwner = INVALID_WID;
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	if (!pSS)
+		return;
+	_SmartScriptObject soHud(pSS, true);
+	const char *szLabel = 0;
+	if (!pSS->GetGlobalValue("Hud", soHud) || !soHud->GetValue("label", szLabel) || !szLabel || !szLabel[0])
+		return;
+	m_bHudLabel = true;
+	m_szHudLabel = szLabel;
+
+	IEntityIt *pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	if (!pIt)
+		return;
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		IScriptObject *pSO = pE->GetScriptObject();
+		if (!pSO)
+			continue;
+		_SmartScriptObject soWho(pSS, true), soProps(pSS, true);
+		const char *szText = 0;
+		if (!pSO->GetValue("Who", soWho) || !pSO->GetValue("Properties", soProps) ||
+			!soProps->GetValue("TextInstruction", szText) || !szText || strcmp(szText, szLabel) != 0)
+			continue;
+		int nId = 0;
+		if (!soWho->GetValue("id", nId))
+			continue;
+		if (GetSlotOfEntity((EntityId)nId) >= 0)
+		{
+			m_idHudLabelOwner = (EntityId)nId;
+			break;
+		}
+	}
+	pIt->Release();
+}
+
+// The 3D engine files a first-person player under the vis area of the camera
+// that was current when the player moved, which for players 2-4 is player 1's.
+// Their own view then skipped them (and their weapon) when player 1's area was
+// out of sight. Before each view its player is filed again with its own camera.
+void CCoopManager::ReregisterForView(IEntity *pEnt, const CCamera &cam)
+{
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!p3D || !pEnt)
+		return;
+	p3D->SetCamera(cam, false);
+	if (p3D->UnRegisterEntity(pEnt))
+		p3D->RegisterEntity(pEnt);
+}
+
 void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool bUpdateHud)
 {
 	ISystem *pSystem = m_pGame->GetSystem();
@@ -1203,6 +1269,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		cam.SetProjRatio((float)rc.h / (float)rc.w);
 		cam.Update(rc.w, rc.h);
 		pSystem->SetViewCamera(cam);
+		ReregisterForView(pEnt, cam);
 	}
 
 	s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
@@ -1216,7 +1283,23 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		if (nSlot == 0 || coop_hud->GetIVal())
 		{
 			if (m_pGame->m_pCurrentUI && m_pGame->m_pClient->m_bDisplayHud)
+			{
+				// The use text only in its owner's view (everyone's if unknown).
+				IScriptSystem *pSS = pSystem->GetIScriptSystem();
+				_SmartScriptObject soHud(pSS, true);
+				if (m_bHudLabel && pSS->GetGlobalValue("Hud", soHud))
+				{
+					if (m_idHudLabelOwner == INVALID_WID || m_idHudLabelOwner == id)
+						soHud->SetValue("label", m_szHudLabel.c_str());
+					else
+						soHud->SetToNull("label");
+				}
+				// HUD text is placed and centred with the screen size: give it
+				// the view's size while the view's HUD is drawn.
+				s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
 				m_pGame->m_pCurrentUI->Update();
+				s_bSizeOverride = false;
+			}
 		}
 	}
 
@@ -1258,6 +1341,8 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			savedBody[v] = (pChar->GetFlags() & CS_FLAG_DRAW_MODEL) ? 1 : 0;
 	}
 
+	if (bUpdateHud)
+		FindHudLabelOwner();
 	m_bRenderingViews = true;
 	for (int v = 0; v < nViews; v++)
 	{

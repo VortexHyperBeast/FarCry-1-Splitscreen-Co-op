@@ -115,8 +115,15 @@ public:
 	// Viewport hook state (used by the renderer hook).
 	static bool      s_bViewportOverride;
 	static SCoopRect s_viewport;
+	static void GetScreenSize(IRenderer *pRenderer, int &w, int &h);   // the real screen size (not the view's)
 
 private:
+	void FindHudLabelOwner();          // who the HUD's use text ("Press USE ...") belongs to
+	void ReregisterForView(IEntity *pEnt, const CCamera &cam);
+	string   m_szHudLabel;
+	bool     m_bHudLabel;
+	EntityId m_idHudLabelOwner;
+
 	bool IsCoopOn() const;          // co-op allowed and this game is a co-op game
 	bool InGameNow();               // a level is running, not in a menu or cutscene
 	bool CanSpawnNow();
