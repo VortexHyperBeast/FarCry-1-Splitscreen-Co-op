@@ -1,0 +1,5 @@
+run=6
+sha=fac3cce259a3657621e9e1b3df08235e16a9ce6b
+ref=claude/project-thread-wwrtd8
+outcome=success
+error_lines=0
