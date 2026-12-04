@@ -17,6 +17,9 @@
 #include "XNetwork.h"
 #include "XServer.h"
 #include "XClient.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 
 #include "UIHud.h"
 
@@ -147,6 +150,9 @@ CXGame::CXGame()
 	m_pScriptSystem = NULL;
 	m_pServer = NULL;
 	m_pClient = NULL;
+#ifdef FC_LOCAL_COOP
+	m_pCoop = NULL;
+#endif
 	m_pLog = NULL;
 	m_pServerSnooper = NULL;
 	m_pNETServerSnooper = 0;
@@ -231,6 +237,10 @@ CXGame::~CXGame()
 
 	// shutdown the server if there is one
 	ShutdownServer();
+
+#ifdef FC_LOCAL_COOP
+	SAFE_DELETE(m_pCoop);
+#endif
 
 	if (m_pUISystem)
 	{
@@ -735,6 +745,14 @@ bool CXGame::Init(struct ISystem *pSystem,bool bDedicatedSrv,bool bInEditor,cons
 	m_bOK = true;	
 	e_deformable_terrain = NULL;
 
+#ifdef FC_LOCAL_COOP
+	if (!bDedicatedSrv && !bInEditor)
+	{
+		m_pCoop = new CCoopManager(this);
+		m_pCoop->Init();
+	}
+#endif
+
 	return (true);
 }
 
@@ -914,11 +932,19 @@ bool CXGame::Update()
 			m_pClient->UpdateClientNetwork();
 			pTimer->MeasureTime("Net");
 
+#ifdef FC_LOCAL_COOP
+			if (m_pCoop)
+				m_pCoop->UpdateBeforeClient();
+#endif
 			assert(m_pClient);
 			m_pClient->Update();
 			
 			if(m_pClient->DestructIfMarked())			//  to make sure the client is only released in one place - here
 				m_pClient=0;
+#ifdef FC_LOCAL_COOP
+			else if (m_pCoop)
+				m_pCoop->UpdateAfterClient();
+#endif
 		}
 
 		pTimer->MeasureTime("ClServ Up");
@@ -960,18 +986,29 @@ bool CXGame::Update()
 	// network end
 
 	// system rendering
+#ifdef FC_LOCAL_COOP
+	// Splitscreen: one view per local player, each with its own HUD.
+	bool bCoopSplit = m_pCoop && m_pCoop->IsSplitActive();
+#else
+	const bool bCoopSplit = false;
+#endif
 	if (bRenderFrame)
 	{	
 		// render begin must be always called anyway to clear buffer, draw buttons etc.
 		// even in menu mode
 		m_pSystem->RenderBegin();
 		
+#ifdef FC_LOCAL_COOP
+		if (bCoopSplit)
+			m_pCoop->Render(true, m_pCurrentUI && !bPause && m_pClient && m_pClient->m_bDisplayHud);
+		else
+#endif
 		m_pSystem->Render();
 		pTimer->MeasureTime("3SysRend");
 	}
 		
 	// update the HUD	
-	if (m_pCurrentUI && !bPause && m_pClient && m_pClient->m_bDisplayHud)		
+	if (!bCoopSplit && m_pCurrentUI && !bPause && m_pClient && m_pClient->m_bDisplayHud)		
 	{
 		FRAME_PROFILER( "GameUpdate:HUD",m_pSystem,PROFILE_GAME );
 

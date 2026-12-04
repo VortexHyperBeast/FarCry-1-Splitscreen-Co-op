@@ -1,0 +1,71 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry splitscreen co-op: Xbox controller input (XInput).
+// Pad N is player N. XInput is loaded at run time, so the game still
+// starts on systems without it.
+//////////////////////////////////////////////////////////////////////
+#ifndef COOP_INPUT_H
+#define COOP_INPUT_H
+
+#ifdef FC_LOCAL_COOP
+
+#define COOP_MAX_PADS 4
+
+enum ECoopPadButton
+{
+	COOP_PAD_UP        = 0x0001,
+	COOP_PAD_DOWN      = 0x0002,
+	COOP_PAD_LEFT      = 0x0004,
+	COOP_PAD_RIGHT     = 0x0008,
+	COOP_PAD_START     = 0x0010,
+	COOP_PAD_BACK      = 0x0020,
+	COOP_PAD_LTHUMB    = 0x0040,
+	COOP_PAD_RTHUMB    = 0x0080,
+	COOP_PAD_LB        = 0x0100,
+	COOP_PAD_RB        = 0x0200,
+	COOP_PAD_A         = 0x1000,
+	COOP_PAD_B         = 0x2000,
+	COOP_PAD_X         = 0x4000,
+	COOP_PAD_Y         = 0x8000,
+	// Triggers, turned into buttons.
+	COOP_PAD_LT        = 0x10000,
+	COOP_PAD_RT        = 0x20000,
+};
+
+struct SCoopPadState
+{
+	bool  connected;
+	unsigned int buttons;      // held this frame
+	unsigned int pressed;      // went down this frame
+	unsigned int released;     // went up this frame
+	float lx, ly, rx, ry;      // sticks, -1..1, dead zone applied
+	float lt, rt;              // triggers, 0..1
+
+	bool Held(unsigned int b) const { return (buttons & b) != 0; }
+	bool Pressed(unsigned int b) const { return (pressed & b) != 0; }
+};
+
+class CCoopInput
+{
+public:
+	CCoopInput();
+	~CCoopInput();
+
+	bool Init();
+	void Update();
+	const SCoopPadState &GetPad(int nPad) const { return m_pads[nPad]; }
+	bool IsAvailable() const { return m_pfnGetState != 0; }
+	void SetRumble(int nPad, float fLow, float fHigh);
+
+private:
+	typedef unsigned long (__stdcall *PFN_XInputGetState)(unsigned long, void *);
+	typedef unsigned long (__stdcall *PFN_XInputSetState)(unsigned long, void *);
+
+	void *m_hDll;
+	PFN_XInputGetState m_pfnGetState;
+	PFN_XInputSetState m_pfnSetState;
+	SCoopPadState m_pads[COOP_MAX_PADS];
+	float m_fNextPoll[COOP_MAX_PADS];   // disconnected pads are polled less often
+};
+
+#endif // FC_LOCAL_COOP
+#endif // COOP_INPUT_H

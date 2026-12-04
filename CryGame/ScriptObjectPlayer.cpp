@@ -10,6 +10,9 @@
  
 #include "stdafx.h"
 #include "ScriptObjectPlayer.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 #include "XPlayer.h"
 #include "Game.h"
 #include "WeaponSystemEx.h"
@@ -850,6 +853,15 @@ int CScriptObjectPlayer::StartDie(IFunctionHandler *pH)
 	pH->GetParam(3, partid);
 	pH->GetParam(4, deathType);
 
+#ifdef FC_LOCAL_COOP
+	// Co-op: a local player goes down instead of dying while a teammate is up.
+	int nDownedHealth = 0;
+	if (g_pCoop && g_pCoop->OnLocalPlayerDamaged(m_pPlayer, nDownedHealth))
+	{
+		m_pPlayer->m_stats.health = nDownedHealth;
+		return pH->EndFunction();
+	}
+#endif
 	m_pPlayer->StartDie( impuls, point, partid, deathType );
 
 	return pH->EndFunction();

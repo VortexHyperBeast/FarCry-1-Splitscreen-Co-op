@@ -260,6 +260,9 @@ class CXGame :
 	public IPhysicsStreamer,
 	public IPhysicsEventClient
 {
+#ifdef FC_LOCAL_COOP
+	friend class CCoopManager;
+#endif
 public:
 	CXGame();
 	virtual ~CXGame();
@@ -539,7 +542,10 @@ public:
 	ILog *										m_pLog;										//!<
 	I3DEngine	*								m_p3DEngine;							//!< The 3D engine interface
 	CXServer *								m_pServer;								//!< The server of this computer
-	CXClient *								m_pClient;								//!< The client of this computer
+	CXClient *								m_pClient;
+#ifdef FC_LOCAL_COOP
+	class CCoopManager *			m_pCoop;									//!< splitscreen co-op (players 2-4, views)
+#endif								//!< The client of this computer
 
 
 	int m_nDEBUG_TIMING;

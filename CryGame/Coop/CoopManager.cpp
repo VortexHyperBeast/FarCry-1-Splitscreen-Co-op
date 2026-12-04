@@ -1,0 +1,977 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry splitscreen co-op: local players 2-4, splitscreen views,
+// drop-in/out, downed/revive and enemy scaling.
+//////////////////////////////////////////////////////////////////////
+#include "stdafx.h"
+
+#ifdef FC_LOCAL_COOP
+
+#include "CoopManager.h"
+#include "XClient.h"
+#include "XServer.h"
+#include "XPlayer.h"
+#include "UIHud.h"
+#include "IngameDialog.h"
+#include <IEntitySystem.h>
+#include <IMovieSystem.h>
+#include <ISound.h>
+
+CCoopManager *g_pCoop = 0;
+
+bool      CCoopManager::s_bViewportOverride = false;
+SCoopRect CCoopManager::s_viewport = { 0, 0, 0, 0 };
+
+static const float kJoinDelay        = 3.0f;    // no joining in the first seconds after a spawn
+static const float kReviveRange      = 2.5f;    // metres
+static const float kReviveHealthPart = 0.35f;   // health after a revive
+static const float kLeaveHoldTime    = 2.0f;    // hold BACK to leave
+
+//////////////////////////////////////////////////////////////////////
+// Viewport hook.
+// The 3D engine sets a full-screen viewport just before it draws the scene,
+// so a splitscreen view would always cover the whole screen. While a view is
+// being drawn, a full-screen request is turned into that view's rectangle.
+// The hook patches the renderer's virtual table, so no engine DLL is changed.
+//////////////////////////////////////////////////////////////////////
+typedef void (__fastcall *PFN_SetViewport)(IRenderer *pThis, void *pEdx, int x, int y, int w, int h);
+static PFN_SetViewport s_pfnOrigSetViewport = 0;
+
+static void __fastcall Hook_SetViewport(IRenderer *pThis, void *pEdx, int x, int y, int w, int h)
+{
+	if (CCoopManager::s_bViewportOverride && x == 0 && y == 0 &&
+		((w == pThis->GetWidth() && h == pThis->GetHeight()) || (w == 0 && h == 0)))
+	{
+		const SCoopRect &rc = CCoopManager::s_viewport;
+		x = rc.x; y = rc.y; w = rc.w; h = rc.h;
+	}
+	s_pfnOrigSetViewport(pThis, pEdx, x, y, w, h);
+}
+
+// Reads the vtable slot out of the compiler's virtual call thunk
+// ("mov eax,[ecx]; jmp [eax+N]"), following an incremental-link jump first.
+static int GetVirtualSlot(void *pThunk)
+{
+	unsigned char *p = (unsigned char *)pThunk;
+	for (int i = 0; i < 4 && p[0] == 0xE9; i++)
+		p = p + 5 + *(int *)(p + 1);
+	if (p[0] == 0x8B && p[1] == 0x01 && p[2] == 0xFF)
+	{
+		if (p[3] == 0x20) return 0;
+		if (p[3] == 0x60) return p[4] / 4;
+		if (p[3] == 0xA0) return *(int *)(p + 4) / 4;
+	}
+	return -1;
+}
+
+void CCoopManager::InstallViewportHook()
+{
+	if (m_bHookInstalled)
+		return;
+	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+	if (!pRenderer)
+		return;
+
+	void (IRenderer::*pmf)(int, int, int, int) = &IRenderer::SetViewport;
+	void *pThunk = *(void **)&pmf;
+	int nSlot = GetVirtualSlot(pThunk);
+	if (nSlot < 0 || nSlot > 400)
+	{
+		m_pGame->GetSystem()->GetILog()->LogWarning("[Coop] could not find IRenderer::SetViewport, splitscreen views will overlap");
+		return;
+	}
+
+	void **pVTable = *(void ***)pRenderer;
+	DWORD dwOld;
+	if (!VirtualProtect(&pVTable[nSlot], sizeof(void *), PAGE_READWRITE, &dwOld))
+		return;
+	s_pfnOrigSetViewport = (PFN_SetViewport)pVTable[nSlot];
+	pVTable[nSlot] = (void *)&Hook_SetViewport;
+	VirtualProtect(&pVTable[nSlot], sizeof(void *), dwOld, &dwOld);
+	m_bHookInstalled = true;
+	m_pGame->GetSystem()->GetILog()->Log("[Coop] viewport hook installed (slot %d)", nSlot);
+}
+
+//////////////////////////////////////////////////////////////////////
+CCoopManager::CCoopManager(CXGame *pGame)
+: m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0)
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		p.bActive = false;
+		p.id = INVALID_WID;
+		p.nPad = i;
+		p.fJoinTime = 0;
+		p.bDowned = false;
+		p.fDownedTime = 0;
+		p.fReviveProgress = 0;
+		p.bSprint = false;
+		p.bAiming = false;
+		p.fBackHeld = 0;
+	}
+	m_players[0].bActive = true;   // player 1 is always in
+	m_szNotice[0] = 0;
+	g_pCoop = this;
+}
+
+CCoopManager::~CCoopManager()
+{
+	if (g_pCoop == this)
+		g_pCoop = 0;
+}
+
+void CCoopManager::Init()
+{
+	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	coop_enable        = pConsole->CreateVariable("coop_enable", "1", VF_DUMPTODISK, "Splitscreen co-op: 1 = on, 0 = plain single player");
+	coop_dropin        = pConsole->CreateVariable("coop_dropin", "1", VF_DUMPTODISK, "Press START on a free controller to join");
+	coop_p1_pad        = pConsole->CreateVariable("coop_p1_pad", "1", VF_DUMPTODISK, "Controller 1 also drives player 1");
+	coop_look_speed    = pConsole->CreateVariable("coop_look_speed", "160", VF_DUMPTODISK, "Right stick turn speed, degrees per second");
+	coop_invert_y      = pConsole->CreateVariable("coop_invert_y", "0", VF_DUMPTODISK, "Invert right stick up/down");
+	coop_hud           = pConsole->CreateVariable("coop_hud", "1", VF_DUMPTODISK, "1 = game HUD in every view, 0 = simple HUD for players 2-4");
+	coop_revive        = pConsole->CreateVariable("coop_revive", "2", VF_DUMPTODISK, "Downed/revive: 0 = off, 1 = all players, 2 = players 2-4 only");
+	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
+	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
+	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
+	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
+	coop_layout        = pConsole->CreateVariable("coop_layout", "0", VF_DUMPTODISK, "2 players: 0 = top/bottom, 1 = side by side");
+	// One-shot commands, read and reset every frame.
+	pConsole->CreateVariable("coop_join", "-1", 0, "Add a player on controller N (1-4)");
+	pConsole->CreateVariable("coop_leave", "-1", 0, "Remove player N (2-4)");
+	pConsole->CreateVariable("coop_status", "0", 0, "Set to 1 to print the co-op players to the console");
+
+	if (m_input.Init())
+		m_pGame->GetSystem()->GetILog()->Log("[Coop] XInput ready");
+	else
+		m_pGame->GetSystem()->GetILog()->LogWarning("[Coop] XInput not found, controllers are not available");
+}
+
+void CCoopManager::ShutDown()
+{
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		m_players[i].bActive = false;
+}
+
+float CCoopManager::Now() const
+{
+	return m_pGame->GetSystem()->GetITimer()->GetCurrTime();
+}
+
+IEntity *CCoopManager::GetEntity(EntityId id) const
+{
+	if (id == INVALID_WID)
+		return 0;
+	IEntity *pEnt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(id);
+	if (pEnt && pEnt->IsGarbage())
+		return 0;
+	return pEnt;
+}
+
+CPlayer *CCoopManager::GetPlayer(EntityId id) const
+{
+	IEntity *pEnt = GetEntity(id);
+	if (!pEnt || !pEnt->GetContainer())
+		return 0;
+	CPlayer *pPlayer = 0;
+	pEnt->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pPlayer);
+	return pPlayer;
+}
+
+EntityId CCoopManager::GetP1Id() const
+{
+	if (!m_pGame->m_pClient)
+		return INVALID_WID;
+	return m_pGame->m_pClient->m_wPlayerID;
+}
+
+bool CCoopManager::IsLocalPlayer(EntityId id) const
+{
+	if (id == INVALID_WID)
+		return false;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive && m_players[i].id == id)
+			return true;
+	return false;
+}
+
+int CCoopManager::GetSlotOfEntity(EntityId id) const
+{
+	if (id == INVALID_WID)
+		return -1;
+	if (id == m_players[0].id)
+		return 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive && m_players[i].id == id)
+			return i;
+	return -1;
+}
+
+int CCoopManager::GetPlayerCount() const
+{
+	int n = 0;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive)
+			n++;
+	return n;
+}
+
+//////////////////////////////////////////////////////////////////////
+// Joining and leaving.
+//////////////////////////////////////////////////////////////////////
+bool CCoopManager::CanSpawnNow()
+{
+	if (!coop_enable->GetIVal())
+		return false;
+	if (m_pGame->IsMultiplayer() || !m_pGame->m_pServer || !m_pGame->m_pClient)
+		return false;
+	if (m_pGame->m_bMenuOverlay || m_pGame->IsLoadingLevelFromFile())
+		return false;
+	if (m_pGame->m_pClient->m_CameraParams && m_pGame->m_pClient->m_CameraParams->nCameraId)
+		return false;   // cutscene
+	CPlayer *pP1 = GetPlayer(GetP1Id());
+	if (!pP1)
+		return false;
+	return true;
+}
+
+void CCoopManager::Join(int nPad)
+{
+	if (nPad < 1 || nPad >= COOP_MAX_PLAYERS)
+		return;
+	// Pad N is player N.
+	SCoopPlayer &p = m_players[nPad];
+	if (p.bActive)
+		return;
+	p.bActive = true;
+	p.nPad = nPad;
+	p.id = INVALID_WID;   // spawned by CheckPlayers()
+	p.fJoinTime = Now();
+	p.bDowned = false;
+	p.fReviveProgress = 0;
+	p.fBackHeld = 0;
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d joined", nPad + 1);
+	m_fNoticeTime = Now();
+	m_pGame->GetSystem()->GetILog()->Log("[Coop] player %d joined on controller %d", nPad + 1, nPad + 1);
+}
+
+void CCoopManager::Leave(int nSlot)
+{
+	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !m_players[nSlot].bActive)
+		return;
+	RemovePlayerEntity(nSlot);
+	m_players[nSlot].bActive = false;
+	m_input.SetRumble(m_players[nSlot].nPad, 0, 0);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left", nSlot + 1);
+	m_fNoticeTime = Now();
+	m_pGame->GetSystem()->GetILog()->Log("[Coop] player %d left", nSlot + 1);
+}
+
+void CCoopManager::DumpStatus()
+{
+	ILog *pLog = m_pGame->GetSystem()->GetILog();
+	pLog->LogToConsole("[Coop] enabled=%d players=%d xinput=%d hook=%d", coop_enable->GetIVal(), GetPlayerCount(), m_input.IsAvailable() ? 1 : 0, m_bHookInstalled ? 1 : 0);
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : p.id);
+		pLog->LogToConsole("  P%d active=%d entity=%d pad=%d connected=%d health=%d downed=%d",
+			i + 1, p.bActive ? 1 : 0, (int)(i == 0 ? GetP1Id() : p.id), p.nPad + 1,
+			(p.nPad >= 0 && m_input.GetPad(p.nPad).connected) ? 1 : 0,
+			pPlayer ? pPlayer->m_stats.health : -1, p.bDowned ? 1 : 0);
+	}
+}
+
+void CCoopManager::RemovePlayerEntity(int nSlot)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	if (p.id != INVALID_WID && GetEntity(p.id) && m_pGame->m_pServer)
+		m_pGame->m_pServer->m_pISystem->RemoveEntity(p.id);
+	p.id = INVALID_WID;
+	p.bDowned = false;
+}
+
+IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
+{
+	if (!pNear || !m_pGame->m_pServer)
+		return 0;
+
+	char szName[32];
+	_snprintf(szName, sizeof(szName), "CoopPlayer%d", nSlot + 1);
+
+	// A checkpoint or saved game can bring the body back: use it.
+	IEntity *pOld = m_pGame->m_pServer->m_pISystem->GetEntity(szName);
+	if (pOld && !pOld->IsGarbage())
+	{
+		CPlayer *pOldPlayer = 0;
+		if (pOld->GetContainer())
+			pOld->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pOldPlayer);
+		if (pOldPlayer && pOldPlayer->IsAlive())
+			return pOld;
+		m_pGame->m_pServer->m_pISystem->RemoveEntity(pOld->GetId(), true);
+	}
+
+	// Next to the teammate: to the side and a little behind, by slot.
+	Vec3 vAng = pNear->GetAngles();
+	float fYaw = DEG2RAD(vAng.z);
+	Vec3 vFwd(-cry_sinf(fYaw), cry_cosf(fYaw), 0);
+	Vec3 vRight(vFwd.y, -vFwd.x, 0);
+	static const float s_side[COOP_MAX_PLAYERS] = { 0.0f, 1.2f, -1.2f, 0.0f };
+	static const float s_back[COOP_MAX_PLAYERS] = { 0.0f, -0.6f, -0.6f, -1.6f };
+	Vec3 vPos = pNear->GetPos() + vRight * s_side[nSlot] + vFwd * s_back[nSlot];
+	vPos.z += 0.3f;
+
+	CEntityDesc ed;
+	ed.ClassId   = pNear->GetClassId();
+	ed.className = pNear->GetEntityClassName();
+	ed.name      = szName;
+	ed.pos       = vPos;
+	ed.angles    = Vec3(0, 0, vAng.z);
+
+	IEntity *pEnt = m_pGame->m_pServer->m_pISystem->SpawnEntity(ed);
+	if (!pEnt)
+	{
+		m_pGame->GetSystem()->GetILog()->LogWarning("[Coop] could not spawn player %d", nSlot + 1);
+		return 0;
+	}
+	m_pGame->GetSystem()->GetILog()->Log("[Coop] spawned player %d (entity %d)", nSlot + 1, pEnt->GetId());
+	return pEnt;
+}
+
+// Same weapons as the teammate, with the current weapon's ammo.
+void CCoopManager::CopyLoadout(CPlayer *pFrom, CPlayer *pTo)
+{
+	if (!pFrom || !pTo)
+		return;
+	for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
+		if (pFrom->m_vWeaponSlots[i])
+			pTo->MakeWeaponAvailable(pFrom->m_vWeaponSlots[i], true);
+	int nWeapon = pFrom->GetSelectedWeaponId();
+	if (nWeapon != -1)
+	{
+		pTo->SelectWeapon(nWeapon);
+		pTo->m_stats.ammo = pFrom->m_stats.ammo;
+		pTo->m_stats.ammo_in_clip = pFrom->m_stats.ammo_in_clip;
+	}
+	else
+		pTo->SelectFirstWeapon();
+	pTo->m_stats.armor = pFrom->m_stats.armor;
+}
+
+// Spawns missing players, respawns dead ones and follows P1's entity.
+void CCoopManager::CheckPlayers()
+{
+	EntityId idP1 = GetP1Id();
+	if (idP1 != m_players[0].id)
+	{
+		m_players[0].id = idP1;
+		m_players[0].bDowned = false;
+		m_players[0].fJoinTime = Now();
+	}
+	if (!CanSpawnNow())
+		return;
+
+	float fNow = Now();
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (!p.bActive)
+			continue;
+
+		// After a level change the old id can belong to something else.
+		IEntity *pCur = GetEntity(p.id);
+		char szName[32];
+		_snprintf(szName, sizeof(szName), "CoopPlayer%d", i + 1);
+		if (pCur && stricmp(pCur->GetName(), szName) != 0)
+			p.id = INVALID_WID;
+
+		CPlayer *pPlayer = GetPlayer(p.id);
+		if (pPlayer && !pPlayer->IsAlive() && !p.bDowned)
+		{
+			// Dead: come back next to a living teammate after a while.
+			if (p.fDownedTime == 0)
+				p.fDownedTime = fNow;
+			if (fNow - p.fDownedTime < coop_respawn_time->GetFVal())
+				continue;
+			RemovePlayerEntity(i);
+			pPlayer = 0;
+		}
+		if (pPlayer)
+			continue;
+
+		// Find a living teammate to spawn next to (P1 first).
+		IEntity *pNear = 0;
+		CPlayer *pNearPlayer = 0;
+		for (int j = 0; j < COOP_MAX_PLAYERS && !pNear; j++)
+		{
+			EntityId idj = (j == 0) ? idP1 : m_players[j].id;
+			CPlayer *pj = (j == i) ? 0 : GetPlayer(idj);
+			if (pj && pj->IsAlive() && !m_players[j].bDowned)
+			{
+				pNear = GetEntity(idj);
+				pNearPlayer = pj;
+			}
+		}
+		if (!pNear)
+			continue;
+
+		IEntity *pEnt = SpawnPlayerEntity(i, pNear);
+		if (!pEnt)
+			continue;
+		p.id = pEnt->GetId();
+		p.fDownedTime = 0;
+		p.bDowned = false;
+		p.fReviveProgress = 0;
+		p.bSprint = p.bAiming = false;
+		p.cmd.Reset();
+		CPlayer *pNew = GetPlayer(p.id);
+		if (pNew)
+		{
+			pNew->m_bFirstPerson = true;
+			CopyLoadout(pNearPlayer, pNew);
+		}
+	}
+}
+
+void CCoopManager::OnLevelUnloaded()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		m_players[i].id = INVALID_WID;
+		m_players[i].bDowned = false;
+		m_players[i].fDownedTime = 0;
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Per-frame update.
+//////////////////////////////////////////////////////////////////////
+void CCoopManager::UpdateBeforeClient()
+{
+	InstallViewportHook();
+	m_input.Update();
+
+	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	ICVar *pJoin = pConsole->GetCVar("coop_join");
+	ICVar *pLeave = pConsole->GetCVar("coop_leave");
+	ICVar *pStatus = pConsole->GetCVar("coop_status");
+	if (pJoin && pJoin->GetIVal() >= 1)   { Join(pJoin->GetIVal() - 1); pJoin->Set(-1); }
+	if (pLeave && pLeave->GetIVal() >= 1) { Leave(pLeave->GetIVal() - 1); pLeave->Set(-1); }
+	if (pStatus && pStatus->GetIVal())    { DumpStatus(); pStatus->Set(0); }
+
+	if (!coop_enable->GetIVal())
+	{
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive)
+				Leave(i);
+		return;
+	}
+
+	bool bInGame = CanSpawnNow();
+	float fNow = Now();
+	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
+
+	// Drop-in: START on a free pad. Not in menus or cutscenes, and not right after a spawn.
+	if (bInGame && coop_dropin->GetIVal() && fNow - m_players[0].fJoinTime > kJoinDelay)
+	{
+		for (int nPad = 1; nPad < COOP_MAX_PADS; nPad++)
+		{
+			const SCoopPadState &pad = m_input.GetPad(nPad);
+			if (pad.connected && pad.Pressed(COOP_PAD_START) && !m_players[nPad].bActive)
+				Join(nPad);
+		}
+	}
+
+	// Drop-out: players 2-4 hold BACK. A pad that is unplugged keeps its player.
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (!p.bActive || p.nPad < 0)
+			continue;
+		const SCoopPadState &pad = m_input.GetPad(p.nPad);
+		if (pad.connected && pad.Held(COOP_PAD_BACK))
+		{
+			p.fBackHeld += fFrameTime;
+			if (p.fBackHeld >= kLeaveHoldTime)
+				Leave(i);
+		}
+		else
+			p.fBackHeld = 0;
+	}
+
+	if (m_fLastSpawnCheck + 0.25f < fNow || m_fLastSpawnCheck > fNow)
+	{
+		m_fLastSpawnCheck = fNow;
+		CheckPlayers();
+	}
+
+	// Pad 1 also drives player 1, through the normal client command.
+	if (bInGame && coop_p1_pad->GetIVal() && m_pGame->m_pClient)
+	{
+		const SCoopPadState &pad = m_input.GetPad(0);
+		CPlayer *pP1 = GetPlayer(GetP1Id());
+		if (pad.connected && pP1)
+		{
+			if (pad.Pressed(COOP_PAD_START))
+			{
+				m_pGame->SendMessage("Switch");   // open the menu, same as ESC
+				return;
+			}
+			if (m_players[0].bDowned)
+				return;
+			BuildPadCmd(0, pP1, pad, m_pGame->m_pClient->m_PlayerProcessingCmd, fFrameTime);
+		}
+	}
+}
+
+void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &pad, CXEntityProcessingCmd &cmd, float fFrameTime)
+{
+	SCoopPlayer &p = m_players[nSlot];
+
+	// Move: left stick. Movement is digital in this game, a light push walks.
+	const float kMoveThreshold = 0.25f;
+	if (pad.ly >  kMoveThreshold) cmd.AddAction(ACTION_MOVE_FORWARD);
+	if (pad.ly < -kMoveThreshold) cmd.AddAction(ACTION_MOVE_BACKWARD);
+	if (pad.lx >  kMoveThreshold) cmd.AddAction(ACTION_MOVE_RIGHT);
+	if (pad.lx < -kMoveThreshold) cmd.AddAction(ACTION_MOVE_LEFT);
+	float fMove = sqrtf(pad.lx*pad.lx + pad.ly*pad.ly);
+	if (fMove > kMoveThreshold && fMove < 0.6f)
+		cmd.AddAction(ACTION_WALK);
+
+	// Sprint: click the left stick, lasts until the stick is let go.
+	if (pad.Pressed(COOP_PAD_LTHUMB))
+		p.bSprint = !p.bSprint;
+	if (fMove < kMoveThreshold)
+		p.bSprint = false;
+	if (p.bSprint)
+		cmd.AddAction(ACTION_RUNSPRINT);
+
+	// Look: right stick, slower when zoomed in (as with the mouse).
+	float fFovMul = 1.0f;
+	IEntityCamera *pCam = pPlayer->GetEntity()->GetCamera();
+	if (pCam)
+		fFovMul = (float)(pCam->GetFov() / 1.5707963267948966);
+	float fSpeed = coop_look_speed->GetFVal() * fFrameTime * fFovMul;
+	// Response curve: fine aim near the centre.
+	float rx = pad.rx * fabsf(pad.rx);
+	float ry = pad.ry * fabsf(pad.ry);
+	if (coop_invert_y->GetIVal())
+		ry = -ry;
+	if (rx != 0.0f)
+	{
+		cmd.GetDeltaAngles()[ROLL] -= rx * fSpeed;
+		cmd.AddAction(ACTION_TURNLR);
+	}
+	if (ry != 0.0f)
+	{
+		cmd.GetDeltaAngles()[YAW] += ry * fSpeed * 0.75f;
+		cmd.AddAction(ACTION_TURNUD);
+	}
+
+	// Buttons.
+	if (pad.Held(COOP_PAD_RT))       cmd.AddAction(ACTION_FIRE0);
+	if (pad.Pressed(COOP_PAD_LB))    cmd.AddAction(ACTION_FIRE_GRENADE);
+	if (pad.Pressed(COOP_PAD_A))     cmd.AddAction(ACTION_JUMP);
+	if (pad.Pressed(COOP_PAD_B))     cmd.AddAction(ACTION_MOVEMODE_TOGGLE);
+	if (pad.Pressed(COOP_PAD_X))     cmd.AddAction(ACTION_RELOAD);
+	if (pad.Held(COOP_PAD_RB))       cmd.AddAction(ACTION_USE);
+	if (pad.Pressed(COOP_PAD_Y))     cmd.AddAction(ACTION_NEXT_WEAPON);
+	if (pad.Pressed(COOP_PAD_UP))    cmd.AddAction(ACTION_FLASHLIGHT);
+	if (pad.Pressed(COOP_PAD_DOWN))  cmd.AddAction(ACTION_CYCLE_GRENADE);
+	if (pad.Held(COOP_PAD_LEFT))     cmd.AddAction(ACTION_LEANLEFT);
+	if (pad.Held(COOP_PAD_RIGHT))    cmd.AddAction(ACTION_LEANRIGHT);
+	if (pad.Pressed(COOP_PAD_RTHUMB)) cmd.AddAction(ACTION_FIREMODE);
+	if (pad.Held(COOP_PAD_BACK) && nSlot == 0) cmd.AddAction(ACTION_HOLDBREATH);
+
+	// Aim: hold the left trigger (zoom toggles on press and release).
+	bool bAim = pad.Held(COOP_PAD_LT);
+	if (bAim != p.bAiming)
+	{
+		if (bAim != (pPlayer->m_stats.aiming ? true : false))
+			pPlayer->GetEntity()->SendScriptEvent(ScriptEvent_ZoomToggle, bAim ? 1 : 2);
+		p.bAiming = bAim;
+	}
+}
+
+void CCoopManager::UpdateAfterClient()
+{
+	if (!coop_enable->GetIVal() || !CanSpawnNow())
+		return;
+
+	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
+
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (!p.bActive)
+			continue;
+		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : p.id);
+		if (!pPlayer)
+			continue;
+
+		UpdateDowned(i, pPlayer, fFrameTime);
+		if (i == 0)
+			continue;   // P1's command goes through the client
+
+		const SCoopPadState &pad = m_input.GetPad(p.nPad);
+		p.cmd.Reset();
+		if (pad.connected && pPlayer->IsAlive() && !p.bDowned)
+			BuildPadCmd(i, pPlayer, pad, p.cmd, fFrameTime);
+
+		// Same as the client does for the local player in single player.
+		pPlayer->ProcessAngles(p.cmd);
+		if (pPlayer->IsAlive())
+			pPlayer->ProcessCmd(0, p.cmd);
+	}
+
+	UpdateRevive(fFrameTime);
+
+	// Rumble when hurt.
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (!p.bActive || p.nPad < 0)
+			continue;
+		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : p.id);
+		static int s_lastHealth[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+		static float s_rumbleEnd[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+		int nHealth = pPlayer ? pPlayer->m_stats.health : 0;
+		if (pPlayer && nHealth < s_lastHealth[i])
+		{
+			float fHit = (s_lastHealth[i] - nHealth) / 40.0f;
+			m_input.SetRumble(p.nPad, fHit, fHit * 0.6f);
+			s_rumbleEnd[i] = Now() + 0.25f;
+		}
+		else if (s_rumbleEnd[i] && Now() > s_rumbleEnd[i])
+		{
+			m_input.SetRumble(p.nPad, 0, 0);
+			s_rumbleEnd[i] = 0;
+		}
+		s_lastHealth[i] = nHealth;
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Downed / revive.
+// CScriptObjectPlayer::StartDie asks OnLocalPlayerDamaged first: a local
+// player who would die goes down instead, while a teammate is still up.
+//////////////////////////////////////////////////////////////////////
+bool CCoopManager::OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth)
+{
+	if (!coop_enable->GetIVal() || !coop_revive->GetIVal() || GetPlayerCount() < 2)
+		return false;
+	int nSlot = GetSlotOfEntity(pPlayer->GetEntity()->GetId());
+	if (nSlot < 0 || (nSlot == 0 && coop_revive->GetIVal() == 2))
+		return false;
+	SCoopPlayer &p = m_players[nSlot];
+	if (p.bDowned)
+		return false;   // bled out: die for real
+
+	// Is anyone else still up?
+	bool bTeammateUp = false;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (i == nSlot || !m_players[i].bActive || m_players[i].bDowned)
+			continue;
+		CPlayer *pOther = GetPlayer(i == 0 ? GetP1Id() : m_players[i].id);
+		if (pOther && pOther->IsAlive())
+			bTeammateUp = true;
+	}
+	if (!bTeammateUp)
+		return false;
+
+	p.bDowned = true;
+	p.fDownedTime = Now();
+	p.fReviveProgress = 0;
+	nNewHealth = 1;
+	pPlayer->GoProne();
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is down! Hold USE next to them to revive", nSlot + 1);
+	m_fNoticeTime = Now();
+	return true;
+}
+
+void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	if (!p.bDowned)
+		return;
+	if (!pPlayer->IsAlive())
+	{
+		p.bDowned = false;
+		p.fDownedTime = Now();
+		return;
+	}
+	pPlayer->m_stats.health = 1;
+	if (Now() - p.fDownedTime > coop_bleedout_time->GetFVal())
+	{
+		// Bled out: die for real through the normal path.
+		pPlayer->m_stats.health = 0;
+		pPlayer->StartDie(Vec3(0, 0, 0), pPlayer->GetEntity()->GetPos(), 0, 0);
+		p.bDowned = false;
+		p.fDownedTime = Now();
+	}
+}
+
+void CCoopManager::UpdateRevive(float fFrameTime)
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &d = m_players[i];
+		if (!d.bActive || !d.bDowned)
+			continue;
+		CPlayer *pDowned = GetPlayer(i == 0 ? GetP1Id() : d.id);
+		if (!pDowned)
+			continue;
+
+		bool bReviving = false;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		{
+			SCoopPlayer &r = m_players[j];
+			if (j == i || !r.bActive || r.bDowned)
+				continue;
+			CPlayer *pRescuer = GetPlayer(j == 0 ? GetP1Id() : r.id);
+			if (!pRescuer || !pRescuer->IsAlive())
+				continue;
+			Vec3 vDist = pRescuer->GetEntity()->GetPos() - pDowned->GetEntity()->GetPos();
+			if (vDist.len2() > kReviveRange * kReviveRange)
+				continue;
+			bool bUse = false;
+			if (r.nPad >= 0 && m_input.GetPad(r.nPad).Held(COOP_PAD_RB))
+				bUse = true;
+			if (j == 0 && m_pGame->m_pClient && m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
+				bUse = true;
+			if (bUse)
+				bReviving = true;
+		}
+
+		if (bReviving)
+		{
+			d.fReviveProgress += fFrameTime / max(0.5f, coop_revive_time->GetFVal());
+			if (d.fReviveProgress >= 1.0f)
+			{
+				d.bDowned = false;
+				d.fReviveProgress = 0;
+				d.fDownedTime = 0;
+				int nMax = pDowned->m_stats.maxHealth > 0 ? pDowned->m_stats.maxHealth : 255;
+				pDowned->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
+				pDowned->GoStand();
+				_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back up", i + 1);
+				m_fNoticeTime = Now();
+			}
+		}
+		else
+			d.fReviveProgress = max(0.0f, d.fReviveProgress - fFrameTime * 0.5f);
+	}
+}
+
+float CCoopManager::GetEnemyHealthScale() const
+{
+	if (!coop_enable->GetIVal())
+		return 1.0f;
+	int nPlayers = GetPlayerCount();
+	if (nPlayers < 2)
+		return 1.0f;
+	int nLevel = coop_enemy_health->GetIVal();
+	float fBase = (nLevel <= 0) ? 1.0f : (nLevel == 1 ? 1.5f : 2.0f);
+	return fBase + 0.25f * (nPlayers - 2);
+}
+
+//////////////////////////////////////////////////////////////////////
+// Rendering.
+//////////////////////////////////////////////////////////////////////
+bool CCoopManager::IsSplitActive()
+{
+	if (!coop_enable->GetIVal() || !m_pGame->m_pClient || m_pGame->m_bMenuOverlay)
+		return false;
+	if (m_pGame->m_pClient->m_CameraParams && m_pGame->m_pClient->m_CameraParams->nCameraId)
+		return false;   // cutscenes are full screen
+	int nViews = 0;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		EntityId id = (i == 0) ? GetP1Id() : m_players[i].id;
+		if (m_players[i].bActive && GetPlayer(id))
+			nViews++;
+	}
+	return nViews > 1;
+}
+
+// 2 players: top and bottom (or side by side). 3 players: P1 on top, 2 and 3 below. 4 players: quarters.
+void CCoopManager::GetViewRect(int nView, int nViews, SCoopRect &rc)
+{
+	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+	int W = pRenderer->GetWidth(), H = pRenderer->GetHeight();
+	int hw = W / 2, hh = H / 2;
+	if (nViews <= 1)
+	{
+		rc.x = 0; rc.y = 0; rc.w = W; rc.h = H;
+	}
+	else if (nViews == 2)
+	{
+		if (coop_layout->GetIVal() == 1)
+		{
+			rc.x = nView ? hw : 0; rc.y = 0; rc.w = nView ? W - hw : hw; rc.h = H;
+		}
+		else
+		{
+			rc.x = 0; rc.y = nView ? hh : 0; rc.w = W; rc.h = nView ? H - hh : hh;
+		}
+	}
+	else if (nViews == 3)
+	{
+		if (nView == 0) { rc.x = 0; rc.y = 0; rc.w = W; rc.h = hh; }
+		else { rc.x = (nView == 1) ? 0 : hw; rc.y = hh; rc.w = (nView == 1) ? hw : W - hw; rc.h = H - hh; }
+	}
+	else
+	{
+		rc.x = (nView & 1) ? hw : 0;
+		rc.y = (nView & 2) ? hh : 0;
+		rc.w = (nView & 1) ? W - hw : hw;
+		rc.h = (nView & 2) ? H - hh : hh;
+	}
+}
+
+// Makes "my player" (client id and the scripts' _localplayer) point at this player,
+// so the HUD, radar and first-person drawing follow the view being drawn.
+void CCoopManager::SetActiveLocalPlayer(EntityId id)
+{
+	CXClient *pClient = m_pGame->m_pClient;
+	if (!pClient || pClient->m_wPlayerID == id)
+		return;
+	pClient->m_wPlayerID = id;
+	IEntity *pEnt = GetEntity(id);
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	if (pEnt)
+		pSS->SetGlobalValue("_localplayer", pEnt->GetScriptObject());
+}
+
+void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool bUpdateHud)
+{
+	ISystem *pSystem = m_pGame->GetSystem();
+	IRenderer *pRenderer = pSystem->GetIRenderer();
+	EntityId id = (nSlot == 0) ? m_players[0].id : m_players[nSlot].id;
+	IEntity *pEnt = GetEntity(id);
+	if (!pEnt)
+		return;
+
+	SetActiveLocalPlayer(id);
+
+	// A new frame id for each extra view, so the engine draws everything again.
+	if (!bFirst)
+		pSystem->RenderBegin();
+
+	s_viewport = rc;
+	s_bViewportOverride = true;
+	pRenderer->SetViewport(rc.x, rc.y, rc.w, rc.h);
+
+	IEntityCamera *pEntCam = pEnt->GetCamera();
+	if (pEntCam)
+	{
+		CCamera cam = pEntCam->GetCamera();
+		CPlayer *pPlayer = GetPlayer(id);
+		if (pPlayer)
+			cam.SetAngle(cam.GetAngles() + pPlayer->m_vShake);
+		// Keep the horizontal field of view; the view gets less tall.
+		cam.SetProjRatio((float)rc.h / (float)rc.w);
+		cam.Update(rc.w, rc.h);
+		pSystem->SetViewCamera(cam);
+	}
+
+	pSystem->Render();
+
+	// HUD for this view, drawn inside its rectangle.
+	if (bUpdateHud)
+	{
+		pRenderer->SetViewport(rc.x, rc.y, rc.w, rc.h);
+		if (nSlot == 0 || coop_hud->GetIVal())
+		{
+			if (m_pGame->m_pCurrentUI && m_pGame->m_pClient->m_bDisplayHud)
+				m_pGame->m_pCurrentUI->Update();
+		}
+	}
+
+	s_bViewportOverride = false;
+	pRenderer->SetViewport(0, 0, pRenderer->GetWidth(), pRenderer->GetHeight());
+
+	if (bUpdateHud && nSlot != 0 && !coop_hud->GetIVal())
+		DrawCoopHud(nSlot, rc);
+}
+
+void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
+{
+	ISystem *pSystem = m_pGame->GetSystem();
+	IRenderer *pRenderer = pSystem->GetIRenderer();
+	EntityId idP1 = GetP1Id();
+
+	int slots[COOP_MAX_PLAYERS];
+	int nViews = 0;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		EntityId id = (i == 0) ? idP1 : m_players[i].id;
+		if (m_players[i].bActive && GetPlayer(id))
+			slots[nViews++] = i;
+	}
+	m_players[0].id = idP1;
+
+	CCamera camP1 = pSystem->GetViewCamera();
+	m_bRenderingViews = true;
+	for (int v = 0; v < nViews; v++)
+	{
+		SCoopRect rc;
+		GetViewRect(v, nViews, rc);
+		if (bRenderFrame)
+			RenderView(slots[v], rc, v == 0, bUpdateHud);
+	}
+	m_bRenderingViews = false;
+
+	// Back to player 1 for everything else this frame (sound, menus, game logic).
+	SetActiveLocalPlayer(idP1);
+	pSystem->SetViewCamera(camP1);
+	s_bViewportOverride = false;
+	pRenderer->SetViewport(0, 0, pRenderer->GetWidth(), pRenderer->GetHeight());
+
+	if (bUpdateHud && m_pGame->GetIngameDialogManager())
+		m_pGame->GetIngameDialogManager()->Update();
+
+	// Downed bars and notices, full screen.
+	if (bRenderFrame)
+	{
+		for (int v = 0; v < nViews; v++)
+		{
+			SCoopRect rc;
+			GetViewRect(v, nViews, rc);
+			SCoopPlayer &p = m_players[slots[v]];
+			if (p.bDowned)
+			{
+				float fColor[4] = { 1, 0.3f, 0.2f, 1 };
+				float fLeft = coop_bleedout_time->GetFVal() - (Now() - p.fDownedTime);
+				pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.4f, 2.0f, fColor, true,
+					"DOWN - %d s  revive %d%%", (int)max(0.0f, fLeft), (int)(p.fReviveProgress * 100));
+			}
+			if (nViews > 1)
+			{
+				float fColor[4] = { 1, 1, 1, 0.6f };
+				pRenderer->Draw2dLabel(rc.x + 8.0f, rc.y + 6.0f, 1.2f, fColor, false, "P%d", slots[v] + 1);
+			}
+		}
+		if (m_szNotice[0] && Now() - m_fNoticeTime < 4.0f)
+		{
+			float fColor[4] = { 1, 0.9f, 0.4f, 1 };
+			pRenderer->Draw2dLabel(pRenderer->GetWidth() * 0.5f, pRenderer->GetHeight() * 0.5f - 12.0f, 1.6f, fColor, true, "%s", m_szNotice);
+		}
+	}
+}
+
+// Fallback HUD for players 2-4 (coop_hud 0): health, armor, ammo.
+void CCoopManager::DrawCoopHud(int nSlot, const SCoopRect &rc)
+{
+	CPlayer *pPlayer = GetPlayer(m_players[nSlot].id);
+	if (!pPlayer)
+		return;
+	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+	float fColor[4] = { 0.9f, 0.95f, 0.8f, 1 };
+	pRenderer->Draw2dLabel(rc.x + 12.0f, rc.y + rc.h - 28.0f, 1.5f, fColor, false,
+		"HEALTH %d   ARMOR %d", pPlayer->m_stats.health, pPlayer->m_stats.armor);
+	pRenderer->Draw2dLabel(rc.x + rc.w - 180.0f, rc.y + rc.h - 28.0f, 1.5f, fColor, false,
+		"AMMO %d / %d", pPlayer->m_stats.ammo_in_clip, pPlayer->m_stats.ammo);
+}
+
+#endif // FC_LOCAL_COOP

@@ -146,6 +146,9 @@ struct SPlayerUpdateContext
 
 class CPlayer : public CGameObject
 {
+#ifdef FC_LOCAL_COOP
+	friend class CCoopManager;
+#endif
 public:
 enum eInVehiclestate
 {
@@ -660,6 +663,9 @@ public:
 
 
 	string m_strModel;					//!< Name of player model.
+#ifdef FC_LOCAL_COOP
+	float m_fCoopHealthScale;				//!< enemy health scale already applied (co-op difficulty)
+#endif
 	bool m_bFirstPerson;						//!< True when in first person mode. 
 	bool m_bFirstPersonLoaded;					//!< True when was saved in first person mode - set on loading. 
 

@@ -1,0 +1,131 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry splitscreen co-op: local players 2-4, splitscreen views,
+// drop-in/out, downed/revive and enemy scaling.
+//
+// P1 is the normal single-player client. Players 2-4 are extra player
+// entities on the local server, driven straight from their pads.
+//////////////////////////////////////////////////////////////////////
+#ifndef COOP_MANAGER_H
+#define COOP_MANAGER_H
+
+#ifdef FC_LOCAL_COOP
+
+#include "CoopInput.h"
+#include "XEntityProcessingCmd.h"
+
+#define COOP_MAX_PLAYERS 4
+
+class CXGame;
+class CPlayer;
+struct IEntity;
+struct ICVar;
+
+struct SCoopRect
+{
+	int x, y, w, h;
+};
+
+struct SCoopPlayer
+{
+	bool        bActive;         // slot is in the game
+	EntityId    id;              // player entity (P1: the client's player)
+	int         nPad;            // XInput pad, -1 = none
+	float       fJoinTime;
+	// Downed/revive.
+	bool        bDowned;
+	float       fDownedTime;     // when they went down
+	float       fReviveProgress; // 0..1
+	// Pad state kept between frames.
+	bool        bSprint;
+	bool        bAiming;
+	float       fBackHeld;       // seconds BACK has been held (leave game)
+	CXEntityProcessingCmd cmd;
+};
+
+class CCoopManager
+{
+public:
+	CCoopManager(CXGame *pGame);
+	~CCoopManager();
+
+	void Init();
+	void ShutDown();
+
+	// Game loop hooks.
+	void UpdateBeforeClient();     // pads, drop-in/out, P1 pad input
+	void UpdateAfterClient();      // players 2-4 movement and actions
+	void OnLevelUnloaded();        // ids are gone, players come back at the next spawn point
+
+	// Rendering. Render() replaces ISystem::Render() and the HUD update for the frame.
+	bool IsSplitActive();
+	void Render(bool bRenderFrame, bool bUpdateHud);
+
+	// Who counts as "my player".
+	bool IsLocalPlayer(EntityId id) const;
+	bool IsRenderingViews() const { return m_bRenderingViews; }
+	int  GetPlayerCount() const;
+	int  GetSlotOfEntity(EntityId id) const;
+	const SCoopPlayer &GetSlot(int n) const { return m_players[n]; }
+
+	// Damage and difficulty.
+	float GetEnemyHealthScale() const;
+	bool  OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth); // false = keep normal death
+
+	// Console commands.
+	void Join(int nPad);
+	void Leave(int nSlot);
+	void DumpStatus();
+
+	CCoopInput &GetInput() { return m_input; }
+
+	// Viewport hook state (used by the renderer hook).
+	static bool      s_bViewportOverride;
+	static SCoopRect s_viewport;
+
+private:
+	bool CanSpawnNow();
+	IEntity *SpawnPlayerEntity(int nSlot, IEntity *pNear);
+	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
+	void RemovePlayerEntity(int nSlot);
+	void CheckPlayers();
+	void BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &pad, CXEntityProcessingCmd &cmd, float fFrameTime);
+	void UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime);
+	void UpdateRevive(float fFrameTime);
+	void GetViewRect(int nView, int nViews, SCoopRect &rc);
+	void SetActiveLocalPlayer(EntityId id);
+	void RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool bUpdateHud);
+	void DrawCoopHud(int nSlot, const SCoopRect &rc);
+	void DrawNotice(const char *szText, float fY);
+	CPlayer *GetPlayer(EntityId id) const;
+	IEntity *GetEntity(EntityId id) const;
+	EntityId GetP1Id() const;
+	void InstallViewportHook();
+	float Now() const;
+
+	CXGame      *m_pGame;
+	CCoopInput   m_input;
+	SCoopPlayer  m_players[COOP_MAX_PLAYERS];
+	bool         m_bRenderingViews;
+	bool         m_bHookInstalled;
+	float        m_fLastSpawnCheck;
+	char         m_szNotice[128];
+	float        m_fNoticeTime;
+
+	ICVar *coop_enable;            // 0 = splitscreen off (single player as before)
+	ICVar *coop_dropin;            // START on a free pad joins
+	ICVar *coop_p1_pad;            // pad 1 also drives player 1
+	ICVar *coop_look_speed;        // right stick, degrees per second
+	ICVar *coop_invert_y;
+	ICVar *coop_hud;               // 1 = game HUD in every view, 0 = simple HUD for players 2-4
+	ICVar *coop_revive;            // downed/revive on
+	ICVar *coop_revive_time;       // seconds to revive
+	ICVar *coop_bleedout_time;     // seconds until a downed player dies
+	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
+	ICVar *coop_respawn_time;      // seconds before a dead player 2-4 respawns next to a teammate
+	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
+};
+
+extern CCoopManager *g_pCoop;
+
+#endif // FC_LOCAL_COOP
+#endif // COOP_MANAGER_H

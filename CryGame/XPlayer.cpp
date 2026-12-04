@@ -14,6 +14,9 @@
 
 #include "XPlayer.h"
 #include "WeaponClass.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 #include "XVehicle.h"
 #include "WeaponSystemEx.h"
 #include "ScriptObjectStream.h"
@@ -151,6 +154,9 @@ CPlayer::CPlayer(CXGame *pGame) :
 
 	//@FIXME Give player some life
 	m_stats.health = 100;
+#ifdef FC_LOCAL_COOP
+	m_fCoopHealthScale = 1.0f;
+#endif
 	m_stats.armor = 0;
 	m_stats.maxHealth = 100;
 	m_stats.maxArmor = 100;
@@ -872,6 +878,21 @@ void CPlayer::Update()
 
 	bool bMyPlayer = IsMyPlayer();
 	bool bPlayerVisible = bMyPlayer || IsVisible();
+
+#ifdef FC_LOCAL_COOP
+	// Co-op difficulty: tougher enemies, more so with more players.
+	if (g_pCoop && m_bIsAI && m_stats.health > 0)
+	{
+		float fScale = g_pCoop->GetEnemyHealthScale();
+		if (fScale != m_fCoopHealthScale)
+		{
+			float f = fScale / m_fCoopHealthScale;
+			m_stats.health = max(1, (int)(m_stats.health * f + 0.5f));
+			m_stats.maxHealth = max(1, (int)(m_stats.maxHealth * f + 0.5f));
+			m_fCoopHealthScale = fScale;
+		}
+	}
+#endif
 
 	SPlayerUpdateContext ctx;
 	ctx.bPlayerVisible = bPlayerVisible;
@@ -4384,6 +4405,12 @@ void CPlayer::Respawn()
 bool CPlayer::IsMyPlayer() const
 {
 	if(!m_pGame->m_pClient) return false;
+#ifdef FC_LOCAL_COOP
+	// Players 2-4 are local players too. While the views are drawn, only the
+	// player whose view it is counts, so they see their own hands and the others' bodies.
+	if (g_pCoop && !g_pCoop->IsRenderingViews() && g_pCoop->IsLocalPlayer(m_pEntity->GetId()))
+		return true;
+#endif
 	return (m_pEntity->GetId()==m_pGame->m_pClient->GetPlayerId());
 }
 
@@ -5079,7 +5106,13 @@ void CPlayer::OnDraw(const SRendParams & _RendParams)
 	int nRecursionLevel = (int)m_pGame->GetSystem()->GetIRenderer()->EF_Query(EFQ_RecurseLevel) - 1;
 
 	// draw first person weapon
-	if(m_bFirstPerson && !nRecursionLevel && m_stats.drawfpweapon	&& m_nSelectedWeaponID != -1)
+	bool bDrawFirstPerson = m_bFirstPerson;
+#ifdef FC_LOCAL_COOP
+	// In another player's view this player is seen from outside.
+	if (g_pCoop && g_pCoop->IsRenderingViews() && !IsMyPlayer())
+		bDrawFirstPerson = false;
+#endif
+	if(bDrawFirstPerson && !nRecursionLevel && m_stats.drawfpweapon	&& m_nSelectedWeaponID != -1)
 	{
 		CWeaponClass* pWeapon		= GetSelectedWeapon();
 		ICryCharInstance *pInst	= pWeapon->GetCharacter();

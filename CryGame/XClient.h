@@ -61,6 +61,9 @@ public IClientSink,
 public IActionMapSink,
 public IEntitySystemSink
 {
+#ifdef FC_LOCAL_COOP
+	friend class CCoopManager;
+#endif
 public:
 	//! constructor
 	CXClient();
