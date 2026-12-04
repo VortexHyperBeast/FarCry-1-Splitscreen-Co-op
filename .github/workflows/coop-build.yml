@@ -42,17 +42,14 @@ jobs:
             docs
           fetch-depth: 1
 
-      - name: Configure
-        shell: pwsh
-        run: |
-          $qa = if ("${{ inputs.qa }}" -eq "true") { "ON" } else { "OFF" }
-          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DFC_LOCAL_COOP=ON -DFC_LOCAL_COOP_QA=$qa
-
-      - name: Build CryGame.dll
+      - name: Configure and build CryGame.dll
         id: build
         shell: pwsh
         run: |
-          cmake --build build --config Release --target CryGame -- /m /v:minimal /fl "/flp:logfile=build.log;verbosity=normal"
+          $qa = if ("${{ inputs.qa }}" -eq "true") { "ON" } else { "OFF" }
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DFC_LOCAL_COOP=ON -DFC_LOCAL_COOP_QA=$qa 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build build --config Release --target CryGame -- /m /v:minimal /nologo 2>&1 | Tee-Object -FilePath build.log -Append
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Package
@@ -81,7 +78,7 @@ jobs:
           N=${{ github.run_number }}
           mkdir -p /tmp/res/runs/$N
           cp build.log /tmp/res/runs/$N/ 2>/dev/null || echo "no build log" > /tmp/res/runs/$N/build.log
-          grep -E " error |: error|fatal error" build.log | sort -u | head -300 > /tmp/res/runs/$N/errors.txt || true
+          grep -E "error [A-Z]+[0-9]+|CMake Error" build.log | sort -u | head -300 > /tmp/res/runs/$N/errors.txt || true
           printf 'run=%s\nsha=%s\nref=%s\noutcome=%s\nerror_lines=%s\n' "$N" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$OUTCOME" "$(wc -l < /tmp/res/runs/$N/errors.txt)" > /tmp/res/runs/$N/status.txt
           git config user.name "coop-build-bot"
           git config user.email "coop-build-bot@users.noreply.github.com"
