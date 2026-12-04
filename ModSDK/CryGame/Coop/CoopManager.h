@@ -96,6 +96,7 @@ public:
 	bool UseCoopSaves() const;                   // save/load path and the save list
 	void OnStartOrLoad(bool bStartLevel);        // StartLevel / LoadGame message is being run
 	void OnMenuWidgetCommand(const string &szName); // a main menu button was clicked
+	void EndGameToMainMenu();
 	void CycleDisplayMode();                     // Options > Video: FULLSCREEN / WINDOWED / BORDERLESS
 	const char *GetSessionPlayerModel(int nSlot) const; // skin for the player, 0 = game default
 
@@ -220,6 +221,7 @@ private:
 	EntityId     m_idRealP1;         // player 1 while swapped
 	bool         m_bCoopSession;
 	int          m_nPendingSession;                // -1 none, 0 single player, 1 co-op: set by the menus, used at the next start/load
+	int          m_nEndGameFrame;                  // pause menu MAIN MENU: end the game on this frame (0 = no)
 	string       m_szSingleplayerButton;           // the renamed Campaign button
 	float        m_fCursorX, m_fCursorY;           // 800x600 screen
 	int          m_nDragPad;                       // controller chip held by the mouse, -1 = none

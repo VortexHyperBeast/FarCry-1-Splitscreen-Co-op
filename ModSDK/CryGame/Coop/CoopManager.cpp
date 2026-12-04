@@ -221,7 +221,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuSave(0),
-  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
+  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int n = 0; n < 16; n++)
 	{

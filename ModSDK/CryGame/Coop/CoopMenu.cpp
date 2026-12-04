@@ -165,6 +165,9 @@ void CCoopManager::PreUpdate()
 		bOpen = true;
 	}
 
+	if (m_nEndGameFrame && m_nFrame >= m_nEndGameFrame)
+		EndGameToMainMenu();
+
 	float fNow = RealTime(m_pGame);
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 	{
@@ -1591,6 +1594,29 @@ void CCoopManager::OnMenuWidgetCommand(const string &szName)
 {
 	if (!m_szSingleplayerButton.empty() && szName == m_szSingleplayerButton)
 		m_nPendingSession = 0;
+	// Pause menu MAIN MENU: end the mission and go to the start-up main menu
+	// (nothing running behind it), a frame later so the game's own handler
+	// for the button has finished.
+	if (szName == "MainMenu" && GetPlayer(GetP1Id()) != 0 && !m_pGame->IsLoadingLevelFromFile())
+		m_nEndGameFrame = m_nFrame + 1;
+}
+
+void CCoopManager::EndGameToMainMenu()
+{
+	m_nEndGameFrame = 0;
+	CryLogAlways("[Coop] pause menu MAIN MENU: ending the game");
+	if (m_bMenuOpen)
+		CloseMenu(false);
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive)
+			Leave(i);
+	m_bCoopSession = false;
+	m_nPendingSession = -1;
+	RunScript(
+		"if (UI.TerminateGame) then UI:TerminateGame(); end;"
+		"setglobal(\"g_LevelStated\", 0);"
+		"if (GotoPage) then GotoPage(\"MainScreen\"); "
+		"else UI:DeactivateAllScreens(); UI:ActivateScreen(\"MainScreen\"); end;");
 }
 
 const char *CCoopManager::GetSessionPlayerModel(int nSlot) const

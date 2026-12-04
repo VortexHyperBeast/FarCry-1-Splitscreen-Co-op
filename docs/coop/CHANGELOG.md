@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.20
+- Pause menu MAIN MENU ends the mission and goes to the start-up main menu, with no game
+  running behind it, so a new co-op (or single-player) game can be set up from scratch.
+  Unsaved progress since the last checkpoint is lost, as with quitting.
+
 ## v0.19
 - Every player has their own first-person weapon. The game made one animated first-person
   model per weapon type, so two players holding the pistol shared one: player 1 firing or
