@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.5
+- Main menu: a "Splitscreen Co-op" button right below Campaign opens the players & inputs
+  screen. It copies the Campaign button's look and moves the buttons below it down one place.
+  If the game's menu has no Campaign button, log.txt lists the buttons it found ([Coop] lines).
+
 ## v0.4
 - Players & inputs screen: open with F2, BACK + START on any controller, or `coop_menu 1`.
   A column per player and a chip per controller: drag a chip onto a player with the mouse,

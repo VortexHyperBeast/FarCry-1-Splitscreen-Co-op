@@ -201,6 +201,9 @@ class CUIWidget
 {
 	friend class CUISystem;
 	friend class CUIScreen;
+#ifdef FC_LOCAL_COOP
+	friend class CCoopManager;
+#endif
 
 public:
 	//! Constructor

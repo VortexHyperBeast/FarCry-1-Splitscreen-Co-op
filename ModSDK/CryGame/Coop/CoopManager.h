@@ -14,6 +14,7 @@
 #include "XEntityProcessingCmd.h"
 
 #define COOP_MAX_PLAYERS 4
+#define COOP_MENU_BUTTON_NAME "CoopSplitscreenButton"
 
 class CXGame;
 class CPlayer;
@@ -117,6 +118,7 @@ private:
 
 	// Players & inputs screen.
 	void UpdateMenu();
+	void AddMainMenuButton();   // "Splitscreen Co-op" below "Campaign" in the main menu
 	int  MenuSlotOfPad(int nPad) const;
 	void MenuPlacePad(int nPad, int nSlot);   // nSlot -1 = back to the tray
 	void MenuChipRect(int nPad, float &x, float &y) const;
@@ -140,6 +142,8 @@ private:
 	// Players & inputs screen.
 	bool         m_bMenuOpen;
 	int          m_nMenuOpenFrame;
+	float        m_fNextMenuButtonCheck;
+	bool         m_bMenuButtonLogged;
 	int          m_nMenuCloseFrame;               // START that closed it is not a join or pause
 	int          m_menuPads[COOP_MAX_PLAYERS];     // controller per player being edited, -1 = none
 	int          m_nMenuLayout;

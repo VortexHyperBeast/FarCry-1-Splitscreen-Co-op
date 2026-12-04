@@ -25,6 +25,9 @@ class CUIButton : public CUIWidget,
 	public _ScriptableEx<CUIButton>
 {	
 	UI_WIDGET(CUIButton)
+#ifdef FC_LOCAL_COOP
+	friend class CCoopManager;
+#endif
 
 public:
 	CUIButton();

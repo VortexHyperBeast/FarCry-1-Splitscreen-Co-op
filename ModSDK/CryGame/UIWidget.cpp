@@ -17,6 +17,7 @@
 #include "UIWidget.h"
 #include "UISystem.h"
 #include "UIScreen.h"
+#include "Coop/CoopManager.h"
 #include <algorithm>
 
 ////////////////////////////////////////////////////////////////////// 
@@ -1091,6 +1092,14 @@ int CUIWidget::OnChanged()
 ////////////////////////////////////////////////////////////////////// 
 int CUIWidget::OnCommand()
 {
+#ifdef FC_LOCAL_COOP
+	// The "Splitscreen Co-op" main menu button added by the co-op code.
+	if (g_pCoop && m_szName == COOP_MENU_BUTTON_NAME)
+	{
+		g_pCoop->OpenMenu();
+		return 1;
+	}
+#endif
 	IScriptSystem *pScriptSystem = m_pUISystem->GetIScriptSystem();
 	IScriptObject *pScriptObject = m_pUISystem->GetWidgetScriptObject(this);
 	HSCRIPTFUNCTION pScriptFunction = 0;

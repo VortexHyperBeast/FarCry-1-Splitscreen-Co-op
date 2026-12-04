@@ -8,8 +8,9 @@ INSTALL
 To undo, put your backup back.
 
 PLAYERS & INPUTS SCREEN
-- Press F2 (or hold BACK and press START on any controller) to open it, in the
-  main menu or in game. The game pauses while it is open.
+- Click SPLITSCREEN CO-OP in the main menu (below Campaign), or press F2, or
+  hold BACK and press START on any controller. Works in the main menu and in
+  game; the game pauses while it is open.
 - Drag a controller onto a player with the mouse. On a controller: left/right
   moves it between players, A joins the first free player, X takes it out.
   Press any button to see which chip is your controller.

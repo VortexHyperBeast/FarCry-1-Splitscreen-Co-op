@@ -16,6 +16,9 @@
 
 #include "CoopManager.h"
 #include "Game.h"
+#include "UISystem.h"
+#include "UIButton.h"
+#include "UIScreen.h"
 #include <IInput.h>
 #include <IFont.h>
 
@@ -91,6 +94,12 @@ void CCoopManager::PreUpdate()
 		const SCoopPadState &pad = m_input.GetPad(k);
 		if (pad.connected && pad.pressed)
 			m_fPadFlash[k] = fNow;
+	}
+
+	if (m_pGame->m_bMenuOverlay && fNow >= m_fNextMenuButtonCheck)
+	{
+		m_fNextMenuButtonCheck = fNow + 0.5f;
+		AddMainMenuButton();
 	}
 
 	if (m_bMenuOpen)
@@ -178,6 +187,150 @@ void CCoopManager::CloseMenu(bool bApply)
 	m_fNoticeTime = Now();
 	m_pGame->GetSystem()->GetILog()->Log("[Coop] players & inputs saved: P1 pad %d, P2 pad %d, P3 pad %d, P4 pad %d, %d players",
 		m_players[0].nPad + 1, m_players[1].nPad + 1, m_players[2].nPad + 1, m_players[3].nPad + 1, nPlayers);
+}
+
+//////////////////////////////////////////////////////////////////////
+// "Splitscreen Co-op" in the main menu, right below "Campaign".
+// The menu comes from the game's own scripts, so the button is added from
+// here: a copy of the Campaign button's look, with the buttons below it
+// moved down one place. Clicking it opens the players & inputs screen.
+//////////////////////////////////////////////////////////////////////
+static bool IsCampaignText(const wstring &szText)
+{
+	string s;
+	for (size_t i = 0; i < szText.size(); i++)
+	{
+		wchar_t c = szText[i];
+		if (c == L' ' || c == L'@' || c == L'_' || c == L'$')
+			continue;
+		s += (char)tolower((int)(c & 0x7f));
+	}
+	return s == "campaign" || s == "singleplayer" || s == "newgame";
+}
+
+void CCoopManager::AddMainMenuButton()
+{
+	CUISystem *pUI = m_pGame->GetUISystem();
+	if (!pUI || !coop_enable->GetIVal())
+		return;
+	CUIWidgetList *pList = pUI->GetWidgetList();
+	if (!pList)
+		return;
+
+	// Already there (the list is rebuilt when the menu scripts reload).
+	CUIButton *pCampaign = 0;
+	int nBest = 0;
+	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+	{
+		CUIWidget *pW = *it;
+		if (pW->m_szName == COOP_MENU_BUTTON_NAME)
+			return;
+		if (pW->GetClassName() != UICLASSNAME_BUTTON)
+			continue;
+		CUIButton *pB = (CUIButton *)pW;
+		// Best match: the text "Campaign" on a widget whose name also says so.
+		int nScore = 0;
+		if (IsCampaignText(pB->m_szText))
+			nScore += 2;
+		string szName = pW->m_szName;
+		for (size_t i = 0; i < szName.size(); i++)
+			szName[i] = (char)tolower(szName[i]);
+		if (szName.find("campaign") != string::npos)
+			nScore += 1;
+		if (nScore > nBest && pB->m_pScreen)
+		{
+			nBest = nScore;
+			pCampaign = pB;
+		}
+	}
+
+	ILog *pLog = m_pGame->GetSystem()->GetILog();
+	if (!pCampaign)
+	{
+		if (!m_bMenuButtonLogged)
+		{
+			// Once, so the log shows what the menu has if the button cannot be placed.
+			m_bMenuButtonLogged = true;
+			pLog->Log("[Coop] main menu: no Campaign button found yet; buttons are:");
+			for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+			{
+				CUIWidget *pW = *it;
+				if (pW->GetClassName() != UICLASSNAME_BUTTON)
+					continue;
+				CUIButton *pB = (CUIButton *)pW;
+				string szText;
+				for (size_t i = 0; i < pB->m_szText.size() && i < 40; i++)
+					szText += (char)(pB->m_szText[i] & 0x7f);
+				pLog->Log("[Coop]   %s \"%s\" screen=%s", pW->m_szName.c_str(), szText.c_str(),
+					pW->m_pScreen ? pW->m_pScreen->GetName().c_str() : "-");
+			}
+		}
+		return;
+	}
+
+	// Buttons in the same column below Campaign move down one place.
+	const UIRect &rc = pCampaign->m_pRect;
+	float fStep = 0;
+	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+	{
+		CUIWidget *pW = *it;
+		if (pW == pCampaign || pW->m_pScreen != pCampaign->m_pScreen || pW->m_pParent != pCampaign->m_pParent)
+			continue;
+		if (fabsf(pW->m_pRect.fLeft - rc.fLeft) > 2.0f || pW->m_pRect.fTop <= rc.fTop)
+			continue;
+		float fDist = pW->m_pRect.fTop - rc.fTop;
+		if (fStep == 0 || fDist < fStep)
+			fStep = fDist;
+	}
+	if (fStep <= 0 || fStep > rc.fHeight * 3.0f)
+		fStep = rc.fHeight + 4.0f;
+	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+	{
+		CUIWidget *pW = *it;
+		if (pW == pCampaign || pW->m_pScreen != pCampaign->m_pScreen || pW->m_pParent != pCampaign->m_pParent)
+			continue;
+		if (fabsf(pW->m_pRect.fLeft - rc.fLeft) > 2.0f || pW->m_pRect.fTop <= rc.fTop)
+			continue;
+		pW->m_pRect.fTop += fStep;
+	}
+
+	// Same text case as Campaign.
+	bool bUpper = true;
+	for (size_t i = 0; i < pCampaign->m_szText.size(); i++)
+		if (pCampaign->m_szText[i] >= L'a' && pCampaign->m_szText[i] <= L'z')
+			bUpper = false;
+	UIRect rcNew(rc.fLeft, rc.fTop + fStep, rc.fWidth, rc.fHeight);
+	CUIButton *pNew = 0;
+	if (!pUI->CreateButton(&pNew, pCampaign->m_pParent, COOP_MENU_BUTTON_NAME, rcNew,
+		pCampaign->m_iFlags, pCampaign->m_iStyle, bUpper ? L"SPLITSCREEN CO-OP" : L"Splitscreen Co-op") || !pNew)
+		return;
+	pNew->m_cColor        = pCampaign->m_cColor;
+	pNew->m_cGreyedColor  = pCampaign->m_cGreyedColor;
+	pNew->m_iGreyedBlend  = pCampaign->m_iGreyedBlend;
+	pNew->m_iZ            = pCampaign->m_iZ;
+	pNew->m_pBorder       = pCampaign->m_pBorder;
+	pNew->m_pFont         = pCampaign->m_pFont;
+	pNew->m_iMouseCursor  = pCampaign->m_iMouseCursor;
+	pNew->m_iHAlignment   = pCampaign->m_iHAlignment;
+	pNew->m_iVAlignment   = pCampaign->m_iVAlignment;
+	pNew->m_pTexture      = pCampaign->m_pTexture;
+	pNew->m_szwToolTip    = L"Set up 2-4 player splitscreen: drag controllers onto players";
+	if (!pNew->m_pScreen)
+		pCampaign->m_pScreen->AddWidget(pNew);
+
+	// The Campaign button's skin gives the same hover look and sounds.
+	IScriptObject *pFrom = pCampaign->GetScriptObject();
+	IScriptObject *pTo = pNew->GetScriptObject();
+	if (pFrom && pTo && pFrom->GetValueType("skin") == svtObject)
+	{
+		_SmartScriptObject pSkin(m_pGame->GetSystem()->GetIScriptSystem(), true);
+		if (pFrom->GetValue("skin", pSkin))
+			pTo->SetValue("skin", pSkin);
+	}
+
+	pUI->OnZChanged(pNew);
+	pLog->Log("[Coop] main menu: added Splitscreen Co-op below %s (screen %s)", pCampaign->m_szName.c_str(),
+		pCampaign->m_pScreen->GetName().c_str());
 }
 
 //////////////////////////////////////////////////////////////////////
