@@ -52,10 +52,38 @@ static const float kLeaveHoldTime    = 2.0f;    // hold BACK to leave
 typedef void (__fastcall *PFN_SetViewport)(IRenderer *pThis, void *pEdx, int x, int y, int w, int h);
 static PFN_SetViewport s_pfnOrigSetViewport = 0;
 
+// Screen size hook. While a view's 3D scene is drawn, the renderer reports
+// the view's size instead of the screen's. The 3D engine builds its camera
+// from that size, so the picture gets the view's own aspect instead of the
+// full screen's picture squeezed into the view.
+typedef int (__fastcall *PFN_GetSize)(IRenderer *pThis, void *pEdx);
+static PFN_GetSize s_pfnOrigGetWidth = 0;
+static PFN_GetSize s_pfnOrigGetHeight = 0;
+static bool s_bSizeOverride = false;
+
+static int __fastcall Hook_GetWidth(IRenderer *pThis, void *pEdx)
+{
+	if (s_bSizeOverride && CCoopManager::s_viewport.w > 0)
+		return CCoopManager::s_viewport.w;
+	return s_pfnOrigGetWidth(pThis, pEdx);
+}
+
+static int __fastcall Hook_GetHeight(IRenderer *pThis, void *pEdx)
+{
+	if (s_bSizeOverride && CCoopManager::s_viewport.h > 0)
+		return CCoopManager::s_viewport.h;
+	return s_pfnOrigGetHeight(pThis, pEdx);
+}
+
+static int ScreenWidth(IRenderer *pThis)  { return s_pfnOrigGetWidth  ? s_pfnOrigGetWidth(pThis, 0)  : pThis->GetWidth(); }
+static int ScreenHeight(IRenderer *pThis) { return s_pfnOrigGetHeight ? s_pfnOrigGetHeight(pThis, 0) : pThis->GetHeight(); }
+
 static void __fastcall Hook_SetViewport(IRenderer *pThis, void *pEdx, int x, int y, int w, int h)
 {
+	const SCoopRect &rcView = CCoopManager::s_viewport;
 	if (CCoopManager::s_bViewportOverride && x == 0 && y == 0 &&
-		((w == pThis->GetWidth() && h == pThis->GetHeight()) || (w == 0 && h == 0)))
+		((w == ScreenWidth(pThis) && h == ScreenHeight(pThis)) || (w == 0 && h == 0) ||
+		 (s_bSizeOverride && w == rcView.w && h == rcView.h)))
 	{
 		const SCoopRect &rc = CCoopManager::s_viewport;
 		x = rc.x; y = rc.y; w = rc.w; h = rc.h;
@@ -105,6 +133,59 @@ void CCoopManager::InstallViewportHook()
 	VirtualProtect(&pVTable[nSlot], sizeof(void *), dwOld, &dwOld);
 	m_bHookInstalled = true;
 	CryLogAlways("[Coop] viewport hook installed (slot %d)", nSlot);
+
+	// Screen size hooks, for a native picture in every view.
+	int (IRenderer::*pmfW)() = &IRenderer::GetWidth;
+	int (IRenderer::*pmfH)() = &IRenderer::GetHeight;
+	int nSlotW = GetVirtualSlot(*(void **)&pmfW);
+	int nSlotH = GetVirtualSlot(*(void **)&pmfH);
+	if (nSlotW < 0 || nSlotW > 400 || nSlotH < 0 || nSlotH > 400 || nSlotW == nSlot || nSlotH == nSlot)
+	{
+		CryLogAlways("[Coop] could not find IRenderer::GetWidth/GetHeight, split views keep the screen's aspect");
+		return;
+	}
+	if (VirtualProtect(&pVTable[nSlotW], sizeof(void *), PAGE_READWRITE, &dwOld))
+	{
+		s_pfnOrigGetWidth = (PFN_GetSize)pVTable[nSlotW];
+		pVTable[nSlotW] = (void *)&Hook_GetWidth;
+		VirtualProtect(&pVTable[nSlotW], sizeof(void *), dwOld, &dwOld);
+	}
+	if (VirtualProtect(&pVTable[nSlotH], sizeof(void *), PAGE_READWRITE, &dwOld))
+	{
+		s_pfnOrigGetHeight = (PFN_GetSize)pVTable[nSlotH];
+		pVTable[nSlotH] = (void *)&Hook_GetHeight;
+		VirtualProtect(&pVTable[nSlotH], sizeof(void *), dwOld, &dwOld);
+	}
+	CryLogAlways("[Coop] screen size hooks installed (slots %d, %d)", nSlotW, nSlotH);
+}
+
+//////////////////////////////////////////////////////////////////////
+// Field of view for a split view.
+// The engine's vertical view angle is fov * height / width. The full-screen
+// picture sets the native angles; a view wider than the screen keeps the
+// native height and shows more to the sides (capped by coop_fov_max), a view
+// taller than the screen keeps the native width and shows more above and below.
+//////////////////////////////////////////////////////////////////////
+float CoopViewFov(float fFov, int nScreenW, int nScreenH, int nViewW, int nViewH, float fMaxDeg)
+{
+	if (nScreenW <= 0 || nScreenH <= 0 || nViewW <= 0 || nViewH <= 0)
+		return fFov;
+	float fScreenAspect = (float)nScreenW / (float)nScreenH;
+	float fViewAspect = (float)nViewW / (float)nViewH;
+	float fVert = fFov / fScreenAspect;                                   // native vertical angle
+	float fHorz = 2.0f * atanf(tanf(fVert * 0.5f) * fScreenAspect);      // native horizontal angle
+	float fNewVert;
+	if (fViewAspect >= fScreenAspect * 0.99f)
+	{
+		fNewVert = fVert;
+		float fMax = DEG2RAD(fMaxDeg);
+		if (fMax < fHorz) fMax = fHorz;
+		if (2.0f * atanf(tanf(fNewVert * 0.5f) * fViewAspect) > fMax)
+			fNewVert = 2.0f * atanf(tanf(fMax * 0.5f) / fViewAspect);
+	}
+	else
+		fNewVert = 2.0f * atanf(tanf(fHorz * 0.5f) / fViewAspect);
+	return fNewVert * fViewAspect;
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -190,6 +271,8 @@ void CCoopManager::Init()
 	coop_p1_pad        = pConsole->CreateVariable("coop_p1_pad", "1", VF_DUMPTODISK, "Controller 1 also drives player 1");
 	coop_look_speed    = pConsole->CreateVariable("coop_look_speed", "160", VF_DUMPTODISK, "Right stick turn speed, degrees per second");
 	coop_invert_y      = pConsole->CreateVariable("coop_invert_y", "0", VF_DUMPTODISK, "Invert right stick up/down");
+	coop_fov_fix       = pConsole->CreateVariable("coop_fov_fix", "1", VF_DUMPTODISK, "1 = native picture in split views (no stretching), 0 = old behaviour");
+	coop_fov_max       = pConsole->CreateVariable("coop_fov_max", "105", VF_DUMPTODISK, "Widest horizontal view angle, in degrees, for views wider than the screen");
 	coop_hud           = pConsole->CreateVariable("coop_hud", "1", VF_DUMPTODISK, "1 = game HUD in every view, 0 = simple HUD for players 2-4");
 	coop_revive        = pConsole->CreateVariable("coop_revive", "2", VF_DUMPTODISK, "Downed/revive: 0 = off, 1 = all players, 2 = players 2-4 only");
 	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
@@ -1032,13 +1115,16 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		CPlayer *pPlayer = GetPlayer(id);
 		if (pPlayer)
 			cam.SetAngle(cam.GetAngles() + pPlayer->m_vShake);
-		// Keep the horizontal field of view; the view gets less tall.
+		if (coop_fov_fix->GetIVal())
+			cam.SetFov(CoopViewFov(cam.GetFov(), ScreenWidth(pRenderer), ScreenHeight(pRenderer), rc.w, rc.h, coop_fov_max->GetFVal()));
 		cam.SetProjRatio((float)rc.h / (float)rc.w);
 		cam.Update(rc.w, rc.h);
 		pSystem->SetViewCamera(cam);
 	}
 
+	s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
 	pSystem->Render();
+	s_bSizeOverride = false;
 
 	// HUD for this view, drawn inside its rectangle.
 	if (bUpdateHud)

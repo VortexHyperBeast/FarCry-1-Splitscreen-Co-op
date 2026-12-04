@@ -74,6 +74,8 @@ CONSOLE (open with ~)
   coop_difficulty 2    co-op difficulty (0 easy .. 4 realistic)
   coop_borderless 0    normal window frame in windowed mode
   coop_split_effects 1 keep motion blur/glare in splitscreen (ghost images)
+  coop_fov_max 105     widest side-to-side view angle for wide split views (degrees)
+  coop_fov_fix 0       old stretched split views (only if the new ones cause problems)
   coop_hud 0           simple text HUD for players 2-4 instead of the game HUD
   coop_revive 1        downed/revive for player 1 as well (0 = off)
   coop_enemy_health N  co-op difficulty: 0 = normal, 1 = 150%, 2 = 200% enemy

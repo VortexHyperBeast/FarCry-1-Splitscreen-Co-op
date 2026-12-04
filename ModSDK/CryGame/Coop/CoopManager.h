@@ -230,6 +230,8 @@ private:
 	ICVar *coop_p1_pad;            // pad 1 also drives player 1
 	ICVar *coop_look_speed;        // right stick, degrees per second
 	ICVar *coop_invert_y;
+	ICVar *coop_fov_fix;           // 1 = native picture in split views
+	ICVar *coop_fov_max;           // widest horizontal angle for wide views, degrees
 	ICVar *coop_hud;               // 1 = game HUD in every view, 0 = simple HUD for players 2-4
 	ICVar *coop_revive;            // downed/revive on
 	ICVar *coop_revive_time;       // seconds to revive

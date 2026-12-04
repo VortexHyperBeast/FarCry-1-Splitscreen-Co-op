@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.17
+- Split views look native: no more stretched or fisheye picture in the 2-player (horizontal or
+  vertical) and 3-player layouts. The engine always built its camera for the whole screen and
+  then squeezed that picture into the view; now each view gets a camera of its own shape.
+  Wide views keep the normal height and show more to the sides (up to coop_fov_max degrees,
+  default 105); tall views keep the normal width and show more above and below. 4 players
+  look the same as before. coop_fov_fix 0 brings back the old picture.
+
 ## v0.16
 - First-person weapons: each player now sees their own arms and weapon. When two players held
   the same weapon (the pistol at the start), the game kept one first-person position per weapon,
