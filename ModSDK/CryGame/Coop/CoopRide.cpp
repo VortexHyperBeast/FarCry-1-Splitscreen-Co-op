@@ -27,10 +27,28 @@ static const float kRideUseRange   = 5.0f;   // metres from the vehicle's centre
 static const float kRideAutoWindow = 8.0f;   // seconds after a spawn or load
 static const float kRideEyeHeight  = 1.05f;  // seated eyes above the seat point when the head bone is not known
 
-static Vec3 VehicleToWorld(IEntity *pVehicle, const Vec3 &vLocal)
+// The vehicle's own space, turned as the engine turns models and helpers.
+static void RideAxes(IEntity *pVehicle, Vec3 &ax, Vec3 &ay, Vec3 &az)
 {
 	Matrix44 mat = Matrix44::CreateRotationZYX(-pVehicle->GetAngles() * gf_DEGTORAD);
-	return mat.TransformPointOLD(vLocal) + pVehicle->GetPos();
+	ax = mat.TransformPointOLD(Vec3(1, 0, 0));
+	ay = mat.TransformPointOLD(Vec3(0, 1, 0));
+	az = mat.TransformPointOLD(Vec3(0, 0, 1));
+}
+
+static Vec3 VehicleToWorld(IEntity *pVehicle, const Vec3 &vLocal)
+{
+	Vec3 ax, ay, az;
+	RideAxes(pVehicle, ax, ay, az);
+	return pVehicle->GetPos() + ax * vLocal.x + ay * vLocal.y + az * vLocal.z;
+}
+
+static Vec3 WorldToVehicle(IEntity *pVehicle, const Vec3 &vWorld)
+{
+	Vec3 ax, ay, az;
+	RideAxes(pVehicle, ax, ay, az);
+	Vec3 d = vWorld - pVehicle->GetPos();
+	return Vec3(d.Dot(ax), d.Dot(ay), d.Dot(az));
 }
 
 bool CCoopManager::IsRiding(EntityId id) const
@@ -43,26 +61,54 @@ bool CCoopManager::IsRiding(EntityId id) const
 	return false;
 }
 
-// Where a rider sits, in the vehicle's own space: the gunner's place first, then
-// beside the middle (between driver and gunner), left and right.
+// Where a rider sits (world position). Riders sit at the driver's height, as the
+// driver does: player 2 beside the driver, players 3 and 4 side by side in front
+// of them, one on each side of the vehicle.
 Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 {
-	Vec3 vDriver(0, 0, 0), vGunner(0, 0, 0);
-	pVehicle->GetHelperPosition("driver", vDriver, true);
-	pVehicle->GetHelperPosition("gunner", vGunner, true);
-	bool bDriver = !IsEquivalent(vDriver, Vec3(0, 0, 0));
-	bool bGunner = !IsEquivalent(vGunner, Vec3(0, 0, 0));
-	if (!bDriver)
-		vDriver = Vec3(0, -0.8f, 0.5f);
-	if (!bGunner)
-		vGunner = vDriver + Vec3(0, 1.6f, 0);
-	Vec3 vMid = (vDriver + vGunner) * 0.5f;
+	// The driver's place: a co-op player driving it, else the vehicle's driver point.
+	Vec3 vDriver(0, -1.2f, 0.3f);
+	bool bFound = false;
+	for (int j = 0; j < COOP_MAX_PLAYERS && !bFound; j++)
+	{
+		CPlayer *pj = m_players[j].bActive ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+		if (pj && pj->m_pVehicle && pj->m_pVehicle->GetEntity() == pVehicle && pj->m_stats.inVehicleState == CPlayer::PVS_DRIVER)
+		{
+			vDriver = WorldToVehicle(pVehicle, pj->GetEntity()->GetPos());
+			bFound = true;
+		}
+	}
+	if (!bFound)
+	{
+		Vec3 vHelper(0, 0, 0);
+		pVehicle->GetHelperPosition("driver", vHelper, false);
+		if (!IsEquivalent(vHelper, Vec3(0, 0, 0)))
+			vDriver = WorldToVehicle(pVehicle, vHelper);
+	}
+	// The driver sits at the back: the front is the other way along the vehicle.
+	float fFront = (vDriver.y <= 0) ? 1.0f : -1.0f;
+	// Side of the driver: beside them is the other side (or one side when they sit in the middle).
+	float fSide = (vDriver.x > 0.25f) ? 1.0f : ((vDriver.x < -0.25f) ? -1.0f : 0.0f);
+	Vec3 vLocal;
 	switch (nSeat)
 	{
-	case 0:  return vGunner;
-	case 1:  return vMid + Vec3(0.55f, 0, 0);
-	default: return vMid + Vec3(-0.55f, 0, 0);
+	case 0:  vLocal = Vec3(fSide != 0 ? -fSide * 0.55f : -0.6f, vDriver.y + fFront * 0.1f, vDriver.z); break;
+	case 1:  vLocal = Vec3(0.55f, vDriver.y + fFront * 1.05f, vDriver.z); break;
+	default: vLocal = Vec3(-0.55f, vDriver.y + fFront * 1.05f, vDriver.z); break;
 	}
+	return VehicleToWorld(pVehicle, vLocal);
+}
+
+// Riders face the way the driver faces (the vehicle's front).
+Vec3 CCoopManager::RideFacing(IEntity *pVehicle)
+{
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+	{
+		CPlayer *pj = m_players[j].bActive ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+		if (pj && pj->m_pVehicle && pj->m_pVehicle->GetEntity() == pVehicle && pj->m_stats.inVehicleState == CPlayer::PVS_DRIVER)
+			return Vec3(0, 0, pj->GetEntity()->GetAngles().z);
+	}
+	return Vec3(0, 0, pVehicle->GetAngles().z + 180.0f);
 }
 
 // A vehicle a co-op player is in, close to this player.
@@ -117,15 +163,15 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	p.fZoom = 1.0f;
 	pPlayer->m_bStayCrouch = false;
 
-	// Held in the vehicle as its own seats hold a player: bound to it, placed in
-	// its space, walking physics paused, sitting.
-	pVehicle->Bind(pEnt->GetId(), 0);
-	pEnt->SetAngles(Vec3(0, 0, 180));
-	pEnt->SetPos(RideSeatPos(pVehicle, nSeat), false);
+	// Held in the vehicle: walking physics paused, placed at their seat every
+	// frame (UpdateRide), facing the front, sitting. Not bound to the vehicle:
+	// the vehicle's scripts take anything bound to it for their driver.
 	pPlayer->m_AnimationSystemEnabled = 0;
 	pEnt->ActivatePhysics(false);
+	pEnt->SetPos(RideSeatPos(pVehicle, nSeat));
+	pEnt->SetAngles(RideFacing(pVehicle));
 	pEnt->ResetAnimations(0);
-	pEnt->StartAnimation(0, nSeat == 0 ? "gunboat_gunner_sit" : "gunboat_driver_sit", 0, 0.15f);
+	pEnt->StartAnimation(0, "gunboat_driver_sit", 0, 0.15f);
 
 	p.idRide = pVehicle->GetId();
 	p.nRideSeat = nSeat;
@@ -135,8 +181,12 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	_snprintf(m_szNotice, sizeof(m_szNotice), "In the %s - USE to get out", pVehicle->GetEntityClassName());
 	m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 	CryLogAlways("[Coop] P%d rides in %s (%s), place %d", nSlot + 1, pVehicle->GetName(), szWhy, nSeat);
-	CoopTrack("P%d vehicle: rides in %s '%s' (%s), place %d, weapon %d put away", nSlot + 1, pVehicle->GetEntityClassName(),
-		pVehicle->GetName(), szWhy, nSeat, p.nRideWeapon);
+	{
+		Vec3 vSeat = RideSeatPos(pVehicle, nSeat), vLocal = WorldToVehicle(pVehicle, vSeat), vV = pVehicle->GetPos();
+		CoopTrack("P%d vehicle: rides in %s '%s' (%s), place %d, weapon %d put away; seat %.2f %.2f %.2f (vehicle space %.2f %.2f %.2f), vehicle at %.2f %.2f %.2f yaw %.0f",
+			nSlot + 1, pVehicle->GetEntityClassName(), pVehicle->GetName(), szWhy, nSeat, p.nRideWeapon, vSeat.x, vSeat.y, vSeat.z,
+			vLocal.x, vLocal.y, vLocal.z, vV.x, vV.y, vV.z, pVehicle->GetAngles().z);
+	}
 	return true;
 }
 
@@ -160,9 +210,10 @@ void CCoopManager::EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool 
 	Vec3 vOut = pEnt->GetPos() + Vec3(0, 0, 1.0f);
 	if (pVehicle && !pVehicle->IsGarbage())
 	{
-		Vec3 vSeat = RideSeatPos(pVehicle, p.nRideSeat);
+		Vec3 vSeat = WorldToVehicle(pVehicle, RideSeatPos(pVehicle, p.nRideSeat));
 		Vec3 vFrom = VehicleToWorld(pVehicle, vSeat + Vec3(0, 0, 1.0f));
-		static const float s_side[2] = { 2.2f, -2.2f };
+		float fOut = vSeat.x >= 0 ? 2.2f : -2.2f;   // their own side first
+		float s_side[2] = { fOut, -fOut };
 		bool bFound = false;
 		IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
 		for (int k = 0; k < 2 && !bFound && bPlaceOutside; k++)
@@ -178,7 +229,6 @@ void CCoopManager::EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool 
 		}
 		if (!bFound)
 			vOut = VehicleToWorld(pVehicle, vSeat + Vec3(0, 0, 1.8f));
-		pVehicle->Unbind(pEnt->GetId(), 0);
 	}
 	Vec3 vLook = p.cmd.GetDeltaAngles();
 	pEnt->SetPos(vOut);
@@ -213,8 +263,12 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			EndRide(nSlot, pPlayer, "down");
 		else
 		{
-			// Keep sitting (the game's update may start other animations).
+			// Keep sitting (the game's update may start other animations), in the
+			// seat as the vehicle moves.
 			pPlayer->m_AnimationSystemEnabled = 0;
+			IEntity *pEnt = pPlayer->GetEntity();
+			pEnt->SetPos(RideSeatPos(pVehicle, p.nRideSeat));
+			pEnt->SetAngles(RideFacing(pVehicle));
 			// The look is only the camera's here (the body is not turned): keep it in range.
 			Vec3 &a = p.cmd.GetDeltaAngles();
 			while (a.x > 180.0f) a.x -= 360.0f;

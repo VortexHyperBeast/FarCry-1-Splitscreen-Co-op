@@ -177,13 +177,16 @@ private:
 	void DrawReviveBars(int nViews, const int *slots);
 	void LogModules();
 	bool TeleportToP1(int nSlot);
+	bool TeleportP1ToTeammate();     // T key: player 1 next to the closest teammate
+	int  PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut);
 	int  UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel);   // use-button triggers (buttons, elevators)
 	// Riding along in vehicles (players 2-4).
 	IEntity *FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNeedCoopUser);
 	bool StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy);
 	void EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool bPlaceOutside = true);
 	void UpdateRide(int nSlot, CPlayer *pPlayer);
-	Vec3 RideSeatPos(IEntity *pVehicle, int nSeat);
+	Vec3 RideSeatPos(IEntity *pVehicle, int nSeat);   // world position of a rider's seat
+	Vec3 RideFacing(IEntity *pVehicle);              // riders' angles (as the driver's)
 	void TrackPlayers();             // coop_tracker.log: state changes of each player
 	void UpdatePlayerFixes(int nSlot, CPlayer *pPlayer);   // flashlight beam, after-load repairs
 	void HudStateIn(int nSlot);      // the HUD's smoothed bars are kept per player

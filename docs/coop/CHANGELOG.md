@@ -1,5 +1,19 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.45
+- Riding in the boat: riders sit in the boat at the driver's height instead of floating
+  above it. Player 2 sits beside player 1, players 3 and 4 side by side in front of them,
+  one on each side. Riders face the front and see from their own head (their own body no
+  longer fills their view). Riders are no longer attached to the boat the way the game
+  attaches its users: the boat's scripts took each attached player for its driver.
+- Revived players' faces: the limp body froze every face morph, held the eyes closed for
+  good and blocked new animations. A revive now undoes all three.
+- T (keyboard): player 1 teleports next to the closest teammate who is up and on foot,
+  for when they are stuck (same rules as BACK for players 2-4: not while down, in a
+  vehicle or within 3 seconds of the last one).
+- Main zip includes Bin32/CryGame.pdb (crash symbols) next to the DLL.
+- Tracker: ride seats and the vehicle's place, and T teleports.
+
 ## v0.44
 - Vehicles: players 2-4 ride along. When a level or checkpoint starts with player 1 in a
   vehicle (the boat mission), the others start sitting in it too instead of in the water.

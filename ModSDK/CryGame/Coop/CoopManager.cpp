@@ -1053,6 +1053,14 @@ void CCoopManager::UpdateAfterClient()
 		UpdateRide(i, pPlayer);
 		if (i == 0)
 		{
+			// T: player 1 next to the closest teammate (stuck after a revive and the like).
+			{
+				IInput *pIn = m_pGame->GetSystem()->GetIInput();
+				IConsole *pCon = m_pGame->GetSystem()->GetIConsole();
+				if (pIn && GetPlayerCount() > 1 && !m_bMenuOpen && !m_pGame->m_bMenuOverlay && !(pCon && pCon->IsOpened()) &&
+					pIn->KeyPressed(XKEY_T))
+					TeleportP1ToTeammate();
+			}
 			// Player 1 in a use trigger that another player came into first.
 			if (GetPlayerCount() > 1 && !p.bDowned && pPlayer->IsAlive() && m_pGame->m_pClient &&
 				m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
@@ -1346,6 +1354,15 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 			" e:EnablePhysics(1); e:DrawCharacter(0, 1);"
 			"end;", (int)pEnt->GetId());
 		RunScript(szBody);
+		// The limp body (KillCharacter) blocks new animations and holds the
+		// closed-eyes face for good, with every face morph frozen: undo that,
+		// so the face, eyes and animations are a living player's again.
+		ICryCharInstance *pChar = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
+		if (pChar)
+		{
+			pChar->EnableStartAnimation(true);
+			pChar->StopAllMorphs();
+		}
 		pEnt->ResetAnimations(0);
 	}
 	char szCode[1024];
@@ -1594,6 +1611,103 @@ void CCoopManager::UpdateDamageHook()
 			GoDown(i, pPlayer);
 	}
 }
+// A free spot next to a teammate (behind, beside, in front), with nothing in
+// between and ground under it: the player is put there. -1 = no room.
+int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
+{
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	Vec3 vP1 = pTarget->GetPos();   // the teammate
+	float fYaw = DEG2RAD(pTarget->GetAngles().z);
+	// Behind, left, right, behind-left, behind-right, in front: 1.4 m away.
+	static const float kDirs[6] = { 180.0f, 90.0f, -90.0f, 135.0f, -135.0f, 0.0f };
+	IPhysicalEntity *pSkip1 = pTarget->GetPhysics(), *pSkip2 = pMe->GetEntity()->GetPhysics();
+	for (int k = 0; k < 6; k++)
+	{
+		float a = fYaw + DEG2RAD(kDirs[k]);
+		Vec3 vOff(cry_cosf(a) * 1.4f, cry_sinf(a) * 1.4f, 0);
+		Vec3 vFrom = vP1 + Vec3(0, 0, 1.0f);
+		Vec3 vTo = vFrom + vOff;
+		ray_hit hit;
+		if (pWorld)
+		{
+			// Nothing between player 1 and the spot (walls, rocks, vehicles), with room around it.
+			Vec3 vLong = vOff * (1.0f + 0.4f / 1.4f);
+			if (pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(vLong), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid | ent_living,
+				rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+				continue;
+			// Ground below the spot, not far down.
+			if (!pWorld->RayWorldIntersection(vectorf(vTo), vectorf(Vec3(0, 0, -3.0f)), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid,
+				rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+				continue;
+			vTo.z = hit.pt.z + 0.1f;
+		}
+		else
+			vTo.z = vP1.z + 0.1f;
+		pMe->GetEntity()->SetPos(vTo);
+		Vec3 vAng = pMe->GetEntity()->GetAngles();
+		vAng.z = pTarget->GetAngles().z;
+		pMe->GetEntity()->SetAngles(vAng);
+		vOut = vTo;
+		return k;
+	}
+	return -1;
+}
+
+// Player 1 (T key): next to the closest teammate who is up, when stuck.
+bool CCoopManager::TeleportP1ToTeammate()
+{
+	SCoopPlayer &p = m_players[0];
+	CPlayer *pMe = GetPlayer(GetP1Id());
+	const char *szWhy = 0;
+	int nBest = -1;
+	float fBest = 1e9f;
+	if (!pMe || !pMe->IsAlive() || p.bDowned)
+		szWhy = "you are down";
+	else if (pMe->m_pVehicle)
+		szWhy = "you are in a vehicle";
+	else if (Now() < p.fNextTeleport)
+		szWhy = "wait a moment";
+	else
+	{
+		for (int j = 1; j < COOP_MAX_PLAYERS; j++)
+		{
+			CPlayer *pj = m_players[j].bActive ? GetPlayer(m_players[j].id) : 0;
+			if (!pj || !pj->IsAlive() || m_players[j].bDowned || m_players[j].idRide || pj->m_pVehicle)
+				continue;
+			float d = (pj->GetEntity()->GetPos() - pMe->GetEntity()->GetPos()).Length();
+			if (d < fBest)
+			{
+				fBest = d;
+				nBest = j;
+			}
+		}
+		if (nBest < 0)
+			szWhy = "no teammate up on foot";
+	}
+	if (szWhy)
+	{
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1: no teleport, %s", szWhy);
+		m_fNoticeTime = Now(); m_nNoticeSlot = 0;
+		CoopTrack("P1 teleport (T) refused: %s", szWhy);
+		return false;
+	}
+	Vec3 vTo;
+	if (PlaceNextTo(pMe, GetEntity(m_players[nBest].id), vTo) < 0)
+	{
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1: no room next to player %d", nBest + 1);
+		m_fNoticeTime = Now(); m_nNoticeSlot = 0;
+		p.fNextTeleport = Now() + 1.0f;
+		CoopTrack("P1 teleport (T) refused: no room next to P%d", nBest + 1);
+		return false;
+	}
+	p.fNextTeleport = Now() + 3.0f;
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1 teleported to player %d", nBest + 1);
+	m_fNoticeTime = Now(); m_nNoticeSlot = 0;
+	CryLogAlways("[Coop] P1 teleported next to P%d (%.1f %.1f %.1f)", nBest + 1, vTo.x, vTo.y, vTo.z);
+	CoopTrack("P1 teleported (T) next to P%d (%.1f %.1f %.1f)", nBest + 1, vTo.x, vTo.y, vTo.z);
+	return true;
+}
+
 
 // Players 2-4: next to player 1, on the ground with nothing in between, not
 // inside them. Not while down, in a vehicle, or when player 1 is down or dead.
@@ -1633,44 +1747,17 @@ bool CCoopManager::TeleportToP1(int nSlot)
 		return false;
 	}
 
-	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
 	IEntity *pP1Ent = pP1->GetEntity();
-	Vec3 vP1 = pP1Ent->GetPos();
-	float fYaw = DEG2RAD(pP1Ent->GetAngles().z);
-	// Behind, left, right, behind-left, behind-right, in front: 1.4 m away.
-	static const float kDirs[6] = { 180.0f, 90.0f, -90.0f, 135.0f, -135.0f, 0.0f };
-	IPhysicalEntity *pSkip1 = pP1Ent->GetPhysics(), *pSkip2 = pMe->GetEntity()->GetPhysics();
-	for (int k = 0; k < 6; k++)
+	Vec3 vTo;
+	int k = PlaceNextTo(pMe, pP1Ent, vTo);
+	if (k >= 0)
 	{
-		float a = fYaw + DEG2RAD(kDirs[k]);
-		Vec3 vOff(cry_cosf(a) * 1.4f, cry_sinf(a) * 1.4f, 0);
-		Vec3 vFrom = vP1 + Vec3(0, 0, 1.0f);
-		Vec3 vTo = vFrom + vOff;
-		ray_hit hit;
-		if (pWorld)
-		{
-			// Nothing between player 1 and the spot (walls, rocks, vehicles), with room around it.
-			Vec3 vLong = vOff * (1.0f + 0.4f / 1.4f);
-			if (pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(vLong), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid | ent_living,
-				rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
-				continue;
-			// Ground below the spot, not far down.
-			if (!pWorld->RayWorldIntersection(vectorf(vTo), vectorf(Vec3(0, 0, -3.0f)), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid,
-				rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
-				continue;
-			vTo.z = hit.pt.z + 0.1f;
-		}
-		else
-			vTo.z = vP1.z + 0.1f;
-		pMe->GetEntity()->SetPos(vTo);
-		Vec3 vAng = pMe->GetEntity()->GetAngles();
-		vAng.z = pP1Ent->GetAngles().z;
-		pMe->GetEntity()->SetAngles(vAng);
 		p.fNextTeleport = Now() + 3.0f;
 		_snprintf(szMsg, sizeof(szMsg), "Player %d teleported to player 1", nSlot + 1);
 		strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
 		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CryLogAlways("[Coop] P%d teleported next to P1 (%.1f %.1f %.1f, side %d)", nSlot + 1, vTo.x, vTo.y, vTo.z, k);
+		CoopTrack("P%d teleported next to P1 (%.1f %.1f %.1f)", nSlot + 1, vTo.x, vTo.y, vTo.z);
 		return true;
 	}
 	_snprintf(szMsg, sizeof(szMsg), "Player %d: no room next to player 1", nSlot + 1);
@@ -2158,18 +2245,13 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		}
 		else if (pPlayer && nSlot > 0 && m_players[nSlot].idRide && GetEntity(m_players[nSlot].idRide))
 		{
-			// Riding along: eyes at the sitting body's head, in the vehicle's
-			// space (the body faces the vehicle's front), looking freely.
+			// Riding along: eyes at the sitting body's head (or above the seat),
+			// looking freely.
 			IEntity *pV = GetEntity(m_players[nSlot].idRide);
-			Vec3 vLocal = RideSeatPos(pV, m_players[nSlot].nRideSeat) + Vec3(0, 0, 1.05f);
-			if (pPlayer->m_pBoneHead)
-			{
-				Vec3 b = pPlayer->m_pBoneHead->GetBonePosition();
-				if (b.z > 0.3f && b.z < 2.0f)
-					vLocal = RideSeatPos(pV, m_players[nSlot].nRideSeat) + Vec3(-b.x, -b.y, b.z + 0.08f);
-			}
-			Matrix44 mat = Matrix44::CreateRotationZYX(-pV->GetAngles() * gf_DEGTORAD);
-			cam.SetPos(mat.TransformPointOLD(vLocal) + pV->GetPos());
+			Vec3 vEye = RideSeatPos(pV, m_players[nSlot].nRideSeat) + Vec3(0, 0, 0.9f);
+			if (pPlayer->CoopGetHeadPos(vHead) && vHead.z > vEye.z - 0.6f && vHead.z < vEye.z + 0.6f)
+				vEye = vHead - Vec3(0, 0, 0.15f);
+			cam.SetPos(vEye);
 			bOwnLook = true;
 		}
 		if (bOwnLook)
