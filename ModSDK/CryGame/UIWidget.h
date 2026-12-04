@@ -203,6 +203,9 @@ class CUIWidget
 	friend class CUIScreen;
 #ifdef FC_LOCAL_COOP
 	friend class CCoopManager;
+#ifdef FC_LOCAL_COOP
+	friend bool CoopIsMenuArt(CUIWidget *pWidget);
+#endif
 #endif
 
 public:

@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.29
+- The game's menu frame is gone when the mod's background is on: the vine and rock borders,
+  the FAR CRY logo and the Crytek / Ubisoft logos (the pictures of the game's "BackScreen").
+  Menu items, the version line and the mod's panel stay.
+
 ## v0.28
 - Menu background: the mod's picture is drawn in place of the game's menu art (the game's
   full-screen menu pictures are left out). The log says if the picture file is missing

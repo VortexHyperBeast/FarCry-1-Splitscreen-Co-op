@@ -687,7 +687,7 @@ void CUISystem::Update()
 #ifdef FC_LOCAL_COOP
 // The game's own menu art: pictures (statics with a texture) that cover most of
 // the screen. Each one is logged once, so the log shows what was left out.
-static bool CoopIsMenuArt(CUIWidget *pWidget)
+bool CoopIsMenuArt(CUIWidget *pWidget)
 {
 	string szClass = pWidget->GetClassName();
 	if (szClass == UICLASSNAME_STATIC)
@@ -699,7 +699,11 @@ static bool CoopIsMenuArt(CUIWidget *pWidget)
 		return false;
 	UIRect rc;
 	pWidget->GetRect(&rc);
-	bool bArt = rc.fWidth >= 600.0f && rc.fHeight >= 400.0f;
+	// Full-screen pictures, and every picture of the game's menu frame (screen
+	// "BackScreen": top with the logo, bottom with the Crytek/Ubisoft logos, the
+	// vine borders). Its plain dark panel (no texture) stays.
+	bool bArt = (rc.fWidth >= 600.0f && rc.fHeight >= 400.0f) ||
+		(pWidget->m_pScreen && stricmp(pWidget->m_pScreen->GetName().c_str(), "BackScreen") == 0);
 	static std::vector<string> s_logged;
 	string szName = pWidget->GetName();
 	bool bNew = true;
