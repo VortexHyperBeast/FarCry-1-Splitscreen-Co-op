@@ -9,7 +9,7 @@ add_library(CryGame SHARED ${CRYGAME_SOURCES} ${CRYGAME_COOP_SOURCES})
 set_target_properties(CryGame PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
   PDB_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
-  MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+  MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 target_include_directories(CryGame PRIVATE
   ${SRC}

@@ -18,6 +18,21 @@
 
 CCoopManager *g_pCoop = 0;
 
+void CoopBootLog(const char *szText)
+{
+	HANDLE h = CreateFileA("coop_boot.log", FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (h == INVALID_HANDLE_VALUE)
+		return;
+	char szLine[256];
+	SYSTEMTIME st;
+	GetLocalTime(&st);
+	int n = _snprintf(szLine, sizeof(szLine) - 1, "%02d:%02d:%02d.%03d %s\r\n", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, szText);
+	if (n < 0) n = sizeof(szLine) - 1;
+	DWORD dw;
+	WriteFile(h, szLine, (DWORD)n, &dw, NULL);
+	CloseHandle(h);
+}
+
 bool      CCoopManager::s_bViewportOverride = false;
 SCoopRect CCoopManager::s_viewport = { 0, 0, 0, 0 };
 

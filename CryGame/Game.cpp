@@ -94,7 +94,13 @@ ISystem* GetISystem()
 // interface of the DLL
 IGame* CreateGameInstance()
 {
+#ifdef FC_LOCAL_COOP
+	CoopBootLog("CreateGameInstance");
+#endif
 	CXGame *pGame = new CXGame();
+#ifdef FC_LOCAL_COOP
+	CoopBootLog("CXGame created");
+#endif
 	return pGame;
 }
 
@@ -539,8 +545,14 @@ bool CXGame::Init(struct ISystem *pSystem,bool bDedicatedSrv,bool bInEditor,cons
 {	
 	// Setup the system and 3D Engine pointers
 	m_pSystem	= pSystem;
+#ifdef FC_LOCAL_COOP
+	CoopBootLog("CXGame::Init start");
+#endif
 
 	m_pGameMods = new CGameMods(this);
+#ifdef FC_LOCAL_COOP
+	CoopBootLog("CGameMods created");
+#endif
 
 	gISystem = pSystem;
 	m_bDedicatedServer=bDedicatedSrv;
@@ -557,7 +569,13 @@ bool CXGame::Init(struct ISystem *pSystem,bool bDedicatedSrv,bool bInEditor,cons
 	m_pClient	= NULL;
 	m_pServer	= NULL;
 
+#ifdef FC_LOCAL_COOP
+	CoopBootLog("before first engine log call");
+#endif
   m_pSystem->GetILog()->Log("Game Initialization");
+#ifdef FC_LOCAL_COOP
+	CoopBootLog("engine log call ok");
+#endif
 #if !defined(LINUX)	
 	IMovieSystem *pMovieSystem=m_pSystem->GetIMovieSystem();
 	if (pMovieSystem)

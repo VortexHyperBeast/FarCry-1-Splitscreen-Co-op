@@ -127,5 +127,9 @@ private:
 
 extern CCoopManager *g_pCoop;
 
+// Start-up trace written with plain Windows calls to coop_boot.log in the game folder,
+// so a crash before the engine log is ready still shows how far loading got.
+void CoopBootLog(const char *szText);
+
 #endif // FC_LOCAL_COOP
 #endif // COOP_MANAGER_H
