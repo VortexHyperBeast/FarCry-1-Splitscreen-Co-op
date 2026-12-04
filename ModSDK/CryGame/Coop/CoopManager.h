@@ -52,6 +52,7 @@ struct SCoopPlayer
 	int         nReviver;        // slot holding USE on this downed player now (-1 = nobody)
 	int         nHelperNear;     // slot standing close enough to revive (-1 = nobody)
 	int         nLastWeapon;     // weapon held before going down (-1 = none)
+	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
 	float       fNextTeleport;   // BACK tap teleports to player 1 again from this time
@@ -156,7 +157,7 @@ private:
 	void BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &pad, CXEntityProcessingCmd &cmd, float fFrameTime);
 	void UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime);
 	void UpdateRevive(float fFrameTime);
-	void GoDown(int nSlot, CPlayer *pPlayer);
+	void GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone = false);
 	void ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow);
 	void UpdateDamageHook();
 	void DrawReviveBars(int nViews, const int *slots);
@@ -290,6 +291,7 @@ private:
 	ICVar *coop_fov_max;           // widest horizontal angle for wide views, degrees
 	ICVar *coop_hud;               // 1 = game HUD in every view, 0 = simple HUD for players 2-4
 	ICVar *coop_revive;            // downed/revive on
+	ICVar *coop_down_ragdoll;      // downed players fall like a body (ragdoll)
 	ICVar *coop_revive_time;       // seconds to revive
 	ICVar *coop_bleedout_time;     // seconds until a downed player dies
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)

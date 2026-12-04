@@ -261,6 +261,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBackCombo = false;
 		p.fNextTeleport = 0;
 		p.fWeaponRefreshAt = 0;
+		p.bRagdoll = false;
 		p.bSprint = false;
 		p.bAiming = false;
 		p.nZoomEvent = -1;
@@ -292,6 +293,7 @@ void CCoopManager::Init()
 	coop_fov_max       = pConsole->CreateVariable("coop_fov_max", "105", VF_DUMPTODISK, "Widest horizontal view angle, in degrees, for views wider than the screen");
 	coop_hud           = pConsole->CreateVariable("coop_hud", "1", VF_DUMPTODISK, "1 = game HUD in every view, 0 = simple HUD for players 2-4");
 	coop_revive        = pConsole->CreateVariable("coop_revive", "1", VF_DUMPTODISK, "Downed/revive: 0 = off, 1 = on (player 1 too, so the game only ends when everyone is down)");
+	coop_down_ragdoll  = pConsole->CreateVariable("coop_down_ragdoll", "1", VF_DUMPTODISK, "Downed players fall like a body (1) or lie prone (0)");
 	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
@@ -1093,14 +1095,14 @@ bool CCoopManager::OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth)
 	// Reached through the game's dead state (the damage hook missed it): the
 	// revive puts the state, body and weapon back.
 	CryLogAlways("[Coop] P%d down (through the dead state)", nSlot + 1);
-	GoDown(nSlot, pPlayer);
+	GoDown(nSlot, pPlayer, true);
 	nNewHealth = 1;
 	return true;
 }
 
 // Down: lying on the ground with 1 health, no moving, shooting or using, until a
 // teammate holds USE next to them or the bleed-out time runs out.
-void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer)
+void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 {
 	SCoopPlayer &p = m_players[nSlot];
 	p.bDowned = true;
@@ -1115,10 +1117,32 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer)
 		p.nLastWeapon = pPlayer->GetSelectedWeaponId();
 	pPlayer->m_stats.health = 1;
 	pPlayer->m_stats.aiming = false;
-	pPlayer->GoProne();
+	p.bRagdoll = bBodyDone || (coop_down_ragdoll->GetIVal() != 0 && !pPlayer->m_pVehicle);
+	// Weapon away (the body drops it from its hands).
+	if (pPlayer->GetSelectedWeaponId() >= 0 && !pPlayer->m_pVehicle)
+		pPlayer->SelectWeapon(-1, false);
+	if (p.bRagdoll && !bBodyDone)
+	{
+		// Limp body, as the game's dead body (MakeDeadbody without the death).
+		char szCode[768];
+		_snprintf(szCode, sizeof(szCode),
+			"local e = System:GetEntity(%d);"
+			"if (e) then "
+			" e:KillCharacter(0);"
+			" if (e.DeadBodyParams) then "
+			"  e:SetPhysicParams(PHYSICPARAM_SIMULATION, e.DeadBodyParams);"
+			"  e:SetPhysicParams(PHYSICPARAM_ARTICULATED, e.DeadBodyParams);"
+			"  e:SetPhysicParams(PHYSICPARAM_BUOYANCY, e.DeadBodyParams);"
+			" end;"
+			"end;", (int)pPlayer->GetEntity()->GetId());
+		RunScript(szCode);
+	}
+	else if (!p.bRagdoll)
+		pPlayer->GoProne();
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is down! Hold USE next to them to revive", nSlot + 1);
 	m_fNoticeTime = Now();
-	CryLogAlways("[Coop] P%d down at %.1f %.1f %.1f, weapon %d", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, p.nLastWeapon);
+	CryLogAlways("[Coop] P%d down at %.1f %.1f %.1f, weapon %d, %s", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, p.nLastWeapon,
+		p.bRagdoll ? "limp body" : "prone");
 }
 
 // Back up: everything a living player has, as before going down.
@@ -1136,6 +1160,36 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	// If the game's dead state ran (body limp, weapon put away, screen fading),
 	// back to the alive state. Nothing happens for a player still alive there.
 	IEntity *pEnt = pPlayer->GetEntity();
+	bool bWasRagdoll = p.bRagdoll;
+	p.bRagdoll = false;
+	if (bWasRagdoll)
+	{
+		// Stand up where the body lies (a little above, so not in the ground),
+		// with the living physics, stance sizes and animations of a new player.
+		Vec3 vPos = pEnt->GetPos() + Vec3(0, 0, 0.25f);
+		Vec3 vAng = pEnt->GetAngles();
+		pEnt->SetPos(vPos);
+		pEnt->SetAngles(Vec3(0, 0, vAng.z));
+		char szBody[1024];
+		_snprintf(szBody, sizeof(szBody),
+			"local e = System:GetEntity(%d);"
+			"if (e and e.PhysParams) then "
+			" local m = Game:GetMaterialIDByName(\"mat_flesh\");"
+			" e:CreateLivingEntity(e.PhysParams, m);"
+			" if (e.BulletImpactParams) then "
+			"  e:PhysicalizeCharacter(e.PhysParams.mass, m, e.BulletImpactParams.stiffness_scale, 0);"
+			"  e:SetCharacterPhysicParams(0, \"\", PHYSICPARAM_SIMULATION, e.BulletImpactParams);"
+			" end;"
+			" if (e.PlayerDimNormal) then e.cnt:SetDimNormal(e.PlayerDimNormal); end;"
+			" if (e.PlayerDimCrouch) then e.cnt:SetDimCrouch(e.PlayerDimCrouch); end;"
+			" if (e.PlayerDimProne) then e.cnt:SetDimProne(e.PlayerDimProne); end;"
+			" if (e.DynProp) then e.cnt:SetDynamicsProperties(e.DynProp); end;"
+			" e.isPhysicalized = 1;"
+			" e:EnablePhysics(1); e:DrawCharacter(0, 1);"
+			"end;", (int)pEnt->GetId());
+		RunScript(szBody);
+		pEnt->ResetAnimations(0);
+	}
 	char szCode[1024];
 	_snprintf(szCode, sizeof(szCode),
 		"local e = System:GetEntity(%d);"
@@ -1143,8 +1197,6 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 		" e.isDedbody = nil;"
 		" if (e.GetState and e:GetState() ~= \"Alive\") then "
 		"  e:GotoState(\"Alive\");"
-		"  if (e.PhysParams and e.CreateLivingEntity) then e:CreateLivingEntity(e.PhysParams, 0); end;"
-		"  if (e.BulletImpactParams and e.SetCharacterPhysicParams) then e:SetCharacterPhysicParams(0, \"\", PHYSICPARAM_SIMULATION, e.BulletImpactParams); end;"
 		"  e:EnablePhysics(1); e:DrawCharacter(0, 1);"
 		"  if (e.cnt) then e.cnt.alive = 1; end;"
 		"  if (e == _localplayer) then System:SetScreenFx(\"ScreenFade\", 0); Input:SetActionMap(\"default\"); end;"
@@ -1162,8 +1214,9 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 		pPlayer->SelectWeapon(p.nLastWeapon);
 	else if (nSlot > 0)
 		p.fWeaponRefreshAt = Now();   // in their own turn, as them
-	CryLogAlways("[Coop] P%d back up (%s): health %d, weapon %d, dead state %s", nSlot + 1, szHow,
-		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used");
+	CryLogAlways("[Coop] P%d back up (%s): health %d, weapon %d, dead state %s, body %s", nSlot + 1, szHow,
+		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used",
+		bWasRagdoll ? "living again" : "was prone");
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back up", nSlot + 1);
 	m_fNoticeTime = Now();
 }

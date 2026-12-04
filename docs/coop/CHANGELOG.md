@@ -5,6 +5,10 @@
   revive): their first-person weapon is put away and taken out again as them a moment
   after they appear, the same as switching weapons by hand, so it is no longer shown
   pushed forward in player 1's pose. Log: "[Coop] P2 weapon N taken out again ...".
+- Going down: the body falls limp like a dead body (ragdoll) and the weapon drops from the
+  hands. On revive the player stands up where the body lies, with normal movement,
+  collision and stance sizes, and takes their weapon out again. coop_down_ragdoll 0 =
+  lie prone instead (as v0.38). Not in a vehicle.
 
 ## v0.38
 - Revive: a player now goes down before the game's death code runs (no dead state, the
