@@ -1,5 +1,21 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.30
+- Mouse and keys work at launch without alt-tab: the game window is made the active window
+  a few times at start, borrowing the focus from whatever window had it.
+- Keys held while alt-tabbing or opening the menu are forgotten when the game is back, and a
+  toggled crouch also ends with jump, sprint or the crouch key, so player 1 is never stuck
+  crouched.
+- Menu text has a dark outline on the mod's background (main menu, pause, every page).
+- Credits and other pages keep their own pictures; only the game's menu frame is hidden.
+- Pause menu: the checkpoint picture, list and Load button sit lower and a bit right, clear
+  of the mod's panel. SPLITSCREEN CO-OP is shown again (made visible just before drawing).
+- MAIN MENU from the pause menu clears the in-game menu (no leftover checkpoint boxes).
+- Players 2-4's first-person weapon is their own copy from the first load (it was player
+  1's until a weapon change, drawn pushed forward).
+- Controllers: tap START (Options / Menu button) to use things, like RB. Hold START for the
+  pause menu. START on a controller nobody plays with still joins.
+
 ## v0.29
 - The game's menu frame is gone when the mod's background is on: the vine and rock borders,
   the FAR CRY logo and the Crytek / Ubisoft logos (the pictures of the game's "BackScreen").

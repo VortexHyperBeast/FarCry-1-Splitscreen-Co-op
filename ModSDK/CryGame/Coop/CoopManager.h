@@ -109,6 +109,8 @@ public:
 	// texture coordinates {s0, t0, s1, t1} that fill the screen without stretching.
 	int  GetMenuBackground(float uv[4]);
 	bool IsInMenuOverlay() const;
+	void ShowCoopMenuButtons();   // the pause/death screens hide buttons they don't know
+	void LayoutPauseMenu();       // pause menu's middle panels moved clear of the mod's panel
 	void DrawMenuLabel();   // "Splitscreen Co-op by VortexHyperBeast" + version, top right of the menus   // the client's player right now (a partner during their turn)
 	void EndPartnerScope(EntityId idPrev);
 	void EndGameToMainMenu();
@@ -245,6 +247,9 @@ private:
 	EntityId     m_idRealP1;         // player 1 while swapped
 	bool         m_bCoopSession;
 	int          m_nPendingSession;                // -1 none, 0 single player, 1 co-op: set by the menus, used at the next start/load
+	int          m_nEndGameRecheck;                // frame to check the main menu really came back
+	std::vector<void *> m_movedPauseWidgets;      // pause menu widgets already moved
+	float        m_fBackStaticTop;                 // the dark panel's own top (-1 = unknown)
 	int          m_nEndGameFrame;                  // pause menu MAIN MENU: end the game on this frame (0 = no)
 	string       m_szSingleplayerButton;           // the renamed Campaign button
 	float        m_fCursorX, m_fCursorY;           // 800x600 screen

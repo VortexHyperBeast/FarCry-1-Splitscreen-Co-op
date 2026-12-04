@@ -59,7 +59,8 @@ CONTROLLER
   A               jump                        B                  crouch
   X               reload                      Y                  next weapon
   D-pad up        flashlight                  D-pad down         change grenade
-  D-pad left/right  lean                      START              join (P2-4) / menu (P1)
+  D-pad left/right  lean                      START              tap: use / join (new pad)
+                                              START (hold)       pause menu
   BACK (hold)     leave game (P2-4)           BACK + START       players & inputs screen
 
 CONSOLE (open with ~)

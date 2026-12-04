@@ -47,6 +47,7 @@ public:
 	string GetClassName();
 #ifdef FC_LOCAL_COOP
 	int CoopTextureId() const { return m_pTexture.iTextureID; }
+	bool CoopHasText() const { return !m_vLines.empty(); }
 #endif
 
 	int SetStyle(int iStyle);

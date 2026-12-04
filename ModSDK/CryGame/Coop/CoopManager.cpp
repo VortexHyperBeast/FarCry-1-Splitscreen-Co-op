@@ -44,6 +44,7 @@ static const float kJoinDelay        = 3.0f;    // no joining in the first secon
 static const float kReviveRange      = 2.5f;    // metres
 static const float kReviveHealthPart = 0.35f;   // health after a revive
 static const float kLeaveHoldTime    = 2.0f;    // hold BACK to leave
+static const float kPauseHoldTime    = 0.6f;    // hold START for the pause menu (a tap uses things)
 
 //////////////////////////////////////////////////////////////////////
 // Viewport hook.
@@ -222,7 +223,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuSave(0),
-  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_idHudLabelOwner(INVALID_WID), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
+  m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int n = 0; n < 16; n++)
 	{
@@ -765,6 +766,31 @@ void CCoopManager::UpdateBeforeClient()
 		CheckPlayers();
 	}
 
+	// START (Options / Menu button): a tap uses things (see BuildPadCmd), holding it
+	// opens the pause menu, for every player's controller.
+	if (bInGame)
+	{
+		static float s_fStartHeld[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			SCoopPlayer &p = m_players[i];
+			bool bOk = p.bActive && p.nPad >= 0 && (i > 0 || coop_p1_pad->GetIVal());
+			const SCoopPadState &pad = m_input.GetPad(bOk ? p.nPad : 0);
+			if (!bOk || !pad.connected || !pad.Held(COOP_PAD_START) || pad.Held(COOP_PAD_BACK) || bMenuJustClosed)
+			{
+				s_fStartHeld[i] = 0;
+				continue;
+			}
+			float fBefore = s_fStartHeld[i];
+			s_fStartHeld[i] += fFrameTime;
+			if (fBefore < kPauseHoldTime && s_fStartHeld[i] >= kPauseHoldTime)
+			{
+				m_pGame->SendMessage("Switch");   // open the menu, same as ESC
+				return;
+			}
+		}
+	}
+
 	// Player 1's controller also drives player 1, through the normal client command.
 	if (bInGame && coop_p1_pad->GetIVal() && m_pGame->m_pClient && m_players[0].nPad >= 0)
 	{
@@ -772,11 +798,6 @@ void CCoopManager::UpdateBeforeClient()
 		CPlayer *pP1 = GetPlayer(GetP1Id());
 		if (pad.connected && pP1)
 		{
-			if (pad.Pressed(COOP_PAD_START) && !pad.Held(COOP_PAD_BACK) && !bMenuJustClosed)
-			{
-				m_pGame->SendMessage("Switch");   // open the menu, same as ESC
-				return;
-			}
 			if (m_players[0].bDowned)
 				return;
 			BuildPadCmd(0, pP1, pad, m_pGame->m_pClient->m_PlayerProcessingCmd, fFrameTime);
@@ -843,6 +864,8 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	if (pad.Pressed(COOP_PAD_B))     cmd.AddAction(ACTION_MOVEMODE_TOGGLE);
 	if (pad.Pressed(COOP_PAD_X))     cmd.AddAction(ACTION_RELOAD);
 	if (pad.Pressed(COOP_PAD_RB))    cmd.AddAction(ACTION_USE);   // once per press, like the key (held = revive)
+	if (pad.Pressed(COOP_PAD_START) && !pad.Held(COOP_PAD_BACK))
+		cmd.AddAction(ACTION_USE);   // Options / Menu button: use (hold it for the pause menu)
 	if (pad.Pressed(COOP_PAD_Y))     cmd.AddAction(ACTION_NEXT_WEAPON);
 	if (pad.Pressed(COOP_PAD_UP))    cmd.AddAction(ACTION_FLASHLIGHT);
 	if (pad.Pressed(COOP_PAD_DOWN))  cmd.AddAction(ACTION_CYCLE_GRENADE);
@@ -1320,6 +1343,27 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		return;
 
 	SetActiveLocalPlayer(id);
+
+	// The first-person weapon shown for this player is their own copy. A partner
+	// who got their weapon before the copies existed (the first load) still held
+	// player 1's, drawn out of place until the next weapon change.
+	{
+		CPlayer *pP = GetPlayer(id);
+		CWeaponClass *pW = (pP && !pP->m_pVehicle) ? pP->GetSelectedWeapon() : 0;
+		IEntityCharacter *pCI = pEnt->GetCharInterface();
+		if (pW && pCI)
+		{
+			ICryCharInstance *pWant = pW->GetCoopCharacter(nSlot);
+			ICryCharInstance *pHas = pCI->GetCharacter(1);
+			if (pWant && pHas && pHas != pWant)
+			{
+				pCI->SetCharacter(1, pWant);
+				static int s_nLogged = 0;
+				if (s_nLogged++ < 8)
+					CryLogAlways("[Coop] P%d first-person weapon set to their own copy", nSlot + 1);
+			}
+		}
+	}
 
 	// A new frame id for each extra view, so the engine draws everything again.
 	if (!bFirst)

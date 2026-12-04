@@ -1083,6 +1083,9 @@ public:
 private:
 
 	bool									m_bStayCrouch;//!< if true the player must stay crouched.
+#ifdef FC_LOCAL_COOP
+	bool									m_bCoopCrouchHeld;	// hold-crouch was down last frame
+#endif
 
 	vectorf	 						 	m_vLastMotionDir;					//!< used by DampInput function, keep track of the last vector to smooth the new input.
 	float  								m_fLastDeltaTime;

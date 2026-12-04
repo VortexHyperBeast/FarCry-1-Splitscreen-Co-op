@@ -349,6 +349,9 @@ CPlayer::CPlayer(CXGame *pGame) :
 	m_bWriteOccured = false;
 
 	m_bStayCrouch = false;
+#ifdef FC_LOCAL_COOP
+	m_bCoopCrouchHeld = false;
+#endif
 
 	m_SynchedRandomSeed.SetParent(this);
 
@@ -1517,6 +1520,15 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 
 			cmd.RemoveAction(ACTION_MOVEMODE_TOGGLE);
 		}
+#ifdef FC_LOCAL_COOP
+		// A crouch toggled on (pad B, or the toggle key) ends with jump, sprint or
+		// the hold-crouch key too, so the player is never stuck crouched after
+		// mixing controls or alt-tabbing with a key down.
+		if (m_bStayCrouch && !m_pVehicle && (cmd.CheckAction(ACTION_JUMP) || cmd.CheckAction(ACTION_RUNSPRINT) ||
+			(cmd.CheckAction(ACTION_MOVEMODE) && !m_bCoopCrouchHeld)))
+			m_bStayCrouch = false;
+		m_bCoopCrouchHeld = cmd.CheckAction(ACTION_MOVEMODE);
+#endif
 
 		bool bGoCrouch = cmd.CheckAction(ACTION_MOVEMODE) || m_bStayCrouch;
 		bool bGoProne = cmd.CheckAction(ACTION_MOVEMODE2);

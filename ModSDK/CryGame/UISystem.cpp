@@ -685,25 +685,31 @@ void CUISystem::Update()
 }
 
 #ifdef FC_LOCAL_COOP
+// Menu text over the mod's picture gets a dark outline so it reads on any art.
+static bool    s_bCoopOutline = false;
+static color4f s_cCoopFontColor(1, 1, 1, 1);
+
 // The game's own menu art: pictures (statics with a texture) that cover most of
 // the screen. Each one is logged once, so the log shows what was left out.
 bool CoopIsMenuArt(CUIWidget *pWidget)
 {
+	// Every picture of the game's menu frame (screen "BackScreen": its background
+	// video or picture, the top with the logo, the bottom with the Crytek/Ubisoft
+	// logos, the vine borders); its plain dark panel (no texture) stays. Other
+	// screens (credits etc.) keep their pictures.
 	string szClass = pWidget->GetClassName();
+	bool bBack = pWidget->m_pScreen && stricmp(pWidget->m_pScreen->GetName().c_str(), "BackScreen") == 0;
 	if (szClass == UICLASSNAME_STATIC)
 	{
-		if (((CUIStatic *)pWidget)->CoopTextureId() < 0)
+		CUIStatic *pStatic = (CUIStatic *)pWidget;
+		if (pStatic->CoopTextureId() < 0 || (!bBack && pStatic->CoopHasText()))
 			return false;
 	}
-	else if (szClass != UICLASSNAME_VIDEOPANEL)
+	else if (szClass != UICLASSNAME_VIDEOPANEL || !bBack)
 		return false;
 	UIRect rc;
 	pWidget->GetRect(&rc);
-	// Full-screen pictures, and every picture of the game's menu frame (screen
-	// "BackScreen": top with the logo, bottom with the Crytek/Ubisoft logos, the
-	// vine borders). Its plain dark panel (no texture) stays.
-	bool bArt = (rc.fWidth >= 600.0f && rc.fHeight >= 400.0f) ||
-		(pWidget->m_pScreen && stricmp(pWidget->m_pScreen->GetName().c_str(), "BackScreen") == 0);
+	bool bArt = bBack;
 	static std::vector<string> s_logged;
 	string szName = pWidget->GetName();
 	bool bNew = true;
@@ -735,6 +741,12 @@ void CUISystem::Draw()
 	// game's full-screen pictures (background and frame) are left out below.
 	float fCoopUv[4];
 	int nCoopBg = (g_pCoop && g_pCoop->IsInMenuOverlay()) ? g_pCoop->GetMenuBackground(fCoopUv) : 0;
+	if (g_pCoop && g_pCoop->IsInMenuOverlay())
+	{
+		g_pCoop->ShowCoopMenuButtons();
+		g_pCoop->LayoutPauseMenu();
+	}
+	s_bCoopOutline = nCoopBg != 0;
 	if (nCoopBg)
 	{
 		DrawImage(UIRect(0, 0, 800, 600), nCoopBg, fCoopUv, color4f(1, 1, 1, 1));
@@ -799,6 +811,9 @@ void CUISystem::Draw()
 
 	m_pRenderer->Set2DMode(0, 0, 0);
   m_pRenderer->SetState(GS_DEPTHWRITE);
+#ifdef FC_LOCAL_COOP
+	s_bCoopOutline = false;
+#endif
 
 	m_bSortZ = 0;
 	m_bSortTabStop = 0;
@@ -1992,6 +2007,9 @@ IFFont *CUISystem::GetIFont(const UIFont &pFont)
 	pIFont->UseRealPixels(0);
 	pIFont->SetEffect(pFont.szEffectName.c_str());
 	pIFont->SetColor(pFont.cColor);
+#ifdef FC_LOCAL_COOP
+	s_cCoopFontColor = pFont.cColor;
+#endif
 	pIFont->SetSize(vector2f(pFont.fSize, pFont.fSize));
 
 	return pIFont;
@@ -2638,6 +2656,18 @@ int CUISystem::DrawText(const UIRect &pRect, int iHAlignment, int iVAlignment, I
 
 	GetAlignedTextXY(&fNewX, &fNewY, pFont, pRect, szText, iHAlignment, iVAlignment);
 
+#ifdef FC_LOCAL_COOP
+	if (s_bCoopOutline && szText && szText[0])
+	{
+		const float d = 0.9f;
+		static const float s_ofs[8][2] = { {-1,0}, {1,0}, {0,-1}, {0,1}, {-1,-1}, {1,-1}, {-1,1}, {1,1} };
+		color4f cBlack(0, 0, 0, s_cCoopFontColor.v[3] * 0.85f);
+		pFont->SetColor(cBlack);
+		for (int i = 0; i < 8; i++)
+			pFont->DrawStringW(fNewX + s_ofs[i][0] * d, fNewY + s_ofs[i][1] * d, szText, bTranslateEscapes);
+		pFont->SetColor(s_cCoopFontColor);
+	}
+#endif
 	pFont->DrawStringW(fNewX, fNewY, szText, bTranslateEscapes);
 
   m_pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);

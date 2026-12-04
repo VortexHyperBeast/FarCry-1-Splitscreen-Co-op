@@ -186,19 +186,19 @@ void CCoopManager::PreUpdate()
 	}
 	// The pause and death screens hide buttons they do not know (the screen
 	// scripts show their own list), so SPLITSCREEN CO-OP is shown again every frame.
-	if (m_pGame->m_bMenuOverlay && coop_enable->GetIVal())
+	if (m_pGame->m_bMenuOverlay)
+		ShowCoopMenuButtons();
+	// MAIN MENU from the pause menu: if the in-game menu is still up once the
+	// game has ended, go to the main menu again.
+	if (m_nEndGameRecheck && m_nFrame >= m_nEndGameRecheck)
 	{
+		m_nEndGameRecheck = 0;
 		CUISystem *pUI = m_pGame->GetUISystem();
-		CUIWidgetList *pList = pUI ? pUI->GetWidgetList() : 0;
-		size_t nPrefix = strlen(COOP_MENU_BUTTON_NAME);
-		if (pList)
-		for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+		CUIScreen *pIn = pUI ? pUI->GetScreen(string("MainScreenInGame")) : 0;
+		if (pIn && pUI->IsScreenActive(pIn) && !IsGameRunning())
 		{
-			CUIWidget *pW = *it;
-			if (strncmp(pW->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nPrefix) != 0 || !pW->m_pScreen)
-				continue;
-			if ((pW->GetFlags() & (UIFLAG_VISIBLE | UIFLAG_ENABLED)) != (UIFLAG_VISIBLE | UIFLAG_ENABLED))
-				pW->SetFlags(pW->GetFlags() | UIFLAG_VISIBLE | UIFLAG_ENABLED);
+			CryLogAlways("[Coop] pause menu MAIN MENU: in-game menu still up, going to the main menu again");
+			RunScript("setglobal(\"g_LevelStated\", 0); UI:DeactivateAllScreens(); if (GotoPage) then GotoPage(\"MainScreen\"); else UI:ActivateScreen(\"MainScreen\"); end;");
 		}
 	}
 
@@ -1666,8 +1666,79 @@ void CCoopManager::EndGameToMainMenu()
 	RunScript(
 		"if (UI.TerminateGame) then UI:TerminateGame(); end;"
 		"setglobal(\"g_LevelStated\", 0);"
+		"UI:DeactivateAllScreens();"
 		"if (GotoPage) then GotoPage(\"MainScreen\"); "
-		"else UI:DeactivateAllScreens(); UI:ActivateScreen(\"MainScreen\"); end;");
+		"else UI:ActivateScreen(\"MainScreen\"); end;");
+	m_nEndGameRecheck = m_nFrame + 10;
+}
+
+void CCoopManager::ShowCoopMenuButtons()
+{
+	if (!coop_enable->GetIVal())
+		return;
+	CUISystem *pUI = m_pGame->GetUISystem();
+	CUIWidgetList *pList = pUI ? pUI->GetWidgetList() : 0;
+	if (!pList)
+		return;
+	size_t nPrefix = strlen(COOP_MENU_BUTTON_NAME);
+	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+	{
+		CUIWidget *pW = *it;
+		if (strncmp(pW->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nPrefix) != 0 || !pW->m_pScreen)
+			continue;
+		if ((pW->GetFlags() & (UIFLAG_VISIBLE | UIFLAG_ENABLED)) != (UIFLAG_VISIBLE | UIFLAG_ENABLED))
+			pW->SetFlags(pW->GetFlags() | UIFLAG_VISIBLE | UIFLAG_ENABLED);
+		// Same look as the button it was copied from, which the screen may fade.
+		for (CUIWidgetItor jt = pList->begin(); jt != pList->end(); ++jt)
+		{
+			CUIWidget *pA = *jt;
+			if (pA == pW || pA->m_pScreen != pW->m_pScreen || pA->GetClassName() != UICLASSNAME_BUTTON ||
+				fabsf(pA->m_pRect.fLeft - pW->m_pRect.fLeft) > 2.0f || !(pA->GetFlags() & UIFLAG_VISIBLE))
+				continue;
+			pW->m_pFont = pA->m_pFont;
+			pW->m_cColor = pA->m_cColor;
+			break;
+		}
+	}
+}
+
+// The pause menu's middle (checkpoint picture, list, load button) moves down and
+// a little right so it is clear of the mod's panel at the top right.
+void CCoopManager::LayoutPauseMenu()
+{
+	const float kDown = 64.0f, kRight = 10.0f;
+	CUISystem *pUI = m_pGame->GetUISystem();
+	CUIWidgetList *pList = pUI ? pUI->GetWidgetList() : 0;
+	CUIScreen *pIn = pUI ? pUI->GetScreen(string("MainScreenInGame")) : 0;
+	if (!pList)
+		return;
+	bool bPause = pIn && pUI->IsScreenActive(pIn);
+	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+	{
+		CUIWidget *pW = *it;
+		if (pW->m_szName == "BackStatic")
+		{
+			// The dark panel is shared by every menu page: moved only here.
+			if (m_fBackStaticTop < 0)
+				m_fBackStaticTop = pW->m_pRect.fTop;
+			pW->m_pRect.fTop = m_fBackStaticTop + (bPause ? kDown : 0.0f);
+			continue;
+		}
+		if (!pIn || pW->m_pScreen != pIn || pW->m_pParent || pW->m_pRect.fLeft < 190.0f)
+			continue;
+		bool bMoved = false;
+		for (size_t i = 0; i < m_movedPauseWidgets.size(); i++)
+			if (m_movedPauseWidgets[i] == (void *)pW)
+				bMoved = true;
+		if (bMoved)
+			continue;
+		m_movedPauseWidgets.push_back((void *)pW);
+		float fRight = pW->m_pRect.fLeft + pW->m_pRect.fWidth;
+		pW->m_pRect.fTop += kDown;
+		if (pW->m_pRect.fTop + pW->m_pRect.fHeight > 596.0f)
+			pW->m_pRect.fTop = 596.0f - pW->m_pRect.fHeight;
+		pW->m_pRect.fLeft += (fRight + kRight <= 798.0f) ? kRight : 0.0f;
+	}
 }
 
 const char *CCoopManager::GetSessionPlayerModel(int nSlot) const

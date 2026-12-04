@@ -38,7 +38,38 @@ static WNDPROC s_pfnOrigWndProc = 0;
 static bool    s_bForceBorderless = false;
 static RECT    s_rcMonitor;
 static int     s_nBorderlessApplied = 0;
-static bool    s_bNeedActivate = false;    // activate the window once after it was made borderless   // times the frame was taken off since borderless was turned on
+static int     s_nActivateLeft = 3;        // times to make the window active at start (and after borderless)    // activate the window once after it was made borderless   // times the frame was taken off since borderless was turned on
+
+// The game window becomes the active one, the way alt-tab makes it: at start the
+// game did not always see itself activated (the window was changed while it was
+// starting), and ignored the mouse and keyboard until an alt-tab.
+static void CoopActivateWindow(HWND hWnd)
+{
+	if (!IsWindowVisible(hWnd) || IsIconic(hWnd))
+		return;
+	HWND hFg = GetForegroundWindow();
+	if (hFg != hWnd)
+	{
+		// Windows only lets the foreground thread give the focus away: borrow its input.
+		DWORD nFg = hFg ? GetWindowThreadProcessId(hFg, 0) : 0, nMe = GetCurrentThreadId();
+		bool bAttached = nFg && nFg != nMe && AttachThreadInput(nMe, nFg, TRUE);
+		SetForegroundWindow(hWnd);
+		BringWindowToTop(hWnd);
+		if (bAttached)
+			AttachThreadInput(nMe, nFg, FALSE);
+	}
+	if (GetForegroundWindow() != hWnd)
+	{
+		CryLogAlways("[Coop] window: could not make the game the active window");
+		return;
+	}
+	SendMessage(hWnd, WM_ACTIVATEAPP, FALSE, 0);
+	SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, 0), 0);
+	SendMessage(hWnd, WM_ACTIVATEAPP, TRUE, 0);
+	SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
+	SetFocus(hWnd);
+	CryLogAlways("[Coop] window activated");
+}
 
 static LRESULT CALLBACK CoopWndProc(HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam)
 {
@@ -134,6 +165,24 @@ void CCoopManager::UpdateDisplay()
 			pP1->GetEntity()->DrawCharacter(0, ETY_DRAW_NONE);
 	}
 
+	// Keys held when the game lost the focus or opened the menu never come back
+	// up (crouch stayed down): forget them when the game is back.
+	{
+		static bool s_bWasFg = true, s_bWasMenu = false;
+		IRenderer *pR = pSystem->GetIRenderer();
+		HWND hW = pR ? (HWND)pR->GetHWND() : 0;
+		bool bFg = hW && GetForegroundWindow() == hW;
+		bool bMenu = m_pGame->m_bMenuOverlay;
+		if ((bFg && !s_bWasFg) || (!bMenu && s_bWasMenu))
+		{
+			IInput *pIn = pSystem->GetIInput();
+			if (pIn)
+				pIn->ClearKeyState();
+		}
+		s_bWasFg = bFg;
+		s_bWasMenu = bMenu;
+	}
+
 	// Borderless window, checked twice a second.
 	float fNow = pSystem->GetITimer()->GetAsyncCurTime();
 	if (fNow < m_fNextWindowCheck)
@@ -143,6 +192,15 @@ void CCoopManager::UpdateDisplay()
 	IRenderer *pRenderer = pSystem->GetIRenderer();
 	if (!pFullscreen || !pRenderer)
 		return;
+	if (s_nActivateLeft > 0)
+	{
+		HWND hWnd = (HWND)pRenderer->GetHWND();
+		if (hWnd && IsWindow(hWnd))
+		{
+			s_nActivateLeft--;
+			CoopActivateWindow(hWnd);
+		}
+	}
 	if (!coop_borderless->GetIVal() || pFullscreen->GetIVal())
 	{
 		// Windowed again: frame back, window the size of the picture, centred.
@@ -197,23 +255,9 @@ void CCoopManager::UpdateDisplay()
 		// The window was changed while it was starting up, so the game never saw
 		// itself become the active window and ignored the mouse and keyboard until
 		// an alt-tab. Make it the active window once, the way alt-tab does.
-		if (s_bNeedActivate)
-		{
-			s_bNeedActivate = false;
-			SetForegroundWindow(hWnd);
-			if (GetForegroundWindow() == hWnd)
-			{
-				SendMessage(hWnd, WM_ACTIVATEAPP, FALSE, 0);
-				SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, 0), 0);
-				SendMessage(hWnd, WM_ACTIVATEAPP, TRUE, 0);
-				SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
-				SetFocus(hWnd);
-				CryLogAlways("[Coop] borderless: window activated");
-			}
-		}
 		return;
 	}
-	s_bNeedActivate = true;
+	s_nActivateLeft = 3;   // activate again once it is in place
 
 	// Something still puts the frame back: say so in the log, at most a few times.
 	if (++s_nBorderlessApplied > 8)
