@@ -1101,6 +1101,11 @@ int CUIWidget::OnCommand()
 		g_pCoop->OpenMenu();
 		return 1;
 	}
+	if (g_pCoop && m_szName == COOP_DISPLAY_BUTTON_NAME)
+	{
+		g_pCoop->CycleDisplayMode();
+		return 1;
+	}
 #endif
 	IScriptSystem *pScriptSystem = m_pUISystem->GetIScriptSystem();
 	IScriptObject *pScriptObject = m_pUISystem->GetWidgetScriptObject(this);

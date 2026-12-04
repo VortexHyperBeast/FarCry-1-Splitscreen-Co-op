@@ -153,10 +153,13 @@ void CCoopManager::PreUpdate()
 			m_fPadFlash[k] = fNow;
 	}
 
+	if (!m_pGame->m_bMenuOverlay)
+		m_bVideoScreenActive = false;
 	if (m_pGame->m_bMenuOverlay && fNow >= m_fNextMenuButtonCheck)
 	{
 		m_fNextMenuButtonCheck = fNow + 0.5f;
 		AddMainMenuButton();
+		AddDisplayModeButton();
 	}
 
 	if (m_bMenuOpen)

@@ -29,9 +29,10 @@ SPLITSCREEN CO-OP SCREEN
 - Keyboard and mouse always belong to player 1.
 
 BORDERLESS WINDOW
-- In Options > Video turn Fullscreen off (or console: r_Fullscreen 0) and pick
-  your desktop resolution. The window then covers the monitor with no border.
-  coop_borderless 0 gives the normal window back.
+- Options > Video > DISPLAY MODE: click it until it says BORDERLESS, then Apply.
+  It picks your desktop resolution and the window covers the monitor with no
+  border. FULLSCREEN and WINDOWED are the usual modes.
+- Console: r_Fullscreen 0 with coop_borderless 1 (borderless) or 0 (framed).
 
 PLAYING
 - By default player 1 uses keyboard and mouse plus controller 1, and

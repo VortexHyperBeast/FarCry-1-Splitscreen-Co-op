@@ -16,6 +16,7 @@
 
 #define COOP_MAX_PLAYERS 4
 #define COOP_MENU_BUTTON_NAME "CoopSplitscreenButton"
+#define COOP_DISPLAY_BUTTON_NAME "CoopDisplayModeButton"
 
 class CXGame;
 class CPlayer;
@@ -94,6 +95,7 @@ public:
 	bool UseCoopSaves() const;                   // save/load path and the save list
 	void OnStartOrLoad(bool bStartLevel);        // StartLevel / LoadGame message is being run
 	void OnMenuWidgetCommand(const string &szName); // a main menu button was clicked
+	void CycleDisplayMode();                     // Options > Video: FULLSCREEN / WINDOWED / BORDERLESS
 	const char *GetSessionPlayerModel(int nSlot) const; // skin for the player, 0 = game default
 
 	// Console commands.
@@ -138,7 +140,8 @@ private:
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
 	void UpdateCutscene();         // players 2-4 hidden while a cutscene plays
 	bool IsCutscene() const;
-	void AddMainMenuButton();   // "Splitscreen Co-op" below "Campaign" in the main menu
+	void AddMainMenuButton();
+	void AddDisplayModeButton();   // Options > Video: display mode instead of the Fullscreen box   // "Splitscreen Co-op" below "Campaign" in the main menu
 	int  MenuSlotOfPad(int nPad) const;
 	void MenuPlacePad(int nPad, int nSlot);   // nSlot -1 = back to the tray
 	void MenuChipRect(int nPad, float &x, float &y, float &w, float &h) const;
@@ -173,6 +176,9 @@ private:
 	std::vector<string> m_levels;                  // level selector
 	int          m_nMenuLevel;
 	bool         m_bEffectsOff;
+	bool         m_bBorderlessOn;                  // the window was made borderless
+	int          m_nDisplayMode;                   // Options > Video choice: 0 fullscreen, 1 windowed, 2 borderless
+	bool         m_bVideoScreenActive;
 	bool         m_bBodiesForced;               // player bodies kept drawn for splitscreen
 	int          m_savedEffects[4];
 	bool         m_bHiddenForCutscene;

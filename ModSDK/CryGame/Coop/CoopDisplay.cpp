@@ -17,6 +17,10 @@
 #include "Game.h"
 #include "XClient.h"
 #include "XPlayer.h"
+#include "UISystem.h"
+#include "UIButton.h"
+#include "UIScreen.h"
+#include <IScriptSystem.h>
 #include <IMovieSystem.h>
 
 static const char *s_effectVars[4] = { "r_MotionBlur", "r_Glare", "r_HeatHaze", "r_EnhanceImage" };
@@ -80,8 +84,37 @@ void CCoopManager::UpdateDisplay()
 	m_fNextWindowCheck = fNow + 0.5f;
 	ICVar *pFullscreen = pConsole->GetCVar("r_Fullscreen");
 	IRenderer *pRenderer = pSystem->GetIRenderer();
-	if (!coop_borderless->GetIVal() || !pFullscreen || pFullscreen->GetIVal() || !pRenderer)
+	if (!pFullscreen || !pRenderer)
 		return;
+	if (!coop_borderless->GetIVal() || pFullscreen->GetIVal())
+	{
+		// Windowed again: frame back, window the size of the picture, centred.
+		if (m_bBorderlessOn && !pFullscreen->GetIVal())
+		{
+			HWND hWnd = (HWND)pRenderer->GetHWND();
+			if (hWnd && IsWindow(hWnd))
+			{
+				LONG lStyle = GetWindowLong(hWnd, GWL_STYLE);
+				lStyle = (lStyle & ~WS_POPUP) | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+				SetWindowLong(hWnd, GWL_STYLE, lStyle);
+				RECT rc = { 0, 0, pRenderer->GetWidth(), pRenderer->GetHeight() };
+				AdjustWindowRect(&rc, lStyle, FALSE);
+				int w = rc.right - rc.left, h = rc.bottom - rc.top;
+				MONITORINFO mi;
+				mi.cbSize = sizeof(mi);
+				int x = 0, y = 0;
+				if (GetMonitorInfo(MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST), &mi))
+				{
+					x = mi.rcWork.left + max(0, (int)(mi.rcWork.right - mi.rcWork.left - w) / 2);
+					y = mi.rcWork.top + max(0, (int)(mi.rcWork.bottom - mi.rcWork.top - h) / 2);
+				}
+				SetWindowPos(hWnd, HWND_NOTOPMOST, x, y, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
+				CryLogAlways("[Coop] normal window %dx%d", pRenderer->GetWidth(), pRenderer->GetHeight());
+			}
+		}
+		m_bBorderlessOn = false;
+		return;
+	}
 	HWND hWnd = (HWND)pRenderer->GetHWND();
 	if (!hWnd || !IsWindow(hWnd))
 		return;
@@ -96,6 +129,7 @@ void CCoopManager::UpdateDisplay()
 	GetWindowRect(hWnd, &rw);
 	bool bFramed = (lStyle & (WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME)) != 0;
 	bool bPlaced = rw.left == rm.left && rw.top == rm.top && rw.right == rm.right && rw.bottom == rm.bottom;
+	m_bBorderlessOn = true;
 	if (!bFramed && bPlaced)
 		return;
 
@@ -124,6 +158,141 @@ void CCoopManager::UpdateCutscene()
 			pEnt->Hide(bCut);
 	}
 	CryLogAlways("[Coop] cutscene %s: players 2-4 %s", bCut ? "started" : "ended", bCut ? "hidden" : "shown");
+}
+
+//////////////////////////////////////////////////////////////////////
+// Options > Video: a DISPLAY MODE button (FULLSCREEN / WINDOWED / BORDERLESS)
+// takes the place of the Fullscreen check box. The video screen comes from the
+// game's own scripts, so the button is added from here. Clicking it sets the
+// hidden check box and, for BORDERLESS, picks the desktop resolution in the
+// resolution list; APPLY then switches as usual.
+//////////////////////////////////////////////////////////////////////
+static const char *s_displayModeText[3] = { "DISPLAY MODE: FULLSCREEN", "DISPLAY MODE: WINDOWED", "DISPLAY MODE: BORDERLESS" };
+
+void CCoopManager::AddDisplayModeButton()
+{
+	CUISystem *pUI = m_pGame->GetUISystem();
+	if (!pUI)
+		return;
+	CUIWidgetList *pList = pUI->GetWidgetList();
+	if (!pList)
+		return;
+	CUIWidget *pBox = 0, *pLabel = 0;
+	CUIButton *pOurs = 0, *pStyle = 0;
+	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+	{
+		CUIWidget *pW = *it;
+		if (pW->m_szName == "widget_fullscreen")
+			pBox = pW;
+		else if (pW->m_szName == "widget_fullscreen_text")
+			pLabel = pW;
+		else if (pW->m_szName == COOP_DISPLAY_BUTTON_NAME)
+			pOurs = (CUIButton *)pW;
+	}
+	if (!pBox || !pBox->m_pScreen)
+		return;
+	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+	{
+		CUIWidget *pW = *it;
+		if (pW->m_pScreen == pBox->m_pScreen && pW != pOurs && pW->GetClassName() == UICLASSNAME_BUTTON)
+		{
+			// The look of the screen's own buttons (Apply, Advanced).
+			if (!pStyle || pW->m_szName == "widget_apply")
+				pStyle = (CUIButton *)pW;
+		}
+	}
+
+	// The mode shown follows the game's settings each time the screen opens.
+	bool bActive = pUI->IsScreenActive(pBox->m_pScreen) != 0;
+	if (bActive && !m_bVideoScreenActive)
+	{
+		ICVar *pFull = m_pGame->GetSystem()->GetIConsole()->GetCVar("r_Fullscreen");
+		m_nDisplayMode = (pFull && pFull->GetIVal()) ? 0 : (coop_borderless->GetIVal() ? 2 : 1);
+	}
+	m_bVideoScreenActive = bActive;
+
+	if (!pOurs)
+	{
+		float fLeft = pLabel ? pLabel->m_pRect.fLeft : pBox->m_pRect.fLeft - 160.0f;
+		float fRight = pBox->m_pRect.fLeft + max(pBox->m_pRect.fWidth, 20.0f);
+		float fHeight = max(pBox->m_pRect.fHeight, 24.0f);
+		UIRect rc(fLeft, pBox->m_pRect.fTop + (pBox->m_pRect.fHeight - fHeight) * 0.5f, fRight - fLeft, fHeight);
+		int iFlags = pStyle ? pStyle->m_iFlags : UIFLAG_DEFAULT;
+		int iStyle = pStyle ? pStyle->m_iStyle : 0;
+		if (!pUI->CreateButton(&pOurs, pBox->m_pParent, COOP_DISPLAY_BUTTON_NAME, rc, iFlags | UIFLAG_VISIBLE, iStyle, L"DISPLAY MODE") || !pOurs)
+			return;
+		if (pStyle)
+		{
+			pOurs->m_cColor        = pStyle->m_cColor;
+			pOurs->m_cGreyedColor  = pStyle->m_cGreyedColor;
+			pOurs->m_iGreyedBlend  = pStyle->m_iGreyedBlend;
+			pOurs->m_pBorder       = pStyle->m_pBorder;
+			pOurs->m_pFont         = pStyle->m_pFont;
+			pOurs->m_iMouseCursor  = pStyle->m_iMouseCursor;
+			pOurs->m_pTexture      = pStyle->m_pTexture;
+			IScriptObject *pFrom = pStyle->GetScriptObject();
+			IScriptObject *pTo = pOurs->GetScriptObject();
+			if (pFrom && pTo && pFrom->GetValueType("skin") == svtObject)
+			{
+				_SmartScriptObject pSkin(m_pGame->GetSystem()->GetIScriptSystem(), true);
+				if (pFrom->GetValue("skin", pSkin))
+					pTo->SetValue("skin", pSkin);
+			}
+		}
+		pOurs->m_iZ = pBox->m_iZ;
+		pOurs->m_iHAlignment = UIALIGN_CENTER;
+		pOurs->m_iVAlignment = UIALIGN_MIDDLE;
+		pOurs->m_szwToolTip = L"Fullscreen, windowed, or borderless (a window covering the screen at your desktop resolution). Press Apply to switch.";
+		if (!pOurs->m_pScreen)
+			pBox->m_pScreen->AddWidget(pOurs);
+		pUI->OnZChanged(pOurs);
+		CryLogAlways("[Coop] video options: display mode button added");
+	}
+	if (pBox->m_iFlags & UIFLAG_VISIBLE)
+		pUI->HideWidget(pBox);
+	if (pLabel && (pLabel->m_iFlags & UIFLAG_VISIBLE))
+		pUI->HideWidget(pLabel);
+
+	const char *szText = s_displayModeText[CLAMP(m_nDisplayMode, 0, 2)];
+	wstring szW;
+	for (const char *p = szText; *p; p++)
+		szW += (wchar_t)*p;
+	if (pOurs->m_szText != szW)
+		pOurs->SetText(szW);
+}
+
+void CCoopManager::CycleDisplayMode()
+{
+	m_nDisplayMode = (m_nDisplayMode + 1) % 3;
+	char szCode[512];
+	if (m_nDisplayMode == 0)
+		_snprintf(szCode, sizeof(szCode), "UI.PageOptionsVideo.GUI.widget_fullscreen:SetChecked(1);");
+	else if (m_nDisplayMode == 1)
+	{
+		coop_borderless->Set(0);
+		_snprintf(szCode, sizeof(szCode), "UI.PageOptionsVideo.GUI.widget_fullscreen:SetChecked(0);");
+	}
+	else
+	{
+		// Borderless draws at the desktop resolution of the monitor the game is on.
+		coop_borderless->Set(1);
+		int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+		IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+		HWND hWnd = pRenderer ? (HWND)pRenderer->GetHWND() : 0;
+		MONITORINFO mi;
+		mi.cbSize = sizeof(mi);
+		if (hWnd && GetMonitorInfo(MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST), &mi))
+		{
+			w = mi.rcMonitor.right - mi.rcMonitor.left;
+			h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+		}
+		_snprintf(szCode, sizeof(szCode),
+			"UI.PageOptionsVideo.GUI.widget_fullscreen:SetChecked(0);"
+			"UI.PageOptionsVideo.GUI.widget_resolution:Select(\"%dx%dx32\");", w, h);
+	}
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
+	CryLogAlways("[Coop] display mode: %s (press Apply)", s_displayModeText[m_nDisplayMode]);
 }
 
 #endif // FC_LOCAL_COOP

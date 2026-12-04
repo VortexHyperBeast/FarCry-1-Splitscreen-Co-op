@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.12
+- Options > Video: the Fullscreen box is now a DISPLAY MODE button: FULLSCREEN, WINDOWED or
+  BORDERLESS. BORDERLESS also picks your desktop resolution; press Apply to switch.
+  WINDOWED gives the normal framed window back.
+
 ## v0.11
 - Single player and co-op are separate. The main menu's Campaign button is now SINGLEPLAYER:
   games started or loaded there are plain single player (no partners, no drop-in, no split).
