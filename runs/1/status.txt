@@ -1,0 +1,5 @@
+run=1
+sha=41b7c01256c88e9194df689ad3d392131db33694
+ref=claude/project-thread-wwrtd8
+outcome=failure
+error_lines=0
