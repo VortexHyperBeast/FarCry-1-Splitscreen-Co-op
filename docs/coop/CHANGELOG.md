@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.13
+- Borderless no longer flashes: the renderer put its window frame back after every device
+  reset and the mod took it off again twice a second. The game window's own messages are now
+  adjusted instead (no frame, whole monitor), so the window changes only once.
+
 ## v0.12
 - Options > Video: the Fullscreen box is now a DISPLAY MODE button: FULLSCREEN, WINDOWED or
   BORDERLESS. BORDERLESS also picks your desktop resolution; press Apply to switch.

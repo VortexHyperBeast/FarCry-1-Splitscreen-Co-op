@@ -23,6 +23,62 @@
 #include <IScriptSystem.h>
 #include <IMovieSystem.h>
 
+//////////////////////////////////////////////////////////////////////
+// Borderless window. The renderer puts its window frame and size back after
+// every device reset, and changing the window resets the device again, so
+// setting the style from outside every half second made the screen flash.
+// Instead the game window's messages go through this function first: while
+// borderless is on, any style or position the renderer asks for becomes "no
+// frame, the whole monitor", so the window is changed only once.
+//////////////////////////////////////////////////////////////////////
+static const LONG kFrameStyles = WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+static const LONG kFrameExStyles = WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME | WS_EX_STATICEDGE;
+static HWND    s_hBorderlessWnd = 0;
+static WNDPROC s_pfnOrigWndProc = 0;
+static bool    s_bForceBorderless = false;
+static RECT    s_rcMonitor;
+static int     s_nBorderlessApplied = 0;   // times the frame was taken off since borderless was turned on
+
+static LRESULT CALLBACK CoopWndProc(HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam)
+{
+	if (s_bForceBorderless && hWnd == s_hBorderlessWnd)
+	{
+		if (nMsg == WM_STYLECHANGING && lParam)
+		{
+			STYLESTRUCT *pSS = (STYLESTRUCT *)lParam;
+			if (wParam == (WPARAM)GWL_STYLE)
+				pSS->styleNew = (pSS->styleNew & ~kFrameStyles) | WS_POPUP;
+			else if (wParam == (WPARAM)GWL_EXSTYLE)
+				pSS->styleNew &= ~kFrameExStyles;
+		}
+		else if (nMsg == WM_WINDOWPOSCHANGING && lParam && !IsIconic(hWnd))
+		{
+			WINDOWPOS *pWP = (WINDOWPOS *)lParam;
+			if (!(pWP->flags & SWP_NOMOVE) || !(pWP->flags & SWP_NOSIZE))
+			{
+				pWP->x = s_rcMonitor.left;
+				pWP->y = s_rcMonitor.top;
+				pWP->cx = s_rcMonitor.right - s_rcMonitor.left;
+				pWP->cy = s_rcMonitor.bottom - s_rcMonitor.top;
+				pWP->flags &= ~(SWP_NOMOVE | SWP_NOSIZE);
+			}
+		}
+	}
+	return CallWindowProc(s_pfnOrigWndProc, hWnd, nMsg, wParam, lParam);
+}
+
+static void HookWindow(HWND hWnd)
+{
+	if (s_hBorderlessWnd == hWnd && s_pfnOrigWndProc)
+		return;
+	WNDPROC pfnCur = (WNDPROC)GetWindowLongPtr(hWnd, GWLP_WNDPROC);
+	if (pfnCur == CoopWndProc)
+		return;
+	s_pfnOrigWndProc = pfnCur;
+	s_hBorderlessWnd = hWnd;
+	SetWindowLongPtr(hWnd, GWLP_WNDPROC, (LONG_PTR)CoopWndProc);
+}
+
 static const char *s_effectVars[4] = { "r_MotionBlur", "r_Glare", "r_HeatHaze", "r_EnhanceImage" };
 
 bool CCoopManager::IsCutscene() const
@@ -89,6 +145,8 @@ void CCoopManager::UpdateDisplay()
 	if (!coop_borderless->GetIVal() || pFullscreen->GetIVal())
 	{
 		// Windowed again: frame back, window the size of the picture, centred.
+		s_bForceBorderless = false;
+		s_nBorderlessApplied = 0;
 		if (m_bBorderlessOn && !pFullscreen->GetIVal())
 		{
 			HWND hWnd = (HWND)pRenderer->GetHWND();
@@ -130,13 +188,25 @@ void CCoopManager::UpdateDisplay()
 	bool bFramed = (lStyle & (WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME)) != 0;
 	bool bPlaced = rw.left == rm.left && rw.top == rm.top && rw.right == rm.right && rw.bottom == rm.bottom;
 	m_bBorderlessOn = true;
+	s_rcMonitor = rm;
+	HookWindow(hWnd);
+	s_bForceBorderless = true;
 	if (!bFramed && bPlaced)
 		return;
 
-	LONG lNew = (lStyle & ~(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) | WS_POPUP;
+	// Something still puts the frame back: say so in the log, at most a few times.
+	if (++s_nBorderlessApplied > 8)
+	{
+		if (s_nBorderlessApplied == 9)
+			CryLogAlways("[Coop] borderless: the window keeps getting its frame back (style %08x, %d,%d %dx%d); giving up",
+				(unsigned)lStyle, (int)rw.left, (int)rw.top, (int)(rw.right - rw.left), (int)(rw.bottom - rw.top));
+		return;
+	}
+
+	LONG lNew = (lStyle & ~kFrameStyles) | WS_POPUP;
 	SetWindowLong(hWnd, GWL_STYLE, lNew);
 	LONG lEx = GetWindowLong(hWnd, GWL_EXSTYLE);
-	SetWindowLong(hWnd, GWL_EXSTYLE, lEx & ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME | WS_EX_STATICEDGE));
+	SetWindowLong(hWnd, GWL_EXSTYLE, lEx & ~kFrameExStyles);
 	SetWindowPos(hWnd, HWND_TOP, rm.left, rm.top, rm.right - rm.left, rm.bottom - rm.top,
 		SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
 	CryLogAlways("[Coop] borderless window %dx%d (render size %dx%d)", (int)(rm.right - rm.left), (int)(rm.bottom - rm.top),
