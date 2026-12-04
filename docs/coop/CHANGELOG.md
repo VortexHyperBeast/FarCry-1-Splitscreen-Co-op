@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.14
+- Co-op screen reworked: it opens on the player count, the monitor and the PAD chips. The
+  2-player split choice (HORIZONTAL / VERTICAL) only shows with 2 players.
+- PLAYERS SETTINGS (top right) opens a separate page with each player's controls, look speed,
+  invert look and rumble. BACK (or B / ESC) returns.
+- Skins are picked on the monitor: each player's part shows their character, turning, with
+  < > on either side. Click the arrows, or press left/right on that player's controller.
+
 ## v0.13
 - Borderless no longer flashes: the renderer put its window frame back after every device
   reset and the mod took it off again twice a second. The game window's own messages are now

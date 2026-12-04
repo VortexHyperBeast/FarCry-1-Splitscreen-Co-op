@@ -22,6 +22,7 @@ class CXGame;
 class CPlayer;
 struct IEntity;
 struct ICVar;
+struct ICryCharInstance;
 
 struct SCoopRect
 {
@@ -147,6 +148,11 @@ private:
 	void MenuChipRect(int nPad, float &x, float &y, float &w, float &h) const;
 	bool MenuRegionRect(int nSlot, float &x, float &y, float &w, float &h) const;
 	bool MenuSettingAt(float x, float y, int &nSlot, int &nSet, int &nDir) const;
+	bool MenuSkinRect(int nSlot, float &x, float &y, float &w, float &h) const;
+	bool MenuSkinAt(float x, float y, int &nSlot, int &nDir) const;
+	bool MenuButtonVisible(int nButton) const;
+	void DrawSkinPreview(int nSlot, float x, float y, float w, float h);
+	void ReleaseSkinModels();
 	void MenuChangeSetting(int nSlot, int nSet, int nDir);
 	void MenuSetCount(int nCount);
 	int  MenuDropTarget(float x, float y) const;
@@ -192,6 +198,10 @@ private:
 	int          m_menuInvert[COOP_MAX_PLAYERS];
 	int          m_menuRumble[COOP_MAX_PLAYERS];
 	int          m_nMenuLayout;
+	int          m_nMenuPage;                      // 0 = players and skins, 1 = players settings
+	ICryCharInstance *m_pSkinModel[16];     // skin previews, loaded when first shown
+	bool         m_bSkinModelTried[16];
+	float        m_fSkinAngle;
 	int          m_nMenuEnemy;
 	int          m_nMenuDifficulty;                // 0 easy .. 4 realistic, as the campaign
 	int          m_nMenuAutoBalance;               // ai_autobalance
