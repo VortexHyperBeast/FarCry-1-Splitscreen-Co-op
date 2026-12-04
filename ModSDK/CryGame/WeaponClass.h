@@ -213,6 +213,10 @@ public:
 
 	//! Set offset of weapon for first person view.
 	void SetFirstPersonOffset(const Vec3d &posOfs, const Vec3d &angOfs);
+#ifdef FC_LOCAL_COOP
+	//! Same, for one player (splitscreen: each player's weapon sways on its own).
+	void SetFirstPersonOffsetFor(IEntity *pEntity, const Vec3d &posOfs, const Vec3d &angOfs);
+#endif
 	Vec3 GetFirstPersonOffset() { return m_fpvPosOffset; };
 	void MoveToFirstPersonPos(IEntity *pIEntity);
 
@@ -288,6 +292,10 @@ private:
 	string							m_sCharacterFile;
 	struct SAnimKeyEvent { string sAnimation; int nFrameID; void *pUserData; };
 	std::vector<SAnimKeyEvent> m_vAnimKeyEvents;
+	Vec3								m_coopPosOfs[COOP_SLOTS];		//!< weapon sway per local player
+	Vec3								m_coopAngOfs[COOP_SLOTS];
+	float								m_coopLastUpdate[COOP_SLOTS];	//!< script update time per local player
+	int									CoopSlotOf(IEntity *pEntity) const;
 	struct SCoopFlash { ULONG_PTR nHandle; IEntity *pShooterEnt; EntityId idShooter; ULONG_PTR nTPHandle; };
 	std::vector<SCoopFlash> m_vCoopFlashes;
 	IStatObj*						m_pCoopTPFlash;

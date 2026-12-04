@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.24
+- Weapon sway and bob are per player: with the same weapon, player 1 walking no longer moves
+  player 2's arms and gun (the sway offset was kept once per weapon type).
+- Each player's weapon script update gets its own frame time (it was shared per weapon type,
+  so the second player holding a weapon got almost no time between updates: idle and other
+  timed weapon animations stalled).
+- SPLITSCREEN CO-OP stays on the pause menu: the pause and death screens hide buttons they do
+  not know, so it is shown again every frame while a menu is up.
+
 ## v0.23
 - Players 2-4's first-person muzzle flash no longer stays on screen. The game turns a flash off
   with a timer, which ran while player 1's first-person gun was the current one, so the flash

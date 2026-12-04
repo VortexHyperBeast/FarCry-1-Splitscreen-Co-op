@@ -53,6 +53,12 @@ m_rWeaponSystem(rWeaponSystem)
 	}
 	m_nCoopSlot = 0;
 	m_pCoopTPFlash = NULL;
+	for (int i = 0; i < COOP_SLOTS; i++)
+	{
+		m_coopPosOfs[i].Set(0,0,0);
+		m_coopAngOfs[i].Set(0,0,0);
+		m_coopLastUpdate[i] = 0;
+	}
 #endif
 	m_ID = 0;
 	m_bIsLoaded = false;
@@ -431,13 +437,22 @@ void CWeaponClass::SetFirstPersonOffset( const Vec3 &posOfs,const Vec3 &angOfs )
 //////////////////////////////////////////////////////////////////////
 void CWeaponClass::MoveToFirstPersonPos(IEntity *pIEntity)
 {
-	Vec3 pos = m_fpvPos+m_fpvPosOffset;
+	Vec3 posOfs = m_fpvPosOffset, angOfs = m_fpvAngleOffset;
+#ifdef FC_LOCAL_COOP
+	int nSlot = CoopSlotOf(pIEntity);
+	if (nSlot >= 0)
+	{
+		posOfs = m_coopPosOfs[nSlot];
+		angOfs = m_coopAngOfs[nSlot];
+	}
+#endif
+	Vec3 pos = m_fpvPos+posOfs;
 
 	Matrix44 m=Matrix34::CreateRotationXYZ( Deg2Rad(pIEntity->GetCamera()->GetAngles()), pIEntity->GetCamera()->GetPos() );	//set rotation and translation in one function call
 	m	=	GetTransposed44(m); //TODO: remove this after E3 and use Matrix34 instead of Matrix44
 
 	m_vPos = m.TransformPointOLD(pos);
-	m_vAngles = pIEntity->GetCamera()->GetAngles()+m_fpvAngleOffset;
+	m_vAngles = pIEntity->GetCamera()->GetAngles()+angOfs;
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -780,6 +795,20 @@ void CWeaponClass::Update(CPlayer *pPlayer)
 	IEntity *pEntity = pPlayer->GetEntity();
 	float time = m_rWeaponSystem.GetGame()->GetSystem()->GetITimer()->GetCurrTime();
 
+#ifdef FC_LOCAL_COOP
+	// Each local player's weapon script update gets its own frame time.
+	int nUpdSlot = CoopSlotOf(pEntity);
+	if (nUpdSlot >= 0)
+	{
+		float fLast = m_coopLastUpdate[nUpdSlot];
+		if (fLast <= 0 || time - fLast > 1.0f || time < fLast)
+			fLast = time - pPlayer->m_pTimer->GetFrameTime();
+		ScriptOnUpdate(time-fLast, pEntity);
+		m_coopLastUpdate[nUpdSlot] = time;
+		m_fLastUpdateTime = time;
+	}
+	else
+#endif
 	ScriptOnUpdate(time-m_fLastUpdateTime, pEntity);
 
 	m_fLastUpdateTime = time;
@@ -1612,5 +1641,28 @@ bool CWeaponClass::CoopDetachMuzzleFlash(ULONG_PTR nHandle)
 		break;
 	}
 	return bDone;
+}
+#endif
+
+#ifdef FC_LOCAL_COOP
+//////////////////////////////////////////////////////////////////////
+int CWeaponClass::CoopSlotOf(IEntity *pEntity) const
+{
+	if (!g_pCoop || !pEntity || !g_pCoop->IsSplitActive())
+		return -1;
+	int nSlot = g_pCoop->GetSlotOfEntity(pEntity->GetId());
+	return (nSlot >= 0 && nSlot < COOP_SLOTS) ? nSlot : -1;
+}
+
+void CWeaponClass::SetFirstPersonOffsetFor(IEntity *pEntity, const Vec3d &posOfs, const Vec3d &angOfs)
+{
+	int nSlot = CoopSlotOf(pEntity);
+	if (nSlot >= 0)
+	{
+		m_coopPosOfs[nSlot] = posOfs;
+		m_coopAngOfs[nSlot] = angOfs;
+	}
+	if (nSlot <= 0)
+		SetFirstPersonOffset(posOfs, angOfs);
 }
 #endif

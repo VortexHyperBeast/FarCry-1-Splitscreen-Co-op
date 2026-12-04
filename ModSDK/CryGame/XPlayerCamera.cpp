@@ -507,7 +507,11 @@ void CPlayer::UpdateFirstPersonView()
 			//weaponOffset.z = cry_sinf(f*gf_PI*4.0f) * m_walkParams.weaponCycle*m_walkParams.speed;
 		}
 
+#ifdef FC_LOCAL_COOP
+		pSelectedWeapon->SetFirstPersonOffsetFor( m_pEntity, weaponOffset, m_vWeaponAngles);
+#else
 		pSelectedWeapon->SetFirstPersonOffset( weaponOffset, m_vWeaponAngles);
+#endif
 		pSelectedWeapon->MoveToFirstPersonPos(m_pEntity);
 
 		if(m_stats.drawfpweapon)
