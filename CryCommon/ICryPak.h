@@ -4,6 +4,9 @@
 #define _ICRY_PAK_HDR_
 
 #include <smartptr.h>
+#if defined(WIN32) && defined(FC_MODERN_MSVC)
+	#include <io.h>	// so _finddata_t names the same struct everywhere
+#endif
 #ifdef LINUX
 	#include <winbase.h>
 	#include <stdint.h>
