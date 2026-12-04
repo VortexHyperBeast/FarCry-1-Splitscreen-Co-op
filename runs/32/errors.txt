@@ -1,0 +1,1 @@
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\WeaponClass.cpp(1546,39): error C2248: 'CXClient::m_wPlayerID': cannot access private member declared in class 'CXClient' [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]

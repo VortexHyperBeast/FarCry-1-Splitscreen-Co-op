@@ -1,0 +1,7 @@
+run=32
+sha=a2ab958b3088517ac11463941ed0956f21d00246
+ref=claude/project-thread-wwrtd8
+outcome=failure
+error_lines=1
+release=skipped
+package=skipped
