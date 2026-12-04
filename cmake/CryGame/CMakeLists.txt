@@ -1,4 +1,6 @@
-set(SRC ${PROJECT_SOURCE_DIR}/CryGame)
+# CryGame and CryCommon from the official CryENGINE MOD SDK 1.4 (ModSDK/), which match
+# the retail 1.4 engine DLLs. The leaked engine tree's headers do not, and crash the game.
+set(SRC ${PROJECT_SOURCE_DIR}/ModSDK/CryGame)
 
 file(GLOB CRYGAME_SOURCES CONFIGURE_DEPENDS ${SRC}/*.cpp)
 # Not in the original project.
@@ -13,7 +15,7 @@ set_target_properties(CryGame PROPERTIES
 
 target_include_directories(CryGame PRIVATE
   ${SRC}
-  ${PROJECT_SOURCE_DIR}/CryCommon
+  ${PROJECT_SOURCE_DIR}/ModSDK/CryCommon
   ${PROJECT_SOURCE_DIR}/BinkSDK)
 
 target_compile_definitions(CryGame PRIVATE

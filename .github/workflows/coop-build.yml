@@ -36,8 +36,7 @@ jobs:
           sparse-checkout: |
             CMakeLists.txt
             cmake
-            CryGame
-            CryCommon
+            ModSDK
             BinkSDK
             docs
           fetch-depth: 1
@@ -60,6 +59,7 @@ jobs:
           New-Item -ItemType Directory -Force pkg/Bin32 | Out-Null
           Copy-Item build/bin/Release/CryGame.dll pkg/Bin32/
           Copy-Item docs/coop/INSTALL.txt pkg/ -ErrorAction SilentlyContinue
+          Copy-Item ModSDK/EULA.txt pkg/MOD-SDK-EULA.txt
           Compress-Archive -Path pkg/* -DestinationPath FarCry-Splitscreen-Coop-build${{ github.run_number }}.zip
           Compress-Archive -Path build/bin/Release/CryGame.pdb -DestinationPath FarCry-Splitscreen-Coop-build${{ github.run_number }}-pdb.zip
 
