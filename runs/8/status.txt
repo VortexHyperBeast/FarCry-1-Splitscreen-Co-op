@@ -1,0 +1,6 @@
+run=8
+sha=1c236dd9ad9853e251f6c9e32c66844a93806b96
+ref=claude/project-thread-wwrtd8
+outcome=success
+error_lines=0
+release=skipped
