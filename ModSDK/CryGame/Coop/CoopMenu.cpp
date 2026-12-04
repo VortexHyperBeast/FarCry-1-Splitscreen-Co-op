@@ -1692,6 +1692,60 @@ void CCoopManager::ShowCoopMenuButtons()
 			pW->SetFlags(pW->GetFlags() | UIFLAG_VISIBLE | UIFLAG_ENABLED);
 	}
 
+	// The main menu's side buttons were found all moved to the top (y -1), on top of
+	// each other, leaving only SINGLEPLAYER readable. Stack the column again under
+	// SINGLEPLAYER, in the game's order (tab stops), with SPLITSCREEN CO-OP second.
+	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+	{
+		CUIWidget *pCoop = *it;
+		if (strncmp(pCoop->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nPrefix) != 0 || !pCoop->m_pScreen ||
+			!pUI->IsScreenActive(pCoop->m_pScreen))
+			continue;
+		CUIWidget *pTop = 0;
+		for (CUIWidgetItor jt = pList->begin(); jt != pList->end(); ++jt)
+			if ((*jt)->m_pScreen == pCoop->m_pScreen && (*jt)->m_szName == m_szSingleplayerButton)
+				pTop = *jt;
+		if (!pTop || !(pTop->GetFlags() & UIFLAG_VISIBLE))
+			continue;
+		std::vector<CUIWidget *> col;
+		bool bBroken = false;
+		for (CUIWidgetItor jt = pList->begin(); jt != pList->end(); ++jt)
+		{
+			CUIWidget *pW = *jt;
+			if (pW == pTop || pW == pCoop || pW->m_pScreen != pTop->m_pScreen || pW->m_pParent != pTop->m_pParent ||
+				pW->GetClassName() != UICLASSNAME_BUTTON || fabsf(pW->m_pRect.fLeft - pTop->m_pRect.fLeft) > 2.0f ||
+				!(pW->GetFlags() & UIFLAG_VISIBLE))
+				continue;
+			if (pW->m_pRect.fTop <= pTop->m_pRect.fTop)
+				bBroken = true;
+			col.push_back(pW);
+		}
+		if (pCoop->m_pRect.fTop <= pTop->m_pRect.fTop)
+			bBroken = true;
+		if (!bBroken)
+			continue;
+		for (size_t a = 0; a < col.size(); a++)
+			for (size_t b = a + 1; b < col.size(); b++)
+				if (col[b]->m_iTabStop < col[a]->m_iTabStop)
+				{
+					CUIWidget *t = col[a];
+					col[a] = col[b];
+					col[b] = t;
+				}
+		const float fStep = pTop->m_pRect.fHeight;
+		float y = pTop->m_pRect.fTop + fStep;
+		pCoop->m_pRect.fTop = y;
+		for (size_t a = 0; a < col.size(); a++)
+		{
+			y += fStep;
+			col[a]->m_pRect.fTop = y;
+		}
+		static int s_nRestacked = 0;
+		if (s_nRestacked++ < 4)
+			CryLogAlways("[Coop] menu: side buttons of %s stacked again under %s (%d buttons)",
+				pTop->m_pScreen->GetName().c_str(), pTop->m_szName.c_str(), (int)col.size() + 2);
+	}
+
 	// Once, a few seconds into the main menu: every button of the active screens
 	// (name, shown or hidden, place), so the log shows a menu that looks wrong.
 	static int s_nDumpFrame = 0;

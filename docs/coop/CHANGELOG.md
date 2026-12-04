@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.34
+- Main menu items are back: the log showed every button under SINGLEPLAYER moved to the
+  top of the screen (y -1), all on top of each other. The column is stacked again under
+  SINGLEPLAYER in the game's order, with SPLITSCREEN CO-OP second ("[Coop] menu: side
+  buttons ... stacked again" in the log when it happens).
+
 ## v0.33
 - Main menu items missing (only SINGLEPLAYER showed) since v0.30: the text outline is now
   drawn more simply (4 dark copies, render state restored after it) and the co-op button no
