@@ -1,0 +1,7 @@
+run=50
+sha=9de2b144a5e81fd845c8daf89366be4277553e99
+ref=claude/project-thread-wwrtd8
+outcome=success
+error_lines=0
+release=cancelled
+package=success
