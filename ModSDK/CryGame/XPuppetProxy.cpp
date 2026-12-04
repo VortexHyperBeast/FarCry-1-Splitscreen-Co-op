@@ -466,7 +466,7 @@ int CXPuppetProxy::Update(SOBJECTSTATE *state)
 
 	if (!(m_LastObjectState == *state))
 	{
-		m_LastObjectState = *state;
+		m_LastObjectState.CopyMotorState(*state);
 		UpdateMotor(state);
 	}
 

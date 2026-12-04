@@ -97,7 +97,7 @@ int CXVehicleProxy::Update(SOBJECTSTATE *state)
 
 	if (!(m_LastObjectState == *state))
 	{
-		m_LastObjectState = *state;
+		m_LastObjectState.CopyMotorState(*state);
 		UpdateMotor(state);
 	}
 
@@ -115,7 +115,7 @@ int CXVehicleProxy::Update(SOBJECTSTATE *state)
 
 	if (state->nAuxSignal)
 	{
-		SendAuxSignal(state->nAuxSignal,state->szAuxSignalText.c_str());
+		SendAuxSignal(state->nAuxSignal,EngineStringCStr(state->szAuxSignalText));
 		state->nAuxSignal = 0;
 	}
 	return 0;

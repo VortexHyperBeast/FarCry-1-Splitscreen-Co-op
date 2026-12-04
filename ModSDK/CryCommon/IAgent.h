@@ -424,6 +424,23 @@ typedef struct SOBJECTSTATE
 		fDesiredSpeed = 1.0f;		
 	}
 
+	// Copies only what operator== compares. The whole struct must not be copied
+	// in CryGame: the AI system (built with STLport) fills it in, and its string
+	// member has another layout there, so copying it read garbage and crashed.
+	void CopyMotorState(const SOBJECTSTATE &other)
+	{
+		forward = other.forward;
+		back = other.back;
+		turnleft = other.turnleft;
+		turnright = other.turnright;
+		run = other.run;
+		jump = other.jump;
+		left = other.left;
+		right = other.right;
+		fire = other.fire;
+		bodystate = other.bodystate;
+	}
+
 	bool operator==(SOBJECTSTATE &other)
 	{
 		if (forward == other.forward)

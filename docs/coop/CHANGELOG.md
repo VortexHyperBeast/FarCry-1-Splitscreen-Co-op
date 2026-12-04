@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.42
+- Crash fix (in CrySystem, called from the AI update): each enemy's AI state was copied
+  whole every time its movement changed. That state comes from the game's AI system,
+  whose text member is laid out differently than in this build, so the copy sometimes
+  read garbage and crashed. Only the movement values are copied now. This was in the
+  game's own SDK code and could happen in any level, not just in co-op.
+
 ## v0.41
 - Crash fix (the two crashes after a checkpoint load, in CryScriptSystem): the "use /
   open door" check for players 2-4 took every physical thing around the player for a game
