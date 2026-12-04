@@ -5,6 +5,7 @@
   drawn more simply (4 dark copies, render state restored after it) and the co-op button no
   longer copies the look of a neighbouring button every frame. coop_menu_outline 0 turns
   the outline off. The log lists the menu's buttons once ("[Coop] menu buttons now:").
+- The top-right panel is narrower (fits its text) and sits in the corner.
 - At launch the game also takes the mouse and keyboard itself when it makes its window
   active (what alt-tab did).
 

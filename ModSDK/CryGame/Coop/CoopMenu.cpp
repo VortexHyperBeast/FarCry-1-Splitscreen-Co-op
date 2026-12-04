@@ -1175,7 +1175,7 @@ void CCoopManager::DrawMenuLabel()
 		"or endorsing this mod on NexusMods!",
 	};
 	const int nLines = sizeof(s_lines) / sizeof(s_lines[0]);
-	const float fLine = 14.0f, w = 286, x = 800 - 8 - w, y = 22;
+	const float fLine = 14.0f, w = 206, x = 800 - 8 - w, y = 22;   // fits the longest line
 	const float h = 12 + nLines * fLine;
 	pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
