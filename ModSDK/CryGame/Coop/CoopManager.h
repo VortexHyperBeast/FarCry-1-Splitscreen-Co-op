@@ -182,6 +182,7 @@ private:
 	void LogModules();
 	bool TeleportToP1(int nSlot);
 	bool TeleportP1ToTeammate();     // T key: player 1 next to the closest teammate
+	int  FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, Vec3 &vOut);
 	int  PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut);
 	int  UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel);   // use-button triggers (buttons, elevators)
 	// Riding along in vehicles (players 2-4).

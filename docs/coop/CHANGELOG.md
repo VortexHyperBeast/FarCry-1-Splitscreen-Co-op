@@ -1,5 +1,15 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.49
+- Players 2-4 appear at a free place near player 1: in sight of them, on ground at about
+  their height, not under water, with head room and room around the body (tried first at
+  their own side, then all round, further out). Before, they could start in water
+  (Carrier), inside a beam, or in a wall (Treehouse). Teleports (BACK, T) use the same check.
+- Boat start (Fort): the seats no longer use player 1's place from before the game put
+  them in the boat (hundreds of metres away), so riders no longer drop into the water first.
+- Riders keep their hands empty: a gun taken out while riding (after a load, or the
+  spawn's weapon set-up) is put away again and given back on getting out.
+
 ## v0.48
 - Boat seats: player 2 sits level with player 1 (shoulder to shoulder, not in front of
   them); players 3 and 4 sit well forward on the left and right side and a little lower,

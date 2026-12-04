@@ -74,8 +74,14 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 		CPlayer *pj = m_players[j].bActive ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
 		if (pj && pj->m_pVehicle && pj->m_pVehicle->GetEntity() == pVehicle && pj->m_stats.inVehicleState == CPlayer::PVS_DRIVER)
 		{
-			vDriver = WorldToVehicle(pVehicle, pj->GetEntity()->GetPos());
-			bFound = true;
+			// Only where a seat can be: at the very start the driver can still be
+			// where they were before the game put them in (hundreds of metres off).
+			Vec3 vLocalDriver = WorldToVehicle(pVehicle, pj->GetEntity()->GetPos());
+			if (fabsf(vLocalDriver.x) < 3.0f && fabsf(vLocalDriver.y) < 5.0f && fabsf(vLocalDriver.z) < 3.0f)
+			{
+				vDriver = vLocalDriver;
+				bFound = true;
+			}
 		}
 	}
 	if (!bFound)
@@ -342,6 +348,19 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			// Keep sitting (the game's update may start other animations), in the
 			// seat as the vehicle moves.
 			pPlayer->m_AnimationSystemEnabled = 0;
+			// Hands stay empty while riding: something (a load, the game's own
+			// weapon logic) can take a gun out again; it is put away again and
+			// given back on getting out.
+			int nHeld = pPlayer->GetSelectedWeaponId();
+			if (nHeld >= 0)
+			{
+				if (p.nRideWeapon < 0)
+					p.nRideWeapon = nHeld;
+				pPlayer->SelectWeapon(-1, false);
+				static int s_nPutAway = 0;
+				if (s_nPutAway++ < 30)
+					CoopTrack("P%d vehicle: weapon %d was taken out while riding, put away again", nSlot + 1, nHeld);
+			}
 			IEntity *pEnt = pPlayer->GetEntity();
 			pEnt->SetPos(RideSeatPos(pVehicle, p.nRideSeat));
 			pEnt->SetAngles(RideFacing(pVehicle));

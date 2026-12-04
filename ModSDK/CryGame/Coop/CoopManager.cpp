@@ -605,7 +605,16 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
 		return 0;
 	}
 	CryLogAlways("[Coop] spawned player %d (entity %d)", nSlot + 1, pEnt->GetId());
-	CoopTrack("P%d spawned (entity %d) next to %s", nSlot + 1, (int)pEnt->GetId(), pNear->GetName());
+	// A free place near the teammate (walls, water, beams): their own side first.
+	static const float s_deg[COOP_MAX_PLAYERS] = { 180.0f, -110.0f, 110.0f, 180.0f };
+	static const float s_dist[COOP_MAX_PLAYERS] = { 1.4f, 1.4f, 1.4f, 1.7f };
+	Vec3 vFree;
+	int nSpot = FindFreeSpot(pNear, pEnt, s_deg[nSlot], s_dist[nSlot], vFree);
+	if (nSpot >= 0)
+		pEnt->SetPos(vFree);
+	CoopTrack("P%d spawned (entity %d) next to %s, %s at %.2f %.2f %.2f", nSlot + 1, (int)pEnt->GetId(), pNear->GetName(),
+		nSpot < 0 ? "no free place found, at the default place" : (nSpot == 0 ? "own place free" : "moved to a free place"),
+		pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z);
 	return pEnt;
 }
 
@@ -1124,7 +1133,7 @@ void CCoopManager::UpdateAfterClient()
 		}
 
 		SetActiveLocalPlayer(p.id);
-		if (p.fWeaponRefreshAt > 0 && Now() >= p.fWeaponRefreshAt && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
+		if (p.fWeaponRefreshAt > 0 && Now() >= p.fWeaponRefreshAt && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle && !p.idRide)
 		{
 			p.fWeaponRefreshAt = 0;
 			int nCur = pPlayer->GetSelectedWeaponId();
@@ -1664,44 +1673,85 @@ void CCoopManager::UpdateDamageHook()
 }
 // A free spot next to a teammate (behind, beside, in front), with nothing in
 // between and ground under it: the player is put there. -1 = no room.
-int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
+// A free place for a player near a teammate: in sight of them, on ground not
+// far above or below them, not under water (unless they are in water too),
+// with head room and room around the body. Tried first at the preferred
+// direction (degrees from the teammate's facing) and distance, then all round,
+// further out. Returns the number of the place tried, or -1.
+int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, Vec3 &vOut)
 {
 	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
-	Vec3 vP1 = pTarget->GetPos();   // the teammate
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	Vec3 vT = pTarget->GetPos();
 	float fYaw = DEG2RAD(pTarget->GetAngles().z);
-	// Behind, left, right, behind-left, behind-right, in front: 1.4 m away.
-	static const float kDirs[6] = { 180.0f, 90.0f, -90.0f, 135.0f, -135.0f, 0.0f };
-	IPhysicalEntity *pSkip1 = pTarget->GetPhysics(), *pSkip2 = pMe->GetEntity()->GetPhysics();
-	for (int k = 0; k < 6; k++)
+	IPhysicalEntity *pSkip1 = pTarget->GetPhysics(), *pSkip2 = pMe ? pMe->GetPhysics() : 0;
+	const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid | ent_living;
+	const int kGround = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+	float fWaterT = p3D ? p3D->GetWaterLevel(&vT) : -1e6f;
+	bool bTargetWet = vT.z < fWaterT - 0.5f;
+	static const float kDirs[12] = { 180.0f, 90.0f, -90.0f, 135.0f, -135.0f, 45.0f, -45.0f, 0.0f, 157.5f, -157.5f, 112.5f, -112.5f };
+	static const float kDists[3] = { 1.4f, 2.2f, 3.2f };
+	int nTry = 0;
+	for (int r = -1; r < 3 * 12; r++, nTry++)
 	{
-		float a = fYaw + DEG2RAD(kDirs[k]);
-		Vec3 vOff(cry_cosf(a) * 1.4f, cry_sinf(a) * 1.4f, 0);
-		Vec3 vFrom = vP1 + Vec3(0, 0, 1.0f);
-		Vec3 vTo = vFrom + vOff;
-		ray_hit hit;
-		if (pWorld)
+		float fDeg = (r < 0) ? fPreferDeg : kDirs[r % 12];
+		float fDist = (r < 0) ? fPreferDist : kDists[r / 12];
+		// facing 0 looks along +y: a direction of 0 degrees is in front
+		float a = fYaw + DEG2RAD(fDeg) + gf_PI * 0.5f;
+		Vec3 vOff(cry_cosf(a) * fDist, cry_sinf(a) * fDist, 0);
+		Vec3 vFrom = vT + Vec3(0, 0, 1.0f);
+		Vec3 vSpot = vFrom + vOff;
+		if (!pWorld)
 		{
-			// Nothing between player 1 and the spot (walls, rocks, vehicles), with room around it.
-			Vec3 vLong = vOff * (1.0f + 0.4f / 1.4f);
-			if (pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(vLong), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid | ent_living,
-				rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
-				continue;
-			// Ground below the spot, not far down.
-			if (!pWorld->RayWorldIntersection(vectorf(vTo), vectorf(Vec3(0, 0, -3.0f)), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid,
-				rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
-				continue;
-			vTo.z = hit.pt.z + 0.1f;
+			vOut = vT + vOff;
+			return nTry;
 		}
-		else
-			vTo.z = vP1.z + 0.1f;
-		pMe->GetEntity()->SetPos(vTo);
-		Vec3 vAng = pMe->GetEntity()->GetAngles();
-		vAng.z = pTarget->GetAngles().z;
-		pMe->GetEntity()->SetAngles(vAng);
-		vOut = vTo;
-		return k;
+		ray_hit hit;
+		// in sight, with half a metre to spare past the spot
+		Vec3 vDir = vOff.GetNormalized();
+		if (pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(vOff + vDir * 0.5f), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+			continue;
+		// ground below, not far from the teammate's height
+		if (!pWorld->RayWorldIntersection(vectorf(vSpot), vectorf(Vec3(0, 0, -3.0f)), kGround, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+			continue;
+		float fGround = hit.pt.z;
+		if (fabsf(fGround - vT.z) > 1.6f)
+			continue;
+		Vec3 vFeet(vSpot.x, vSpot.y, fGround);
+		// not under water
+		if (!bTargetWet && p3D && fGround < p3D->GetWaterLevel(&vFeet) - 0.3f)
+			continue;
+		// head room
+		if (pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, 0.3f)), vectorf(Vec3(0, 0, 1.6f)), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+			continue;
+		// room around the body at chest and knee height
+		bool bRoom = true;
+		for (int k = 0; k < 4 && bRoom; k++)
+		{
+			float b = k * gf_PI * 0.5f;
+			Vec3 vSide(cry_cosf(b) * 0.45f, cry_sinf(b) * 0.45f, 0);
+			for (int h = 0; h < 2 && bRoom; h++)
+				if (pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, h ? 1.3f : 0.5f)), vectorf(vSide), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+					bRoom = false;
+		}
+		if (!bRoom)
+			continue;
+		vOut = vFeet + Vec3(0, 0, 0.1f);
+		return nTry;
 	}
 	return -1;
+}
+
+int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
+{
+	int n = FindFreeSpot(pTarget, pMe->GetEntity(), 180.0f, 1.4f, vOut);
+	if (n < 0)
+		return -1;
+	pMe->GetEntity()->SetPos(vOut);
+	Vec3 vAng = pMe->GetEntity()->GetAngles();
+	vAng.z = pTarget->GetAngles().z;
+	pMe->GetEntity()->SetAngles(vAng);
+	return n;
 }
 
 // Player 1 (T key): next to the closest teammate who is up, when stuck.
