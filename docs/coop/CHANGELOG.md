@@ -1,5 +1,16 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.10
+- The co-op screen is laid out like Area 51's: a monitor in the middle shows the split live for
+  1-4 players (buttons on the left), with HORIZONTAL / VERTICAL for 2 players. PAD 1-4 chips sit
+  above the monitor; drag one onto a player's part of the screen. Options and the level selector
+  are on the right.
+- Each player has their own look speed, invert look and rumble, changed in their part of the
+  monitor and saved by player number (`coop_p1_look`, `coop_p1_invert`, `coop_p1_rumble`, ... p4).
+- DONE adds players up to the chosen count (a player without a controller can get one later)
+  and removes the others.
+- Pad on the screen: BACK changes the player count, up/down look speed, R3 invert, L3 rumble.
+
 ## v0.9
 - Player 1 no longer stands in a T-pose in the other views: the engine only animates characters
   that are drawn, so all player bodies stay drawn during splitscreen (each view still hides its

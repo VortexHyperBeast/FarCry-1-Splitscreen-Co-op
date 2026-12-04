@@ -110,7 +110,7 @@ void CCoopManager::InstallViewportHook()
 //////////////////////////////////////////////////////////////////////
 CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
-  m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
+  m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0)
 {
 	for (int k = 0; k < COOP_MAX_PADS; k++)
@@ -126,6 +126,10 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nPad = i;
 		m_menuPads[i] = i;
 		coop_pad[i] = 0;
+		coop_look[i] = coop_invert[i] = coop_rumble[i] = 0;
+		m_menuLook[i] = 160;
+		m_menuInvert[i] = 0;
+		m_menuRumble[i] = 1;
 		p.fJoinTime = 0;
 		p.bDowned = false;
 		p.fDownedTime = 0;
@@ -175,6 +179,12 @@ void CCoopManager::Init()
 		_snprintf(szName, sizeof(szName), "coop_pad_p%d", i + 1);
 		_snprintf(szValue, sizeof(szValue), "%d", i + 1);
 		coop_pad[i] = pConsole->CreateVariable(szName, szValue, VF_DUMPTODISK, "Controller (1-4) used by this player, 0 = none (player 1: keyboard and mouse only)");
+		_snprintf(szName, sizeof(szName), "coop_p%d_look", i + 1);
+		coop_look[i] = pConsole->CreateVariable(szName, coop_look_speed->GetString(), VF_DUMPTODISK, "This player's right stick turn speed, degrees per second");
+		_snprintf(szName, sizeof(szName), "coop_p%d_invert", i + 1);
+		coop_invert[i] = pConsole->CreateVariable(szName, coop_invert_y->GetString(), VF_DUMPTODISK, "This player's inverted look: 1 = stick up looks down");
+		_snprintf(szName, sizeof(szName), "coop_p%d_rumble", i + 1);
+		coop_rumble[i] = pConsole->CreateVariable(szName, "1", VF_DUMPTODISK, "Rumble on this player's controller");
 	}
 	LoadPadAssignment();
 
@@ -641,12 +651,12 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	IEntityCamera *pCam = pPlayer->GetEntity()->GetCamera();
 	if (pCam)
 		fFovMul = (float)(pCam->GetFov() / 1.5707963267948966);
-	float fSpeed = coop_look_speed->GetFVal() * fFrameTime * fFovMul;
+	float fSpeed = coop_look[nSlot]->GetFVal() * fFrameTime * fFovMul;
 	// Response curve: fine aim near the centre.
 	float rx = pad.rx * fabsf(pad.rx);
 	float ry = pad.ry * fabsf(pad.ry);
 	// Stick up looks up; coop_invert_y 1 for flight-style.
-	if (!coop_invert_y->GetIVal())
+	if (!coop_invert[nSlot]->GetIVal())
 		ry = -ry;
 	if (rx != 0.0f)
 	{
@@ -726,7 +736,7 @@ void CCoopManager::UpdateAfterClient()
 		static int s_lastHealth[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
 		static float s_rumbleEnd[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
 		int nHealth = pPlayer ? pPlayer->m_stats.health : 0;
-		if (pPlayer && nHealth < s_lastHealth[i])
+		if (pPlayer && nHealth < s_lastHealth[i] && coop_rumble[i]->GetIVal())
 		{
 			float fHit = (s_lastHealth[i] - nHealth) / 40.0f;
 			m_input.SetRumble(p.nPad, fHit, fHit * 0.6f);

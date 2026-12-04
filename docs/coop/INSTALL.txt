@@ -7,17 +7,21 @@ INSTALL
 3. Start Far Cry and load a single-player level or checkpoint.
 To undo, put your backup back.
 
-PLAYERS & INPUTS SCREEN
+SPLITSCREEN CO-OP SCREEN
 - Click SPLITSCREEN CO-OP in the main menu (below Campaign), or press F2, or
   hold BACK and press START on any controller. Works in the main menu and in
   game; the game pauses while it is open.
-- Drag a controller onto a player with the mouse. On a controller: left/right
-  moves it between players, A joins the first free player, X takes it out.
-  Press any button to see which chip is your controller.
+- Left: pick 1-4 players. For 2 players pick HORIZONTAL (top and bottom) or
+  VERTICAL (side by side). The monitor in the middle shows the split.
+- Above the monitor: PAD 1-4. Drag a PAD onto a player's part of the monitor.
+  Press any button on a controller to see which PAD it is.
+- In each player's part: LOOK SPEED < >, INVERT LOOK, RUMBLE. Saved per player.
+- Right: enemy health, LEVEL < name >, START LEVEL.
 - DONE (START or ENTER) saves and adds or removes players. CANCEL (B or ESC).
+- On a controller: left/right moves your PAD, A joins, X takes it out,
+  BACK changes the player count, Y the 2-player split, up/down look speed,
+  R3 invert look, L3 rumble, LB/RB level, RT start level.
 - Keyboard and mouse always belong to player 1.
-- LEVEL < name > picks a level (LB/RB on a pad). START LEVEL (RT) saves the
-  players and starts that level.
 
 BORDERLESS WINDOW
 - In Options > Video turn Fullscreen off (or console: r_Fullscreen 0) and pick
@@ -54,8 +58,8 @@ CONSOLE (open with ~)
   coop_status 1        print the players to the console and log
   coop_enable 0        plain single player (no splitscreen)
   coop_layout 1        2 players side by side instead of top and bottom
-  coop_look_speed 160  right stick turn speed
-  coop_invert_y 1      inverted look (stick up looks down)
+  coop_p2_look 160     player 2's right stick turn speed (p1-p4)
+  coop_p2_invert 1     player 2's inverted look (p1-p4)
   coop_borderless 0    normal window frame in windowed mode
   coop_split_effects 1 keep motion blur/glare in splitscreen (ghost images)
   coop_hud 0           simple text HUD for players 2-4 instead of the game HUD

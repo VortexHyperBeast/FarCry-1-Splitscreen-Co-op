@@ -130,7 +130,11 @@ private:
 	void AddMainMenuButton();   // "Splitscreen Co-op" below "Campaign" in the main menu
 	int  MenuSlotOfPad(int nPad) const;
 	void MenuPlacePad(int nPad, int nSlot);   // nSlot -1 = back to the tray
-	void MenuChipRect(int nPad, float &x, float &y) const;
+	void MenuChipRect(int nPad, float &x, float &y, float &w, float &h) const;
+	bool MenuRegionRect(int nSlot, float &x, float &y, float &w, float &h) const;
+	bool MenuSettingAt(float x, float y, int &nSlot, int &nSet, int &nDir) const;
+	void MenuChangeSetting(int nSlot, int nSet, int nDir);
+	void MenuSetCount(int nCount);
 	int  MenuDropTarget(float x, float y) const;
 	int  MenuButtonAt(float x, float y) const;
 	void MenuPressButton(int nButton);
@@ -162,6 +166,10 @@ private:
 	bool         m_bMenuButtonLogged;
 	int          m_nMenuCloseFrame;               // START that closed it is not a join or pause
 	int          m_menuPads[COOP_MAX_PLAYERS];     // controller per player being edited, -1 = none
+	int          m_nMenuCount;                     // players chosen on the screen (1-4)
+	int          m_menuLook[COOP_MAX_PLAYERS];
+	int          m_menuInvert[COOP_MAX_PLAYERS];
+	int          m_menuRumble[COOP_MAX_PLAYERS];
 	int          m_nMenuLayout;
 	int          m_nMenuEnemy;
 	float        m_fCursorX, m_fCursorY;           // 800x600 screen
@@ -185,7 +193,11 @@ private:
 	ICVar *coop_level;             // last level started from the co-op screen
 	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor
 	ICVar *coop_split_effects;     // 1 = keep motion blur, glare and image enhance in splitscreen
-	ICVar *coop_pad[COOP_MAX_PLAYERS]; // coop_pad_p1..p4: controller (1-4) per player, 0 = none
+	ICVar *coop_pad[COOP_MAX_PLAYERS];
+	// Per-player settings, saved by player number: coop_p1_look .. coop_p4_rumble.
+	ICVar *coop_look[COOP_MAX_PLAYERS];
+	ICVar *coop_invert[COOP_MAX_PLAYERS];
+	ICVar *coop_rumble[COOP_MAX_PLAYERS]; // coop_pad_p1..p4: controller (1-4) per player, 0 = none
 };
 
 extern CCoopManager *g_pCoop;
