@@ -520,10 +520,38 @@ void CCoopManager::UpdatePlayerFixes(int nSlot, CPlayer *pPlayer)
 //////////////////////////////////////////////////////////////////////
 static const char *s_hudKeys[] = {
 	"curr_health", "curr_armor", "curr_stamina", "curr_healthAlpha", "curr_vehicledamage", "curr_stealth",
-	"bBlinkEnergy", "fBlinkEnergyUpdate", "bBlinkArmor", "fBlinkArmorUpdate", 0 };
+	"bBlinkEnergy", "fBlinkEnergyUpdate", "bBlinkArmor", "fBlinkArmorUpdate",
+	// weapon strip: shown for a while after a weapon change, selected weapon
+	// latched from the view's player when it appears
+	"weapons_alpha", "curr_weapon", "currnew_weapon", "currpl_weapon", 0 };
+
+// Weapon each view's player had at its last HUD draw. The game opens the
+// weapon strip from the weapon-select event, on the one shared HUD, for player
+// 1 only: the strip then showed in every view with player 1's gun lit. Each
+// view now opens its own strip when its own player's weapon changes.
+static int s_nHudWeapon[COOP_MAX_PLAYERS] = { -2, -2, -2, -2 };
+
+void CoopResetHudWeapons()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		s_nHudWeapon[i] = -2;
+}
 
 void CCoopManager::HudStateIn(int nSlot)
 {
+	bool bWeaponChanged = false;
+	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS)
+	{
+		CPlayer *pPlayer = GetPlayer((nSlot == 0) ? m_players[0].id : m_players[nSlot].id);
+		int nWeapon = pPlayer ? pPlayer->GetSelectedWeaponId() : -2;
+		if (s_nHudWeapon[nSlot] != -2 && nWeapon >= 0 && nWeapon != s_nHudWeapon[nSlot])
+		{
+			bWeaponChanged = true;
+			CoopTrack("P%d weapon %d -> %d (strip shown)", nSlot + 1, s_nHudWeapon[nSlot], nWeapon);
+		}
+		s_nHudWeapon[nSlot] = nWeapon;
+	}
+
 	string szCode = "if (Hud and g_CoopHudState) then local s = g_CoopHudState[";
 	char szN[8];
 	_snprintf(szN, sizeof(szN), "%d", nSlot + 1);
@@ -540,6 +568,15 @@ void CCoopManager::HudStateIn(int nSlot)
 		szCode += "; end; ";
 	}
 	szCode += "end; end;";
+	// No saved strip state yet for this view: start closed, not with the value
+	// another view left behind.
+	szCode += "if (Hud and ((not g_CoopHudState) or (not g_CoopHudState[";
+	szCode += szN;
+	szCode += "]) or g_CoopHudState[";
+	szCode += szN;
+	szCode += "].weapons_alpha == nil)) then Hud.weapons_alpha = 0; end;";
+	if (bWeaponChanged)
+		szCode += "if (Hud) then Hud.weapons_alpha = 1; end;";
 	RunScript(szCode.c_str());
 }
 

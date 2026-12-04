@@ -740,8 +740,10 @@ void CCoopManager::CheckPlayers()
 	}
 }
 
+void CoopResetHudWeapons();
 void CCoopManager::OnLevelUnloaded()
 {
+	CoopResetHudWeapons();
 	m_useTriggers.clear();
 	m_fNextTriggerScan = 0;
 	m_szDownable = "";

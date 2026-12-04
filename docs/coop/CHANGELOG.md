@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.47
+- Weapon strip per player: when players 2-4 change weapon, the strip of weapons now opens
+  in their own view with their new gun lit. Before, the game kept one strip for everyone,
+  opened only for player 1 and lit player 1's gun. Each view now opens its own strip when
+  its own player's weapon changes (the tracker logs each change).
+
 ## v0.46
 - Boat riders face the front: they were turned to a fixed world direction (the driver's
   angle inside the boat taken as a world angle), so most looked out over the back. Checked
