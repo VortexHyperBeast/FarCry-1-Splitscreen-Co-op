@@ -1,12 +1,12 @@
 name: Co-op build
 
 # Started by hand from the Actions tab. Pushes to claude/** work branches also build,
-# unless the commit message has [skip ci]; a push whose message has [release] also makes a draft release.
+# unless the commit message has [skip ci]; a push whose message has [release] also publishes a test build as a pre-release (downloadable without a GitHub sign-in).
 on:
   workflow_dispatch:
     inputs:
       draft_release:
-        description: "Make a draft Windows release from this build"
+        description: "Publish a Windows test build (pre-release) from this build"
         type: boolean
         default: true
       version:
@@ -91,13 +91,13 @@ jobs:
           V="${{ inputs.version }}"
           [ -z "$V" ] && V="$(cat docs/coop/VERSION 2>/dev/null || echo 0.1)"
           exec > >(tee release.log) 2>&1
-          gh release create "coop-run$N" --draft --target "$GITHUB_SHA" \
+          gh release create "coop-run$N" --prerelease --target "$GITHUB_SHA" \
             --title "FAR CRY SPLITSCREEN CO-OP v$V (test build $N)" \
             --notes "Test build $N from ${GITHUB_SHA::8}. Copy everything in the zip into your Far Cry folder (back up the original Bin32/CryGame.dll first). Bin32/CryGame.pdb is included for crash reports." \
             FarCry-Splitscreen-Coop-build$N.zip FarCry-Splitscreen-Coop-build$N-pdb.zip
-          # Keep only the newest 5 test-build drafts. Published releases are never touched.
-          gh release list --limit 100 --json tagName,isDraft,createdAt \
-            --jq '[.[] | select(.isDraft and (.tagName|startswith("coop-run")))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' \
+          # Keep only the newest 5 test builds (pre-releases or old drafts). Full releases are never touched.
+          gh release list --limit 100 --json tagName,isDraft,isPrerelease,createdAt \
+            --jq '[.[] | select((.isDraft or .isPrerelease) and (.tagName|startswith("coop-run")))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' \
             | while read t; do gh release delete "$t" --yes; done
 
       # Results go to the build-results branch so they can be read without the Actions tab.
