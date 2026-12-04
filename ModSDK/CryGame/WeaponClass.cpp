@@ -25,6 +25,8 @@
 #include <IAISystem.h>
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Game.h"
+#include "XClient.h"
 #endif
 
 //////////////////////////////////////////////////////////////////////
@@ -50,6 +52,7 @@ m_rWeaponSystem(rWeaponSystem)
 		m_bCoopCharTried[i] = false;
 	}
 	m_nCoopSlot = 0;
+	m_pCoopTPFlash = NULL;
 #endif
 	m_ID = 0;
 	m_bIsLoaded = false;
@@ -151,6 +154,13 @@ void CWeaponClass::Reset()
 	m_pCoopChar[0] = NULL;
 	m_nCoopSlot = 0;
 	m_vAnimKeyEvents.clear();
+	m_vCoopFlashes.clear();
+	if (m_pCoopTPFlash)
+	{
+		m_rWeaponSystem.GetGame()->GetSystem()->GetI3DEngine()->ReleaseObject(m_pCoopTPFlash);
+		m_pCoopTPFlash = NULL;
+	}
+	m_sCoopTPFlashName = "";
 #endif
 	if (m_pCharacter)
 	{
@@ -1521,5 +1531,86 @@ void CWeaponClass::AddAnimationKeyEvent(const char *szAnimation, int nFrameID, v
 		m_pCoopChar[i]->AddAnimationEventSink(szAnimation, this);
 		m_pCoopChar[i]->AddAnimationEvent(szAnimation, nFrameID, pUserData);
 	}
+}
+#endif
+
+#ifdef FC_LOCAL_COOP
+//////////////////////////////////////////////////////////////////////
+void CWeaponClass::OnCoopMuzzleFlashAttached(ULONG_PTR nHandle)
+{
+	if (!g_pCoop || !g_pCoop->IsSplitActive() || !nHandle)
+		return;
+	CXGame *pGame = m_rWeaponSystem.GetGame();
+	if (!pGame->m_pClient)
+		return;
+	EntityId idShooter = pGame->m_pClient->m_wPlayerID;   // the player whose shot this is
+	IEntity *pShooter = pGame->GetSystem()->GetIEntitySystem()->GetEntity(idShooter);
+	if (!pShooter)
+		return;
+
+	SCoopFlash fl;
+	fl.nHandle = nHandle;
+	fl.pShooterEnt = pShooter;
+	fl.idShooter = idShooter;
+	fl.nTPHandle = 0;
+
+	// Third-person flash for the other views: the weapon's own third-person flash
+	// (shooter.fireparams.MuzzleFlashTPV), on the shooter's weapon bone. The shooter's
+	// body is hidden in their own first-person view, so they do not see it twice.
+	const char *szGeom = 0;
+	IScriptObject *pSO = pShooter->GetScriptObject();
+	IScriptSystem *pSS = pGame->GetSystem()->GetIScriptSystem();
+	if (pSO && pSS)
+	{
+		_SmartScriptObject soFP(pSS, true), soTPV(pSS, true);
+		if (pSO->GetValue("fireparams", soFP) && soFP->GetValue("MuzzleFlashTPV", soTPV))
+			soTPV->GetValue("geometry_name", szGeom);
+	}
+	if (szGeom && szGeom[0])
+	{
+		if (!m_pCoopTPFlash || m_sCoopTPFlashName != szGeom)
+		{
+			if (m_pCoopTPFlash)
+				pGame->GetSystem()->GetI3DEngine()->ReleaseObject(m_pCoopTPFlash);
+			m_pCoopTPFlash = pGame->GetSystem()->GetI3DEngine()->MakeObject(szGeom);
+			m_sCoopTPFlashName = szGeom;
+		}
+		ICryCharInstance *pBody = pShooter->GetCharInterface() ? pShooter->GetCharInterface()->GetCharacter(0) : 0;
+		if (m_pCoopTPFlash && pBody)
+		{
+			int nBone = pBody->GetModel()->GetBoneByName("weapon_bone");
+			if (nBone >= 0)
+				fl.nTPHandle = pBody->AttachToBone(m_pCoopTPFlash, nBone);
+		}
+	}
+	m_vCoopFlashes.push_back(fl);
+	if (m_vCoopFlashes.size() > 64)
+		m_vCoopFlashes.erase(m_vCoopFlashes.begin());
+}
+
+bool CWeaponClass::CoopDetachMuzzleFlash(ULONG_PTR nHandle)
+{
+	// The flash is turned off by a timer, when another player's first-person
+	// weapon may be the current one: find the copy it was put on.
+	bool bDone = false;
+	for (int i = 0; i < COOP_SLOTS && !bDone; i++)
+		if (m_pCoopChar[i] && m_pCoopChar[i]->Detach(nHandle))
+			bDone = true;
+	for (size_t i = 0; i < m_vCoopFlashes.size(); i++)
+	{
+		SCoopFlash &fl = m_vCoopFlashes[i];
+		if (fl.nHandle != nHandle)
+			continue;
+		if (fl.nTPHandle)
+		{
+			IEntity *pShooter = m_rWeaponSystem.GetGame()->GetSystem()->GetIEntitySystem()->GetEntity(fl.idShooter);
+			ICryCharInstance *pBody = (pShooter == fl.pShooterEnt && pShooter && pShooter->GetCharInterface()) ? pShooter->GetCharInterface()->GetCharacter(0) : 0;
+			if (pBody)
+				pBody->Detach(fl.nTPHandle);
+		}
+		m_vCoopFlashes.erase(m_vCoopFlashes.begin() + i);
+		break;
+	}
+	return bDone;
 }
 #endif

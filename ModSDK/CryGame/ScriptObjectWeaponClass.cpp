@@ -809,6 +809,9 @@ int CScriptObjectWeaponClass::AttachObjectToBone(IFunctionHandler *pH)
 		{
 			ICryCharInstance::ObjectBindingHandle boneHandler;
 			boneHandler = m_pWeaponClass->GetCharacter()->AttachToBone(m_pWeaponClass->GetMuzzleFlash(), boneid);
+#ifdef FC_LOCAL_COOP
+			m_pWeaponClass->OnCoopMuzzleFlashAttached(boneHandler);
+#endif
 
 			// Make user data for bone handler.
 			USER_DATA ud = m_pScriptSystem->CreateUserData( boneHandler,USER_DATA_BONEHANDLER );
@@ -846,6 +849,9 @@ int CScriptObjectWeaponClass::DetachObjectToBone(IFunctionHandler *pH)
 		}
 		else
 		{
+#ifdef FC_LOCAL_COOP
+			if (!m_pWeaponClass->CoopDetachMuzzleFlash(boneHandler))
+#endif
 			m_pWeaponClass->GetCharacter()->Detach( boneHandler );
 		}
 	}

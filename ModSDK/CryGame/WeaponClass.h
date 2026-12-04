@@ -178,6 +178,10 @@ public:
 	void								SetCoopSlot(int nSlot);
 	ICryCharInstance*		GetCoopCharacter(int nSlot);
 	void								AddAnimationKeyEvent(const char *szAnimation, int nFrameID, void *pUserData);
+	// Muzzle flashes: the first-person flash is detached from whichever player's copy
+	// it was put on, and other players see a third-person flash on the shooter.
+	void								OnCoopMuzzleFlashAttached(ULONG_PTR nHandle);
+	bool								CoopDetachMuzzleFlash(ULONG_PTR nHandle);
 #endif
 	IStatObj*						GetMuzzleFlash() const{	return m_pMuzzleFlash;	}
 	const string&				GetBindBone() const		{	return m_sBindBone;	}
@@ -284,6 +288,10 @@ private:
 	string							m_sCharacterFile;
 	struct SAnimKeyEvent { string sAnimation; int nFrameID; void *pUserData; };
 	std::vector<SAnimKeyEvent> m_vAnimKeyEvents;
+	struct SCoopFlash { ULONG_PTR nHandle; IEntity *pShooterEnt; EntityId idShooter; ULONG_PTR nTPHandle; };
+	std::vector<SCoopFlash> m_vCoopFlashes;
+	IStatObj*						m_pCoopTPFlash;
+	string							m_sCoopTPFlashName;
 	void								SetupFirstPersonCharacter(ICryCharInstance *pChar);
 #endif
 	IStatObj*						m_pMuzzleFlash;		//!< muzzle flash (used in both 3rd and 1st person)

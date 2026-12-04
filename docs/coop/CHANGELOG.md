@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.23
+- Players 2-4's first-person muzzle flash no longer stays on screen. The game turns a flash off
+  with a timer, which ran while player 1's first-person gun was the current one, so the flash
+  on player 2's gun was never taken off. It is now taken off the gun it was put on.
+- Muzzle flashes are seen by the other players: every co-op player's shot also puts the
+  weapon's third-person flash on their character, which the other views show (the shooter's
+  own body is hidden in their first-person view).
+
 ## v0.22
 - Players 2-4's weapon changes (also the weapon they spawn with) are made as that player, so
   their own first-person weapon is the one set up and shown, and it animates every frame.
