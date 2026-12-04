@@ -1384,6 +1384,10 @@ void CXGame::ProcessPMessages(const char *szMsg)
 				m_p3DEngine->SetScreenFx("ScreenFade",0);
 
 				ParseLevelName(szMsg,szLevelName,szMissionName);
+#ifdef FC_LOCAL_COOP
+				if (g_pCoop)
+					g_pCoop->OnStartOrLoad(true);   // started from SINGLEPLAYER or from the co-op screen
+#endif
 
 				bool listen = false;
 				if (strcmp(szMissionName, "listen")==0)
@@ -1422,6 +1426,10 @@ void CXGame::ProcessPMessages(const char *szMsg)
 		if(!m_bEditor)
 		{
       m_p3DEngine->ResetScreenFx();
+#ifdef FC_LOCAL_COOP
+			if (g_pCoop)
+				g_pCoop->OnStartOrLoad(false);   // loaded from SINGLEPLAYER or from the co-op screen
+#endif
 			const char *sname="quicksave";
 			if(strlen(szMsg)>8)
 			{

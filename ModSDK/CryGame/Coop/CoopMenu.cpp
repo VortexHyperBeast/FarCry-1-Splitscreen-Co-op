@@ -6,9 +6,12 @@
 // (2 players: horizontal or vertical). PAD 1-4 chips sit above it; drag one
 // onto a player's part of the screen, or move it from the controller itself
 // (left/right, A to join, X to take it out). Each player has their own look
-// speed, invert and rumble, saved per player number. DONE saves and adds or
-// removes players; START LEVEL also loads the chosen level.
-// While the screen is open a single-player game is paused.
+// speed, invert, rumble and skin, saved per player number. DONE saves and adds
+// or removes players. NEW GAME starts a co-op game with the chosen difficulty
+// and AI auto-balance (as the campaign does), LOAD loads a co-op save.
+// Co-op games keep their own saves (savegames_coop); single player is the
+// game's own SINGLEPLAYER menu (the old Campaign button) and has no co-op.
+// While the screen is open a game is paused.
 //
 // Everything is drawn here with the renderer and the game font, so the
 // screen also works on top of the main menu without any menu scripts.
@@ -25,7 +28,10 @@
 #include <IInput.h>
 #include <IFont.h>
 #include <ICryPak.h>
+#include <IScriptSystem.h>
+#include <Stream.h>
 #include <io.h>
+#include <time.h>
 #include <algorithm>
 
 // Layout, in the game's 800x600 menu coordinates.
@@ -40,7 +46,8 @@ static const float kMonX = 212, kMonY = 148, kMonW = 376, kMonH = 232;
 static const float kScrX = 222, kScrY = 158, kScrW = 356, kScrH = 200;
 
 // Side columns and bottom row.
-static const float kLeftX = 46, kRightX = 604, kSideW = 150;
+static const float kLeftX = 46, kSideW = 150;
+static const float kRightX = 596, kRightW = 162;
 
 enum
 {
@@ -50,10 +57,15 @@ enum
 	MENU_BTN_P4,
 	MENU_BTN_HORIZONTAL,      // 2 players: top and bottom
 	MENU_BTN_VERTICAL,        // 2 players: side by side
+	MENU_BTN_DIFFICULTY,
+	MENU_BTN_AUTOBALANCE,
 	MENU_BTN_ENEMY,
 	MENU_BTN_LEVEL_PREV,
 	MENU_BTN_LEVEL,
-	MENU_BTN_START,
+	MENU_BTN_START,           // new game
+	MENU_BTN_SAVE_PREV,
+	MENU_BTN_SAVE,
+	MENU_BTN_LOAD,
 	MENU_BTN_DONE,
 	MENU_BTN_CANCEL,
 	MENU_BTN_DEFAULTS,
@@ -68,10 +80,15 @@ static const float s_btnRect[MENU_BTN_COUNT][4] =
 	{ kLeftX, 286, kSideW, 32 },
 	{ kLeftX, 352, kSideW, 28 },
 	{ kLeftX, 384, kSideW, 28 },
-	{ kRightX, 172, kSideW, 32 },
-	{ kRightX, 232, 26, 32 },
-	{ kRightX + 28, 232, kSideW - 28, 32 },
-	{ kRightX, 272, kSideW, 32 },
+	{ kRightX, 168, kRightW, 28 },
+	{ kRightX, 200, kRightW, 28 },
+	{ kRightX, 232, kRightW, 28 },
+	{ kRightX, 282, 26, 28 },
+	{ kRightX + 28, 282, kRightW - 28, 28 },
+	{ kRightX, 316, kRightW, 30 },
+	{ kRightX, 368, 26, 28 },
+	{ kRightX + 28, 368, kRightW - 28, 28 },
+	{ kRightX, 402, kRightW, 30 },
 	{ 170, 524, 160, 34 },
 	{ 342, 524, 130, 34 },
 	{ 484, 524, 146, 34 },
@@ -83,8 +100,11 @@ enum
 	MENU_SET_LOOK = 0,
 	MENU_SET_INVERT,
 	MENU_SET_RUMBLE,
+	MENU_SET_SKIN,
 	MENU_SET_COUNT
 };
+
+static const char *s_difficultyName[5] = { "EASY", "MEDIUM", "CHALLENGING", "VETERAN", "REALISTIC" };
 
 static const float s_playerColor[COOP_MAX_PLAYERS][3] =
 {
@@ -162,9 +182,18 @@ void CCoopManager::OpenMenu()
 {
 	if (m_bMenuOpen || !coop_enable->GetIVal() || m_pGame->IsMultiplayer() || m_pGame->IsLoadingLevelFromFile())
 		return;
+	if (!m_pGame->m_bMenuOverlay && !m_bCoopSession && InGameNow())
+	{
+		// A single-player game: co-op is started from the main menu.
+		CryLogAlways("[Coop] this is a single-player game: start co-op from the main menu (SPLITSCREEN CO-OP)");
+		return;
+	}
 	m_bMenuOpen = true;
 	m_nMenuOpenFrame = m_nFrame;
 	ScanLevels();
+	ScanCoopSaves();
+	m_nMenuDifficulty = CLAMP(coop_difficulty->GetIVal(), 0, 4);
+	m_nMenuAutoBalance = coop_autobalance->GetIVal() ? 1 : 0;
 	m_nMenuCount = 1;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
@@ -174,6 +203,7 @@ void CCoopManager::OpenMenu()
 		m_menuLook[i] = coop_look[i] ? coop_look[i]->GetIVal() : 160;
 		m_menuInvert[i] = coop_invert[i] ? coop_invert[i]->GetIVal() : 0;
 		m_menuRumble[i] = coop_rumble[i] ? coop_rumble[i]->GetIVal() : 1;
+		m_menuSkin[i] = FindSkin(coop_model[i] ? coop_model[i]->GetString() : "");
 	}
 	if (m_nMenuCount < 2)
 	{
@@ -209,8 +239,12 @@ void CCoopManager::CloseMenu(bool bApply)
 
 	coop_layout->Set(m_nMenuLayout);
 	coop_enemy_health->Set(m_nMenuEnemy);
+	coop_difficulty->Set(m_nMenuDifficulty);
+	coop_autobalance->Set(m_nMenuAutoBalance);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
+		if (coop_model[i] && m_menuSkin[i] >= 0)
+			coop_model[i]->Set(CoopSkinModel(m_menuSkin[i]));
 		if (coop_look[i])   coop_look[i]->Set(m_menuLook[i]);
 		if (coop_invert[i]) coop_invert[i]->Set(m_menuInvert[i]);
 		if (coop_rumble[i]) coop_rumble[i]->Set(m_menuRumble[i]);
@@ -273,12 +307,13 @@ void CCoopManager::AddMainMenuButton()
 
 	// Already there (the list is rebuilt when the menu scripts reload).
 	CUIButton *pCampaign = 0;
+	bool bHaveCoop = false;
 	int nBest = 0;
 	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
 	{
 		CUIWidget *pW = *it;
 		if (pW->m_szName == COOP_MENU_BUTTON_NAME)
-			return;
+			bHaveCoop = true;
 		if (pW->GetClassName() != UICLASSNAME_BUTTON)
 			continue;
 		CUIButton *pB = (CUIButton *)pW;
@@ -321,6 +356,22 @@ void CCoopManager::AddMainMenuButton()
 		}
 		return;
 	}
+
+	// "Campaign" becomes "SINGLEPLAYER": it starts and loads single-player games
+	// only, with their own saves. Same text case as before.
+	{
+		bool bUpper = true;
+		for (size_t i = 0; i < pCampaign->m_szText.size(); i++)
+			if (pCampaign->m_szText[i] >= L'a' && pCampaign->m_szText[i] <= L'z')
+				bUpper = false;
+		wstring szSP = bUpper ? L"SINGLEPLAYER" : L"Singleplayer";
+		if (pCampaign->m_szText != szSP)
+			pCampaign->SetText(szSP);
+		pCampaign->m_szwToolTip = L"Single-player campaign: new game and saved games";
+		m_szSingleplayerButton = pCampaign->m_szName;
+	}
+	if (bHaveCoop)
+		return;
 
 	// Buttons in the same column below Campaign move down one place.
 	const UIRect &rc = pCampaign->m_pRect;
@@ -368,7 +419,7 @@ void CCoopManager::AddMainMenuButton()
 	pNew->m_iHAlignment   = pCampaign->m_iHAlignment;
 	pNew->m_iVAlignment   = pCampaign->m_iVAlignment;
 	pNew->m_pTexture      = pCampaign->m_pTexture;
-	pNew->m_szwToolTip    = L"Set up 2-4 player splitscreen: drag controllers onto players";
+	pNew->m_szwToolTip    = L"2-4 player splitscreen co-op: players, skins, difficulty, new game and co-op saves";
 	if (!pNew->m_pScreen)
 		pCampaign->m_pScreen->AddWidget(pNew);
 
@@ -383,7 +434,7 @@ void CCoopManager::AddMainMenuButton()
 	}
 
 	pUI->OnZChanged(pNew);
-	CryLogAlways("[Coop] main menu: added Splitscreen Co-op below %s (screen %s)", pCampaign->m_szName.c_str(),
+	CryLogAlways("[Coop] main menu: added Splitscreen Co-op below %s, renamed it Singleplayer (screen %s)", pCampaign->m_szName.c_str(),
 		pCampaign->m_pScreen->GetName().c_str());
 }
 
@@ -489,7 +540,7 @@ bool CCoopManager::MenuRegionRect(int nSlot, float &x, float &y, float &w, float
 // A settings line of a player: look speed, invert Y, rumble.
 static void SettingRect(float rx, float ry, float rw, int nSet, float &x, float &y, float &w, float &h)
 {
-	x = rx + 6; y = ry + 48 + nSet * 16; w = rw - 12; h = 15;
+	x = rx + 6; y = ry + 44 + nSet * 14; w = rw - 12; h = 13;
 }
 
 int CCoopManager::MenuSlotOfPad(int nPad) const
@@ -553,7 +604,7 @@ void CCoopManager::MenuChipRect(int nPad, float &x, float &y, float &w, float &h
 	float rx, ry, rw, rh;
 	if (nSlot >= 0 && MenuRegionRect(nSlot, rx, ry, rw, rh))
 	{
-		h = 24;
+		h = 22;
 		if (nSlot == 0)
 		{
 			// Player 1: keyboard and mouse on the left, controller on the right.
@@ -565,7 +616,7 @@ void CCoopManager::MenuChipRect(int nPad, float &x, float &y, float &w, float &h
 			w = min(110.0f, rw - 12);
 			x = rx + (rw - w) * 0.5f;
 		}
-		y = ry + 19;
+		y = ry + 18;
 		return;
 	}
 	x = kTrayX0 + nPad * kTrayStep;
@@ -613,11 +664,11 @@ bool CCoopManager::MenuSettingAt(float x, float y, int &nSlot, int &nSet, int &n
 			nSlot = i;
 			nSet = s;
 			nDir = 1;
-			if (s == MENU_SET_LOOK)
+			if (s == MENU_SET_LOOK || s == MENU_SET_SKIN)
 			{
 				if (x < sx + 22)
 					nDir = -1;
-				else if (x <= sx + sw - 22)
+				else if (x <= sx + sw - 22 && s == MENU_SET_LOOK)
 					return false;
 			}
 			return true;
@@ -635,6 +686,13 @@ void CCoopManager::MenuChangeSetting(int nSlot, int nSet, int nDir)
 	case MENU_SET_LOOK:   m_menuLook[nSlot] = CLAMP(m_menuLook[nSlot] + nDir * 20, 40, 400); break;
 	case MENU_SET_INVERT: m_menuInvert[nSlot] = !m_menuInvert[nSlot]; break;
 	case MENU_SET_RUMBLE: m_menuRumble[nSlot] = !m_menuRumble[nSlot]; break;
+	case MENU_SET_SKIN:
+		{
+			int n = CoopSkinCount();
+			int nCur = m_menuSkin[nSlot] < 0 ? (nDir > 0 ? -1 : 0) : m_menuSkin[nSlot];
+			m_menuSkin[nSlot] = (nCur + nDir + n) % n;
+		}
+		break;
 	}
 }
 
@@ -647,7 +705,18 @@ void CCoopManager::MenuPressButton(int nButton)
 		break;
 	case MENU_BTN_HORIZONTAL: m_nMenuLayout = 0; break;
 	case MENU_BTN_VERTICAL:   m_nMenuLayout = 1; break;
+	case MENU_BTN_DIFFICULTY:  m_nMenuDifficulty = (m_nMenuDifficulty + 1) % 5; break;
+	case MENU_BTN_AUTOBALANCE: m_nMenuAutoBalance = !m_nMenuAutoBalance; break;
 	case MENU_BTN_ENEMY:      m_nMenuEnemy = (m_nMenuEnemy + 1) % 3; break;
+	case MENU_BTN_SAVE_PREV:
+		if (!m_saves.empty())
+			m_nMenuSave = (m_nMenuSave + (int)m_saves.size() - 1) % (int)m_saves.size();
+		break;
+	case MENU_BTN_SAVE:
+		if (!m_saves.empty())
+			m_nMenuSave = (m_nMenuSave + 1) % (int)m_saves.size();
+		break;
+	case MENU_BTN_LOAD:       MenuStartGame(true); break;
 	case MENU_BTN_LEVEL_PREV:
 		if (!m_levels.empty())
 			m_nMenuLevel = (m_nMenuLevel + (int)m_levels.size() - 1) % (int)m_levels.size();
@@ -656,19 +725,7 @@ void CCoopManager::MenuPressButton(int nButton)
 		if (!m_levels.empty())
 			m_nMenuLevel = (m_nMenuLevel + 1) % (int)m_levels.size();
 		break;
-	case MENU_BTN_START:
-		if (!m_levels.empty())
-		{
-			// Players join first, then the level starts with all of them.
-			string szLevel = m_levels[m_nMenuLevel];
-			CloseMenu(true);
-			if (coop_level)
-				coop_level->Set(szLevel.c_str());
-			string szCmd = "map " + szLevel;
-			CryLogAlways("[Coop] starting level %s", szLevel.c_str());
-			m_pGame->GetSystem()->GetIConsole()->ExecuteString(szCmd.c_str(), false, true);
-		}
-		break;
+	case MENU_BTN_START:      MenuStartGame(false); break;
 	case MENU_BTN_DONE:     CloseMenu(true); break;
 	case MENU_BTN_CANCEL:   CloseMenu(false); break;
 	case MENU_BTN_DEFAULTS:
@@ -679,8 +736,11 @@ void CCoopManager::MenuPressButton(int nButton)
 			m_menuLook[i] = 160;
 			m_menuInvert[i] = 0;
 			m_menuRumble[i] = 1;
+			m_menuSkin[i] = FindSkin(CoopDefaultSkin(i));
 		}
 		m_menuPads[0] = 0;
+		m_nMenuDifficulty = 1;
+		m_nMenuAutoBalance = 0;
 		MenuSetCount(GetPlayerCount() > 1 ? GetPlayerCount() : 2);
 		m_nMenuLayout = 0;
 		m_nMenuEnemy = 0;
@@ -848,6 +908,7 @@ void CCoopManager::UpdateMenu()
 			if (pad.Pressed(COOP_PAD_DOWN))   MenuChangeSetting(nCur, MENU_SET_LOOK, -1);
 			if (pad.Pressed(COOP_PAD_RTHUMB)) MenuChangeSetting(nCur, MENU_SET_INVERT, 1);
 			if (pad.Pressed(COOP_PAD_LTHUMB)) MenuChangeSetting(nCur, MENU_SET_RUMBLE, 1);
+			if (pad.Pressed(COOP_PAD_LT))     MenuChangeSetting(nCur, MENU_SET_SKIN, 1);
 		}
 	}
 
@@ -945,22 +1006,22 @@ void CCoopManager::DrawMenu()
 		_snprintf(szTitle, sizeof(szTitle), "PLAYER %d", i + 1);
 		MenuText(rx, ry, rw, 15, szTitle, 12, 0.05f, 0.05f, 0.05f, 1, 1);
 
-		float cy = ry + 19;
+		float cy = ry + 18;
 		if (i == 0)
 		{
 			// Keyboard and mouse always belong to player 1.
 			float kw = min(104.0f, (rw - 16) * 0.5f);
 			float kx = rx + rw * 0.5f - 2 - kw;
-			MenuRect(kx, cy, kw, 24, 0.25f, 0.25f, 0.25f, 1);
-			MenuOutline(kx, cy, kw, 24, 1, 0.6f, 0.6f, 0.6f, 1);
-			MenuText(kx, cy, kw, 24, "KB + MOUSE", 10, 0.9f, 0.9f, 0.9f, 1, 1);
+			MenuRect(kx, cy, kw, 22, 0.25f, 0.25f, 0.25f, 1);
+			MenuOutline(kx, cy, kw, 22, 1, 0.6f, 0.6f, 0.6f, 1);
+			MenuText(kx, cy, kw, 22, "KB + MOUSE", 10, 0.9f, 0.9f, 0.9f, 1, 1);
 		}
 		if (m_menuPads[i] < 0)
 		{
 			float w = (i == 0) ? min(104.0f, (rw - 16) * 0.5f) : min(110.0f, rw - 12);
 			float x = (i == 0) ? rx + rw * 0.5f + 2 : rx + (rw - w) * 0.5f;
-			MenuOutline(x, cy, w, 24, 1, c[0], c[1], c[2], 0.5f);
-			MenuText(x, cy, w, 24, "drop a PAD here", 9, c[0], c[1], c[2], 0.9f, 1);
+			MenuOutline(x, cy, w, 22, 1, c[0], c[1], c[2], 0.5f);
+			MenuText(x, cy, w, 22, "drop a PAD here", 9, c[0], c[1], c[2], 0.9f, 1);
 		}
 
 		// Own settings.
@@ -973,9 +1034,12 @@ void CCoopManager::DrawMenu()
 			bool bHover = m_nDragPad < 0 && InRect(m_fCursorX, m_fCursorY, sx, sy, sw, sh);
 			MenuRect(sx, sy, sw, sh, 0, 0, 0, bHover ? 0.55f : 0.35f);
 			char szLine[48];
-			if (s == MENU_SET_LOOK)
+			if (s == MENU_SET_LOOK || s == MENU_SET_SKIN)
 			{
-				_snprintf(szLine, sizeof(szLine), "LOOK SPEED %d", m_menuLook[i]);
+				if (s == MENU_SET_LOOK)
+					_snprintf(szLine, sizeof(szLine), "LOOK SPEED %d", m_menuLook[i]);
+				else
+					_snprintf(szLine, sizeof(szLine), "SKIN: %s", CoopSkinName(m_menuSkin[i]));
 				MenuText(sx + 2, sy, 18, sh, "<", 11, 1, 1, 1, 1, 1);
 				MenuText(sx + sw - 20, sy, 18, sh, ">", 11, 1, 1, 1, 1, 1);
 			}
@@ -1019,15 +1083,16 @@ void CCoopManager::DrawMenu()
 	// Side columns: player count and split on the left, options on the right.
 	MenuText(kLeftX, 150, kSideW, 18, "PLAYERS", 12, 1, 0.85f, 0.45f, 1, 1);
 	MenuText(kLeftX, 330, kSideW, 18, "2-PLAYER SPLIT", 12, 1, 0.85f, 0.45f, 1, 1);
-	MenuText(kRightX, 150, kSideW, 18, "OPTIONS", 12, 1, 0.85f, 0.45f, 1, 1);
-	MenuText(kRightX, 212, kSideW, 18, "LEVEL", 11, 0.85f, 0.85f, 0.85f, 1, 1);
+	MenuText(kRightX, 148, kRightW, 18, "CO-OP GAME", 12, 1, 0.85f, 0.45f, 1, 1);
+	MenuText(kRightX, 264, kRightW, 16, "LEVEL", 11, 0.85f, 0.85f, 0.85f, 1, 1);
+	MenuText(kRightX, 350, kRightW, 16, "CO-OP SAVES", 11, 0.85f, 0.85f, 0.85f, 1, 1);
 	for (int bn = 0; bn < MENU_BTN_COUNT; bn++)
 	{
 		const float *rc = s_btnRect[bn];
 		bool bHover = m_nDragPad < 0 && InRect(m_fCursorX, m_fCursorY, rc[0], rc[1], rc[2], rc[3]);
 		bool bSelected = (bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4 && bn - MENU_BTN_P1 + 1 == m_nMenuCount) ||
 			(bn == MENU_BTN_HORIZONTAL && m_nMenuLayout == 0) || (bn == MENU_BTN_VERTICAL && m_nMenuLayout == 1);
-		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START;
+		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START || (bn == MENU_BTN_LOAD && !m_saves.empty());
 		float fBg = bSelected ? 0.42f : (bMain ? 0.3f : 0.18f);
 		MenuRect(rc[0], rc[1], rc[2], rc[3], fBg, bSelected ? 0.32f : fBg * 0.9f, bSelected ? 0.08f : fBg * 0.6f, bHover ? 1.0f : 0.88f);
 		MenuOutline(rc[0], rc[1], rc[2], rc[3], (bHover || bSelected) ? 2.0f : 1.0f, gold[0], gold[1], gold[2], (bHover || bSelected) ? 1.0f : 0.55f);
@@ -1040,25 +1105,42 @@ void CCoopManager::DrawMenu()
 		case MENU_BTN_P4:         strcpy(szLabel, "4 PLAYERS"); break;
 		case MENU_BTN_HORIZONTAL: strcpy(szLabel, "HORIZONTAL"); break;
 		case MENU_BTN_VERTICAL:   strcpy(szLabel, "VERTICAL"); break;
+		case MENU_BTN_DIFFICULTY:
+			_snprintf(szLabel, sizeof(szLabel), "%s", s_difficultyName[CLAMP(m_nMenuDifficulty, 0, 4)]);
+			break;
+		case MENU_BTN_AUTOBALANCE:
+			_snprintf(szLabel, sizeof(szLabel), "AI AUTO-BALANCE: %s", m_nMenuAutoBalance ? "ON" : "OFF");
+			break;
 		case MENU_BTN_ENEMY:
 			_snprintf(szLabel, sizeof(szLabel), "ENEMY HEALTH %s", m_nMenuEnemy == 0 ? "100%" : (m_nMenuEnemy == 1 ? "150%" : "200%"));
 			break;
+		case MENU_BTN_SAVE_PREV:  strcpy(szLabel, "<"); break;
+		case MENU_BTN_SAVE:
+			_snprintf(szLabel, sizeof(szLabel), "%s  >", m_saves.empty() ? "(no co-op saves)" : m_saves[m_nMenuSave].szLabel.c_str());
+			break;
+		case MENU_BTN_LOAD:       strcpy(szLabel, "LOAD CO-OP SAVE"); break;
 		case MENU_BTN_LEVEL_PREV: strcpy(szLabel, "<"); break;
 		case MENU_BTN_LEVEL:
 			_snprintf(szLabel, sizeof(szLabel), "%s  >", m_levels.empty() ? "(none)" : m_levels[m_nMenuLevel].c_str());
 			break;
-		case MENU_BTN_START:      strcpy(szLabel, "START LEVEL"); break;
+		case MENU_BTN_START:      strcpy(szLabel, "NEW CO-OP GAME"); break;
 		case MENU_BTN_DONE:       strcpy(szLabel, "DONE"); break;
 		case MENU_BTN_CANCEL:     strcpy(szLabel, "CANCEL"); break;
 		default:                  strcpy(szLabel, "DEFAULTS"); break;
 		}
-		MenuText(rc[0], rc[1], rc[2], rc[3], szLabel, 12, 1, 1, 1, (bn == MENU_BTN_VERTICAL || bn == MENU_BTN_HORIZONTAL) && m_nMenuCount != 2 ? 0.55f : 1.0f, 1);
+		bool bDim = ((bn == MENU_BTN_VERTICAL || bn == MENU_BTN_HORIZONTAL) && m_nMenuCount != 2) ||
+			((bn == MENU_BTN_LOAD || bn == MENU_BTN_SAVE || bn == MENU_BTN_SAVE_PREV) && m_saves.empty());
+		bool bSmall = bn == MENU_BTN_AUTOBALANCE || bn == MENU_BTN_ENEMY || bn == MENU_BTN_SAVE || bn == MENU_BTN_LEVEL;
+		if (bn == MENU_BTN_DIFFICULTY)
+			MenuText(rc[0] + 6, rc[1], 60, rc[3], "DIFFICULTY", 9, 0.85f, 0.85f, 0.85f, 1, 0);
+		MenuText(bn == MENU_BTN_DIFFICULTY ? rc[0] + 60 : rc[0], rc[1], bn == MENU_BTN_DIFFICULTY ? rc[2] - 60 : rc[2], rc[3],
+			szLabel, bSmall ? 10.0f : 12.0f, 1, 1, 1, bDim ? 0.55f : 1.0f, 1);
 	}
 
 	// Controller help.
-	MenuText(kPanelX, 420, kPanelW, 14, "On a controller:  left/right move your PAD   A join   X take out   BACK players   Y split", 10, 0.75f, 0.75f, 0.75f, 1, 1);
-	MenuText(kPanelX, 436, kPanelW, 14, "up/down look speed   R3 invert look   L3 rumble   LB/RB level   RT start level   START done   B cancel", 10, 0.75f, 0.75f, 0.75f, 1, 1);
-	MenuText(kPanelX, 460, kPanelW, 14, "Each player's settings are saved with their player number.", 10, 0.75f, 0.75f, 0.75f, 1, 1);
+	MenuText(kPanelX, 446, kPanelW, 14, "On a controller:  left/right move your PAD   A join   X take out   BACK players   Y split   LT skin", 10, 0.75f, 0.75f, 0.75f, 1, 1);
+	MenuText(kPanelX, 462, kPanelW, 14, "up/down look speed   R3 invert look   L3 rumble   LB/RB level   RT new co-op game   START done   B cancel", 10, 0.75f, 0.75f, 0.75f, 1, 1);
+	MenuText(kPanelX, 484, kPanelW, 14, "Co-op games have their own saves. Single player is SINGLEPLAYER in the main menu.", 10, 0.75f, 0.75f, 0.75f, 1, 1);
 
 	// Mouse cursor: a small arrow made of bars.
 	float cx = m_fCursorX, cy2 = m_fCursorY;
@@ -1076,6 +1158,191 @@ void CCoopManager::MenuOutline(float x, float y, float w, float h, float t, floa
 	MenuRect(x, y + h - t, w, t, r, g, b, a);
 	MenuRect(x, y, t, h, r, g, b, a);
 	MenuRect(x + w - t, y, t, h, r, g, b, a);
+}
+
+//////////////////////////////////////////////////////////////////////
+// Co-op session: single player and co-op are kept apart.
+//
+// The SINGLEPLAYER button (the game's Campaign) and this screen's NEW GAME /
+// LOAD say which kind the next started or loaded game is. The game is then
+// started the same way the campaign starts it, and saves of a co-op game go
+// to profiles/player/<profile>/savegames_coop instead of savegames.
+//////////////////////////////////////////////////////////////////////
+bool CCoopManager::UseCoopSaves() const
+{
+	if (m_nPendingSession >= 0)
+		return m_nPendingSession == 1;
+	return m_bCoopSession;
+}
+
+void CCoopManager::OnStartOrLoad(bool bStartLevel)
+{
+	if (m_nPendingSession < 0)
+		return;   // a level change or a checkpoint reload: the same kind of game
+	bool bCoop = m_nPendingSession == 1;
+	m_nPendingSession = -1;
+	m_bCoopSession = bCoop;
+	if (!bCoop)
+	{
+		// Single player: partners go.
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive)
+				Leave(i);
+		m_szNotice[0] = 0;
+	}
+	CryLogAlways("[Coop] %s %s game", bStartLevel ? "starting a" : "loading a", bCoop ? "co-op" : "single-player");
+}
+
+void CCoopManager::OnMenuWidgetCommand(const string &szName)
+{
+	if (!m_szSingleplayerButton.empty() && szName == m_szSingleplayerButton)
+		m_nPendingSession = 0;
+}
+
+const char *CCoopManager::GetSessionPlayerModel(int nSlot) const
+{
+	if (!IsCoopOn() || nSlot < 0 || nSlot >= COOP_MAX_PLAYERS || !coop_model[nSlot])
+		return 0;
+	const char *szModel = coop_model[nSlot]->GetString();
+	return (szModel && szModel[0]) ? szModel : 0;
+}
+
+int CCoopManager::FindSkin(const char *szModel) const
+{
+	for (int n = 0; n < CoopSkinCount(); n++)
+		if (szModel && stricmp(CoopSkinModel(n), szModel) == 0)
+			return n;
+	return -1;   // a model set from the console
+}
+
+void CCoopManager::RunScript(const char *szCode)
+{
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	if (pSS)
+		pSS->ExecuteBuffer(szCode, strlen(szCode));
+}
+
+// Co-op saves, newest first.
+void CCoopManager::ScanCoopSaves()
+{
+	m_saves.clear();
+	m_nMenuSave = 0;
+	const char *szProfile = m_pGame->g_playerprofile ? m_pGame->g_playerprofile->GetString() : "";
+	if (!szProfile || !szProfile[0])
+		szProfile = "default";
+	string szDir = string("profiles/player/") + szProfile + "/savegames_coop/";
+	string szPattern = szDir + "*.sav";
+
+	ISystem *pSystem = m_pGame->GetSystem();
+	__finddata64_t fd;
+	intptr_t h = _findfirst64(szPattern.c_str(), &fd);
+	if (h == -1)
+		return;
+	do
+	{
+		if (fd.attrib & _A_SUBDIR)
+			continue;
+		SCoopSave save;
+		save.szFile = fd.name;
+		if (save.szFile.size() > 4)
+			save.szFile.resize(save.szFile.size() - 4);   // without .sav
+		save.nTime = fd.time_write;
+
+		// The level is in the save's header.
+		string szLevel = save.szFile;
+		string szPath = szDir + fd.name;
+		unsigned int nBits = pSystem->GetCompressedFileSize((char *)szPath.c_str());
+		if (nBits)
+		{
+			CDefaultStreamAllocator sa;
+			CStream stm(300, &sa);
+			stm.Resize(nBits);
+			unsigned int nRead = pSystem->ReadCompressedFile((char *)szPath.c_str(), stm.GetPtr(), stm.GetAllocatedSize());
+			if (nRead)
+			{
+				stm.SetSize(nRead);
+				string szMagic, szFileLevel;
+				int nVersion = 0;
+				stm.Read(szMagic);
+				stm.Read(nVersion);
+				if (szMagic == SAVEMAGIC && stm.Read(szFileLevel) && !szFileLevel.empty())
+					szLevel = szFileLevel;
+			}
+		}
+		char szLabel[96];
+		__time64_t t = (__time64_t)fd.time_write;
+		struct tm *pTm = _localtime64(&t);
+		if (pTm)
+			_snprintf(szLabel, sizeof(szLabel), "%s %02d/%02d %02d:%02d", szLevel.c_str(), pTm->tm_mon + 1, pTm->tm_mday, pTm->tm_hour, pTm->tm_min);
+		else
+			_snprintf(szLabel, sizeof(szLabel), "%s", szLevel.c_str());
+		szLabel[sizeof(szLabel) - 1] = 0;
+		save.szLabel = szLabel;
+		m_saves.push_back(save);
+	} while (_findnext64(h, &fd) != -1);
+	_findclose(h);
+
+	// Newest first.
+	for (size_t i = 1; i < m_saves.size(); i++)
+		for (size_t j = i; j > 0 && m_saves[j].nTime > m_saves[j - 1].nTime; j--)
+			std::swap(m_saves[j], m_saves[j - 1]);
+	CryLogAlways("[Coop] %d co-op saves in %s", (int)m_saves.size(), szDir.c_str());
+}
+
+// NEW GAME and LOAD: players join, then the game is started or loaded the way
+// the campaign screen does it (difficulty, AI auto-balance, the training intro).
+void CCoopManager::MenuStartGame(bool bLoad)
+{
+	string szLevel, szSave;
+	if (bLoad)
+	{
+		if (m_saves.empty())
+			return;
+		szSave = m_saves[m_nMenuSave].szFile;
+	}
+	else
+	{
+		if (m_levels.empty())
+			return;
+		szLevel = m_levels[m_nMenuLevel];
+	}
+	bool bMenu = m_pGame->m_bMenuOverlay;
+	int nDifficulty = CLAMP(m_nMenuDifficulty, 0, 4);
+	int nBalance = m_nMenuAutoBalance ? 1 : 0;
+	CloseMenu(true);
+	m_nPendingSession = 1;
+
+	char szCode[2048];
+	if (bLoad)
+	{
+		CryLogAlways("[Coop] loading co-op save %s", szSave.c_str());
+		_snprintf(szCode, sizeof(szCode),
+			"UI:TerminateGame();"
+			"setglobal(\"g_LevelStated\", 0);"
+			"setglobal(\"g_GameType\", \"Default\");"
+			"Game:SendMessage(\"LoadGame %s\");",
+			szSave.c_str());
+	}
+	else
+	{
+		if (coop_level)
+			coop_level->Set(szLevel.c_str());
+		CryLogAlways("[Coop] new co-op game: level %s, difficulty %d, AI auto-balance %d", szLevel.c_str(), nDifficulty, nBalance);
+		_snprintf(szCode, sizeof(szCode),
+			"UI:TerminateGame();"
+			"setglobal(\"g_LevelStated\", 0);"
+			"setglobal(\"g_GameType\", \"Default\");"
+			"setglobal(\"ai_autobalance\", %d);"
+			"if (UI.PageCampaign and UI.PageCampaign.SetAIDifficulty) then UI.PageCampaign:SetAIDifficulty(%d); else setglobal(\"game_DifficultyLevel\", %d); end;"
+			"local szCoopLevel = \"%s\";"
+			"local szCoopStart = szCoopLevel;"
+			"if (DEFIANT) then for i, t in DEFIANT do if (strlower(t[1]) == strlower(szCoopLevel)) then szCoopStart = t[1]..\" \"..t[2]; end; end; end;"
+			"if (%d == 1 and strlower(szCoopLevel) == \"training\") then UI:PlayCutScene(\"training_begin.bik\", \"StartLevel \"..szCoopStart);"
+			"else Game:SendMessage(\"StartLevel \"..szCoopStart); end;",
+			nBalance, nDifficulty, nDifficulty, szLevel.c_str(), bMenu ? 1 : 0);
+	}
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
 }
 
 #endif // FC_LOCAL_COOP

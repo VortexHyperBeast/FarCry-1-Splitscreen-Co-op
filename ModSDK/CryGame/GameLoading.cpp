@@ -213,6 +213,14 @@ void SaveName(string &s, string &prof)
 {
 	if(!s[0]) s = "quicksave";
 	for(unsigned int i = 0; i<s.size(); i++) if(!isalnum(s[i])) s[i] = '_';
+#ifdef FC_LOCAL_COOP
+	// Co-op games keep their own saves.
+	if (g_pCoop && g_pCoop->UseCoopSaves())
+	{
+		s = "profiles/player/" + prof + "/savegames_coop/" + s + ".sav";
+		return;
+	}
+#endif
 	s = "profiles/player/" + prof + "/savegames/" + s + ".sav";
 };
 

@@ -37,6 +37,9 @@
 #include <IMovieSystem.h>
 #include "ScriptObjectSynched2DTable.h"	// CScriptObjectSynched2DTable
 #include "Synched2DTable.h"							// CSynched2DTable
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 
 
 //////////////////////////////////////////////////////////////////////
@@ -1895,6 +1898,13 @@ void CXSystemBase::OnSpawnContainer( CEntityDesc &ed,IEntity *pEntity )
 			}
 			else
 			{
+#ifdef FC_LOCAL_COOP
+				// Player 1's skin in a co-op game (players 2-4 come with their model set).
+				const char *szCoopModel = g_pCoop ? g_pCoop->GetSessionPlayerModel(0) : 0;
+				if (szCoopModel)
+					pPlayer->SetPlayerModel(szCoopModel);
+				else
+#endif
 				pPlayer->SetPlayerModel(m_pGame->p_model->GetString());
 			}
 		}

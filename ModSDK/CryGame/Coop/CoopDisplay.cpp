@@ -111,7 +111,7 @@ void CCoopManager::UpdateDisplay()
 
 void CCoopManager::UpdateCutscene()
 {
-	bool bCut = coop_enable->GetIVal() && IsCutscene();
+	bool bCut = IsCoopOn() && IsCutscene();
 	if (bCut == m_bHiddenForCutscene)
 		return;
 	m_bHiddenForCutscene = bCut;

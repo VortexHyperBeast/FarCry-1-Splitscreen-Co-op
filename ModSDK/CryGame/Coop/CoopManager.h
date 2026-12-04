@@ -87,6 +87,15 @@ public:
 	void CloseMenu(bool bApply);
 	void DrawMenu();
 
+	// Co-op session: the game was started or loaded from the splitscreen co-op
+	// screen. Single player (started from the SINGLEPLAYER menu) has no partners,
+	// no drop-in and its own saves; co-op saves go to savegames_coop.
+	bool IsCoopSession() const { return m_bCoopSession; }
+	bool UseCoopSaves() const;                   // save/load path and the save list
+	void OnStartOrLoad(bool bStartLevel);        // StartLevel / LoadGame message is being run
+	void OnMenuWidgetCommand(const string &szName); // a main menu button was clicked
+	const char *GetSessionPlayerModel(int nSlot) const; // skin for the player, 0 = game default
+
 	// Console commands.
 	void Join(int nSlot, int nPad = -1);   // nPad -1 = the slot's saved controller
 	void Leave(int nSlot);
@@ -99,6 +108,8 @@ public:
 	static SCoopRect s_viewport;
 
 private:
+	bool IsCoopOn() const;          // co-op allowed and this game is a co-op game
+	bool InGameNow();               // a level is running, not in a menu or cutscene
 	bool CanSpawnNow();
 	IEntity *SpawnPlayerEntity(int nSlot, IEntity *pNear);
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
@@ -138,6 +149,10 @@ private:
 	int  MenuDropTarget(float x, float y) const;
 	int  MenuButtonAt(float x, float y) const;
 	void MenuPressButton(int nButton);
+	void MenuStartGame(bool bLoad);
+	void ScanCoopSaves();
+	void RunScript(const char *szCode);
+	int  FindSkin(const char *szModel) const;
 	void MenuOutline(float x, float y, float w, float h, float t, float r, float g, float b, float a);
 	void MenuRect(float x, float y, float w, float h, float r, float g, float b, float a);
 	void MenuText(float x, float y, float w, float h, const char *szText, float fSize, float r, float g, float b, float a, int nAlign);
@@ -172,6 +187,15 @@ private:
 	int          m_menuRumble[COOP_MAX_PLAYERS];
 	int          m_nMenuLayout;
 	int          m_nMenuEnemy;
+	int          m_nMenuDifficulty;                // 0 easy .. 4 realistic, as the campaign
+	int          m_nMenuAutoBalance;               // ai_autobalance
+	int          m_menuSkin[COOP_MAX_PLAYERS];     // index in the skin list
+	struct SCoopSave { string szFile; string szLabel; __int64 nTime; };
+	std::vector<SCoopSave> m_saves;                // co-op saves, newest first
+	int          m_nMenuSave;
+	bool         m_bCoopSession;
+	int          m_nPendingSession;                // -1 none, 0 single player, 1 co-op: set by the menus, used at the next start/load
+	string       m_szSingleplayerButton;           // the renamed Campaign button
 	float        m_fCursorX, m_fCursorY;           // 800x600 screen
 	int          m_nDragPad;                       // controller chip held by the mouse, -1 = none
 	float        m_fDragDX, m_fDragDY;
@@ -197,10 +221,19 @@ private:
 	// Per-player settings, saved by player number: coop_p1_look .. coop_p4_rumble.
 	ICVar *coop_look[COOP_MAX_PLAYERS];
 	ICVar *coop_invert[COOP_MAX_PLAYERS];
-	ICVar *coop_rumble[COOP_MAX_PLAYERS]; // coop_pad_p1..p4: controller (1-4) per player, 0 = none
+	ICVar *coop_rumble[COOP_MAX_PLAYERS];
+	ICVar *coop_model[COOP_MAX_PLAYERS];  // coop_p1_model..: character model (skin) per player
+	ICVar *coop_difficulty;               // co-op games' difficulty, 0 easy .. 4 realistic
+	ICVar *coop_autobalance;              // co-op games' AI auto-balance
 };
 
 extern CCoopManager *g_pCoop;
+
+// Player skins: the game's player character models.
+int         CoopSkinCount();
+const char *CoopSkinName(int n);
+const char *CoopSkinModel(int n);
+const char *CoopDefaultSkin(int nSlot);
 
 // Start-up trace written with plain Windows calls to coop_boot.log in the game folder,
 // so a crash before the engine log is ready still shows how far loading got.

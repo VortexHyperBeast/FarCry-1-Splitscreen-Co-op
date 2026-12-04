@@ -108,10 +108,37 @@ void CCoopManager::InstallViewportHook()
 }
 
 //////////////////////////////////////////////////////////////////////
+// Player skins: the single-player hero and the multiplayer characters,
+// which are made for the player's animations.
+//////////////////////////////////////////////////////////////////////
+static const char *s_skins[][2] =
+{
+	{ "JACK",        "objects/characters/pmodels/hero/hero.cgf" },
+	{ "SCOUT",       "objects/characters/mercenaries/merc_scout/merc_scout_mp.cgf" },
+	{ "REAR GUARD",  "objects/characters/mercenaries/merc_rear/merc_rear_mp.cgf" },
+	{ "SNIPER",      "objects/characters/mercenaries/merc_sniper/merc_sniper_mp.cgf" },
+	{ "COVER",       "objects/characters/mercenaries/merc_cover/merc_cover_mp.cgf" },
+	{ "WORKER",      "objects/characters/workers/evil_worker/evil_worker_mp.cgf" },
+	{ "CROWE",       "objects/characters/story_characters/mertz/mertz_mp.cgf" },
+	{ "JACK (MP)",   "objects/characters/pmodels/hero/hero_mp.cgf" },
+};
+
+int CoopSkinCount() { return (int)(sizeof(s_skins) / sizeof(s_skins[0])); }
+const char *CoopSkinName(int n) { return (n >= 0 && n < CoopSkinCount()) ? s_skins[n][0] : "CUSTOM"; }
+const char *CoopSkinModel(int n) { return (n >= 0 && n < CoopSkinCount()) ? s_skins[n][1] : ""; }
+const char *CoopDefaultSkin(int nSlot)
+{
+	// Different characters by default, so the players are easy to tell apart.
+	static const int s_default[COOP_MAX_PLAYERS] = { 0, 1, 2, 3 };
+	return s_skins[s_default[nSlot & 3]][1];
+}
+
+//////////////////////////////////////////////////////////////////////
 CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
-  m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0)
+  m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuSave(0),
+  m_bCoopSession(false), m_nPendingSession(-1), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 	{
@@ -126,7 +153,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nPad = i;
 		m_menuPads[i] = i;
 		coop_pad[i] = 0;
-		coop_look[i] = coop_invert[i] = coop_rumble[i] = 0;
+		coop_look[i] = coop_invert[i] = coop_rumble[i] = coop_model[i] = 0;
+		m_menuSkin[i] = 0;
 		m_menuLook[i] = 160;
 		m_menuInvert[i] = 0;
 		m_menuRumble[i] = 1;
@@ -185,7 +213,11 @@ void CCoopManager::Init()
 		coop_invert[i] = pConsole->CreateVariable(szName, coop_invert_y->GetString(), VF_DUMPTODISK, "This player's inverted look: 1 = stick up looks down");
 		_snprintf(szName, sizeof(szName), "coop_p%d_rumble", i + 1);
 		coop_rumble[i] = pConsole->CreateVariable(szName, "1", VF_DUMPTODISK, "Rumble on this player's controller");
+		_snprintf(szName, sizeof(szName), "coop_p%d_model", i + 1);
+		coop_model[i] = pConsole->CreateVariable(szName, CoopDefaultSkin(i), VF_DUMPTODISK, "This player's character model (skin) in co-op games");
 	}
+	coop_difficulty  = pConsole->CreateVariable("coop_difficulty", "1", VF_DUMPTODISK, "Co-op games' difficulty, as the campaign: 0 easy, 1 medium, 2 challenging, 3 veteran, 4 realistic");
+	coop_autobalance = pConsole->CreateVariable("coop_autobalance", "0", VF_DUMPTODISK, "Co-op games' AI auto-balance (ai_autobalance), 0/1");
 	LoadPadAssignment();
 
 	if (m_input.Init())
@@ -266,10 +298,18 @@ int CCoopManager::GetPlayerCount() const
 //////////////////////////////////////////////////////////////////////
 // Joining and leaving.
 //////////////////////////////////////////////////////////////////////
+bool CCoopManager::IsCoopOn() const
+{
+	return coop_enable->GetIVal() && m_bCoopSession;
+}
+
 bool CCoopManager::CanSpawnNow()
 {
-	if (!coop_enable->GetIVal())
-		return false;
+	return IsCoopOn() && InGameNow();
+}
+
+bool CCoopManager::InGameNow()
+{
 	if (m_pGame->IsMultiplayer() || !m_pGame->m_pServer || !m_pGame->m_pClient)
 		return false;
 	if (m_pGame->m_bMenuOverlay || m_pGame->IsLoadingLevelFromFile())
@@ -414,6 +454,9 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
 	ed.name      = szName;
 	ed.pos       = vPos;
 	ed.angles    = Vec3(0, 0, vAng.z);
+	const char *szModel = GetSessionPlayerModel(nSlot);
+	if (szModel)
+		ed.sModel = szModel;   // this player's skin
 
 	IEntity *pEnt = m_pGame->m_pServer->m_pISystem->SpawnEntity(ed);
 	if (!pEnt)
@@ -548,17 +591,22 @@ void CCoopManager::UpdateBeforeClient()
 		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 			if (m_players[i].bActive)
 				Leave(i);
-		return;
 	}
 
-	bool bInGame = CanSpawnNow();
+	// A start or load from the menus that did not happen (back to the game
+	// with ESC) does not change the session later on.
+	if (m_nPendingSession >= 0 && !m_pGame->m_bMenuOverlay && InGameNow())
+		m_nPendingSession = -1;
+
+	bool bCoop = IsCoopOn();
+	bool bInGame = InGameNow();
 	bool bMenuJustClosed = (m_nFrame == m_nMenuCloseFrame);
 	float fNow = Now();
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
 
 	// Drop-in: START on a controller nobody plays with. The player it is saved for
 	// joins, otherwise the first free player. Not in menus or cutscenes, and not right after a spawn.
-	if (bInGame && coop_dropin->GetIVal() && fNow - m_players[0].fJoinTime > kJoinDelay)
+	if (bCoop && bInGame && coop_dropin->GetIVal() && fNow - m_players[0].fJoinTime > kJoinDelay)
 	{
 		for (int nPad = 0; nPad < COOP_MAX_PADS; nPad++)
 		{
@@ -583,7 +631,7 @@ void CCoopManager::UpdateBeforeClient()
 	}
 
 	// Drop-out: players 2-4 hold BACK. A pad that is unplugged keeps its player.
-	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	for (int i = 1; i < COOP_MAX_PLAYERS && bCoop; i++)
 	{
 		SCoopPlayer &p = m_players[i];
 		if (!p.bActive || p.nPad < 0)
@@ -599,7 +647,7 @@ void CCoopManager::UpdateBeforeClient()
 			p.fBackHeld = 0;
 	}
 
-	if (m_fLastSpawnCheck + 0.25f < fNow || m_fLastSpawnCheck > fNow)
+	if (bCoop && (m_fLastSpawnCheck + 0.25f < fNow || m_fLastSpawnCheck > fNow))
 	{
 		m_fLastSpawnCheck = fNow;
 		CheckPlayers();
@@ -696,7 +744,7 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 
 void CCoopManager::UpdateAfterClient()
 {
-	if (!coop_enable->GetIVal() || !CanSpawnNow())
+	if (!CanSpawnNow())
 		return;
 
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
@@ -758,7 +806,7 @@ void CCoopManager::UpdateAfterClient()
 //////////////////////////////////////////////////////////////////////
 bool CCoopManager::OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth)
 {
-	if (!coop_enable->GetIVal() || !coop_revive->GetIVal() || GetPlayerCount() < 2)
+	if (!IsCoopOn() || !coop_revive->GetIVal() || GetPlayerCount() < 2)
 		return false;
 	int nSlot = GetSlotOfEntity(pPlayer->GetEntity()->GetId());
 	if (nSlot < 0 || (nSlot == 0 && coop_revive->GetIVal() == 2))
@@ -866,7 +914,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 
 float CCoopManager::GetEnemyHealthScale() const
 {
-	if (!coop_enable->GetIVal())
+	if (!IsCoopOn())
 		return 1.0f;
 	int nPlayers = GetPlayerCount();
 	if (nPlayers < 2)
@@ -881,7 +929,7 @@ float CCoopManager::GetEnemyHealthScale() const
 //////////////////////////////////////////////////////////////////////
 bool CCoopManager::IsSplitActive()
 {
-	if (!coop_enable->GetIVal() || !m_pGame->m_pClient || m_pGame->m_bMenuOverlay)
+	if (!IsCoopOn() || !m_pGame->m_pClient || m_pGame->m_bMenuOverlay)
 		return false;
 	if (m_pGame->m_pClient->m_CameraParams && m_pGame->m_pClient->m_CameraParams->nCameraId)
 		return false;   // cutscenes are full screen

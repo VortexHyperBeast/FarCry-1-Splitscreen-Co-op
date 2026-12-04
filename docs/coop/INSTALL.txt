@@ -8,19 +8,24 @@ INSTALL
 To undo, put your backup back.
 
 SPLITSCREEN CO-OP SCREEN
-- Click SPLITSCREEN CO-OP in the main menu (below Campaign), or press F2, or
-  hold BACK and press START on any controller. Works in the main menu and in
-  game; the game pauses while it is open.
+- Click SPLITSCREEN CO-OP in the main menu (below SINGLEPLAYER), or press F2, or
+  hold BACK and press START on any controller. Works in the main menu and in a
+  co-op game; the game pauses while it is open.
+- SINGLEPLAYER (the game's old Campaign button) is plain single player, with its
+  own saves. Co-op games are started and loaded only from this screen, and keep
+  their saves in profiles/player/<profile>/savegames_coop.
 - Left: pick 1-4 players. For 2 players pick HORIZONTAL (top and bottom) or
   VERTICAL (side by side). The monitor in the middle shows the split.
 - Above the monitor: PAD 1-4. Drag a PAD onto a player's part of the monitor.
   Press any button on a controller to see which PAD it is.
-- In each player's part: LOOK SPEED < >, INVERT LOOK, RUMBLE. Saved per player.
-- Right: enemy health, LEVEL < name >, START LEVEL.
+- In each player's part: LOOK SPEED < >, INVERT LOOK, RUMBLE, SKIN < >.
+  Saved per player. A new skin shows from the next level start or load.
+- Right: DIFFICULTY and AI AUTO-BALANCE (as the campaign), enemy health,
+  LEVEL < name >, NEW CO-OP GAME, CO-OP SAVES < save >, LOAD CO-OP SAVE.
 - DONE (START or ENTER) saves and adds or removes players. CANCEL (B or ESC).
 - On a controller: left/right moves your PAD, A joins, X takes it out,
   BACK changes the player count, Y the 2-player split, up/down look speed,
-  R3 invert look, L3 rumble, LB/RB level, RT start level.
+  R3 invert look, L3 rumble, LT skin, LB/RB level, RT new co-op game.
 - Keyboard and mouse always belong to player 1.
 
 BORDERLESS WINDOW
@@ -31,7 +36,7 @@ BORDERLESS WINDOW
 PLAYING
 - By default player 1 uses keyboard and mouse plus controller 1, and
   controller N is player N. Change it on the players & inputs screen.
-- Press START on a controller nobody plays with to join.
+- In a co-op game, press START on a controller nobody plays with to join.
 - Players 2-4 leave by holding BACK for 2 seconds.
 - 2 players: top and bottom. 3 players: P1 on top, P2 and P3 below. 4 players: quarters.
 - Partners appear next to a living teammate with a copy of their weapons.
@@ -60,6 +65,8 @@ CONSOLE (open with ~)
   coop_layout 1        2 players side by side instead of top and bottom
   coop_p2_look 160     player 2's right stick turn speed (p1-p4)
   coop_p2_invert 1     player 2's inverted look (p1-p4)
+  coop_p2_model <file>  player 2's character model in co-op (p1-p4)
+  coop_difficulty 2    co-op difficulty (0 easy .. 4 realistic)
   coop_borderless 0    normal window frame in windowed mode
   coop_split_effects 1 keep motion blur/glare in splitscreen (ghost images)
   coop_hud 0           simple text HUD for players 2-4 instead of the game HUD

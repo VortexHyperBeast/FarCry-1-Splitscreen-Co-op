@@ -1,5 +1,21 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.11
+- Single player and co-op are separate. The main menu's Campaign button is now SINGLEPLAYER:
+  games started or loaded there are plain single player (no partners, no drop-in, no split).
+  Co-op games are started only from the SPLITSCREEN CO-OP screen.
+- Co-op games have their own saves, in `profiles/player/<profile>/savegames_coop`. The
+  single-player load screen only shows single-player saves.
+- The co-op screen has what the campaign's new game screen has: DIFFICULTY (Easy, Medium,
+  Challenging, Veteran, Realistic, with the campaign's own AI settings) and AI AUTO-BALANCE.
+  NEW CO-OP GAME starts the chosen level the way the campaign does (with the training intro).
+  CO-OP SAVES < save > and LOAD CO-OP SAVE load a co-op game.
+- Player skins: each player picks a character (Jack, Scout, Rear Guard, Sniper, Cover, Worker,
+  Crowe, Jack MP) in their part of the monitor, or LT on their controller. Saved per player
+  (`coop_p1_model` ... p4). A changed skin shows from the next level start or load (or when
+  a partner joins).
+- F2 does nothing in a single-player game (start co-op from the main menu).
+
 ## v0.10
 - The co-op screen is laid out like Area 51's: a monitor in the middle shows the split live for
   1-4 players (buttons on the left), with HORIZONTAL / VERTICAL for 2 players. PAD 1-4 chips sit

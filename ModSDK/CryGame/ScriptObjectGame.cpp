@@ -48,6 +48,9 @@
 #include <ICryPak.h>
 
 #include "GameMods.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 
 #if !defined(LINUX)
 #	include <direct.h>
@@ -2677,7 +2680,12 @@ int CScriptObjectGame::GetSaveGameList(IFunctionHandler *pH)
 
 	string szSaveGameDir = "Profiles/player/";
 	szSaveGameDir+= szProfileName;
+#ifdef FC_LOCAL_COOP
+	// While a co-op game is played or being set up, its own saves.
+	szSaveGameDir += (g_pCoop && g_pCoop->UseCoopSaves()) ? "/Savegames_coop/" : "/Savegames/";
+#else
 	szSaveGameDir += "/Savegames/";
+#endif
 
 	//m_pSystem->GetILog()->Log("SEARCHING FOR SAVEGAMES (PROFILE: %s)!", szProfileName);
 
