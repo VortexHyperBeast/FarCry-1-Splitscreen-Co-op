@@ -21,6 +21,9 @@
 #include "UIScreen.h"
 #include <IInput.h>
 #include <IFont.h>
+#include <ICryPak.h>
+#include <io.h>
+#include <algorithm>
 
 // Layout, in the game's 800x600 menu coordinates.
 static const float kPanelX = 50, kPanelY = 36, kPanelW = 700, kPanelH = 528;
@@ -36,7 +39,10 @@ enum
 {
 	MENU_BTN_LAYOUT = 0,
 	MENU_BTN_ENEMY,
+	MENU_BTN_LEVEL_PREV,
+	MENU_BTN_LEVEL,
 	MENU_BTN_DONE,
+	MENU_BTN_START,
 	MENU_BTN_CANCEL,
 	MENU_BTN_DEFAULTS,
 	MENU_BTN_COUNT
@@ -44,11 +50,14 @@ enum
 
 static const float s_btnRect[MENU_BTN_COUNT][4] =
 {
-	{  66, kOptY, 326, kOptH },
-	{ 408, kOptY, 326, kOptH },
-	{  66, kBtnY, 210, kBtnH },
-	{ 295, kBtnY, 210, kBtnH },
-	{ 524, kBtnY, 210, kBtnH },
+	{  66, kOptY, 210, kOptH },
+	{ 284, kOptY, 200, kOptH },
+	{ 492, kOptY,  30, kOptH },
+	{ 526, kOptY, 208, kOptH },
+	{  66, kBtnY, 160, kBtnH },
+	{ 234, kBtnY, 170, kBtnH },
+	{ 412, kBtnY, 150, kBtnH },
+	{ 570, kBtnY, 164, kBtnH },
 };
 
 static const float s_playerColor[COOP_MAX_PLAYERS][3] =
@@ -129,6 +138,7 @@ void CCoopManager::OpenMenu()
 		return;
 	m_bMenuOpen = true;
 	m_nMenuOpenFrame = m_nFrame;
+	ScanLevels();
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		m_menuPads[i] = m_players[i].nPad;
 	m_nMenuLayout = coop_layout->GetIVal() ? 1 : 0;
@@ -336,6 +346,67 @@ void CCoopManager::AddMainMenuButton()
 }
 
 //////////////////////////////////////////////////////////////////////
+// Level selector: the single-player levels found in the Levels folder,
+// in campaign order where the name is known, then the rest by name.
+//////////////////////////////////////////////////////////////////////
+static const char *s_campaignOrder[] =
+{
+	"training", "carrier", "fort", "pier", "research", "treehouse", "rebellion", "steam",
+	"archive", "mangrove", "bunker", "control", "cooler", "boat", "swamp", "regulator",
+	"catacombs", "dam", "factory", "volcano"
+};
+
+static int CampaignRank(const string &szName)
+{
+	string s = szName;
+	for (size_t i = 0; i < s.size(); i++)
+		s[i] = (char)tolower(s[i]);
+	for (int i = 0; i < (int)(sizeof(s_campaignOrder) / sizeof(s_campaignOrder[0])); i++)
+		if (s == s_campaignOrder[i])
+			return i;
+	return 1000;
+}
+
+static bool LevelLess(const string &a, const string &b)
+{
+	int ra = CampaignRank(a), rb = CampaignRank(b);
+	if (ra != rb)
+		return ra < rb;
+	return stricmp(a.c_str(), b.c_str()) < 0;
+}
+
+void CCoopManager::ScanLevels()
+{
+	if (!m_levels.empty())
+		return;
+	ICryPak *pPak = m_pGame->GetSystem()->GetIPak();
+	if (!pPak)
+		return;
+	struct _finddata_t fd;
+	intptr_t h = pPak->FindFirst("Levels/*.*", &fd);
+	if (h != -1)
+	{
+		do
+		{
+			string szName = fd.name;
+			if (!(fd.attrib & _A_SUBDIR) || szName == "." || szName == "..")
+				continue;
+			if (strnicmp(szName.c_str(), "mp_", 3) == 0 || strnicmp(szName.c_str(), "multiplayer", 11) == 0)
+				continue;
+			m_levels.push_back(szName);
+		} while (pPak->FindNext(h, &fd) >= 0);
+		pPak->FindClose(h);
+	}
+	std::sort(m_levels.begin(), m_levels.end(), LevelLess);
+	m_nMenuLevel = 0;
+	const char *szLast = coop_level ? coop_level->GetString() : "";
+	for (int i = 0; i < (int)m_levels.size(); i++)
+		if (stricmp(m_levels[i].c_str(), szLast) == 0)
+			m_nMenuLevel = i;
+	CryLogAlways("[Coop] %d single-player levels found", (int)m_levels.size());
+}
+
+//////////////////////////////////////////////////////////////////////
 // Chips and drop targets.
 //////////////////////////////////////////////////////////////////////
 int CCoopManager::MenuSlotOfPad(int nPad) const
@@ -407,6 +478,27 @@ void CCoopManager::MenuPressButton(int nButton)
 	{
 	case MENU_BTN_LAYOUT:   m_nMenuLayout = m_nMenuLayout ? 0 : 1; break;
 	case MENU_BTN_ENEMY:    m_nMenuEnemy = (m_nMenuEnemy + 1) % 3; break;
+	case MENU_BTN_LEVEL_PREV:
+		if (!m_levels.empty())
+			m_nMenuLevel = (m_nMenuLevel + (int)m_levels.size() - 1) % (int)m_levels.size();
+		break;
+	case MENU_BTN_LEVEL:
+		if (!m_levels.empty())
+			m_nMenuLevel = (m_nMenuLevel + 1) % (int)m_levels.size();
+		break;
+	case MENU_BTN_START:
+		if (!m_levels.empty())
+		{
+			// Players join first, then the level starts with all of them.
+			string szLevel = m_levels[m_nMenuLevel];
+			CloseMenu(true);
+			if (coop_level)
+				coop_level->Set(szLevel.c_str());
+			string szCmd = "map " + szLevel;
+			CryLogAlways("[Coop] starting level %s", szLevel.c_str());
+			m_pGame->GetSystem()->GetIConsole()->ExecuteString(szCmd.c_str(), false, true);
+		}
+		break;
 	case MENU_BTN_DONE:     CloseMenu(true); break;
 	case MENU_BTN_CANCEL:   CloseMenu(false); break;
 	case MENU_BTN_DEFAULTS:
@@ -550,6 +642,15 @@ void CCoopManager::UpdateMenu()
 			MenuPlacePad(k, -1);
 		else if (pad.Pressed(COOP_PAD_Y))
 			MenuPressButton(MENU_BTN_LAYOUT);
+		else if (pad.Pressed(COOP_PAD_LB))
+			MenuPressButton(MENU_BTN_LEVEL_PREV);
+		else if (pad.Pressed(COOP_PAD_RB))
+			MenuPressButton(MENU_BTN_LEVEL);
+		else if (pad.Pressed(COOP_PAD_RT))
+		{
+			MenuPressButton(MENU_BTN_START);
+			return;
+		}
 	}
 
 	// Short rumble after a move.
@@ -728,6 +829,11 @@ void CCoopManager::DrawMenu()
 		case MENU_BTN_DONE:
 			_snprintf(szLabel, sizeof(szLabel), "DONE  (%d PLAYER%s)", nPlayers, nPlayers == 1 ? "" : "S");
 			break;
+		case MENU_BTN_LEVEL_PREV: strcpy(szLabel, "<"); break;
+		case MENU_BTN_LEVEL:
+			_snprintf(szLabel, sizeof(szLabel), "LEVEL: %s  >", m_levels.empty() ? "(none found)" : m_levels[m_nMenuLevel].c_str());
+			break;
+		case MENU_BTN_START:    strcpy(szLabel, "START LEVEL (RT)"); break;
 		case MENU_BTN_CANCEL:   strcpy(szLabel, "CANCEL"); break;
 		default:                strcpy(szLabel, "DEFAULTS"); break;
 		}

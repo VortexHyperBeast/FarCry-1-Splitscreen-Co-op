@@ -16,6 +16,7 @@
 #include "CoopManager.h"
 #include "Game.h"
 #include "XClient.h"
+#include "XPlayer.h"
 #include <IMovieSystem.h>
 
 static const char *s_effectVars[4] = { "r_MotionBlur", "r_Glare", "r_HeatHaze", "r_EnhanceImage" };
@@ -62,6 +63,15 @@ void CCoopManager::UpdateDisplay()
 	}
 	else if (!bWantOff && m_bEffectsOff)
 		RestoreScreenEffects();
+
+	// Player 1's body: hidden again for first person once splitscreen ends.
+	if (m_bBodiesForced && !IsSplitActive())
+	{
+		m_bBodiesForced = false;
+		CPlayer *pP1 = GetPlayer(GetP1Id());
+		if (pP1 && !pP1->m_pVehicle && pP1->m_bFirstPerson)
+			pP1->GetEntity()->DrawCharacter(0, ETY_DRAW_NONE);
+	}
 
 	// Borderless window, checked twice a second.
 	float fNow = pSystem->GetITimer()->GetAsyncCurTime();

@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.9
+- Player 1 no longer stands in a T-pose in the other views: the engine only animates characters
+  that are drawn, so all player bodies stay drawn during splitscreen (each view still hides its
+  own player's body). Player 1's first-person setting comes back when splitscreen ends.
+- Level selector on the players & inputs screen: LEVEL < name > picks any single-player level
+  found in the Levels folder (campaign order where known), START LEVEL saves the players and
+  loads it. Pad: LB/RB choose, RT starts. The last level is remembered (`coop_level`).
+
 ## v0.8
 - Player 1 is visible in the other players' views (the game hides P1's body for first person).
 - Players 2-4 no longer see their own head in front of the camera when jumping or crouching:

@@ -11,6 +11,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopInput.h"
+#include <vector>
 #include "XEntityProcessingCmd.h"
 
 #define COOP_MAX_PLAYERS 4
@@ -122,6 +123,7 @@ private:
 
 	// Players & inputs screen.
 	void UpdateMenu();
+	void ScanLevels();
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
 	void UpdateCutscene();         // players 2-4 hidden while a cutscene plays
 	bool IsCutscene() const;
@@ -149,7 +151,10 @@ private:
 	// Players & inputs screen.
 	bool         m_bMenuOpen;
 	int          m_nMenuOpenFrame;
+	std::vector<string> m_levels;                  // level selector
+	int          m_nMenuLevel;
 	bool         m_bEffectsOff;
+	bool         m_bBodiesForced;               // player bodies kept drawn for splitscreen
 	int          m_savedEffects[4];
 	bool         m_bHiddenForCutscene;
 	float        m_fNextWindowCheck;
@@ -177,6 +182,7 @@ private:
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
 	ICVar *coop_respawn_time;      // seconds before a dead player 2-4 respawns next to a teammate
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
+	ICVar *coop_level;             // last level started from the co-op screen
 	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor
 	ICVar *coop_split_effects;     // 1 = keep motion blur, glare and image enhance in splitscreen
 	ICVar *coop_pad[COOP_MAX_PLAYERS]; // coop_pad_p1..p4: controller (1-4) per player, 0 = none

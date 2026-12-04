@@ -16,6 +16,8 @@ PLAYERS & INPUTS SCREEN
   Press any button to see which chip is your controller.
 - DONE (START or ENTER) saves and adds or removes players. CANCEL (B or ESC).
 - Keyboard and mouse always belong to player 1.
+- LEVEL < name > picks a level (LB/RB on a pad). START LEVEL (RT) saves the
+  players and starts that level.
 
 BORDERLESS WINDOW
 - In Options > Video turn Fullscreen off (or console: r_Fullscreen 0) and pick
