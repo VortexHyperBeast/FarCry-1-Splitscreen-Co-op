@@ -286,6 +286,7 @@ void CCoopManager::Init()
 	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
+	pConsole->CreateVariable("coop_menu_outline", "1", VF_DUMPTODISK, "1: dark outline on menu text over the mod's background");
 	coop_death_restart = pConsole->CreateVariable("coop_death_restart", "1", VF_DUMPTODISK, "1: when a player dies (not revived in time) everyone restarts from the last checkpoint; 0: players 2-4 respawn next to a teammate");
 	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");

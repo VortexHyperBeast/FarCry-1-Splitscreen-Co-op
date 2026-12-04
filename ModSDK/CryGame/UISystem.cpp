@@ -688,6 +688,7 @@ void CUISystem::Update()
 // Menu text over the mod's picture gets a dark outline so it reads on any art.
 static bool    s_bCoopOutline = false;
 static color4f s_cCoopFontColor(1, 1, 1, 1);
+static bool    s_bCoopFontKnown = false;   // the font's colour was just set by GetIFont
 
 // The game's own menu art: pictures (statics with a texture) that cover most of
 // the screen. Each one is logged once, so the log shows what was left out.
@@ -746,7 +747,10 @@ void CUISystem::Draw()
 		g_pCoop->ShowCoopMenuButtons();
 		g_pCoop->LayoutPauseMenu();
 	}
-	s_bCoopOutline = nCoopBg != 0;
+	{
+		ICVar *pOutline = m_pSystem->GetIConsole()->GetCVar("coop_menu_outline");
+		s_bCoopOutline = nCoopBg != 0 && (!pOutline || pOutline->GetIVal() != 0);
+	}
 	if (nCoopBg)
 	{
 		DrawImage(UIRect(0, 0, 800, 600), nCoopBg, fCoopUv, color4f(1, 1, 1, 1));
@@ -2009,6 +2013,7 @@ IFFont *CUISystem::GetIFont(const UIFont &pFont)
 	pIFont->SetColor(pFont.cColor);
 #ifdef FC_LOCAL_COOP
 	s_cCoopFontColor = pFont.cColor;
+	s_bCoopFontKnown = true;
 #endif
 	pIFont->SetSize(vector2f(pFont.fSize, pFont.fSize));
 
@@ -2657,16 +2662,19 @@ int CUISystem::DrawText(const UIRect &pRect, int iHAlignment, int iVAlignment, I
 	GetAlignedTextXY(&fNewX, &fNewY, pFont, pRect, szText, iHAlignment, iVAlignment);
 
 #ifdef FC_LOCAL_COOP
-	if (s_bCoopOutline && szText && szText[0])
+	if (s_bCoopOutline && s_bCoopFontKnown && szText && szText[0])
 	{
-		const float d = 0.9f;
-		static const float s_ofs[8][2] = { {-1,0}, {1,0}, {0,-1}, {0,1}, {-1,-1}, {1,-1}, {-1,1}, {1,1} };
-		color4f cBlack(0, 0, 0, s_cCoopFontColor.v[3] * 0.85f);
+		const float d = 0.8f;
+		static const float s_ofs[4][2] = { {-1,-1}, {1,-1}, {-1,1}, {1,1} };
+		color4f cText = s_cCoopFontColor;
+		color4f cBlack(0, 0, 0, cText.v[3] * 0.85f);
 		pFont->SetColor(cBlack);
-		for (int i = 0; i < 8; i++)
+		for (int i = 0; i < 4; i++)
 			pFont->DrawStringW(fNewX + s_ofs[i][0] * d, fNewY + s_ofs[i][1] * d, szText, bTranslateEscapes);
-		pFont->SetColor(s_cCoopFontColor);
+		pFont->SetColor(cText);
+		m_pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
 	}
+	s_bCoopFontKnown = false;
 #endif
 	pFont->DrawStringW(fNewX, fNewY, szText, bTranslateEscapes);
 

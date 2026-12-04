@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.33
+- Main menu items missing (only SINGLEPLAYER showed) since v0.30: the text outline is now
+  drawn more simply (4 dark copies, render state restored after it) and the co-op button no
+  longer copies the look of a neighbouring button every frame. coop_menu_outline 0 turns
+  the outline off. The log lists the menu's buttons once ("[Coop] menu buttons now:").
+- At launch the game also takes the mouse and keyboard itself when it makes its window
+  active (what alt-tab did).
+
 ## v0.32
 - No more respawning: when a player dies (bleeds out without a revive, or is killed
   outright), everyone goes back to the last co-op checkpoint a few seconds later. Being

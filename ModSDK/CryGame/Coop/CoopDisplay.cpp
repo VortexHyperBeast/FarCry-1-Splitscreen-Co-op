@@ -43,7 +43,7 @@ static int     s_nActivateLeft = 3;        // times to make the window active at
 // The game window becomes the active one, the way alt-tab makes it: at start the
 // game did not always see itself activated (the window was changed while it was
 // starting), and ignored the mouse and keyboard until an alt-tab.
-static void CoopActivateWindow(HWND hWnd)
+static void CoopActivateWindow(HWND hWnd, IInput *pInput)
 {
 	if (!IsWindowVisible(hWnd) || IsIconic(hWnd))
 		return;
@@ -68,6 +68,13 @@ static void CoopActivateWindow(HWND hWnd)
 	SendMessage(hWnd, WM_ACTIVATEAPP, TRUE, 0);
 	SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
 	SetFocus(hWnd);
+	// What the game does when it gets the focus back: take the mouse and keyboard.
+	if (pInput)
+	{
+		pInput->ClearKeyState();
+		pInput->SetMouseExclusive(true);
+		pInput->SetKeyboardExclusive(true);
+	}
 	CryLogAlways("[Coop] window activated");
 }
 
@@ -198,7 +205,7 @@ void CCoopManager::UpdateDisplay()
 		if (hWnd && IsWindow(hWnd))
 		{
 			s_nActivateLeft--;
-			CoopActivateWindow(hWnd);
+			CoopActivateWindow(hWnd, pSystem->GetIInput());
 		}
 	}
 	if (!coop_borderless->GetIVal() || pFullscreen->GetIVal())

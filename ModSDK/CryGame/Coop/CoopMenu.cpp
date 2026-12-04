@@ -1690,16 +1690,24 @@ void CCoopManager::ShowCoopMenuButtons()
 			continue;
 		if ((pW->GetFlags() & (UIFLAG_VISIBLE | UIFLAG_ENABLED)) != (UIFLAG_VISIBLE | UIFLAG_ENABLED))
 			pW->SetFlags(pW->GetFlags() | UIFLAG_VISIBLE | UIFLAG_ENABLED);
-		// Same look as the button it was copied from, which the screen may fade.
-		for (CUIWidgetItor jt = pList->begin(); jt != pList->end(); ++jt)
+	}
+
+	// Once, a few seconds into the main menu: every button of the active screens
+	// (name, shown or hidden, place), so the log shows a menu that looks wrong.
+	static int s_nDumpFrame = 0;
+	if (!s_nDumpFrame)
+		s_nDumpFrame = m_nFrame + 300;
+	else if (s_nDumpFrame > 0 && m_nFrame >= s_nDumpFrame)
+	{
+		s_nDumpFrame = -1;
+		CryLogAlways("[Coop] menu buttons now:");
+		for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
 		{
-			CUIWidget *pA = *jt;
-			if (pA == pW || pA->m_pScreen != pW->m_pScreen || pA->GetClassName() != UICLASSNAME_BUTTON ||
-				fabsf(pA->m_pRect.fLeft - pW->m_pRect.fLeft) > 2.0f || !(pA->GetFlags() & UIFLAG_VISIBLE))
+			CUIWidget *pW = *it;
+			if (!pW->m_pScreen || !pUI->IsScreenActive(pW->m_pScreen) || pW->GetClassName() != UICLASSNAME_BUTTON)
 				continue;
-			pW->m_pFont = pA->m_pFont;
-			pW->m_cColor = pA->m_cColor;
-			break;
+			CryLogAlways("[Coop]   %s (%s) %s at %.0f,%.0f %.0fx%.0f", pW->m_szName.c_str(), pW->m_pScreen->GetName().c_str(),
+				(pW->GetFlags() & UIFLAG_VISIBLE) ? "shown" : "HIDDEN", pW->m_pRect.fLeft, pW->m_pRect.fTop, pW->m_pRect.fWidth, pW->m_pRect.fHeight);
 		}
 	}
 }
