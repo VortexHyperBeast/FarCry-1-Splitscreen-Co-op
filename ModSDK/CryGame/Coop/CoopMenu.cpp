@@ -1701,6 +1701,51 @@ void CCoopManager::ShowCoopMenuButtons()
 			pW->SetFlags(pW->GetFlags() | UIFLAG_VISIBLE | UIFLAG_ENABLED);
 	}
 
+	// Pause menu: no OPTIONS button (its page only held MAIN MENU and SPLITSCREEN
+	// CO-OP, both in the pause menu itself). The main menu keeps its OPTIONS.
+	{
+		CUIScreen *pIn = pUI->GetScreen(string("MainScreenInGame"));
+		if (pIn && pUI->IsScreenActive(pIn))
+		{
+			static int s_nPauseDumpFrame = 0;
+			for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+			{
+				CUIWidget *pW = *it;
+				if (pW->m_pScreen != pIn || pW->GetClassName() != UICLASSNAME_BUTTON)
+					continue;
+				string szText;
+				const wstring &wt = ((CUIButton *)pW)->m_szText;
+				for (size_t i = 0; i < wt.size(); i++)
+					szText += (char)tolower((int)(wt[i] & 0x7f));
+				if (pW->m_szName != "Options" && szText != "options")
+					continue;
+				if (pW->GetFlags() & (UIFLAG_VISIBLE | UIFLAG_ENABLED))
+				{
+					pW->SetFlags(pW->GetFlags() & ~(UIFLAG_VISIBLE | UIFLAG_ENABLED));
+					static int s_nHidden = 0;
+					if (s_nHidden++ < 2)
+						CryLogAlways("[Coop] pause menu: %s hidden (co-op settings are in the pause menu)", pW->m_szName.c_str());
+				}
+			}
+			// Once, a moment after the pause menu first opens: its buttons, for the log.
+			if (!s_nPauseDumpFrame)
+				s_nPauseDumpFrame = m_nFrame + 30;
+			else if (s_nPauseDumpFrame > 0 && m_nFrame >= s_nPauseDumpFrame)
+			{
+				s_nPauseDumpFrame = -1;
+				CryLogAlways("[Coop] pause menu buttons:");
+				for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+				{
+					CUIWidget *pW = *it;
+					if (pW->m_pScreen != pIn || pW->GetClassName() != UICLASSNAME_BUTTON)
+						continue;
+					CryLogAlways("[Coop]   %s %s at %.0f,%.0f tab %d", pW->m_szName.c_str(),
+						(pW->GetFlags() & UIFLAG_VISIBLE) ? "shown" : "HIDDEN", pW->m_pRect.fLeft, pW->m_pRect.fTop, pW->m_iTabStop);
+				}
+			}
+		}
+	}
+
 	// The side menus' buttons were found with tops that are not a number (the log
 	// printed -1), so the column vanished or piled up. On every active screen with a
 	// co-op button: if any button of its column is misplaced, stack the column again

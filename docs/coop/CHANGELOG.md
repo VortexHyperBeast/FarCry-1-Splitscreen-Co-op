@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.40
+- Pause menu: the OPTIONS button is gone (its page only held MAIN MENU and SPLITSCREEN
+  CO-OP); SPLITSCREEN CO-OP is in the pause menu itself, the column closes up. Closing the
+  co-op screen returns to the pause menu. The main menu keeps OPTIONS. The log lists the
+  pause menu's buttons once ("[Coop] pause menu buttons:").
+
 ## v0.39
 - Players 2-4 at the first load (and after every spawn or checkpoint load, and after a
   revive): their first-person weapon is put away and taken out again as them a moment
