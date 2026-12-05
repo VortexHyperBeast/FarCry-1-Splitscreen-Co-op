@@ -188,6 +188,8 @@ void CCoopManager::InstallLightHook()
 	CryLogAlways("[Coop] dynamic light hook installed (slot %d)", nSlot);
 }
 
+int CoopLightCallCount() { return s_nLightCalls; }
+
 // A new frame: the lights added from now on are kept (only while the screen is split).
 void CCoopManager::BeginLightFrame()
 {
@@ -381,12 +383,14 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fAutoRideUntil = 0;
 		p.fRideSince = 0;
 		p.fRideYaw = 0;
+		p.fSpawnCheck = 0;
+		p.vSpawnPos = Vec3(0, 0, 0);
 		p.nRideAnimTries = 0;
 		p.fBHeld = -1;
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = 0;
 	coop_seat_edge = coop_seat_height = coop_seat_back = 0;
 	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
@@ -426,11 +430,12 @@ void CCoopManager::Init()
 	coop_tracker       = pConsole->CreateVariable("coop_tracker", "1", VF_DUMPTODISK, "1: write coop_tracker.log (players' state, damage, use, vehicles; for development)");
 	coop_seat_edge     = pConsole->CreateVariable("coop_seat_edge", "0.15", VF_DUMPTODISK, "Boat riders: metres in from the boat's side");
 	coop_seat_height       = pConsole->CreateVariable("coop_seat_height", "-0.15", VF_DUMPTODISK, "Boat riders: metres above the driver's seat height (negative = lower)");
-	coop_seat_back     = pConsole->CreateVariable("coop_seat_back", "0.6", VF_DUMPTODISK, "Boat riders: metres behind the driver for seats 2 and 3");
+	coop_seat_back     = pConsole->CreateVariable("coop_seat_back", "0.85", VF_DUMPTODISK, "Boat riders: metres behind the driver for seats 2 and 3");
 	coop_seat[0]       = pConsole->CreateVariable("coop_seat1", "", 0, "Boat rider seat 1 (player 2): \"x y z\" in the boat's space, empty = automatic");
 	coop_seat[1]       = pConsole->CreateVariable("coop_seat2", "", 0, "Boat rider seat 2 (player 3): \"x y z\" in the boat's space, empty = automatic");
 	coop_seat[2]       = pConsole->CreateVariable("coop_seat3", "", 0, "Boat rider seat 3 (player 4): \"x y z\" in the boat's space, empty = automatic");
 	pConsole->CreateVariable("coop_settings_version", "0", VF_DUMPTODISK, "co-op settings version (new defaults are applied once when it is older than the mod)");
+	coop_view_first    = pConsole->CreateVariable("coop_view_first", "0", 0, "Test: the split view drawn first (0 = player 1's, 1 = player 2's...)");
 	coop_view_lights   = pConsole->CreateVariable("coop_view_lights", "1", VF_DUMPTODISK, "1: every split view gets the dynamic lights near it (0 = only those player 1's view sees, darker rooms for players 2-4)");
 	coop_count         = pConsole->CreateVariable("coop_count", "2", VF_DUMPTODISK, "players chosen on the co-op screen last time (2-4)");
 	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "1", VF_DUMPTODISK, "1 (default): co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
@@ -524,7 +529,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -537,6 +542,12 @@ static void CoopSettingNames(std::vector<string> &names)
 		_snprintf(sz, sizeof(sz), "coop_p%d_model", i);  names.push_back(sz);
 	}
 }
+
+// Lines "cvar.NAME=VALUE" in coop_settings.cfg set any console variable (also
+// cheat-protected ones: the file is the player's, the console needs devmode):
+// for tests on a PC whose console does not run commands. Kept when the file
+// is written again.
+static std::vector<string> s_passLines;
 
 void CCoopManager::SaveCoopSettings()
 {
@@ -553,6 +564,8 @@ void CCoopManager::SaveCoopSettings()
 		if (pVar && pVar->GetString())
 			fprintf(f, "%s=%s\n", names[i].c_str(), pVar->GetString());
 	}
+	for (size_t i = 0; i < s_passLines.size(); i++)
+		fprintf(f, "%s\n", s_passLines[i].c_str());
 	fclose(f);
 	s_tSettingsWritten = CoopSettingsFileTime();
 	CoopTrack("co-op settings saved: %d players, level '%s'", coop_count ? coop_count->GetIVal() : 0, coop_level ? coop_level->GetString() : "");
@@ -565,15 +578,20 @@ void CCoopManager::UpgradeCoopSettings()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
 	ICVar *pVer = pConsole->GetCVar("coop_settings_version");
-	int nOld = pVer ? pVer->GetIVal() : 54;
-	if (nOld >= 54)
+	int nOld = pVer ? pVer->GetIVal() : 55;
+	if (nOld >= 55)
 		return;
 	// v0.54: friendly fire is on by default (an option on the co-op game
 	// page), boat riders sit 15 cm lower.
-	if (coop_friendly_fire) coop_friendly_fire->Set(1);
-	if (coop_seat_height) coop_seat_height->Set(-0.15f);
-	pVer->Set(54);
-	CoopTrack("co-op settings from version %d: new defaults applied (friendly fire on, seat height -0.15)", nOld);
+	if (nOld < 54)
+	{
+		if (coop_friendly_fire) coop_friendly_fire->Set(1);
+		if (coop_seat_height) coop_seat_height->Set(-0.15f);
+	}
+	// v0.55: the back seats further back.
+	if (coop_seat_back) coop_seat_back->Set(0.85f);
+	pVer->Set(55);
+	CoopTrack("co-op settings from version %d: new defaults applied", nOld);
 	SaveCoopSettings();
 }
 
@@ -593,6 +611,7 @@ void CCoopManager::LoadCoopSettings()
 	CoopSettingNames(names);
 	char szLine[512];
 	int nRead = 0;
+	s_passLines.clear();
 	while (fgets(szLine, sizeof(szLine), f))
 	{
 		char *pEq = strchr(szLine, '=');
@@ -603,6 +622,15 @@ void CCoopManager::LoadCoopSettings()
 		size_t n = strlen(pVal);
 		while (n && (pVal[n - 1] == '\n' || pVal[n - 1] == '\r'))
 			pVal[--n] = 0;
+		if (strncmp(szLine, "cvar.", 5) == 0 && szLine[5])
+		{
+			ICVar *pAny = pConsole->GetCVar(szLine + 5);
+			if (pAny)
+				pAny->ForceSet(pVal);
+			CoopTrack("settings file: %s = %s%s", szLine + 5, pVal, pAny ? "" : " (no such variable)");
+			s_passLines.push_back(string(szLine) + "=" + pVal);
+			continue;
+		}
 		bool bKnown = false;
 		for (size_t i = 0; i < names.size() && !bKnown; i++)
 			bKnown = names[i] == szLine;
@@ -871,14 +899,20 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
 	}
 	CryLogAlways("[Coop] spawned player %d (entity %d)", nSlot + 1, pEnt->GetId());
 	// A free place near the teammate (walls, water, beams): their own side first.
-	static const float s_deg[COOP_MAX_PLAYERS] = { 180.0f, -110.0f, 110.0f, 180.0f };
-	static const float s_dist[COOP_MAX_PLAYERS] = { 1.4f, 1.4f, 1.4f, 1.7f };
+	// In a line beside the teammate: player 2 on the right, 3 on the left,
+	// 4 further right (nobody in the teammate's view, nobody looking at a back).
+	static const float s_deg[COOP_MAX_PLAYERS] = { 90.0f, 90.0f, -90.0f, 90.0f };
+	static const float s_dist[COOP_MAX_PLAYERS] = { 1.3f, 1.3f, 1.3f, 2.5f };
 	Vec3 vFree;
 	int nSpot = FindFreeSpot(pNear, pEnt, s_deg[nSlot], s_dist[nSlot], vFree);
 	if (nSpot >= 0)
 		pEnt->SetPos(vFree);
-	CoopTrack("P%d spawned (entity %d) next to %s, %s at %.2f %.2f %.2f", nSlot + 1, (int)pEnt->GetId(), pNear->GetName(),
-		nSpot < 0 ? "no free place found, at the default place" : (nSpot == 0 ? "own place free" : "moved to a free place"),
+	else
+		pEnt->SetPos(pNear->GetPos() + Vec3(0, 0, 0.1f));   // nowhere free: on the teammate, the bodies push apart
+	m_players[nSlot].vSpawnPos = pEnt->GetPos();
+	m_players[nSlot].fSpawnCheck = Now() + 1.5f;
+	CoopTrack("P%d spawned (entity %d) next to %s (facing %.0f), %s at %.2f %.2f %.2f", nSlot + 1, (int)pEnt->GetId(), pNear->GetName(), pNear->GetAngles().z,
+		nSpot < 0 ? "no free place found, on the teammate" : (nSpot == 0 ? "own place free" : (nSpot >= 100 ? "moved to a tight place" : "moved to a free place")),
 		pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z);
 	return pEnt;
 }
@@ -1829,6 +1863,14 @@ static const char *s_szDamageHook =
 	"  if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" damage from \"..shn..\" (player \"..shslot..\"): \"..tostring(hit.damage)..\" not taken, friendly fire is off (coop_friendly_fire 0)\"); end;"
 	"  return;"
 	" end;"
+	// A level script killing the player outright (a mission failed: Swamp,
+	// Val died) hits them with 1000 from themselves and no damage type. In single
+	// player that death reloads the checkpoint; in co-op it must not turn into a
+	// revivable down that leaves the mission broken.
+	" if (sh == t and (not hit.explosion) and hit.damage and hit.damage >= 999 and hit.damage_type == nil) then"
+	"  g_CoopScriptedKill = slot;"
+	"  if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" killed by the level (\"..tostring(hit.damage)..\" from themselves, no type): mission failed\"); end;"
+	" end;"
 	" local h0 = t.cnt.health; local a0 = t.cnt.armor;"
 	" local r = Coop_OrigOnDamage(self, hit);"
 	" local h1 = t.cnt.health; local a1 = t.cnt.armor;"
@@ -1933,6 +1975,15 @@ void CCoopManager::UpdateDamageHook()
 		if (pSS->GetGlobalValue("g_CoopHookNew", nNew) && nNew)
 			CryLogAlways("[Coop] damage hook installed (players go down instead of dying)");
 	}
+	// The level killed a player (mission failed): back to the checkpoint.
+	{
+		int nKill = 0;
+		if (pSS->GetGlobalValue("g_CoopScriptedKill", nKill) && nKill)
+		{
+			pSS->SetGlobalValue("g_CoopScriptedKill", 0);
+			RestartAfterDeath(-2);
+		}
+	}
 	// Players the hook kept out of the dead state.
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
@@ -1957,6 +2008,19 @@ void CCoopManager::UpdateDamageHook()
 // further out. Returns the number of the place tried, or -1.
 int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, Vec3 &vOut)
 {
+	// Strict first; then looser (closer, less room, more height difference),
+	// for tight places (a pipe, a carrier's deck); -1 only when both fail.
+	for (int nPass = 0; nPass < 2; nPass++)
+	{
+		int n = FindFreeSpotPass(pTarget, pMe, fPreferDeg, fPreferDist, nPass == 1, vOut);
+		if (n >= 0)
+			return n + nPass * 100;
+	}
+	return -1;
+}
+
+int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, bool bLoose, Vec3 &vOut)
+{
 	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
 	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
 	Vec3 vT = pTarget->GetPos();
@@ -1966,14 +2030,19 @@ int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg,
 	const int kGround = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
 	float fWaterT = p3D ? p3D->GetWaterLevel(&vT) : -1e6f;
 	bool bTargetWet = vT.z < fWaterT - 0.5f;
-	// behind and beside first; in front of the teammate (in their view) last
-	static const float kDirs[12] = { 180.0f, 135.0f, -135.0f, 157.5f, -157.5f, 112.5f, -112.5f, 90.0f, -90.0f, 45.0f, -45.0f, 0.0f };
+	// Beside the teammate first (a line, nobody looking at a back), then
+	// behind; in front of them (in their view) last.
+	static const float kDirs[12] = { 90.0f, -90.0f, 112.5f, -112.5f, 135.0f, -135.0f, 157.5f, -157.5f, 180.0f, 45.0f, -45.0f, 0.0f };
 	static const float kDists[3] = { 1.4f, 2.2f, 3.2f };
+	static const float kDistsLoose[3] = { 0.9f, 1.4f, 2.2f };
+	const float fRoom = bLoose ? 0.3f : 0.45f;       // room around the body
+	const float fStep = bLoose ? 2.5f : 1.6f;        // ground up or down from the teammate
+	const float fMargin = bLoose ? 0.1f : 0.5f;      // in sight, past the spot
 	int nTry = 0;
 	for (int r = -1; r < 3 * 12; r++, nTry++)
 	{
 		float fDeg = (r < 0) ? fPreferDeg : kDirs[r % 12];
-		float fDist = (r < 0) ? fPreferDist : kDists[r / 12];
+		float fDist = (r < 0) ? fPreferDist : (bLoose ? kDistsLoose[r / 12] : kDists[r / 12]);
 		// A yaw of 0 looks along -y (ConvertToRadAngles: forward = sin(yaw),
 		// -cos(yaw)), so a direction of 0 degrees, in front, is yaw - 90.
 		float a = fYaw + DEG2RAD(fDeg) - gf_PI * 0.5f;
@@ -1986,15 +2055,14 @@ int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg,
 			return nTry;
 		}
 		ray_hit hit;
-		// in sight, with half a metre to spare past the spot
 		Vec3 vDir = vOff.GetNormalized();
-		if (pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(vOff + vDir * 0.5f), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+		if (pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(vOff + vDir * fMargin), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
 			continue;
 		// ground below, not far from the teammate's height
-		if (!pWorld->RayWorldIntersection(vectorf(vSpot), vectorf(Vec3(0, 0, -3.0f)), kGround, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+		if (!pWorld->RayWorldIntersection(vectorf(vSpot), vectorf(Vec3(0, 0, -(fStep + 1.4f))), kGround, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
 			continue;
 		float fGround = hit.pt.z;
-		if (fabsf(fGround - vT.z) > 1.6f)
+		if (fabsf(fGround - vT.z) > fStep)
 			continue;
 		Vec3 vFeet(vSpot.x, vSpot.y, fGround);
 		// not under water
@@ -2008,7 +2076,7 @@ int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg,
 		for (int k = 0; k < 4 && bRoom; k++)
 		{
 			float b = k * gf_PI * 0.5f;
-			Vec3 vSide(cry_cosf(b) * 0.45f, cry_sinf(b) * 0.45f, 0);
+			Vec3 vSide(cry_cosf(b) * fRoom, cry_sinf(b) * fRoom, 0);
 			for (int h = 0; h < 2 && bRoom; h++)
 				if (pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, h ? 1.3f : 0.5f)), vectorf(vSide), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
 					bRoom = false;
@@ -2031,9 +2099,9 @@ int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg,
 		}
 		if (bTaken)
 			continue;
-		// not inside someone else (an NPC standing there, or one a cutscene
-		// put there: the rays start inside their body and miss them)
-		if (LivingAt(vFeet, pTarget, pMe, 0.7f))
+		// not inside someone or something else (an NPC, a vehicle, a crate:
+		// the rays start inside them and miss them)
+		if (BodyBlockedAt(vFeet, pTarget, pMe))
 			continue;
 		vOut = vFeet + Vec3(0, 0, 0.1f);
 		return nTry;
@@ -2062,11 +2130,38 @@ IEntity *CCoopManager::LivingAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSk
 	return 0;
 }
 
+// A body standing at these feet would be inside: a living body (NPC), or a
+// moving object (a vehicle, a crate) whose box holds the body's middle.
+IEntity *CCoopManager::BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB)
+{
+	IEntity *pLiving = LivingAt(vFeet, pSkipA, pSkipB, 0.7f);
+	if (pLiving)
+		return pLiving;
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	if (!pWorld)
+		return 0;
+	IPhysicalEntity **pList = 0;
+	Vec3 vMin = vFeet + Vec3(-0.25f, -0.25f, 0.4f), vMax = vFeet + Vec3(0.25f, 0.25f, 1.5f);
+	int n = pWorld->GetEntitiesInBox(vectorf(vMin), vectorf(vMax), pList, ent_rigid | ent_sleeping_rigid);
+	for (int i = 0; i < n && pList; i++)
+	{
+		IEntity *pEnt = (IEntity *)pList[i]->GetForeignData(OT_ENTITY);
+		if (!pEnt || pEnt == pSkipA || pEnt == pSkipB || pEnt->IsHidden() || GetSlotOfEntity(pEnt->GetId()) >= 0)
+			continue;
+		return pEnt;
+	}
+	return 0;
+}
+
 int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
 {
-	int n = FindFreeSpot(pTarget, pMe->GetEntity(), 180.0f, 1.4f, vOut);
+	int n = FindFreeSpot(pTarget, pMe->GetEntity(), 90.0f, 1.4f, vOut);
 	if (n < 0)
-		return -1;
+	{
+		// nowhere free (a pit, a narrow deck): on the teammate, the bodies push apart
+		vOut = pTarget->GetPos() + Vec3(0, 0, 0.1f);
+		n = 999;
+	}
 	pMe->GetEntity()->SetPos(vOut);
 	Vec3 vAng = pMe->GetEntity()->GetAngles();
 	vAng.z = pTarget->GetAngles().z;
@@ -2812,8 +2907,11 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 		FindHudLabelOwner();
 	m_bHudLabelShown = false;
 	m_bRenderingViews = true;
-	for (int v = 0; v < nViews; v++)
+	// coop_view_first (test): which view is drawn first (0 = player 1's).
+	int nRot = (coop_view_first && nViews > 0) ? ((coop_view_first->GetIVal() % nViews) + nViews) % nViews : 0;
+	for (int n = 0; n < nViews; n++)
 	{
+		int v = (n + nRot) % nViews;
 		for (int w = 0; w < nViews; w++)
 		{
 			if (savedBody[w] < 0)
@@ -2826,9 +2924,32 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 		GetViewRect(v, nViews, rc);
 		if (bRenderFrame)
 		{
-			if (v > 0)
+			if (n > 0)
 				ReplayLights();
-			RenderView(slots[v], rc, v == 0, bUpdateHud);
+			RenderView(slots[v], rc, n == 0, bUpdateHud);
+			// Tracker, every 10 seconds: how many lights reach each view's camera
+			// (rooms looked darker in the views of players 2-4).
+			static float s_fNextLightLog = 0;
+			static char s_szLightLog[160];
+			float fT = Now();
+			if (n == 0)
+				s_szLightLog[0] = 0;
+			if (fT >= s_fNextLightLog || fT < s_fNextLightLog - 20.0f)
+			{
+				I3DEngine *p3D = pSystem->GetI3DEngine();
+				unsigned int nMask = p3D ? p3D->GetLightMaskFromPosition(pSystem->GetViewCamera().GetPos(), 10.0f) : 0;
+				int nBits = 0;
+				for (unsigned int m = nMask; m; m >>= 1)
+					nBits += m & 1;
+				char sz[40];
+				_snprintf(sz, sizeof(sz), " P%d %d (%08x)", slots[v] + 1, nBits, nMask);
+				strncat(s_szLightLog, sz, sizeof(s_szLightLog) - strlen(s_szLightLog) - 1);
+				if (n == nViews - 1)
+				{
+					s_fNextLightLog = fT + 10.0f;
+					CoopTrack("lights near each view's camera:%s; lights kept this frame %d", s_szLightLog, CoopLightCallCount());
+				}
+			}
 		}
 	}
 	m_bRenderingViews = false;
@@ -3187,15 +3308,18 @@ void CCoopManager::RestartAfterDeath(int nSlot)
 	if (m_fRestartAt > 0)
 		return;
 	m_fRestartAt = Now() + 2.5f;
-	if (nSlot < 0)
+	if (nSlot == -2)
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Mission failed - back to the last checkpoint");
+	else if (nSlot < 0)
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Everyone is down - back to the last checkpoint");
 	else if (m_players[nSlot].bBledOut)
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d bled out - back to the last checkpoint", nSlot + 1);
 	else
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d died - back to the last checkpoint", nSlot + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
-	CryLogAlways("[Coop] %s (P%d): restarting from the last checkpoint", nSlot < 0 ? "everyone is down" : "a player died or bled out", nSlot + 1);
-	CoopTrack("RESTART from the last checkpoint: %s (P%d)", nSlot < 0 ? "everyone is down" : "a player died or bled out", nSlot + 1);
+	const char *szWhy = nSlot == -2 ? "mission failed" : (nSlot < 0 ? "everyone is down" : "a player died or bled out");
+	CryLogAlways("[Coop] %s (P%d): restarting from the last checkpoint", szWhy, nSlot + 1);
+	CoopTrack("RESTART from the last checkpoint: %s (P%d)", szWhy, nSlot + 1);
 }
 
 void CCoopManager::UpdateRestart()

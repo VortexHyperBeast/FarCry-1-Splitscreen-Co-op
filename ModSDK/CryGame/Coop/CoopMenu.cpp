@@ -165,6 +165,7 @@ void CCoopManager::PreUpdate()
 	m_input.Update();
 	UpdateDisplay();
 	UpdateCutscene();
+	CheckSpawnPlaces();
 	HandleConsoleCommands();
 	CheckSettingsFile();
 
@@ -1017,14 +1018,12 @@ void CCoopManager::MenuPressButton(int nButton)
 		break;
 	case MENU_BTN_START:      MenuStartGame(false); break;
 	case MENU_BTN_DONE:
-		if (IsGameRunning())
-			CloseMenu(true);   // in a co-op game: players join and leave now
-		else
-		{
-			m_nMenuPage = PAGE_GAME;   // CONTINUE to the co-op game page
-			m_nDragPad = -1;
-			m_bCountListOpen = false;
-		}
+		// CONTINUE to the co-op game page, also during a game (its options,
+		// friendly fire; APPLY & CLOSE there sets them, closes the screen
+		// and players join and leave).
+		m_nMenuPage = PAGE_GAME;
+		m_nDragPad = -1;
+		m_bCountListOpen = false;
 		break;
 	case MENU_BTN_SETTINGS: m_nMenuPage = 1; m_nDragPad = -1; m_bCountListOpen = false; break;
 	case MENU_BTN_BACK:     m_nMenuPage = 0; break;
@@ -1660,12 +1659,12 @@ void CCoopManager::DrawMenu()
 			_snprintf(szLabel, sizeof(szLabel), "%s  >", m_saves.empty() ? "(no co-op saves)" : m_saves[m_nMenuSave].szLabel.c_str());
 			break;
 		case MENU_BTN_LOAD:       strcpy(szLabel, "LOAD CO-OP SAVE"); break;
-		case MENU_BTN_DONE:       strcpy(szLabel, IsGameRunning() ? "APPLY" : "CONTINUE"); break;
+		case MENU_BTN_DONE:       strcpy(szLabel, "CONTINUE"); break;
 		case MENU_BTN_PLAYERS:
 			_snprintf(szLabel, sizeof(szLabel), "PLAYERS: %d   %s", m_nMenuCount, m_bCountListOpen ? "^" : "v");
 			break;
 		case MENU_BTN_GAME_BACK:  strcpy(szLabel, "BACK"); break;
-		case MENU_BTN_GAME_CLOSE: strcpy(szLabel, "SAVE & CLOSE"); break;
+		case MENU_BTN_GAME_CLOSE: strcpy(szLabel, IsGameRunning() ? "APPLY & CLOSE" : "SAVE & CLOSE"); break;
 		case MENU_BTN_CANCEL:     strcpy(szLabel, "CANCEL"); break;
 		case MENU_BTN_CLAIM:
 		{
@@ -1903,6 +1902,20 @@ void CCoopManager::UpdateCheckpointClick()
 			"  local l = pg.GUI.CheckpointList;"
 			"  l.CoopOneClick = 1; l.CoopOldChanged = l.OnChanged;"
 			"  l.OnChanged = function(s) if (s.CoopOldChanged) then s.CoopOldChanged(s); end; g_CoopCkList = s; g_CoopCkChanged = 1; end;"
+			" end;"
+			"end;"
+			// Diagnostics: the pause menu's checkpoint list came up empty after a
+			// checkpoint load. What it lists and what it compares with.
+			"if (UI.PageInGameSingle and UI.PageInGameSingle.GUI and UI.PageInGameSingle.GUI.OnActivate and not UI.PageInGameSingle.GUI.CoopDiag) then"
+			" local g = UI.PageInGameSingle.GUI; g.CoopDiag = 1; g.CoopOldActivate = g.OnActivate;"
+			" g.OnActivate = function(s)"
+			"  if (s.CoopOldActivate) then s.CoopOldActivate(s); end;"
+			"  if (Game.CoopTrack) then"
+			"   local lv = getglobal(\"g_LevelName\"); local pr = getglobal(\"g_playerprofile\"); if (not pr or pr == \"\") then pr = \"default\"; end;"
+			"   local sl = Game:GetSaveGameList(pr); local n = 0; local m = 0; local names = \"\";"
+			"   if (sl) then for i, sv in sl do n = n + 1; if (strlower(tostring(sv.Level)) == strlower(tostring(lv))) then m = m + 1; end; if (n <= 4) then names = names..\" \"..tostring(sv.Level); end; end; end;"
+			"   Game:CoopTrack(\"pause checkpoints: level '\"..tostring(lv)..\"', profile \"..tostring(pr)..\", \"..n..\" saves, \"..m..\" of this level (levels:\"..names..\")\");"
+			"  end;"
 			" end;"
 			"end;");
 	}

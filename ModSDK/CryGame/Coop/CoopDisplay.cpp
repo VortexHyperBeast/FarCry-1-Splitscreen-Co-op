@@ -290,6 +290,51 @@ void CCoopManager::UpdateDisplay()
 		pRenderer->GetWidth(), pRenderer->GetHeight());
 }
 
+// A moment after a spawn (or a cutscene's end), a player 2-4 who has not
+// moved yet and stands in player 1's view close in front, or inside an NPC or
+// a vehicle, is put next to player 1 again (player 1's facing at the spawn can
+// still change while the level starts).
+void CCoopManager::CheckSpawnPlaces()
+{
+	if (m_bHiddenForCutscene)
+		return;
+	float fNow = Now();
+	IEntity *pP1 = GetEntity(GetP1Id());
+	for (int i = 1; i < COOP_MAX_PLAYERS && pP1; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (p.fSpawnCheck <= 0 || fNow < p.fSpawnCheck)
+			continue;
+		p.fSpawnCheck = 0;
+		CPlayer *pPlayer = p.bActive ? GetPlayer(p.id) : 0;
+		if (!pPlayer || !pPlayer->IsAlive() || p.bDowned || p.idRide || pPlayer->m_pVehicle)
+			continue;
+		IEntity *pMe = pPlayer->GetEntity();
+		Vec3 vPos = pMe->GetPos();
+		if ((vPos - p.vSpawnPos).GetLength() > 0.5f)
+			continue;   // already walked away
+		const char *szWhy = 0;
+		IEntity *pIn = BodyBlockedAt(vPos, pMe, pP1);
+		if (pIn)
+			szWhy = pIn->GetName();
+		else
+		{
+			float fYaw = DEG2RAD(pP1->GetAngles().z);
+			Vec3 vFwd(cry_sinf(fYaw), -cry_cosf(fYaw), 0);
+			Vec3 d = vPos - pP1->GetPos();
+			d.z = 0;
+			float fLen = d.GetLength();
+			if (fLen < 4.0f && fLen > 0.01f && (d * vFwd) > 0.6f * fLen)
+				szWhy = "player 1's view";
+		}
+		if (!szWhy)
+			continue;
+		Vec3 vTo;
+		int n = PlaceNextTo(pPlayer, pP1, vTo);
+		CoopTrack("P%d was in %s after the spawn: moved next to P1 (place %d) at %.2f %.2f %.2f", i + 1, szWhy, n, vTo.x, vTo.y, vTo.z);
+	}
+}
+
 void CCoopManager::UpdateCutscene()
 {
 	bool bCut = IsCoopOn() && IsCutscene();
@@ -305,23 +350,15 @@ void CCoopManager::UpdateCutscene()
 			pEnt->Hide(bCut);
 	}
 	CryLogAlways("[Coop] cutscene %s: players 2-4 %s", bCut ? "started" : "ended", bCut ? "hidden" : "shown");
-	// A cutscene can leave an NPC standing where a player is (Swamp: Val
-	// inside player 2): that player steps aside, next to player 1.
-	IEntity *pP1 = bCut ? 0 : GetEntity(GetP1Id());
-	for (int i = 1; i < COOP_MAX_PLAYERS && pP1; i++)
-	{
-		SCoopPlayer &p = m_players[i];
-		CPlayer *pPlayer = p.bActive ? GetPlayer(p.id) : 0;
-		if (!pPlayer || !pPlayer->IsAlive() || p.bDowned || p.idRide || pPlayer->m_pVehicle)
-			continue;
-		IEntity *pMe = pPlayer->GetEntity();
-		IEntity *pIn = LivingAt(pMe->GetPos(), pMe, 0, 0.6f);
-		if (!pIn || pIn == pP1 || GetSlotOfEntity(pIn->GetId()) >= 0)
-			continue;
-		Vec3 vTo;
-		int n = PlaceNextTo(pPlayer, pP1, vTo);
-		CoopTrack("P%d was inside %s after the cutscene: %s", i + 1, pIn->GetName(), n < 0 ? "no free place, left there" : "moved next to P1");
-	}
+	// A cutscene can leave an NPC or a vehicle where a player is (Swamp: Val
+	// inside player 2; Factory: the forklift): checked again just after.
+	for (int i = 1; i < COOP_MAX_PLAYERS && !bCut; i++)
+		if (m_players[i].bActive)
+		{
+			m_players[i].fSpawnCheck = Now() + 0.3f;
+			IEntity *pE = GetEntity(m_players[i].id);
+			m_players[i].vSpawnPos = pE ? pE->GetPos() : Vec3(0, 0, 0);
+		}
 }
 
 //////////////////////////////////////////////////////////////////////

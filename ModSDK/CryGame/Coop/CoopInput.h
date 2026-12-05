@@ -65,6 +65,7 @@ private:
 	PFN_XInputSetState m_pfnSetState;
 	SCoopPadState m_pads[COOP_MAX_PADS];
 	float m_fNextPoll[COOP_MAX_PADS];   // disconnected pads are polled less often
+	int   m_nMissed[COOP_MAX_PADS];     // reads a connected pad did not answer
 };
 
 #endif // FC_LOCAL_COOP

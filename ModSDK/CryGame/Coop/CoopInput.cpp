@@ -59,7 +59,10 @@ CCoopInput::CCoopInput()
 {
 	memset(m_pads, 0, sizeof(m_pads));
 	for (int i = 0; i < COOP_MAX_PADS; i++)
+	{
 		m_fNextPoll[i] = 0.0f;
+		m_nMissed[i] = 0;
+	}
 }
 
 CCoopInput::~CCoopInput()
@@ -120,8 +123,17 @@ void CCoopInput::Update()
 		memset(&st, 0, sizeof(st));
 		if (m_pfnGetState(i, &st) != 0)
 		{
+			// A controller that was there and does not answer once (a virtual
+			// or Steam Input controller can miss a read) is asked again at
+			// once, not in a second: presses in that second were lost.
+			bool bWas = pad.connected;
 			memset(&pad, 0, sizeof(pad));
-			m_fNextPoll[i] = fNow + 1.0f;
+			if (bWas)
+			{
+				m_nMissed[i]++;
+				CoopTrack("controller %d (XInput slot %d) did not answer (%d times so far)", i + 1, i + 1, m_nMissed[i]);
+			}
+			m_fNextPoll[i] = fNow + ((bWas || m_nMissed[i] > 0) ? 0.05f : 1.0f);
 			continue;
 		}
 

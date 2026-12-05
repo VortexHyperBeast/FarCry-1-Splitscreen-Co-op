@@ -1,5 +1,24 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.55
+- Co-op screen during a game: CONTINUE opens the co-op game page (friendly fire and the
+  other options); APPLY & CLOSE there applies them.
+- A level killing a player (mission failed, e.g. Swamp when Val dies) now goes back to
+  the last checkpoint for everyone, as in single player, instead of a revivable down.
+- Spawns: players 2-4 stand in a line beside player 1 (2 right, 3 left, 4 further right),
+  behind only when the sides are blocked, in front last. A moment after a spawn (or a
+  cutscene's end) a player still in player 1's view or inside an NPC, vehicle or crate
+  is moved. A second, looser search is used in tight places (pipes, decks); when even
+  that fails the player is put on the teammate (the bodies push apart) instead of being
+  left in a pit or refused a teleport.
+- Boat: the back seats are further back (coop_seat_back 0.85) and player 4 sits behind
+  the gap between player 1 and player 2.
+- Controllers: a controller that misses one read is read again at once (presses were
+  lost for a second); misses are written to the tracker.
+- Tests: coop_settings.cfg lines "cvar.NAME=VALUE" set any console variable;
+  coop_view_first picks the view drawn first; the tracker logs the lights near each
+  view's camera every 10 seconds and what the pause checkpoint list compares.
+
 ## v0.54
 - Friendly fire is an option: FRIENDLY FIRE ON/OFF on the co-op game page (after
   CONTINUE), on by default. Settings saved by older versions get the new default once.

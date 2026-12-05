@@ -123,7 +123,7 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	// coop_seat1..3 "x y z" (vehicle space) put one seat exactly.
 	float fInset = coop_seat_edge ? coop_seat_edge->GetFVal() : 0.15f;
 	float fUp = coop_seat_height ? coop_seat_height->GetFVal() : -0.15f;
-	float fBack = coop_seat_back ? coop_seat_back->GetFVal() : 0.6f;
+	float fBack = coop_seat_back ? coop_seat_back->GetFVal() : 0.85f;
 	float fEdgeR = bBox ? vHi.x - fInset : 0.75f;
 	float fEdgeL = bBox ? vLo.x + fInset : -0.75f;
 	bool bDriverLeft = vDriver.x < 0.0f;
@@ -135,9 +135,9 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	case 0:  vLocal = Vec3(fOther, vDriver.y, vDriver.z + fUp); break;
 	case 1:  vLocal = Vec3(fOwn, vDriver.y - fFront * fBack, vDriver.z + fUp); break;
 	default:
-		// Behind player 2, but a step in towards the middle and a little
-		// lower, so player 2's head is not right in player 4's view.
-		vLocal = Vec3(fOther + (bDriverLeft ? -0.3f : 0.3f), vDriver.y - fFront * fBack, vDriver.z + fUp - 0.1f);
+		// Behind the gap between the driver and player 2, a little lower:
+		// looking forward between their heads, not into player 2's back.
+		vLocal = Vec3((vDriver.x + fOther) * 0.5f, vDriver.y - fFront * fBack, vDriver.z + fUp - 0.1f);
 		break;
 	}
 	ICVar *pExact = (nSeat >= 0 && nSeat < 3) ? coop_seat[nSeat] : 0;
@@ -152,9 +152,9 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	}
 	if (bBox)
 	{
-		// inside the boat, half a metre from either end
-		if (vLocal.y > vHi.y - 0.5f) vLocal.y = vHi.y - 0.5f;
-		if (vLocal.y < vLo.y + 0.5f) vLocal.y = vLo.y + 0.5f;
+		// inside the boat, 30 cm from either end
+		if (vLocal.y > vHi.y - 0.3f) vLocal.y = vHi.y - 0.3f;
+		if (vLocal.y < vLo.y + 0.3f) vLocal.y = vLo.y + 0.3f;
 		if (vLocal.z < vLo.z + 0.05f) vLocal.z = vLo.z + 0.05f;
 	}
 	// Logged whenever a seat's place changes (a new boat, or the settings

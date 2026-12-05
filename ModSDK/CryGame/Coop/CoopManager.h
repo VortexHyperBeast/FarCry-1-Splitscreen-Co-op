@@ -58,6 +58,8 @@ struct SCoopPlayer
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
 	float       fNextTeleport;   // BACK tap teleports to player 1 again from this time
+	Vec3        vSpawnPos;       // where they were put at a spawn
+	float       fSpawnCheck;     // then: still there and in player 1's view or inside something: moved (0 = done)
 	// Riding along in a vehicle (players 2-4 in a seat the vehicle has no room for).
 	EntityId    idRide;          // vehicle entity, 0 = not riding
 	int         nRideSeat;       // place in the vehicle (0 = first free place)
@@ -189,7 +191,9 @@ private:
 	bool TeleportToP1(int nSlot);
 	bool TeleportP1ToTeammate();     // T key: player 1 next to the closest teammate
 	int  FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, Vec3 &vOut);
+	int  FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, bool bLoose, Vec3 &vOut);
 	IEntity *LivingAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB, float fRadius);
+	IEntity *BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB);
 	int  PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut);
 	int  UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel);   // use-button triggers (buttons, elevators)
 	// Riding along in vehicles (players 2-4).
@@ -237,7 +241,8 @@ private:
 	void UpdateMenu();
 	void ScanLevels();
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
-	void UpdateCutscene();         // players 2-4 hidden while a cutscene plays
+	void UpdateCutscene();
+	void CheckSpawnPlaces();         // players 2-4 hidden while a cutscene plays
 	bool IsCutscene() const;
 	void AddMainMenuButton();
 	class CUIButton *InsertMenuButton(class CUIButton *pAnchor, bool bBelow, const string &szName, const wchar_t *szUpper, const wchar_t *szMixed, const wchar_t *szTip);
@@ -376,6 +381,7 @@ private:
 	ICVar *coop_seat_back;                // boat riders: seats 2-3 behind the driver
 	ICVar *coop_seat[3];                  // boat riders: "x y z" for one seat (vehicle space), empty = automatic
 	ICVar *coop_count;                    // players chosen on the co-op screen last time
+	ICVar *coop_view_first;               // test: the split view drawn first
 	ICVar *coop_view_lights;              // 1 = lights re-added before each later split view
 	ICVar *coop_friendly_fire;            // 1 = co-op players' bullets and grenades hurt teammates
 	ICVar *coop_hit_fix;                  // 1 = enemy hits that the game's rules drop still hurt players 2-4
