@@ -1,0 +1,7 @@
+run=67
+sha=9a3494438dde47da2dff3a371ff18e2408c261d2
+ref=claude/project-thread-wwrtd8
+outcome=success
+error_lines=0
+release=success
+package=success
