@@ -300,6 +300,13 @@ CCoopManager::~CCoopManager()
 
 void CCoopManager::Init()
 {
+	m_nNextThrow = 0;
+	for (int i = 0; i < 8; i++)
+	{
+		m_throws[i].id = 0;
+		m_throws[i].fTime = 0;
+		m_throws[i].bUsed = true;
+	}
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
 	coop_enable        = pConsole->CreateVariable("coop_enable", "1", VF_DUMPTODISK, "Splitscreen co-op: 1 = on, 0 = plain single player");
 	coop_dropin        = pConsole->CreateVariable("coop_dropin", "1", VF_DUMPTODISK, "Press START on a free controller to join");
@@ -820,6 +827,9 @@ void CCoopManager::CheckPlayers()
 		p.szSwapLabel = "";
 		p.szNearLabel = "";
 		p.cmd.Reset();
+		// Looking where they stand facing (the teammate's way), not world north:
+		// their look comes from their own command's angles, which a reset zeroes.
+		p.cmd.SetDeltaAngles(Vec3(0, 0, pEnt->GetAngles().z));
 		p.idRide = 0;
 		p.fRideCheckAt = 0;
 		p.nRideWeapon = -1;
@@ -859,9 +869,10 @@ void CCoopManager::OnLevelUnloaded()
 }
 
 //////////////////////////////////////////////////////////////////////
-// Per-frame update.
+// coop_join / coop_leave / coop_status from the console: every frame, also
+// while the game is paused (the console pauses it).
 //////////////////////////////////////////////////////////////////////
-void CCoopManager::UpdateBeforeClient()
+void CCoopManager::HandleConsoleCommands()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
 	ICVar *pJoin = pConsole->GetCVar("coop_join");
@@ -890,6 +901,14 @@ void CCoopManager::UpdateBeforeClient()
 	}
 	if (pLeave && pLeave->GetIVal() >= 1) { Leave(pLeave->GetIVal() - 1); pLeave->Set(-1); }
 	if (pStatus && pStatus->GetIVal())    { DumpStatus(); pStatus->Set(0); }
+}
+
+//////////////////////////////////////////////////////////////////////
+// Per-frame update.
+//////////////////////////////////////////////////////////////////////
+void CCoopManager::UpdateBeforeClient()
+{
+	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
 
 	// Player 1 must be the client's player between frames.
 	if (m_bLocalSwapped)

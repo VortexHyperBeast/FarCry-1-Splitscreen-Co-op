@@ -28,6 +28,9 @@
 #include "ScriptObjectInput.h"
 #include <IEntitySystem.h>
 #include "UISystem.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 #include "ScriptObjectUI.h"
 #include "ScriptObjectBoids.h"
 #include "Flock.h" 
@@ -224,6 +227,11 @@ void CXGame::CreateExplosion(const Vec3& pos,float fDamage,float rmin,float rmax
 		return;
 	}
 
+#ifdef FC_LOCAL_COOP
+	// A co-op player's grenade has no owner here: find whose it was (friendly fire).
+	if (!pShooter && g_pCoop && !IsMultiplayer())
+		pShooter = g_pCoop->GuessExplosionOwner(pos);
+#endif
 	IPhysicalWorld *pWorld = m_pSystem->GetIPhysicalWorld();
 	int iTypes = ent_rigid|ent_sleeping_rigid|ent_living;
 	if (m_pSystem->GetIConsole()->GetCVar("physics_quality")->GetIVal()>=2)

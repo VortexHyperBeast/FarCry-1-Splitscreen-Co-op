@@ -1,5 +1,15 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.52
+- Grenades count as their thrower's: the game's grenade blew up with no owner ("damage
+  from ?"), so friendly fire could not stop it. A co-op player's throw is noted, and an
+  explosion with no owner up to 8 seconds later near them is theirs: teammates take no
+  damage (coop_friendly_fire 1 turns it back on); the thrower still does.
+- Players 2-4 start looking the way they face (player 1's way), not always north (which
+  had them looking at walls).
+- coop_join / coop_leave / coop_status work while the console is open (the console
+  pauses the game, and they waited for it to close).
+
 ## v0.51
 - Boat riders sit up on the side tubes, all level with or behind the driver so the
   driver's view ahead is clear: seat 1 (player 2) beside the driver on the other side,

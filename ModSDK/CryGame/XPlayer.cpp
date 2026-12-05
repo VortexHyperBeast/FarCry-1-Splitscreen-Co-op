@@ -2361,6 +2361,10 @@ void CPlayer::FireGrenade(const Vec3d &origin, const Vec3d &angles, IEntity *pIS
 	else
 		pTable->SetToNull("underwater");
 	m_pEntity->SendScriptEvent(ScriptEvent_FireGrenade, *pTable);
+#ifdef FC_LOCAL_COOP
+	if (g_pCoop && !m_bIsAI)
+		g_pCoop->OnGrenadeThrown(m_pEntity);
+#endif
 	if(m_pMountedWeapon)	// stop fire animation on mounted weapon
 		m_pMountedWeapon->SendScriptEvent(ScriptEvent_Fire,0);
 }

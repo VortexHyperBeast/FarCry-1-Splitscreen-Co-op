@@ -154,6 +154,7 @@ void CCoopManager::PreUpdate()
 	m_input.Update();
 	UpdateDisplay();
 	UpdateCutscene();
+	HandleConsoleCommands();
 
 	ISystem *pSystem = m_pGame->GetSystem();
 	IConsole *pConsole = pSystem->GetIConsole();
