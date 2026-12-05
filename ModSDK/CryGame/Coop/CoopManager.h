@@ -146,6 +146,8 @@ public:
 	// Console commands.
 	void Join(int nSlot, int nPad = -1);   // nPad -1 = the slot's saved controller
 	void Leave(int nSlot);
+	void SaveCoopSettings();   // coop_settings.cfg: the co-op screen's choices
+	void LoadCoopSettings();
 	void DumpStatus();
 
 	CCoopInput &GetInput() { return m_input; }
@@ -354,6 +356,10 @@ private:
 	ICVar *coop_difficulty;               // co-op games' difficulty, 0 easy .. 4 realistic
 	ICVar *coop_autobalance;              // co-op games' AI auto-balance
 	ICVar *coop_tracker;                  // 1 = coop_tracker.log (development)
+	ICVar *coop_seat_edge;                // boat riders: distance in from the boat's side
+	ICVar *coop_seat_up;                  // boat riders: height above the driver's seat
+	ICVar *coop_seat_back;                // boat riders: seats 2-3 behind the driver
+	ICVar *coop_seat[3];                  // boat riders: "x y z" for one seat (vehicle space), empty = automatic
 	ICVar *coop_count;                    // players chosen on the co-op screen last time
 	ICVar *coop_friendly_fire;            // 1 = co-op players' bullets and grenades hurt teammates
 	ICVar *coop_hit_fix;                  // 1 = enemy hits that the game's rules drop still hurt players 2-4

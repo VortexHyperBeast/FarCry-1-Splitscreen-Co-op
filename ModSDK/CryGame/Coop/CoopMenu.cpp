@@ -173,7 +173,20 @@ void CCoopManager::PreUpdate()
 	{
 		const SCoopPadState &pad = m_input.GetPad(k);
 		if (pad.connected && pad.pressed)
+		{
+			// Which controller is which: Windows numbers controllers itself
+			// (XInput slots 1-4), not always in the order they were plugged in or
+			// created. The tracker names the slot and the player it belongs to.
+			static float s_fPadLogged[COOP_MAX_PADS] = { 0, 0, 0, 0 };
+			if (fNow - s_fPadLogged[k] > 1.0f || fNow < s_fPadLogged[k])
+			{
+				s_fPadLogged[k] = fNow;
+				int nOwner = GetSlotOfPad(k, false);
+				CoopTrack("controller %d (XInput slot %d) pressed buttons %04x: %s%s", k + 1, k + 1, (unsigned)pad.pressed,
+					nOwner >= 0 ? "player " : "no player", nOwner >= 0 ? (nOwner == 0 ? "1" : (nOwner == 1 ? "2" : (nOwner == 2 ? "3" : "4"))) : "");
+			}
 			m_fPadFlash[k] = fNow;
+		}
 	}
 
 	if (!m_pGame->m_bMenuOverlay)
@@ -212,6 +225,25 @@ void CCoopManager::PreUpdate()
 			if (!szLeft.empty())
 				szLeft += ", ";
 			szLeft += szN;
+		}
+		CoopTrack("after MAIN MENU: active screens other than the main menu: %s", szLeft.empty() ? "none" : szLeft.c_str());
+		// The checkpoint picture (and its frame) belongs to the game that ended.
+		if (!IsGameRunning() && pUI && pUI->GetWidgetList())
+		{
+			CUIWidgetList *pWL = pUI->GetWidgetList();
+			for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+			{
+				CUIWidget *pW = *it;
+				if (!pW->m_pScreen || !pUI->IsScreenActive(pW->m_pScreen) || !(pW->GetFlags() & UIFLAG_VISIBLE))
+					continue;
+				string szLow = pW->m_szName;
+				for (size_t c = 0; c < szLow.size(); c++)
+					szLow[c] = (char)tolower(szLow[c]);
+				if (szLow.find("thumbnail") == string::npos && szLow.find("checkpoint") == string::npos)
+					continue;
+				pW->SetFlags(pW->GetFlags() & ~UIFLAG_VISIBLE);
+				CoopTrack("after MAIN MENU: hid %s on %s", pW->m_szName.c_str(), pW->m_pScreen->GetName().c_str());
+			}
 		}
 		if (bLeftOver && !IsGameRunning())
 		{
@@ -338,6 +370,7 @@ void CCoopManager::CloseMenu(bool bApply)
 	SavePadAssignment();
 	if (coop_count)
 		coop_count->Set(m_nMenuCount);
+	SaveCoopSettings();
 
 	int nPlayers = GetPlayerCount();
 	_snprintf(m_szNotice, sizeof(m_szNotice), nPlayers == 1 ? "1 player" : "%d players", nPlayers);
@@ -1017,6 +1050,7 @@ void CCoopManager::UpdateMenu()
 			else if (m_nDragPad < 0)
 			{
 				int nButton = MenuButtonAt(m_fCursorX, m_fCursorY);
+				CoopTrack("co-op screen: mouse click at %.0f,%.0f on page %d: button %d", m_fCursorX, m_fCursorY, m_nMenuPage, nButton);
 				if (nButton >= 0)
 				{
 					MenuPressButton(nButton);
@@ -1689,6 +1723,7 @@ void CCoopManager::OnStartOrLoad(bool bStartLevel)
 
 void CCoopManager::OnMenuWidgetCommand(const string &szName)
 {
+	CoopTrack("menu button pressed: %s (co-op game running %d, saves %s)", szName.c_str(), CoopGameRunning() ? 1 : 0, UseCoopSaves() ? "co-op" : "single player");
 	// SINGLEPLAYER: the next game is single player. In a co-op game's pause menu
 	// the same button lists this game's checkpoints, which stay co-op.
 	if (!m_szSingleplayerButton.empty() && szName == m_szSingleplayerButton && !CoopGameRunning())
@@ -2107,6 +2142,7 @@ void CCoopManager::MenuStartGame(bool bLoad)
 	{
 		if (coop_level)
 			coop_level->Set(szLevel.c_str());
+		SaveCoopSettings();
 		CryLogAlways("[Coop] new co-op game: level %s, difficulty %d, AI auto-balance %d", szLevel.c_str(), nDifficulty, nBalance);
 		_snprintf(szCode, sizeof(szCode),
 			"UI:TerminateGame();"

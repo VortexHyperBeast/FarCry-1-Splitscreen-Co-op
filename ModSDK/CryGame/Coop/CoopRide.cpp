@@ -97,30 +97,43 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	Vec3 vLo(0, 0, 0), vHi(0, 0, 0);
 	pVehicle->GetLocalBBox(vLo, vHi);
 	bool bBox = (vHi.x - vLo.x) > 1.0f && (vHi.y - vLo.y) > 1.5f;
-	// Riders sit on the boat's edge (its side tubes), facing the front, each
-	// player always in the same seat: seat 1 = player 2, beside the driver on the
-	// other side; seat 2 = player 3, right edge further forward; seat 3 = player
-	// 4, left edge further forward. The edges come from the boat's size.
-	float fEdgeR = bBox ? vHi.x - 0.3f : 0.75f;
-	float fEdgeL = bBox ? vLo.x + 0.3f : -0.75f;
+	// Riders sit up on the boat's edge (its side tubes), facing the front, each
+	// player always in the same seat, all level with or behind the driver so the
+	// driver's view ahead stays clear: seat 1 = player 2, beside the driver on
+	// the other side; seat 2 = player 3, behind the driver on their side; seat
+	// 3 = player 4, behind player 2. The edges come from the boat's size.
+	// coop_seat_edge / coop_seat_up / coop_seat_back tune all seats, and
+	// coop_seat1..3 "x y z" (vehicle space) put one seat exactly.
+	float fInset = coop_seat_edge ? coop_seat_edge->GetFVal() : 0.15f;
+	float fUp = coop_seat_up ? coop_seat_up->GetFVal() : 0.15f;
+	float fBack = coop_seat_back ? coop_seat_back->GetFVal() : 0.6f;
+	float fEdgeR = bBox ? vHi.x - fInset : 0.75f;
+	float fEdgeL = bBox ? vLo.x + fInset : -0.75f;
+	bool bDriverLeft = vDriver.x < 0.0f;
+	float fOther = bDriverLeft ? fEdgeR : fEdgeL;   // the side away from the driver
+	float fOwn = bDriverLeft ? fEdgeL : fEdgeR;     // the driver's side
 	Vec3 vLocal;
 	switch (nSeat)
 	{
-	case 0:
-		vLocal = Vec3(vDriver.x < -0.1f ? fEdgeR : fEdgeL, vDriver.y, vDriver.z);
-		break;
-	case 1:
-		vLocal = Vec3(fEdgeR, vDriver.y + fFront * 1.3f, vDriver.z);
-		break;
-	default:
-		vLocal = Vec3(fEdgeL, vDriver.y + fFront * 1.3f, vDriver.z);
-		break;
+	case 0:  vLocal = Vec3(fOther, vDriver.y, vDriver.z + fUp); break;
+	case 1:  vLocal = Vec3(fOwn, vDriver.y - fFront * fBack, vDriver.z + fUp); break;
+	default: vLocal = Vec3(fOther, vDriver.y - fFront * fBack, vDriver.z + fUp); break;
+	}
+	ICVar *pExact = (nSeat >= 0 && nSeat < 3) ? coop_seat[nSeat] : 0;
+	if (pExact && pExact->GetString() && pExact->GetString()[0])
+	{
+		float x, y, z;
+		if (sscanf(pExact->GetString(), "%f %f %f", &x, &y, &z) == 3)
+		{
+			vLocal = Vec3(x, y, z);
+			bBox = false;
+		}
 	}
 	if (bBox)
 	{
-		// keep a body's length off the front end
-		if (fFront > 0 && vLocal.y > vHi.y - 0.8f) vLocal.y = vHi.y - 0.8f;
-		if (fFront < 0 && vLocal.y < vLo.y + 0.8f) vLocal.y = vLo.y + 0.8f;
+		// inside the boat, half a metre from either end
+		if (vLocal.y > vHi.y - 0.5f) vLocal.y = vHi.y - 0.5f;
+		if (vLocal.y < vLo.y + 0.5f) vLocal.y = vLo.y + 0.5f;
 		if (vLocal.z < vLo.z + 0.05f) vLocal.z = vLo.z + 0.05f;
 	}
 	static int s_nSeatLog = 0;
@@ -265,8 +278,7 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	p.fRideSince = Now();
 	p.fAutoRideUntil = 0;
 	p.fRideCheckAt = 0;
-	_snprintf(m_szNotice, sizeof(m_szNotice), "In the %s - USE to get out", pVehicle->GetEntityClassName());
-	m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
+	// (The "Press USE to get out" prompt in the middle of their view says how to get out.)
 	CryLogAlways("[Coop] P%d rides in %s (%s), seat %d", nSlot + 1, pVehicle->GetName(), szWhy, nSeat + 1);
 	{
 		Vec3 vSeat = RideSeatPos(pVehicle, nSeat), vLocal = WorldToVehicle(pVehicle, vSeat), vV = pVehicle->GetPos();

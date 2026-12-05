@@ -285,6 +285,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
 	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = 0;
+	coop_seat_edge = coop_seat_up = coop_seat_back = 0;
+	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
 	m_szNotice[0] = 0;
 	g_pCoop = this;
@@ -313,6 +315,12 @@ void CCoopManager::Init()
 	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_tracker       = pConsole->CreateVariable("coop_tracker", "1", VF_DUMPTODISK, "1: write coop_tracker.log (players' state, damage, use, vehicles; for development)");
+	coop_seat_edge     = pConsole->CreateVariable("coop_seat_edge", "0.15", VF_DUMPTODISK, "Boat riders: metres in from the boat's side");
+	coop_seat_up       = pConsole->CreateVariable("coop_seat_up", "0.15", VF_DUMPTODISK, "Boat riders: metres above the driver's seat");
+	coop_seat_back     = pConsole->CreateVariable("coop_seat_back", "0.6", VF_DUMPTODISK, "Boat riders: metres behind the driver for seats 2 and 3");
+	coop_seat[0]       = pConsole->CreateVariable("coop_seat1", "", 0, "Boat rider seat 1 (player 2): \"x y z\" in the boat's space, empty = automatic");
+	coop_seat[1]       = pConsole->CreateVariable("coop_seat2", "", 0, "Boat rider seat 2 (player 3): \"x y z\" in the boat's space, empty = automatic");
+	coop_seat[2]       = pConsole->CreateVariable("coop_seat3", "", 0, "Boat rider seat 3 (player 4): \"x y z\" in the boat's space, empty = automatic");
 	coop_count         = pConsole->CreateVariable("coop_count", "2", VF_DUMPTODISK, "players chosen on the co-op screen last time (2-4)");
 	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "0", VF_DUMPTODISK, "1: co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
 	coop_hit_fix       = pConsole->CreateVariable("coop_hit_fix", "1", VF_DUMPTODISK, "1: an enemy bullet that the damage rules drop for players 2-4 still hurts them");
@@ -348,12 +356,91 @@ void CCoopManager::Init()
 	}
 	coop_difficulty  = pConsole->CreateVariable("coop_difficulty", "1", VF_DUMPTODISK, "Co-op games' difficulty, as the campaign: 0 easy, 1 medium, 2 challenging, 3 veteran, 4 realistic");
 	coop_autobalance = pConsole->CreateVariable("coop_autobalance", "0", VF_DUMPTODISK, "Co-op games' AI auto-balance (ai_autobalance), 0/1");
+	LoadCoopSettings();
 	LoadPadAssignment();
 
 	if (m_input.Init())
 		CryLogAlways("[Coop] XInput ready");
 	else
 		m_pGame->GetSystem()->GetILog()->LogWarning("[Coop] XInput not found, controllers are not available");
+}
+
+//////////////////////////////////////////////////////////////////////
+// The co-op screen's choices (players, controllers, skins, level, difficulty
+// ...) in coop_settings.cfg next to the game, written whenever they are saved
+// there. The game writes its own settings only when it quits normally, so a
+// game that was closed or crashed forgot them (2 players, first level).
+//////////////////////////////////////////////////////////////////////
+static const char *s_szSettingsFile = "coop_settings.cfg";
+
+static void CoopSettingNames(std::vector<string> &names)
+{
+	static const char *s_fixed[] = { "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_seat_edge", "coop_seat_up", "coop_seat_back", 0 };
+	for (int i = 0; s_fixed[i]; i++)
+		names.push_back(s_fixed[i]);
+	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
+	{
+		char sz[32];
+		_snprintf(sz, sizeof(sz), "coop_pad_p%d", i);  names.push_back(sz);
+		_snprintf(sz, sizeof(sz), "coop_p%d_look", i);   names.push_back(sz);
+		_snprintf(sz, sizeof(sz), "coop_p%d_invert", i); names.push_back(sz);
+		_snprintf(sz, sizeof(sz), "coop_p%d_rumble", i); names.push_back(sz);
+		_snprintf(sz, sizeof(sz), "coop_p%d_model", i);  names.push_back(sz);
+	}
+}
+
+void CCoopManager::SaveCoopSettings()
+{
+	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	FILE *f = fopen(s_szSettingsFile, "wt");
+	if (!f)
+		return;
+	fprintf(f, "-- Far Cry splitscreen co-op settings (written by the game)\n");
+	std::vector<string> names;
+	CoopSettingNames(names);
+	for (size_t i = 0; i < names.size(); i++)
+	{
+		ICVar *pVar = pConsole->GetCVar(names[i].c_str());
+		if (pVar && pVar->GetString())
+			fprintf(f, "%s=%s\n", names[i].c_str(), pVar->GetString());
+	}
+	fclose(f);
+	CoopTrack("co-op settings saved: %d players, level '%s'", coop_count ? coop_count->GetIVal() : 0, coop_level ? coop_level->GetString() : "");
+}
+
+void CCoopManager::LoadCoopSettings()
+{
+	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	FILE *f = fopen(s_szSettingsFile, "rt");
+	if (!f)
+		return;
+	std::vector<string> names;
+	CoopSettingNames(names);
+	char szLine[512];
+	int nRead = 0;
+	while (fgets(szLine, sizeof(szLine), f))
+	{
+		char *pEq = strchr(szLine, '=');
+		if (!pEq || szLine[0] == '-')
+			continue;
+		*pEq = 0;
+		char *pVal = pEq + 1;
+		size_t n = strlen(pVal);
+		while (n && (pVal[n - 1] == '\n' || pVal[n - 1] == '\r'))
+			pVal[--n] = 0;
+		bool bKnown = false;
+		for (size_t i = 0; i < names.size() && !bKnown; i++)
+			bKnown = names[i] == szLine;
+		ICVar *pVar = bKnown ? pConsole->GetCVar(szLine) : 0;
+		if (pVar)
+		{
+			pVar->Set(pVal);
+			nRead++;
+		}
+	}
+	fclose(f);
+	CryLogAlways("[Coop] %d co-op settings read from %s", nRead, s_szSettingsFile);
 }
 
 void CCoopManager::ShutDown()
@@ -1735,6 +1822,22 @@ int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg,
 					bRoom = false;
 		}
 		if (!bRoom)
+			continue;
+		// not where another player already stands (one spawned this same moment
+		// has no body in the physics yet, so the rays above miss them)
+		bool bTaken = false;
+		for (int j = 0; j < COOP_MAX_PLAYERS && !bTaken; j++)
+		{
+			if (!m_players[j].bActive)
+				continue;
+			IEntity *pOther = GetEntity(j == 0 ? GetP1Id() : m_players[j].id);
+			if (!pOther || pOther == pMe || pOther == pTarget)
+				continue;
+			Vec3 d = pOther->GetPos() - vFeet;
+			if (fabsf(d.z) < 1.8f && d.x * d.x + d.y * d.y < 0.9f * 0.9f)
+				bTaken = true;
+		}
+		if (bTaken)
 			continue;
 		vOut = vFeet + Vec3(0, 0, 0.1f);
 		return nTry;

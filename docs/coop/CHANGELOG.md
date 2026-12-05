@@ -1,5 +1,21 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.51
+- Boat riders sit up on the side tubes, all level with or behind the driver so the
+  driver's view ahead is clear: seat 1 (player 2) beside the driver on the other side,
+  seat 2 (player 3) behind the driver on their side, seat 3 (player 4) behind player 2.
+  Tunable in the console while riding: coop_seat_edge (in from the side, 0.15),
+  coop_seat_up (above the driver's seat, 0.15), coop_seat_back (behind the driver, 0.6),
+  or coop_seat1..3 "x y z" for one seat exactly (the boat's own space).
+- Players spawned at the same moment no longer get the same free place.
+- The co-op screen's choices (player count, controllers, skins, level, difficulty) are
+  saved in coop_settings.cfg next to the game as soon as they are made, so a game that
+  was closed without quitting still has them (it showed 2 players and the first level).
+- No more second "USE to get out" notice at the top left while riding.
+- After MAIN MENU, the checkpoint picture of the ended game is hidden.
+- Tracker: each controller's first press per second (its XInput slot and player), co-op
+  screen mouse clicks, every menu button pressed, and the screens left after MAIN MENU.
+
 ## v0.50
 - Boat riders sit on the boat's edge (its side tubes), facing the front, like people
   riding in an inflatable: each player always has the same seat, whatever order they get
