@@ -97,7 +97,9 @@ CONSOLE (open with ~)
                        health for 2 players, +25% for each extra player
   coop_prone_hold 0.35 seconds holding B (Circle) before lying down
   coop_tracker 0       stop writing coop_tracker.log (development log, on by default)
-  coop_friendly_fire 1 co-op players' bullets and grenades hurt each other (off by default)
+  coop_friendly_fire 0/1 co-op players' bullets and grenades hurt each other (on by default;
+                     also FRIENDLY FIRE on the co-op game page)
+  coop_view_lights 0  only player 1's view picks the dynamic lights (darker rooms for 2-4)
   coop_seat_edge / coop_seat_height / coop_seat_back, coop_seat1..3 "x y z": boat rider seats
 
 Test builds are for testing only. Please send Far Cry's log.txt and coop_tracker.log

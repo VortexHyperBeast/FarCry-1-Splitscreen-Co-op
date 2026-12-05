@@ -122,7 +122,7 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	// coop_seat_edge / coop_seat_height / coop_seat_back tune all seats, and
 	// coop_seat1..3 "x y z" (vehicle space) put one seat exactly.
 	float fInset = coop_seat_edge ? coop_seat_edge->GetFVal() : 0.15f;
-	float fUp = coop_seat_height ? coop_seat_height->GetFVal() : 0.0f;
+	float fUp = coop_seat_height ? coop_seat_height->GetFVal() : -0.15f;
 	float fBack = coop_seat_back ? coop_seat_back->GetFVal() : 0.6f;
 	float fEdgeR = bBox ? vHi.x - fInset : 0.75f;
 	float fEdgeL = bBox ? vLo.x + fInset : -0.75f;
@@ -134,7 +134,11 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	{
 	case 0:  vLocal = Vec3(fOther, vDriver.y, vDriver.z + fUp); break;
 	case 1:  vLocal = Vec3(fOwn, vDriver.y - fFront * fBack, vDriver.z + fUp); break;
-	default: vLocal = Vec3(fOther, vDriver.y - fFront * fBack, vDriver.z + fUp); break;
+	default:
+		// Behind player 2, but a step in towards the middle and a little
+		// lower, so player 2's head is not right in player 4's view.
+		vLocal = Vec3(fOther + (bDriverLeft ? -0.3f : 0.3f), vDriver.y - fFront * fBack, vDriver.z + fUp - 0.1f);
+		break;
 	}
 	ICVar *pExact = (nSeat >= 0 && nSeat < 3) ? coop_seat[nSeat] : 0;
 	if (pExact && pExact->GetString() && pExact->GetString()[0])
@@ -153,12 +157,15 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 		if (vLocal.y < vLo.y + 0.5f) vLocal.y = vLo.y + 0.5f;
 		if (vLocal.z < vLo.z + 0.05f) vLocal.z = vLo.z + 0.05f;
 	}
-	static int s_nSeatLog = 0;
-	if (s_nSeatLog < 12)
+	// Logged whenever a seat's place changes (a new boat, or the settings
+	// file was changed), with the values used now.
+	static Vec3 s_vSeatLogged[3] = { Vec3(0, 0, 0), Vec3(0, 0, 0), Vec3(0, 0, 0) };
+	int nLog = CLAMP(nSeat, 0, 2);
+	if ((vLocal - s_vSeatLogged[nLog]).GetLength() > 0.02f)
 	{
-		s_nSeatLog++;
-		CoopTrack("seat %d: driver at %.2f %.2f %.2f, vehicle box %.2f %.2f %.2f - %.2f %.2f %.2f, place %.2f %.2f %.2f (vehicle space)",
-			nSeat + 1, vDriver.x, vDriver.y, vDriver.z, vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, vLocal.x, vLocal.y, vLocal.z);
+		s_vSeatLogged[nLog] = vLocal;
+		CoopTrack("seat %d: driver at %.2f %.2f %.2f, vehicle box %.2f %.2f %.2f - %.2f %.2f %.2f, place %.2f %.2f %.2f (vehicle space; edge %.2f height %.2f back %.2f)",
+			nSeat + 1, vDriver.x, vDriver.y, vDriver.z, vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, vLocal.x, vLocal.y, vLocal.z, fInset, fUp, fBack);
 	}
 	return VehicleToWorld(pVehicle, vLocal);
 }

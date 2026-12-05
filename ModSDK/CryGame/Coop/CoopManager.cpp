@@ -120,6 +120,105 @@ static int GetVirtualSlot(void *pThunk)
 	return -1;
 }
 
+//////////////////////////////////////////////////////////////////////
+// Dynamic lights in every view. Entities add their lights once a frame
+// (I3DEngine::AddDynamicLightSource), and the first view's render throws away
+// the ones its camera does not see, so later views (players 2-4) lost the
+// lights near them: rooms indoors were much darker in their views. The adds
+// of the frame are kept and made again before each later view, so each view
+// culls the full list against its own camera.
+//////////////////////////////////////////////////////////////////////
+typedef void (__fastcall *PFN_AddDynLight)(I3DEngine *pThis, void *pEdx, const CDLight &LSource, IEntityRender *pEnt, int nEntityLightId, const Matrix44 *pMatrix);
+static PFN_AddDynLight s_pfnOrigAddDynLight = 0;
+struct SCoopLightCall
+{
+	CDLight light;
+	IEntityRender *pEnt;
+	int nId;
+	bool bMatrix;
+	Matrix44 mat;
+};
+static const int kMaxLightCalls = 128;
+static SCoopLightCall *s_lightCalls = 0;
+static int s_nLightCalls = 0;
+static bool s_bLightRecord = false, s_bLightReplay = false;
+
+static void __fastcall Hook_AddDynLight(I3DEngine *pThis, void *pEdx, const CDLight &LSource, IEntityRender *pEnt, int nEntityLightId, const Matrix44 *pMatrix)
+{
+	if (s_bLightRecord && !s_bLightReplay && s_lightCalls && s_nLightCalls < kMaxLightCalls)
+	{
+		SCoopLightCall &c = s_lightCalls[s_nLightCalls++];
+		// the copy holds a reference to the shader and image (CDLight::operator=)
+		SAFE_RELEASE(c.light.m_pShader);
+		SAFE_RELEASE(c.light.m_pLightImage);
+		c.light = LSource;
+		c.pEnt = pEnt;
+		c.nId = nEntityLightId;
+		c.bMatrix = pMatrix != 0;
+		if (pMatrix)
+			c.mat = *pMatrix;
+	}
+	s_pfnOrigAddDynLight(pThis, pEdx, LSource, pEnt, nEntityLightId, pMatrix);
+}
+
+void CCoopManager::InstallLightHook()
+{
+	static bool s_bTried = false;
+	if (s_bTried)
+		return;
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!p3D)
+		return;
+	s_bTried = true;
+	void (I3DEngine::*pmf)(const CDLight &, IEntityRender *, int, const Matrix44 *) = &I3DEngine::AddDynamicLightSource;
+	int nSlot = GetVirtualSlot(*(void **)&pmf);
+	if (nSlot < 0 || nSlot > 400)
+	{
+		CryLogAlways("[Coop] could not find I3DEngine::AddDynamicLightSource: players 2-4 may see fewer lights");
+		return;
+	}
+	void **pVTable = *(void ***)p3D;
+	DWORD dwOld;
+	if (!VirtualProtect(&pVTable[nSlot], sizeof(void *), PAGE_READWRITE, &dwOld))
+		return;
+	s_lightCalls = new SCoopLightCall[kMaxLightCalls];
+	s_pfnOrigAddDynLight = (PFN_AddDynLight)pVTable[nSlot];
+	pVTable[nSlot] = (void *)&Hook_AddDynLight;
+	VirtualProtect(&pVTable[nSlot], sizeof(void *), dwOld, &dwOld);
+	CryLogAlways("[Coop] dynamic light hook installed (slot %d)", nSlot);
+}
+
+// A new frame: the lights added from now on are kept (only while the screen is split).
+void CCoopManager::BeginLightFrame()
+{
+	InstallLightHook();
+	static int s_nMaxLogged = 0;
+	if (s_nLightCalls > s_nMaxLogged && s_nLightCalls >= 16)
+	{
+		s_nMaxLogged = s_nLightCalls;
+		CoopTrack("dynamic lights kept for the views: %d in a frame%s", s_nLightCalls, s_nLightCalls >= kMaxLightCalls ? " (the most kept)" : "");
+	}
+	s_nLightCalls = 0;
+	s_bLightRecord = IsSplitActive() && (!coop_view_lights || coop_view_lights->GetIVal());
+}
+
+// Before a later view: the frame's lights again, for this view's camera.
+void CCoopManager::ReplayLights()
+{
+	if (!s_pfnOrigAddDynLight || !s_bLightRecord || !s_nLightCalls)
+		return;
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!p3D)
+		return;
+	s_bLightReplay = true;
+	for (int i = 0; i < s_nLightCalls; i++)
+	{
+		SCoopLightCall &c = s_lightCalls[i];
+		s_pfnOrigAddDynLight(p3D, 0, c.light, c.pEnt, c.nId, c.bMatrix ? &c.mat : 0);
+	}
+	s_bLightReplay = false;
+}
+
 void CCoopManager::InstallViewportHook()
 {
 	if (m_bHookInstalled)
@@ -231,7 +330,7 @@ const char *CoopDefaultSkin(int nSlot)
 CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
-  m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuSave(0),
+  m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuFriendly(1), m_bClaimPads(false), m_nMenuSave(0),
   m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_fRestartAt(0), m_nNoticeSlot(-1), m_fNextHookCheck(0), m_bModulesLogged(false), m_fNextTriggerScan(0), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int n = 0; n < 16; n++)
@@ -287,7 +386,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = 0;
 	coop_seat_edge = coop_seat_height = coop_seat_back = 0;
 	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
@@ -326,13 +425,15 @@ void CCoopManager::Init()
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_tracker       = pConsole->CreateVariable("coop_tracker", "1", VF_DUMPTODISK, "1: write coop_tracker.log (players' state, damage, use, vehicles; for development)");
 	coop_seat_edge     = pConsole->CreateVariable("coop_seat_edge", "0.15", VF_DUMPTODISK, "Boat riders: metres in from the boat's side");
-	coop_seat_height       = pConsole->CreateVariable("coop_seat_height", "0", VF_DUMPTODISK, "Boat riders: metres above the driver's seat height (negative = lower)");
+	coop_seat_height       = pConsole->CreateVariable("coop_seat_height", "-0.15", VF_DUMPTODISK, "Boat riders: metres above the driver's seat height (negative = lower)");
 	coop_seat_back     = pConsole->CreateVariable("coop_seat_back", "0.6", VF_DUMPTODISK, "Boat riders: metres behind the driver for seats 2 and 3");
 	coop_seat[0]       = pConsole->CreateVariable("coop_seat1", "", 0, "Boat rider seat 1 (player 2): \"x y z\" in the boat's space, empty = automatic");
 	coop_seat[1]       = pConsole->CreateVariable("coop_seat2", "", 0, "Boat rider seat 2 (player 3): \"x y z\" in the boat's space, empty = automatic");
 	coop_seat[2]       = pConsole->CreateVariable("coop_seat3", "", 0, "Boat rider seat 3 (player 4): \"x y z\" in the boat's space, empty = automatic");
+	pConsole->CreateVariable("coop_settings_version", "0", VF_DUMPTODISK, "co-op settings version (new defaults are applied once when it is older than the mod)");
+	coop_view_lights   = pConsole->CreateVariable("coop_view_lights", "1", VF_DUMPTODISK, "1: every split view gets the dynamic lights near it (0 = only those player 1's view sees, darker rooms for players 2-4)");
 	coop_count         = pConsole->CreateVariable("coop_count", "2", VF_DUMPTODISK, "players chosen on the co-op screen last time (2-4)");
-	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "0", VF_DUMPTODISK, "1: co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
+	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "1", VF_DUMPTODISK, "1 (default): co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
 	coop_hit_fix       = pConsole->CreateVariable("coop_hit_fix", "1", VF_DUMPTODISK, "1: an enemy bullet that the damage rules drop for players 2-4 still hurts them");
 	coop_prone_hold    = pConsole->CreateVariable("coop_prone_hold", "0.35", VF_DUMPTODISK, "Seconds holding the pad's crouch button (B / Circle) to lie down");
 	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
@@ -422,7 +523,7 @@ void CCoopManager::CheckSettingsFile()
 
 static void CoopSettingNames(std::vector<string> &names)
 {
-	static const char *s_fixed[] = { "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
+	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
 		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
@@ -457,6 +558,25 @@ void CCoopManager::SaveCoopSettings()
 	CoopTrack("co-op settings saved: %d players, level '%s'", coop_count ? coop_count->GetIVal() : 0, coop_level ? coop_level->GetString() : "");
 }
 
+// Settings saved by an older version keep their old values, so a changed
+// default would never reach players who already played. Each version that
+// changes a default puts it here once.
+void CCoopManager::UpgradeCoopSettings()
+{
+	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	ICVar *pVer = pConsole->GetCVar("coop_settings_version");
+	int nOld = pVer ? pVer->GetIVal() : 54;
+	if (nOld >= 54)
+		return;
+	// v0.54: friendly fire is on by default (an option on the co-op game
+	// page), boat riders sit 15 cm lower.
+	if (coop_friendly_fire) coop_friendly_fire->Set(1);
+	if (coop_seat_height) coop_seat_height->Set(-0.15f);
+	pVer->Set(54);
+	CoopTrack("co-op settings from version %d: new defaults applied (friendly fire on, seat height -0.15)", nOld);
+	SaveCoopSettings();
+}
+
 void CCoopManager::LoadCoopSettings()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
@@ -465,7 +585,10 @@ void CCoopManager::LoadCoopSettings()
 		s_tSettingsWritten = 1;
 	FILE *f = fopen(s_szSettingsFile, "rt");
 	if (!f)
+	{
+		UpgradeCoopSettings();
 		return;
+	}
 	std::vector<string> names;
 	CoopSettingNames(names);
 	char szLine[512];
@@ -492,6 +615,7 @@ void CCoopManager::LoadCoopSettings()
 	}
 	fclose(f);
 	CryLogAlways("[Coop] %d co-op settings read from %s", nRead, s_szSettingsFile);
+	UpgradeCoopSettings();
 	CoopTrack("%d co-op settings read from %s (seat edge %s, height %s, back %s)", nRead, s_szSettingsFile,
 		coop_seat_edge ? coop_seat_edge->GetString() : "-", coop_seat_height ? coop_seat_height->GetString() : "-", coop_seat_back ? coop_seat_back->GetString() : "-");
 }
@@ -721,7 +845,8 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
 	// Next to the teammate: to the side and a little behind, by slot.
 	Vec3 vAng = pNear->GetAngles();
 	float fYaw = DEG2RAD(vAng.z);
-	Vec3 vFwd(-cry_sinf(fYaw), cry_cosf(fYaw), 0);
+	// (a yaw of 0 looks along -y: see ConvertToRadAngles)
+	Vec3 vFwd(cry_sinf(fYaw), -cry_cosf(fYaw), 0);
 	Vec3 vRight(vFwd.y, -vFwd.x, 0);
 	static const float s_side[COOP_MAX_PLAYERS] = { 0.0f, 1.2f, -1.2f, 0.0f };
 	static const float s_back[COOP_MAX_PLAYERS] = { 0.0f, -0.6f, -0.6f, -1.6f };
@@ -1841,15 +1966,17 @@ int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg,
 	const int kGround = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
 	float fWaterT = p3D ? p3D->GetWaterLevel(&vT) : -1e6f;
 	bool bTargetWet = vT.z < fWaterT - 0.5f;
-	static const float kDirs[12] = { 180.0f, 90.0f, -90.0f, 135.0f, -135.0f, 45.0f, -45.0f, 0.0f, 157.5f, -157.5f, 112.5f, -112.5f };
+	// behind and beside first; in front of the teammate (in their view) last
+	static const float kDirs[12] = { 180.0f, 135.0f, -135.0f, 157.5f, -157.5f, 112.5f, -112.5f, 90.0f, -90.0f, 45.0f, -45.0f, 0.0f };
 	static const float kDists[3] = { 1.4f, 2.2f, 3.2f };
 	int nTry = 0;
 	for (int r = -1; r < 3 * 12; r++, nTry++)
 	{
 		float fDeg = (r < 0) ? fPreferDeg : kDirs[r % 12];
 		float fDist = (r < 0) ? fPreferDist : kDists[r / 12];
-		// facing 0 looks along +y: a direction of 0 degrees is in front
-		float a = fYaw + DEG2RAD(fDeg) + gf_PI * 0.5f;
+		// A yaw of 0 looks along -y (ConvertToRadAngles: forward = sin(yaw),
+		// -cos(yaw)), so a direction of 0 degrees, in front, is yaw - 90.
+		float a = fYaw + DEG2RAD(fDeg) - gf_PI * 0.5f;
 		Vec3 vOff(cry_cosf(a) * fDist, cry_sinf(a) * fDist, 0);
 		Vec3 vFrom = vT + Vec3(0, 0, 1.0f);
 		Vec3 vSpot = vFrom + vOff;
@@ -1904,10 +2031,35 @@ int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg,
 		}
 		if (bTaken)
 			continue;
+		// not inside someone else (an NPC standing there, or one a cutscene
+		// put there: the rays start inside their body and miss them)
+		if (LivingAt(vFeet, pTarget, pMe, 0.7f))
+			continue;
 		vOut = vFeet + Vec3(0, 0, 0.1f);
 		return nTry;
 	}
 	return -1;
+}
+
+// Another living body (an NPC, an enemy) within fRadius of these feet.
+IEntity *CCoopManager::LivingAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB, float fRadius)
+{
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	if (!pWorld)
+		return 0;
+	IPhysicalEntity **pList = 0;
+	Vec3 vMin = vFeet - Vec3(fRadius, fRadius, 0.3f), vMax = vFeet + Vec3(fRadius, fRadius, 1.9f);
+	int n = pWorld->GetEntitiesInBox(vectorf(vMin), vectorf(vMax), pList, ent_living);
+	for (int i = 0; i < n && pList; i++)
+	{
+		IEntity *pEnt = (IEntity *)pList[i]->GetForeignData(OT_ENTITY);
+		if (!pEnt || pEnt == pSkipA || pEnt == pSkipB || pEnt->IsHidden())
+			continue;
+		Vec3 d = pEnt->GetPos() - vFeet;
+		if (d.x * d.x + d.y * d.y < fRadius * fRadius)
+			return pEnt;
+	}
+	return 0;
 }
 
 int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
@@ -2673,7 +2825,11 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 		SCoopRect rc;
 		GetViewRect(v, nViews, rc);
 		if (bRenderFrame)
+		{
+			if (v > 0)
+				ReplayLights();
 			RenderView(slots[v], rc, v == 0, bUpdateHud);
+		}
 	}
 	m_bRenderingViews = false;
 

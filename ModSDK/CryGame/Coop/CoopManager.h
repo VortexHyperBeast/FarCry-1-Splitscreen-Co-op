@@ -135,6 +135,7 @@ public:
 	// texture coordinates {s0, t0, s1, t1} that fill the screen without stretching.
 	int  GetMenuBackground(float uv[4]);
 	bool IsInMenuOverlay() const;
+	void UpdateCheckpointClick();  // pause menu: one click on a checkpoint loads it
 	void ShowCoopMenuButtons();   // the pause/death screens hide buttons they don't know
 	void LayoutPauseMenu();       // pause menu's middle panels moved clear of the mod's panel
 	void DrawMenuLabel();   // "Splitscreen Co-op by VortexHyperBeast" + version, top right of the menus   // the client's player right now (a partner during their turn)
@@ -149,6 +150,7 @@ public:
 	void HandleConsoleCommands();   // coop_join / coop_leave / coop_status
 	void SaveCoopSettings();   // coop_settings.cfg: the co-op screen's choices
 	void LoadCoopSettings();
+	void UpgradeCoopSettings();
 	void CheckSettingsFile();  // coop_settings.cfg edited while playing: read again
 	void DumpStatus();
 
@@ -187,6 +189,7 @@ private:
 	bool TeleportToP1(int nSlot);
 	bool TeleportP1ToTeammate();     // T key: player 1 next to the closest teammate
 	int  FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, Vec3 &vOut);
+	IEntity *LivingAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB, float fRadius);
 	int  PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut);
 	int  UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel);   // use-button triggers (buttons, elevators)
 	// Riding along in vehicles (players 2-4).
@@ -222,6 +225,9 @@ private:
 	IEntity *GetEntity(EntityId id) const;
 	EntityId GetP1Id() const;
 	void InstallViewportHook();
+	void InstallLightHook();
+	void BeginLightFrame();
+	void ReplayLights();
 	float Now() const;
 	int  GetSlotOfPad(int nPad, bool bActiveOnly) const;
 	void LoadPadAssignment();
@@ -315,6 +321,8 @@ private:
 	std::vector<SCoopTex> m_textures;            // pictures on the co-op game page
 	int          m_nMenuEnemy;
 	int          m_nMenuDifficulty;                // 0 easy .. 4 realistic, as the campaign
+	bool         m_bClaimPads;                     // co-op screen: controllers join by pressing A, in order
+	int          m_nMenuFriendly;                  // coop_friendly_fire on the co-op game page
 	int          m_nMenuAutoBalance;               // ai_autobalance
 	int          m_menuSkin[COOP_MAX_PLAYERS];     // index in the skin list
 	struct SCoopSave { string szFile; string szLabel; string szLevel; __int64 nTime; };
@@ -368,6 +376,7 @@ private:
 	ICVar *coop_seat_back;                // boat riders: seats 2-3 behind the driver
 	ICVar *coop_seat[3];                  // boat riders: "x y z" for one seat (vehicle space), empty = automatic
 	ICVar *coop_count;                    // players chosen on the co-op screen last time
+	ICVar *coop_view_lights;              // 1 = lights re-added before each later split view
 	ICVar *coop_friendly_fire;            // 1 = co-op players' bullets and grenades hurt teammates
 	ICVar *coop_hit_fix;                  // 1 = enemy hits that the game's rules drop still hurt players 2-4
 	ICVar *coop_prone_hold;               // seconds holding the crouch button (pad) to lie down

@@ -1,5 +1,25 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.54
+- Friendly fire is an option: FRIENDLY FIRE ON/OFF on the co-op game page (after
+  CONTINUE), on by default. Settings saved by older versions get the new default once.
+- Players no longer start straight in front of player 1: the free-place search had
+  front and back swapped (a yaw of 0 looks along -y). They start behind and beside,
+  in front only when nothing else is free; the same for teleports.
+- A player is never placed inside an NPC, and one left inside an NPC by a cutscene
+  (Swamp: Val in player 2's view) steps aside next to player 1.
+- Boat: riders sit 15 cm lower by default (coop_seat_height -0.15); player 4 sits a
+  step in from player 2's line and a little lower, so player 2's head is not in their
+  view. The tracker logs every seat place change with the values used.
+- Pause menu CHECKPOINTS: one click on a checkpoint loads it (the game's list needed
+  a double-click).
+- Co-op screen: JOIN BY PRESSING A clears the controllers, then each controller takes
+  the next player (1 first) when its A is pressed, whatever number Windows or Steam
+  Input gives it.
+- Indoors, players 2-4 saw much darker rooms: the first view's render threw away the
+  lights its camera did not see. The frame's lights are added again before each
+  later view (coop_view_lights 0 turns this off).
+
 ## v0.53
 - Boat riders keep their places when the driver gets out (they hung a metre above the
   boat: the boat's "driver" point is not where the driver sits); the driver's seat is

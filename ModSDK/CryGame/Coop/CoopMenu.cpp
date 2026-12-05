@@ -66,6 +66,7 @@ enum
 	MENU_BTN_DIFFICULTY,
 	MENU_BTN_AUTOBALANCE,
 	MENU_BTN_ENEMY,
+	MENU_BTN_FRIENDLY,        // friendly fire on/off
 	MENU_BTN_LEVEL_PREV,
 	MENU_BTN_LEVEL,
 	MENU_BTN_START,           // new game
@@ -80,6 +81,7 @@ enum
 	MENU_BTN_PLAYERS,         // top left: "PLAYERS: N", opens the 1-4 list
 	MENU_BTN_GAME_BACK,       // co-op game page: back to the players
 	MENU_BTN_GAME_CLOSE,      // co-op game page: save the players and close
+	MENU_BTN_CLAIM,           // players page: controllers join in the order their A is pressed
 	MENU_BTN_COUNT
 };
 
@@ -95,6 +97,7 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_GAME, kOptX, 84, kOptW, 30 },        // difficulty
 	{ PAGE_GAME, kOptX, 120, kOptW, 30 },       // AI auto-balance
 	{ PAGE_GAME, kOptX, 156, kOptW, 30 },       // enemy health
+	{ PAGE_GAME, kOptX, 192, kOptW, 30 },       // friendly fire
 	{ PAGE_GAME, kLvlX, 84, 30, 30 },           // level <
 	{ PAGE_GAME, kLvlX + 34, 84, kLvlW - 34, 30 },
 	{ PAGE_GAME, kLvlX, 268, kLvlW, 36 },       // new game
@@ -109,6 +112,7 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_PLAYERS, 16, 16, 160, 26 },          // players: N
 	{ PAGE_GAME, 230, 552, 160, 34 },           // back
 	{ PAGE_GAME, 410, 552, 160, 34 },           // save players and close
+	{ PAGE_PLAYERS, 16, 552, 146, 34 },         // controllers join by pressing A
 };
 
 // Players settings: one box per player.
@@ -157,6 +161,7 @@ void CCoopManager::PreUpdate()
 {
 	m_nFrame++;
 	InstallViewportHook();
+	BeginLightFrame();
 	m_input.Update();
 	UpdateDisplay();
 	UpdateCutscene();
@@ -208,7 +213,10 @@ void CCoopManager::PreUpdate()
 	// The pause and death screens hide buttons they do not know (the screen
 	// scripts show their own list), so SPLITSCREEN CO-OP is shown again every frame.
 	if (m_pGame->m_bMenuOverlay)
+	{
 		ShowCoopMenuButtons();
+		UpdateCheckpointClick();
+	}
 	UpdateRestart();
 	// The main menu as it looks before any game: what is shown on it then.
 	// After MAIN MENU ends a game, anything shown there that was not (the ended
@@ -339,6 +347,7 @@ void CCoopManager::OpenMenu()
 	m_nMenuOpenFrame = m_nFrame;
 	m_nMenuPage = 0;
 	m_bCountListOpen = false;
+	m_bClaimPads = false;
 	ScanLevels();
 	ScanCoopSaves();
 	m_nMenuDifficulty = CLAMP(coop_difficulty->GetIVal(), 0, 4);
@@ -370,6 +379,7 @@ void CCoopManager::OpenMenu()
 		m_menuPads[i] = -1;
 	m_nMenuLayout = coop_layout->GetIVal() ? 1 : 0;
 	m_nMenuEnemy = CLAMP(coop_enemy_health->GetIVal(), 0, 2);
+	m_nMenuFriendly = coop_friendly_fire && coop_friendly_fire->GetIVal() ? 1 : 0;
 	m_nDragPad = -1;
 	m_fCursorX = 400;
 	m_fCursorY = 300;
@@ -400,6 +410,7 @@ void CCoopManager::CloseMenu(bool bApply)
 	coop_enemy_health->Set(m_nMenuEnemy);
 	coop_difficulty->Set(m_nMenuDifficulty);
 	coop_autobalance->Set(m_nMenuAutoBalance);
+	if (coop_friendly_fire) coop_friendly_fire->Set(m_nMenuFriendly);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		if (coop_model[i] && m_menuSkin[i] >= 0)
@@ -986,6 +997,7 @@ void CCoopManager::MenuPressButton(int nButton)
 	case MENU_BTN_DIFFICULTY:  m_nMenuDifficulty = (m_nMenuDifficulty + 1) % 5; break;
 	case MENU_BTN_AUTOBALANCE: m_nMenuAutoBalance = !m_nMenuAutoBalance; break;
 	case MENU_BTN_ENEMY:      m_nMenuEnemy = (m_nMenuEnemy + 1) % 3; break;
+	case MENU_BTN_FRIENDLY:   m_nMenuFriendly = !m_nMenuFriendly; break;
 	case MENU_BTN_SAVE_PREV:
 		if (!m_saves.empty())
 			m_nMenuSave = (m_nMenuSave + (int)m_saves.size() - 1) % (int)m_saves.size();
@@ -1017,6 +1029,17 @@ void CCoopManager::MenuPressButton(int nButton)
 	case MENU_BTN_SETTINGS: m_nMenuPage = 1; m_nDragPad = -1; m_bCountListOpen = false; break;
 	case MENU_BTN_BACK:     m_nMenuPage = 0; break;
 	case MENU_BTN_CANCEL:   CloseMenu(false); break;
+	case MENU_BTN_CLAIM:
+		// Every controller leaves its player; then each controller whose A is
+		// pressed takes the next player, 1 first. The controllers' numbers
+		// (XInput slots) can be in any order (Steam Input renumbers them), this
+		// goes by who presses first. Pressing the button again stops it.
+		m_bClaimPads = !m_bClaimPads;
+		if (m_bClaimPads)
+			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+				m_menuPads[i] = -1;
+		CoopTrack("co-op screen: controllers join by A %s", m_bClaimPads ? "started" : "stopped");
+		break;
 	case MENU_BTN_DEFAULTS:
 		m_nMenuCount = 1;
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -1033,6 +1056,7 @@ void CCoopManager::MenuPressButton(int nButton)
 		MenuSetCount(GetPlayerCount() > 1 ? GetPlayerCount() : 2);
 		m_nMenuLayout = 0;
 		m_nMenuEnemy = 0;
+		m_nMenuFriendly = 1;
 		break;
 	}
 }
@@ -1195,6 +1219,25 @@ void CCoopManager::UpdateMenu()
 				s += nDir;
 			if (s >= -1 && s < m_nMenuCount && s != nCur)
 				MenuPlacePad(k, s);
+		}
+		else if (pad.Pressed(COOP_PAD_A) && nCur < 0 && m_bClaimPads)
+		{
+			// Joining by A: the next player in order, 1 first.
+			int s = -1;
+			for (int i = 0; i < m_nMenuCount && s < 0; i++)
+				if (m_menuPads[i] < 0)
+					s = i;
+			if (s >= 0)
+			{
+				MenuPlacePad(k, s);
+				CoopTrack("co-op screen: controller %d (XInput slot %d) joined as player %d by A", k + 1, k + 1, s + 1);
+			}
+			bool bAll = true;
+			for (int i = 0; i < m_nMenuCount; i++)
+				if (m_menuPads[i] < 0)
+					bAll = false;
+			if (bAll)
+				m_bClaimPads = false;
 		}
 		else if (pad.Pressed(COOP_PAD_A) && nCur < 0)
 		{
@@ -1581,7 +1624,7 @@ void CCoopManager::DrawMenu()
 			MenuRect(rc[0], rc[1], rc[2], rc[3], 0.05f, 0.05f, 0.05f, 1);
 		bool bHover = m_nDragPad < 0 && InRect(m_fCursorX, m_fCursorY, rc[0], rc[1], rc[2], rc[3]);
 		bool bSelected = (bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4 && bn - MENU_BTN_P1 + 1 == m_nMenuCount) ||
-			(bn == MENU_BTN_HORIZONTAL && m_nMenuLayout == 0) || (bn == MENU_BTN_VERTICAL && m_nMenuLayout == 1);
+			(bn == MENU_BTN_CLAIM && m_bClaimPads) || (bn == MENU_BTN_HORIZONTAL && m_nMenuLayout == 0) || (bn == MENU_BTN_VERTICAL && m_nMenuLayout == 1);
 		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START || bn == MENU_BTN_BACK || bn == MENU_BTN_GAME_CLOSE || (bn == MENU_BTN_LOAD && !m_saves.empty());
 		float fBg = bSelected ? 0.42f : (bMain ? 0.3f : 0.18f);
 		MenuRect(rc[0], rc[1], rc[2], rc[3], fBg, bSelected ? 0.32f : fBg * 0.9f, bSelected ? 0.08f : fBg * 0.6f, bHover ? 1.0f : 0.88f);
@@ -1604,6 +1647,9 @@ void CCoopManager::DrawMenu()
 		case MENU_BTN_ENEMY:
 			_snprintf(szLabel, sizeof(szLabel), "ENEMY HEALTH %s", m_nMenuEnemy == 0 ? "100%" : (m_nMenuEnemy == 1 ? "150%" : "200%"));
 			break;
+		case MENU_BTN_FRIENDLY:
+			_snprintf(szLabel, sizeof(szLabel), "FRIENDLY FIRE: %s", m_nMenuFriendly ? "ON" : "OFF");
+			break;
 		case MENU_BTN_LEVEL_PREV: strcpy(szLabel, "<"); break;
 		case MENU_BTN_LEVEL:
 			_snprintf(szLabel, sizeof(szLabel), "%s  >", m_levels.empty() ? "(none)" : m_levels[m_nMenuLevel].c_str());
@@ -1621,13 +1667,25 @@ void CCoopManager::DrawMenu()
 		case MENU_BTN_GAME_BACK:  strcpy(szLabel, "BACK"); break;
 		case MENU_BTN_GAME_CLOSE: strcpy(szLabel, "SAVE & CLOSE"); break;
 		case MENU_BTN_CANCEL:     strcpy(szLabel, "CANCEL"); break;
+		case MENU_BTN_CLAIM:
+		{
+			int nNext = -1;
+			for (int i = 0; i < m_nMenuCount && nNext < 0 && m_bClaimPads; i++)
+				if (m_menuPads[i] < 0)
+					nNext = i;
+			if (nNext >= 0)
+				_snprintf(szLabel, sizeof(szLabel), "PRESS A: PLAYER %d", nNext + 1);
+			else
+				strcpy(szLabel, "JOIN BY PRESSING A");
+			break;
+		}
 		case MENU_BTN_SETTINGS:   strcpy(szLabel, "PLAYERS SETTINGS"); break;
 		case MENU_BTN_BACK:       strcpy(szLabel, "BACK"); break;
 		default:                  strcpy(szLabel, "DEFAULTS"); break;
 		}
 		szLabel[sizeof(szLabel) - 1] = 0;
 		bool bDim = (bn == MENU_BTN_LOAD || bn == MENU_BTN_SAVE || bn == MENU_BTN_SAVE_PREV) && m_saves.empty();
-		bool bSmall = bn == MENU_BTN_SETTINGS || bn == MENU_BTN_PLAYERS || bn == MENU_BTN_HORIZONTAL || bn == MENU_BTN_VERTICAL ||
+		bool bSmall = bn == MENU_BTN_SETTINGS || bn == MENU_BTN_CLAIM || bn == MENU_BTN_PLAYERS || bn == MENU_BTN_HORIZONTAL || bn == MENU_BTN_VERTICAL ||
 			(bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4);
 		if (bn == MENU_BTN_DIFFICULTY)
 			MenuText(rc[0] + 10, rc[1], 90, rc[3], "DIFFICULTY", 11, 0.85f, 0.85f, 0.85f, 1, 0);
@@ -1820,6 +1878,61 @@ void CCoopManager::EndGameToMainMenu()
 		"else UI:ActivateScreen(\"MainScreen\"); end;");
 	m_nEndGameRecheck = m_nFrame + 10;
 	s_nCleanMenuUntil = m_nFrame + 240;
+}
+
+// The pause menu's checkpoint list loads a checkpoint on a double-click only
+// (its OnCommand). During a co-op game one click on a checkpoint loads it: the
+// list's OnChanged is wrapped to flag a change, and a change that comes with a
+// mouse click inside the list (not one made when a level row fills the list)
+// runs the list's OnCommand, the same as the game's double-click and Load.
+void CCoopManager::UpdateCheckpointClick()
+{
+	static int s_nClickFrame = -100, s_nChangedFrame = -100, s_nNextWrap = 0;
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	IInput *pInput = m_pGame->GetSystem()->GetIInput();
+	CUISystem *pUI = m_pGame->GetUISystem();
+	if (!pSS || !pUI || !CoopGameRunning())
+		return;
+	if (m_nFrame >= s_nNextWrap || m_nFrame < s_nNextWrap - 60)
+	{
+		s_nNextWrap = m_nFrame + 30;
+		RunScript(
+			"local tPages = { UI.PageCampaignLoad, UI.PageInGameSingle };"
+			"for i, pg in tPages do"
+			" if (pg and pg.GUI and pg.GUI.CheckpointList and not pg.GUI.CheckpointList.CoopOneClick) then"
+			"  local l = pg.GUI.CheckpointList;"
+			"  l.CoopOneClick = 1; l.CoopOldChanged = l.OnChanged;"
+			"  l.OnChanged = function(s) if (s.CoopOldChanged) then s.CoopOldChanged(s); end; g_CoopCkList = s; g_CoopCkChanged = 1; end;"
+			" end;"
+			"end;");
+	}
+	CUIWidgetList *pWidgets = pUI->GetWidgetList();
+	if (pInput && pWidgets && pInput->MousePressed(XKEY_MOUSE1))
+	{
+		vector2f vMouse = pUI->GetMouseXY();
+		for (CUIWidgetItor it = pWidgets->begin(); it != pWidgets->end(); ++it)
+		{
+			CUIWidget *pW = *it;
+			if (pW->m_szName != "CheckpointList" || !pW->m_pScreen || !pUI->IsScreenActive(pW->m_pScreen) || !(pW->GetFlags() & UIFLAG_VISIBLE))
+				continue;
+			float x = 0, y = 0;
+			pUI->GetAbsoluteXY(&x, &y, 0, 0, pW);
+			if (vMouse.x >= x && vMouse.y >= y && vMouse.x < x + pW->m_pRect.fWidth && vMouse.y < y + pW->m_pRect.fHeight)
+				s_nClickFrame = m_nFrame;
+		}
+	}
+	int nChanged = 0;
+	if (pSS->GetGlobalValue("g_CoopCkChanged", nChanged) && nChanged)
+	{
+		pSS->SetGlobalValue("g_CoopCkChanged", 0);
+		s_nChangedFrame = m_nFrame;
+	}
+	if (s_nChangedFrame >= 0 && s_nClickFrame >= 0 && abs(s_nChangedFrame - s_nClickFrame) <= 3 && m_nFrame - s_nChangedFrame <= 3)
+	{
+		s_nChangedFrame = s_nClickFrame = -100;
+		CoopTrack("checkpoint list: one click on a checkpoint, loading it");
+		RunScript("if (g_CoopCkList and g_CoopCkList.OnCommand) then g_CoopCkList.OnCommand(g_CoopCkList); end;");
+	}
 }
 
 void CCoopManager::ShowCoopMenuButtons()

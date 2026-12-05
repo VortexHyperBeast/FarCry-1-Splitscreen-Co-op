@@ -305,6 +305,23 @@ void CCoopManager::UpdateCutscene()
 			pEnt->Hide(bCut);
 	}
 	CryLogAlways("[Coop] cutscene %s: players 2-4 %s", bCut ? "started" : "ended", bCut ? "hidden" : "shown");
+	// A cutscene can leave an NPC standing where a player is (Swamp: Val
+	// inside player 2): that player steps aside, next to player 1.
+	IEntity *pP1 = bCut ? 0 : GetEntity(GetP1Id());
+	for (int i = 1; i < COOP_MAX_PLAYERS && pP1; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		CPlayer *pPlayer = p.bActive ? GetPlayer(p.id) : 0;
+		if (!pPlayer || !pPlayer->IsAlive() || p.bDowned || p.idRide || pPlayer->m_pVehicle)
+			continue;
+		IEntity *pMe = pPlayer->GetEntity();
+		IEntity *pIn = LivingAt(pMe->GetPos(), pMe, 0, 0.6f);
+		if (!pIn || pIn == pP1 || GetSlotOfEntity(pIn->GetId()) >= 0)
+			continue;
+		Vec3 vTo;
+		int n = PlaceNextTo(pPlayer, pP1, vTo);
+		CoopTrack("P%d was inside %s after the cutscene: %s", i + 1, pIn->GetName(), n < 0 ? "no free place, left there" : "moved next to P1");
+	}
 }
 
 //////////////////////////////////////////////////////////////////////
