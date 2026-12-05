@@ -524,7 +524,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
