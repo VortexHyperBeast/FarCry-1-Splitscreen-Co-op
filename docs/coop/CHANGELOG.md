@@ -1,5 +1,24 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.53
+- Boat riders keep their places when the driver gets out (they hung a metre above the
+  boat: the boat's "driver" point is not where the driver sits); the driver's seat is
+  remembered per boat. Riders now sit at the driver's own seat height (coop_seat_height,
+  0 by default; it replaces coop_seat_up).
+- Seat tuning without the console: edit coop_settings.cfg next to FarCry.exe while the
+  game runs (coop_seat_edge, coop_seat_height, coop_seat_back, coop_seat1..3=x y z); it
+  is read again within a second of being saved.
+- No gun in the hands while driving or riding (the machete showed in the driver's view).
+- coop_settings.cfg is read again just after start (the game's own settings, read after
+  ours, brought back older values: the first level) and written whenever the co-op
+  screen closes; the level picked is remembered even when no game is started.
+- Co-op screen: a click on a button's edge counts (BACK on the co-op game page missed
+  by one pixel).
+- After MAIN MENU, anything the ended game left on the main menu (the empty checkpoint
+  frame) is hidden; it is shown again in the next game.
+- Tracker: which XInput library reads the controllers, and whether the Steam overlay is
+  loaded (Steam Input can give controllers its own order).
+
 ## v0.52
 - Grenades count as their thrower's: the game's grenade blew up with no owner ("damage
   from ?"), so friendly fire could not stop it. A co-op player's throw is noted, and an

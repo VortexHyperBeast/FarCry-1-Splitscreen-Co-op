@@ -4663,6 +4663,9 @@ void CPlayer::OnDraw(const SRendParams & _RendParams)
 	// In another player's view this player is seen from outside.
 	if (g_pCoop && g_pCoop->IsRenderingViews() && !IsMyPlayer())
 		bDrawFirstPerson = false;
+	// Driving (hands on the vehicle) or riding along: no gun in the hands.
+	if (g_pCoop && g_pCoop->IsCoopSession() && ((m_pVehicle && m_stats.inVehicleState == PVS_DRIVER) || g_pCoop->IsRiding(m_pEntity->GetId())))
+		bDrawFirstPerson = false;
 #endif
 	if(bDrawFirstPerson && !nRecursionLevel && m_stats.drawfpweapon	&& m_nSelectedWeaponID != -1)
 	{

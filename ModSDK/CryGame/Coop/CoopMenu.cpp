@@ -139,6 +139,12 @@ static bool InRect(float x, float y, float rx, float ry, float rw, float rh)
 	return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
 }
 
+// The main menu before any game (see PreUpdate).
+static bool s_bMenuSnapshot = false;
+static std::vector<CUIWidget *> s_menuShown;
+static int s_nCleanMenuUntil = 0;
+static std::vector<CUIWidget *> s_menuHidden;   // hidden after MAIN MENU, shown again in the next game
+
 static float RealTime(CXGame *pGame)
 {
 	return pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
@@ -155,6 +161,7 @@ void CCoopManager::PreUpdate()
 	UpdateDisplay();
 	UpdateCutscene();
 	HandleConsoleCommands();
+	CheckSettingsFile();
 
 	ISystem *pSystem = m_pGame->GetSystem();
 	IConsole *pConsole = pSystem->GetIConsole();
@@ -203,6 +210,51 @@ void CCoopManager::PreUpdate()
 	if (m_pGame->m_bMenuOverlay)
 		ShowCoopMenuButtons();
 	UpdateRestart();
+	// The main menu as it looks before any game: what is shown on it then.
+	// After MAIN MENU ends a game, anything shown there that was not (the ended
+	// game's checkpoint frame and picture) is hidden, for a few seconds.
+	{
+		CUISystem *pUI = m_pGame->GetUISystem();
+		CUIScreen *pMain = pUI ? pUI->GetScreen(string("MainScreen")) : 0;
+		bool bMainUp = pMain && pUI->IsScreenActive(pMain) && m_pGame->m_bMenuOverlay && !IsGameRunning();
+		if (bMainUp && !s_bMenuSnapshot && m_nFrame > 60 && pUI->GetWidgetList())
+		{
+			s_bMenuSnapshot = true;
+			CUIWidgetList *pWL = pUI->GetWidgetList();
+			for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+				if ((*it)->m_pScreen && pUI->IsScreenActive((*it)->m_pScreen) && ((*it)->GetFlags() & UIFLAG_VISIBLE))
+					s_menuShown.push_back(*it);
+			CoopTrack("main menu: %d things shown before any game", (int)s_menuShown.size());
+		}
+		if (IsGameRunning() && !s_menuHidden.empty())
+		{
+			for (size_t k = 0; k < s_menuHidden.size(); k++)
+				s_menuHidden[k]->SetFlags(s_menuHidden[k]->GetFlags() | UIFLAG_VISIBLE);
+			s_menuHidden.clear();
+		}
+		if (bMainUp && s_bMenuSnapshot && m_nFrame < s_nCleanMenuUntil && pUI->GetWidgetList())
+		{
+			CUIWidgetList *pWL = pUI->GetWidgetList();
+			size_t nPrefix = strlen(COOP_MENU_BUTTON_NAME);
+			for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+			{
+				CUIWidget *pW = *it;
+				if (!pW->m_pScreen || !pUI->IsScreenActive(pW->m_pScreen) || !(pW->GetFlags() & UIFLAG_VISIBLE))
+					continue;
+				if (strncmp(pW->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nPrefix) == 0 || pW->GetClassName() == UICLASSNAME_BUTTON)
+					continue;   // buttons stay (the column is the game's own and ours)
+				bool bKnown = false;
+				for (size_t k = 0; k < s_menuShown.size() && !bKnown; k++)
+					bKnown = s_menuShown[k] == pW;
+				if (bKnown)
+					continue;
+				pW->SetFlags(pW->GetFlags() & ~UIFLAG_VISIBLE);
+				s_menuHidden.push_back(pW);
+				CoopTrack("after MAIN MENU: hid %s (%s) on %s", pW->m_szName.c_str(), pW->GetClassName().c_str(), pW->m_pScreen->GetName().c_str());
+			}
+		}
+	}
+
 	// MAIN MENU from the pause menu: if the in-game menu is still up once the
 	// game has ended, go to the main menu again.
 	if (m_nEndGameRecheck && m_nFrame >= m_nEndGameRecheck)
@@ -243,6 +295,7 @@ void CCoopManager::PreUpdate()
 				if (szLow.find("thumbnail") == string::npos && szLow.find("checkpoint") == string::npos)
 					continue;
 				pW->SetFlags(pW->GetFlags() & ~UIFLAG_VISIBLE);
+				s_menuHidden.push_back(pW);
 				CoopTrack("after MAIN MENU: hid %s on %s", pW->m_szName.c_str(), pW->m_pScreen->GetName().c_str());
 			}
 		}
@@ -334,8 +387,14 @@ void CCoopManager::CloseMenu(bool bApply)
 	m_nDragPad = -1;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		m_players[i].fBackHeld = 0;
+	// The level picked on the screen is remembered too, started or not.
+	if (coop_level && m_nMenuLevel >= 0 && m_nMenuLevel < (int)m_levels.size())
+		coop_level->Set(m_levels[m_nMenuLevel].c_str());
 	if (!bApply)
+	{
+		SaveCoopSettings();
 		return;
+	}
 
 	coop_layout->Set(m_nMenuLayout);
 	coop_enemy_health->Set(m_nMenuEnemy);
@@ -820,6 +879,11 @@ int CCoopManager::MenuButtonAt(float x, float y) const
 			return b;
 	for (int b = 0; b < MENU_BTN_COUNT; b++)
 		if (MenuButtonVisible(b) && InRect(x, y, s_btnRect[b][1], s_btnRect[b][2], s_btnRect[b][3], s_btnRect[b][4]))
+			return b;
+	// A click on a button's drawn edge (its outline and the cursor's tip can be
+	// a few pixels off the box): the nearest button within 6 pixels.
+	for (int b = 0; b < MENU_BTN_COUNT; b++)
+		if (MenuButtonVisible(b) && InRect(x, y, s_btnRect[b][1] - 6, s_btnRect[b][2] - 6, s_btnRect[b][3] + 12, s_btnRect[b][4] + 12))
 			return b;
 	return -1;
 }
@@ -1755,6 +1819,7 @@ void CCoopManager::EndGameToMainMenu()
 		"if (GotoPage) then GotoPage(\"MainScreen\"); "
 		"else UI:ActivateScreen(\"MainScreen\"); end;");
 	m_nEndGameRecheck = m_nFrame + 10;
+	s_nCleanMenuUntil = m_nFrame + 240;
 }
 
 void CCoopManager::ShowCoopMenuButtons()

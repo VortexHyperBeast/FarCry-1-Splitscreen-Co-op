@@ -149,6 +149,7 @@ public:
 	void HandleConsoleCommands();   // coop_join / coop_leave / coop_status
 	void SaveCoopSettings();   // coop_settings.cfg: the co-op screen's choices
 	void LoadCoopSettings();
+	void CheckSettingsFile();  // coop_settings.cfg edited while playing: read again
 	void DumpStatus();
 
 	CCoopInput &GetInput() { return m_input; }
@@ -363,7 +364,7 @@ private:
 	ICVar *coop_autobalance;              // co-op games' AI auto-balance
 	ICVar *coop_tracker;                  // 1 = coop_tracker.log (development)
 	ICVar *coop_seat_edge;                // boat riders: distance in from the boat's side
-	ICVar *coop_seat_up;                  // boat riders: height above the driver's seat
+	ICVar *coop_seat_height;                  // boat riders: height above the driver's seat
 	ICVar *coop_seat_back;                // boat riders: seats 2-3 behind the driver
 	ICVar *coop_seat[3];                  // boat riders: "x y z" for one seat (vehicle space), empty = automatic
 	ICVar *coop_count;                    // players chosen on the co-op screen last time

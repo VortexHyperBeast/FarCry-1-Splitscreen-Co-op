@@ -84,13 +84,30 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 			}
 		}
 	}
-	if (!bFound)
+	// The driver's seat is remembered per vehicle: with nobody driving, the
+	// riders keep their places (the vehicle's "driver" point is not where the
+	// driver sits: riders hung a metre above the boat when player 1 got out).
+	static EntityId s_seatVehicle[8] = { 0 };
+	static Vec3 s_seatDriver[8];
+	int nCache = -1;
+	for (int c = 0; c < 8 && nCache < 0; c++)
+		if (s_seatVehicle[c] == pVehicle->GetId())
+			nCache = c;
+	if (bFound)
 	{
-		Vec3 vHelper(0, 0, 0);
-		pVehicle->GetHelperPosition("driver", vHelper, false);
-		if (!IsEquivalent(vHelper, Vec3(0, 0, 0)))
-			vDriver = WorldToVehicle(pVehicle, vHelper);
+		if (nCache < 0)
+		{
+			static int s_nNextCache = 0;
+			nCache = s_nNextCache;
+			s_nNextCache = (s_nNextCache + 1) % 8;
+			s_seatVehicle[nCache] = pVehicle->GetId();
+		}
+		s_seatDriver[nCache] = vDriver;
 	}
+	else if (nCache >= 0)
+		vDriver = s_seatDriver[nCache];
+	else
+		vDriver = Vec3(-0.19f, -0.68f, 0.38f);   // where player 1 sits in the inflatable boat
 	// The driver sits at the back: the front is the other way along the vehicle.
 	float fFront = (vDriver.y <= 0) ? 1.0f : -1.0f;
 	// The vehicle's size in its own space keeps the places inside it.
@@ -102,10 +119,10 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	// driver's view ahead stays clear: seat 1 = player 2, beside the driver on
 	// the other side; seat 2 = player 3, behind the driver on their side; seat
 	// 3 = player 4, behind player 2. The edges come from the boat's size.
-	// coop_seat_edge / coop_seat_up / coop_seat_back tune all seats, and
+	// coop_seat_edge / coop_seat_height / coop_seat_back tune all seats, and
 	// coop_seat1..3 "x y z" (vehicle space) put one seat exactly.
 	float fInset = coop_seat_edge ? coop_seat_edge->GetFVal() : 0.15f;
-	float fUp = coop_seat_up ? coop_seat_up->GetFVal() : 0.15f;
+	float fUp = coop_seat_height ? coop_seat_height->GetFVal() : 0.0f;
 	float fBack = coop_seat_back ? coop_seat_back->GetFVal() : 0.6f;
 	float fEdgeR = bBox ? vHi.x - fInset : 0.75f;
 	float fEdgeL = bBox ? vLo.x + fInset : -0.75f;

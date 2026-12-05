@@ -11,6 +11,9 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <time.h>
 #include "XClient.h"
 #include "XServer.h"
 #include "XPlayer.h"
@@ -285,7 +288,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
 	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = 0;
-	coop_seat_edge = coop_seat_up = coop_seat_back = 0;
+	coop_seat_edge = coop_seat_height = coop_seat_back = 0;
 	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
 	m_szNotice[0] = 0;
@@ -323,7 +326,7 @@ void CCoopManager::Init()
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_tracker       = pConsole->CreateVariable("coop_tracker", "1", VF_DUMPTODISK, "1: write coop_tracker.log (players' state, damage, use, vehicles; for development)");
 	coop_seat_edge     = pConsole->CreateVariable("coop_seat_edge", "0.15", VF_DUMPTODISK, "Boat riders: metres in from the boat's side");
-	coop_seat_up       = pConsole->CreateVariable("coop_seat_up", "0.15", VF_DUMPTODISK, "Boat riders: metres above the driver's seat");
+	coop_seat_height       = pConsole->CreateVariable("coop_seat_height", "0", VF_DUMPTODISK, "Boat riders: metres above the driver's seat height (negative = lower)");
 	coop_seat_back     = pConsole->CreateVariable("coop_seat_back", "0.6", VF_DUMPTODISK, "Boat riders: metres behind the driver for seats 2 and 3");
 	coop_seat[0]       = pConsole->CreateVariable("coop_seat1", "", 0, "Boat rider seat 1 (player 2): \"x y z\" in the boat's space, empty = automatic");
 	coop_seat[1]       = pConsole->CreateVariable("coop_seat2", "", 0, "Boat rider seat 2 (player 3): \"x y z\" in the boat's space, empty = automatic");
@@ -379,11 +382,48 @@ void CCoopManager::Init()
 // game that was closed or crashed forgot them (2 players, first level).
 //////////////////////////////////////////////////////////////////////
 static const char *s_szSettingsFile = "coop_settings.cfg";
+static time_t s_tSettingsWritten = 0;   // the file's time when last read or written here
+
+static time_t CoopSettingsFileTime()
+{
+	struct _stat st;
+	if (_stat(s_szSettingsFile, &st) != 0)
+		return 0;
+	return st.st_mtime;
+}
+
+// Someone edited coop_settings.cfg while the game runs (seat tuning without the
+// console): read it again. Checked once a second.
+void CCoopManager::CheckSettingsFile()
+{
+	static float s_fNext = 0;
+	float fNow = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+	if (fNow < s_fNext && s_fNext - fNow < 2.0f)
+		return;
+	s_fNext = fNow + 1.0f;
+	time_t t = CoopSettingsFileTime();
+	static bool s_bReadAfterStart = false;
+	if (!s_bReadAfterStart)
+	{
+		s_bReadAfterStart = true;
+		// first check after start: read the file now (the game's own settings
+		// were read after ours and may hold older values)
+		LoadCoopSettings();
+		if (GetPlayerCount() <= 1)
+			LoadPadAssignment();
+		return;
+	}
+	if (t && t != s_tSettingsWritten)
+	{
+		CoopTrack("coop_settings.cfg was changed: read again");
+		LoadCoopSettings();
+	}
+}
 
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_seat_edge", "coop_seat_up", "coop_seat_back", 0 };
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -413,12 +453,16 @@ void CCoopManager::SaveCoopSettings()
 			fprintf(f, "%s=%s\n", names[i].c_str(), pVar->GetString());
 	}
 	fclose(f);
+	s_tSettingsWritten = CoopSettingsFileTime();
 	CoopTrack("co-op settings saved: %d players, level '%s'", coop_count ? coop_count->GetIVal() : 0, coop_level ? coop_level->GetString() : "");
 }
 
 void CCoopManager::LoadCoopSettings()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	s_tSettingsWritten = CoopSettingsFileTime();
+	if (!s_tSettingsWritten)
+		s_tSettingsWritten = 1;
 	FILE *f = fopen(s_szSettingsFile, "rt");
 	if (!f)
 		return;
@@ -448,6 +492,8 @@ void CCoopManager::LoadCoopSettings()
 	}
 	fclose(f);
 	CryLogAlways("[Coop] %d co-op settings read from %s", nRead, s_szSettingsFile);
+	CoopTrack("%d co-op settings read from %s (seat edge %s, height %s, back %s)", nRead, s_szSettingsFile,
+		coop_seat_edge ? coop_seat_edge->GetString() : "-", coop_seat_height ? coop_seat_height->GetString() : "-", coop_seat_back ? coop_seat_back->GetString() : "-");
 }
 
 void CCoopManager::ShutDown()

@@ -7,6 +7,8 @@
 
 #include "CoopInput.h"
 
+void CoopTrack(const char *szFormat, ...);   // CoopTracker.cpp
+
 namespace
 {
 	// Same layout as XINPUT_GAMEPAD / XINPUT_STATE / XINPUT_VIBRATION.
@@ -72,10 +74,24 @@ CCoopInput::~CCoopInput()
 bool CCoopInput::Init()
 {
 	static const char *s_dlls[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
+	int nDll = -1;
 	for (int i = 0; i < 3 && !m_hDll; i++)
+	{
 		m_hDll = LoadLibraryA(s_dlls[i]);
+		if (m_hDll)
+			nDll = i;
+	}
 	if (!m_hDll)
 		return false;
+	{
+		char szPath[MAX_PATH] = "";
+		GetModuleFileNameA((HMODULE)m_hDll, szPath, sizeof(szPath));
+		// (Steam Input, when on for the game, puts its own controller order in
+		// front of this: the slots can differ from another program's.)
+		CryLogAlways("[Coop] controllers read through %s (%s)", s_dlls[nDll], szPath);
+		CoopTrack("controllers read through %s (%s); Steam overlay %s", s_dlls[nDll], szPath,
+			GetModuleHandleA("gameoverlayrenderer.dll") ? "loaded (Steam Input may reorder controllers)" : "not loaded");
+	}
 	m_pfnGetState = (PFN_XInputGetState)GetProcAddress((HMODULE)m_hDll, "XInputGetState");
 	m_pfnSetState = (PFN_XInputSetState)GetProcAddress((HMODULE)m_hDll, "XInputSetState");
 	return m_pfnGetState != 0;
