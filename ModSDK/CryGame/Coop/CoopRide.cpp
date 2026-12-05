@@ -97,28 +97,30 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	Vec3 vLo(0, 0, 0), vHi(0, 0, 0);
 	pVehicle->GetLocalBBox(vLo, vHi);
 	bool bBox = (vHi.x - vLo.x) > 1.0f && (vHi.y - vLo.y) > 1.5f;
+	// Riders sit on the boat's edge (its side tubes), facing the front, each
+	// player always in the same seat: seat 1 = player 2, beside the driver on the
+	// other side; seat 2 = player 3, right edge further forward; seat 3 = player
+	// 4, left edge further forward. The edges come from the boat's size.
+	float fEdgeR = bBox ? vHi.x - 0.3f : 0.75f;
+	float fEdgeL = bBox ? vLo.x + 0.3f : -0.75f;
 	Vec3 vLocal;
 	switch (nSeat)
 	{
 	case 0:
-		// Beside the driver, level with them, on the other side of the middle
-		// (left when they sit in the middle): shoulder to shoulder, not in their view.
-		vLocal = Vec3(vDriver.x + ((vDriver.x < -0.1f) ? 0.7f : -0.7f), vDriver.y, vDriver.z);
+		vLocal = Vec3(vDriver.x < -0.1f ? fEdgeR : fEdgeL, vDriver.y, vDriver.z);
+		break;
+	case 1:
+		vLocal = Vec3(fEdgeR, vDriver.y + fFront * 1.3f, vDriver.z);
 		break;
 	default:
-		// Players 3 and 4: well forward on the left and right side, a little
-		// lower, so the middle of the driver's view (straight ahead) stays clear.
-		vLocal = Vec3(nSeat == 1 ? 0.62f : -0.62f, vDriver.y + fFront * 1.75f, vDriver.z - 0.15f);
+		vLocal = Vec3(fEdgeL, vDriver.y + fFront * 1.3f, vDriver.z);
 		break;
 	}
 	if (bBox)
 	{
-		float fMinX = vLo.x + 0.3f, fMaxX = vHi.x - 0.3f;
-		if (vLocal.x < fMinX) vLocal.x = fMinX;
-		if (vLocal.x > fMaxX) vLocal.x = fMaxX;
 		// keep a body's length off the front end
-		if (fFront > 0 && vLocal.y > vHi.y - 0.8f && nSeat > 0) vLocal.y = vHi.y - 0.8f;
-		if (fFront < 0 && vLocal.y < vLo.y + 0.8f && nSeat > 0) vLocal.y = vLo.y + 0.8f;
+		if (fFront > 0 && vLocal.y > vHi.y - 0.8f) vLocal.y = vHi.y - 0.8f;
+		if (fFront < 0 && vLocal.y < vLo.y + 0.8f) vLocal.y = vLo.y + 0.8f;
 		if (vLocal.z < vLo.z + 0.05f) vLocal.z = vLo.z + 0.05f;
 	}
 	static int s_nSeatLog = 0;
@@ -126,7 +128,7 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	{
 		s_nSeatLog++;
 		CoopTrack("seat %d: driver at %.2f %.2f %.2f, vehicle box %.2f %.2f %.2f - %.2f %.2f %.2f, place %.2f %.2f %.2f (vehicle space)",
-			nSeat, vDriver.x, vDriver.y, vDriver.z, vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, vLocal.x, vLocal.y, vLocal.z);
+			nSeat + 1, vDriver.x, vDriver.y, vDriver.z, vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, vLocal.x, vLocal.y, vLocal.z);
 	}
 	return VehicleToWorld(pVehicle, vLocal);
 }
@@ -221,14 +223,9 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 		return false;
 	IEntity *pEnt = pPlayer->GetEntity();
 
-	// First free place among the riders of this vehicle.
-	bool bTaken[3] = { false, false, false };
-	for (int j = 1; j < COOP_MAX_PLAYERS; j++)
-		if (j != nSlot && m_players[j].bActive && m_players[j].idRide == pVehicle->GetId() && m_players[j].nRideSeat >= 0 && m_players[j].nRideSeat < 3)
-			bTaken[m_players[j].nRideSeat] = true;
-	int nSeat = 0;
-	while (nSeat < 2 && bTaken[nSeat])
-		nSeat++;
+	// Each player has their own seat, whatever order they get in: player 2 seat
+	// 1, player 3 seat 2, player 4 seat 3.
+	int nSeat = nSlot - 1;
 
 	// Hands free while riding (as the game's passengers); the weapon comes back on leaving.
 	int nWeapon = pPlayer->GetSelectedWeaponId();
@@ -251,6 +248,14 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	p.szRideAnim = "";
 	p.nRideAnimTries = 0;
 	StartRideAnim(nSlot, pPlayer, pVehicle);
+	// The body does not twist after the look while seated (see
+	// CPlayer::UpdateRotateHead): undo any twist it had.
+	if (pPlayer->m_pBoneHead)   pPlayer->m_pBoneHead->ResetPlusRotation();
+	if (pPlayer->m_pBoneNeck)   pPlayer->m_pBoneNeck->ResetPlusRotation();
+	if (pPlayer->m_pBoneSpine)  pPlayer->m_pBoneSpine->ResetPlusRotation();
+	if (pPlayer->m_pBoneSpine1) pPlayer->m_pBoneSpine1->ResetPlusRotation();
+	if (pPlayer->m_pBoneSpine2) pPlayer->m_pBoneSpine2->ResetPlusRotation();
+	pPlayer->m_LegRotation = false;
 	// Looking to the front at first; the look then turns with the vehicle.
 	p.cmd.SetDeltaAngles(Vec3(0, 0, pVehicle->GetAngles().z + 180.0f));
 	p.fRideYaw = pVehicle->GetAngles().z;
@@ -262,11 +267,11 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	p.fRideCheckAt = 0;
 	_snprintf(m_szNotice, sizeof(m_szNotice), "In the %s - USE to get out", pVehicle->GetEntityClassName());
 	m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
-	CryLogAlways("[Coop] P%d rides in %s (%s), place %d", nSlot + 1, pVehicle->GetName(), szWhy, nSeat);
+	CryLogAlways("[Coop] P%d rides in %s (%s), seat %d", nSlot + 1, pVehicle->GetName(), szWhy, nSeat + 1);
 	{
 		Vec3 vSeat = RideSeatPos(pVehicle, nSeat), vLocal = WorldToVehicle(pVehicle, vSeat), vV = pVehicle->GetPos();
-		CoopTrack("P%d vehicle: rides in %s '%s' (%s), place %d, weapon %d put away; seat %.2f %.2f %.2f (vehicle space %.2f %.2f %.2f), vehicle at %.2f %.2f %.2f yaw %.0f",
-			nSlot + 1, pVehicle->GetEntityClassName(), pVehicle->GetName(), szWhy, nSeat, p.nRideWeapon, vSeat.x, vSeat.y, vSeat.z,
+		CoopTrack("P%d vehicle: rides in %s '%s' (%s), seat %d, weapon %d put away; at %.2f %.2f %.2f (vehicle space %.2f %.2f %.2f), vehicle at %.2f %.2f %.2f yaw %.0f",
+			nSlot + 1, pVehicle->GetEntityClassName(), pVehicle->GetName(), szWhy, nSeat + 1, p.nRideWeapon, vSeat.x, vSeat.y, vSeat.z,
 			vLocal.x, vLocal.y, vLocal.z, vV.x, vV.y, vV.z, pVehicle->GetAngles().z);
 	}
 	return true;
@@ -384,10 +389,19 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			while (fTurn < -180.0f) fTurn += 360.0f;
 			a.z += fTurn;
 			p.fRideYaw = fYaw;
+			// The head turns, the seated body does not: the look stays within
+			// what a seated person can see by turning their head (110 degrees
+			// either side of the front, 70 up and down).
+			float fRel = a.z - (fYaw + 180.0f);
+			while (fRel > 180.0f) fRel -= 360.0f;
+			while (fRel < -180.0f) fRel += 360.0f;
+			if (fRel > 110.0f) fRel = 110.0f;
+			if (fRel < -110.0f) fRel = -110.0f;
+			a.z = fYaw + 180.0f + fRel;
 			while (a.x > 180.0f) a.x -= 360.0f;
 			while (a.x < -180.0f) a.x += 360.0f;
-			if (a.x > 80.0f) a.x = 80.0f;
-			if (a.x < -80.0f) a.x = -80.0f;
+			if (a.x > 70.0f) a.x = 70.0f;
+			if (a.x < -70.0f) a.x = -70.0f;
 		}
 		return;
 	}

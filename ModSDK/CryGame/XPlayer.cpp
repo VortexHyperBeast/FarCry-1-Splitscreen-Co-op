@@ -543,10 +543,17 @@ void CPlayer::UpdateRotateHead()
 	m_LegAngleVelTimed = m_pGame->pa_leg_velidle->GetFVal();
 	m_LegAIdleTimeLimit = m_pGame->pa_leg_idletime->GetFVal();
 
-	if( !m_bRotateHead )
+#ifdef FC_LOCAL_COOP
+	// A co-op player riding along sits like a bound vehicle passenger: the body
+	// stays in the seat pose, it does not turn after the look (legs/spine).
+	bool bCoopRiding = g_pCoop && g_pCoop->IsRiding(m_pEntity->GetId());
+#else
+	bool bCoopRiding = false;
+#endif
+	if( !m_bRotateHead || bCoopRiding )
 	{
 		if( m_pEntity->GetCurrentAnimation(0, 3)>=0
-			|| m_pEntity->IsBound()
+			|| m_pEntity->IsBound() || bCoopRiding
 			|| m_stats.onLadder 							// no rotatehead on ladders
 			//			|| m_stats.landing || m_stats.flying			// no rotatehead while jumping
 			)

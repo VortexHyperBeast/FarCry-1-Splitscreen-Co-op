@@ -1,5 +1,16 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.50
+- Boat riders sit on the boat's edge (its side tubes), facing the front, like people
+  riding in an inflatable: each player always has the same seat, whatever order they get
+  in. Seat 1 (player 2) is beside the driver on the other side, seat 2 (player 3) on the
+  right edge further forward, seat 3 (player 4) on the left edge further forward. The
+  edges come from the boat's size. The tracker logs the seat number.
+- The seated body no longer turns when the rider looks around: it stays in the seat pose
+  (the game turned the legs and spine after the look, as for a player on foot). Only the
+  head/camera turns, up to 110 degrees either side of the front and 70 up or down, until
+  they get out.
+
 ## v0.49
 - Players 2-4 appear at a free place near player 1: in sight of them, on ground at about
   their height, not under water, with head room and room around the body (tried first at
