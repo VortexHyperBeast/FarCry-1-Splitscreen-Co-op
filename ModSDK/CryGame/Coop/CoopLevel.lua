@@ -46,10 +46,26 @@ function Coop_CallAs(e, f, args)
 		Input.SetActionMap = Coop_NoActionMap;
 	end
 	local lab = nil;
-	if (type(Hud) == "table") then lab = Hud.label; end
+	local di = nil;
+	if (type(Hud) == "table") then
+		lab = Hud.label;
+		di = Hud.dmgindicator;
+		Hud.dmgindicator = 0;
+	end
 	_localplayer = e;
 	local r1, r2, r3 = call(f, args, "x");
 	_localplayer = lp;
+	-- hit directions shown for them go to their own view (CCoopManager::HudStateIn)
+	if (type(Hud) == "table") then
+		local d = Hud.dmgindicator;
+		if (d and d ~= 0) then
+			if (type(g_CoopDmgPending) ~= "table") then g_CoopDmgPending = {}; end
+			local o = g_CoopDmgPending[s];
+			if (not o) then o = 0; end
+			if (bor) then g_CoopDmgPending[s] = bor(o, d); else g_CoopDmgPending[s] = d; end
+		end
+		Hud.dmgindicator = di;
+	end
 	if (sam) then Input.SetActionMap = sam; end
 	-- a "Press USE ..." text set for them goes to their view only
 	if (type(Hud) == "table" and Hud.label and Hud.label ~= lab) then
@@ -69,6 +85,9 @@ function Coop_MakeAs(f, who)
 		local e = nil;
 		if (%who > 0) then
 			e = arg[%who];
+		elseif (%who == 0) then
+			-- the object's own user (a mounted gun's gunner)
+			if (type(arg[1]) == "table") then e = arg[1].user; end
 		else
 			local t = arg[-%who];
 			if (type(t) == "table") then e = t.entity; end
@@ -260,6 +279,26 @@ function Coop_PatchClass(name)
 	elseif (name == "ProximityDamage" and type(c.CanBeDamaged) == "function") then
 		c.CanBeDamaged = Coop_MakeAs(c.CanBeDamaged, 2);
 		what = "proximity damage: players 2-4 as player 1";
+	elseif (strsub(name, 1, 13) == "MountedWeapon") then
+		-- mounted guns: the level's "player in / out" events for players 2-4 too
+		local tabs = { c.Client, c.Server };
+		for i = 1, 2 do
+			local t = tabs[i];
+			if (type(t) == "table") then
+				for k, s in t do
+					if (type(s) == "table" and type(s.OnBind) == "function") then s.OnBind = Coop_MakeAs(s.OnBind, 2); end
+				end
+			end
+		end
+		if (type(c.ReleaseUser) == "function") then c.ReleaseUser = Coop_MakeAs(c.ReleaseUser, 0); end
+		if (type(c.SetGunner) == "function") then c.SetGunner = Coop_MakeAs(c.SetGunner, 2); end
+		what = "mounted gun: players 2-4 as player 1";
+	elseif (name == "Player" and type(c.Client) == "table") then
+		-- a hit on players 2-4: their own camera shake and red hit-direction edges
+		for k, st in c.Client do
+			if (type(st) == "table" and type(st.OnDamage) == "function") then st.OnDamage = Coop_MakeAs(st.OnDamage, 1); end
+		end
+		what = "players 2-4 feel their hits (shake, hit direction)";
 	elseif (name == "Waypoint" and type(c.OnContact) == "function") then
 		c.OnContact = Coop_MakeAs(c.OnContact, 2);
 		what = "waypoint: any player";
@@ -434,4 +473,8 @@ function Coop_LevelTick()
 	Coop_PatchClass("DamageArea");
 	Coop_PatchClass("ProximityDamage");
 	Coop_PatchClass("Waypoint");
+	Coop_PatchClass("MountedWeaponMG");
+	Coop_PatchClass("MountedWeaponMortar");
+	Coop_PatchClass("MountedWeaponVehicle");
+	Coop_PatchClass("Player");
 end

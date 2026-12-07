@@ -315,7 +315,7 @@ private:
 	int          m_nDisplayMode;                   // Options > Video choice: 0 fullscreen, 1 windowed, 2 borderless
 	bool         m_bVideoScreenActive;
 	bool         m_bBodiesForced;               // player bodies kept drawn for splitscreen
-	int          m_savedEffects[4];
+	int          m_savedEffects[8];
 	bool         m_bHiddenForCutscene;
 	float        m_fNextWindowCheck;
 	float        m_fNextMenuButtonCheck;

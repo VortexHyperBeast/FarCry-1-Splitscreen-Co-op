@@ -23,9 +23,11 @@ walkthroughs. Nothing here has been played in co-op yet unless a test result say
 | Mission failed (escort dies) | level kills player 1 | checkpoint reload for everyone (v0.55) |
 | Downed / revive | none | down instead of death, revive, all down = checkpoint (v0.39+) |
 
-Known gaps (not done yet): a flying fox carries one player and stays at the far end
-(the others use BACK to teleport); mounted guns' "player in" events only for player 1;
-the sound listener is player 1; partner ammo is not kept across a checkpoint load
+Flying fox (Regulator): the game sends it back to its start after every ride, so the
+players take turns. Mounted guns (v0.57): the level's "player in/out" events fire for
+players 2-4 too.
+
+Known gaps (not done yet): the sound listener is player 1; partner ammo is not kept across a checkpoint load
 (they get player 1's weapons).
 
 ## Training
@@ -87,7 +89,7 @@ Val drives a Humvee (locked), you ride; she must survive; mission fails if she d
 ## Regulator
 Canyon, flying fox, keycards, steam valves in order, red switch, cargo choppers.
 - Open issue: players 2-4 see darker rooms indoors (tests in the v0.55/v0.56 checklists).
-- Flying fox: one rider; others BACK-teleport.
+- Flying fox: one rider at a time; it returns to the start for the next player.
 
 ## Catacombs / Dam
 Buggy; plant explosives on rubble and hold 15 s; helicopter wreck turret, keycard gate.

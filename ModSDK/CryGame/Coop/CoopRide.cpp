@@ -665,7 +665,9 @@ static const char *s_hudKeys[] = {
 	"bBlinkEnergy", "fBlinkEnergyUpdate", "bBlinkArmor", "fBlinkArmorUpdate",
 	// weapon strip: shown for a while after a weapon change, selected weapon
 	// latched from the view's player when it appears
-	"weapons_alpha", "curr_weapon", "currnew_weapon", "currpl_weapon", 0 };
+	"weapons_alpha", "curr_weapon", "currnew_weapon", "currpl_weapon",
+	// red hit-direction edges and the hit blur: each player's own
+	"dmgfront", "dmgback", "dmgleft", "dmgright", "hitdamagecounter", 0 };
 
 // Weapon each view's player had at its last HUD draw. The game opens the
 // weapon strip from the weapon-select event, on the one shared HUD, for player
@@ -710,6 +712,14 @@ void CCoopManager::HudStateIn(int nSlot)
 		szCode += "; end; ";
 	}
 	szCode += "end; end;";
+	// This player's new hit directions (see CCoopManager::Render).
+	szCode += "if (Hud) then local d = 0; if (type(g_CoopDmgPending) == \"table\" and g_CoopDmgPending[";
+	szCode += szN;
+	szCode += "]) then d = g_CoopDmgPending[";
+	szCode += szN;
+	szCode += "]; g_CoopDmgPending[";
+	szCode += szN;
+	szCode += "] = 0; end; Hud.dmgindicator = d; end;";
 	// No saved strip state yet for this view: start closed, not with the value
 	// another view left behind.
 	szCode += "if (Hud and ((not g_CoopHudState) or (not g_CoopHudState[";

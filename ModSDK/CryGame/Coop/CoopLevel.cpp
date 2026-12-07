@@ -51,7 +51,8 @@ void CCoopManager::OnEntityScriptLoaded(const char *szClass)
 	static const char *s_classes[] =
 	{
 		"ProximityTrigger", "ProximityKeyTrigger", "SmartProximityTrigger", "AreaTrigger",
-		"ImpulseTrigger", "MultipleTrigger", "DamageArea", "ProximityDamage", "Waypoint"
+		"ImpulseTrigger", "MultipleTrigger", "DamageArea", "ProximityDamage", "Waypoint",
+		"MountedWeaponMG", "MountedWeaponMortar", "MountedWeaponVehicle", "Player"
 	};
 	bool bOurs = false;
 	for (int i = 0; i < sizeof(s_classes) / sizeof(s_classes[0]) && !bOurs; i++)

@@ -2921,7 +2921,17 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	}
 
 	if (bUpdateHud)
+	{
 		FindHudLabelOwner();
+		// Player 1's hit directions since the last frame (the game sets them on
+		// the one HUD for player 1); players 2-4's are noted by CoopLevel.lua.
+		// Each view then shows only its own player's (HudStateIn).
+		RunScript("if (Hud and Hud.dmgindicator and Hud.dmgindicator ~= 0) then"
+			" if (type(g_CoopDmgPending) ~= \"table\") then g_CoopDmgPending = {}; end;"
+			" local o = g_CoopDmgPending[1]; if (not o) then o = 0; end;"
+			" if (bor) then g_CoopDmgPending[1] = bor(o, Hud.dmgindicator); else g_CoopDmgPending[1] = Hud.dmgindicator; end;"
+			" Hud.dmgindicator = 0; end;");
+	}
 	m_bHudLabelShown = false;
 	m_bRenderingViews = true;
 	// coop_view_first (test): which view is drawn first (0 = player 1's).

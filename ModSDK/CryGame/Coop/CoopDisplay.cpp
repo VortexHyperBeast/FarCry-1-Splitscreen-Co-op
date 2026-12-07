@@ -118,7 +118,9 @@ static void HookWindow(HWND hWnd)
 	SetWindowLongPtr(hWnd, GWLP_WNDPROC, (LONG_PTR)CoopWndProc);
 }
 
-static const char *s_effectVars[4] = { "r_MotionBlur", "r_Glare", "r_HeatHaze", "r_EnhanceImage" };
+// hud_screendamagefx: the hit blur and tint cover the whole screen (every view).
+#define COOP_EFFECT_VARS 5
+static const char *s_effectVars[COOP_EFFECT_VARS] = { "r_MotionBlur", "r_Glare", "r_HeatHaze", "r_EnhanceImage", "hud_screendamagefx" };
 
 bool CCoopManager::IsCutscene() const
 {
@@ -131,7 +133,7 @@ void CCoopManager::RestoreScreenEffects()
 	if (!m_bEffectsOff)
 		return;
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < COOP_EFFECT_VARS; i++)
 	{
 		ICVar *pVar = pConsole->GetCVar(s_effectVars[i]);
 		if (pVar)
@@ -150,7 +152,7 @@ void CCoopManager::UpdateDisplay()
 	bool bWantOff = IsSplitActive() && !coop_split_effects->GetIVal();
 	if (bWantOff && !m_bEffectsOff)
 	{
-		for (int i = 0; i < 4; i++)
+		for (int i = 0; i < COOP_EFFECT_VARS; i++)
 		{
 			ICVar *pVar = pConsole->GetCVar(s_effectVars[i]);
 			m_savedEffects[i] = pVar ? pVar->GetIVal() : 0;
@@ -158,7 +160,7 @@ void CCoopManager::UpdateDisplay()
 				pVar->Set(0);
 		}
 		m_bEffectsOff = true;
-		CryLogAlways("[Coop] splitscreen: motion blur, glare, heat haze and image enhance off (coop_split_effects 1 keeps them)");
+		CryLogAlways("[Coop] splitscreen: motion blur, glare, heat haze, image enhance and the hit blur off (coop_split_effects 1 keeps them)");
 	}
 	else if (!bWantOff && m_bEffectsOff)
 		RestoreScreenEffects();
