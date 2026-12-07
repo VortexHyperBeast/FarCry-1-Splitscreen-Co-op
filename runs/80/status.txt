@@ -1,0 +1,7 @@
+run=80
+sha=ac06a374c8a21e3fab8e374989adcedfbcf5e504
+ref=claude/project-thread-esb6pl
+outcome=success
+error_lines=0
+release=success
+package=success
