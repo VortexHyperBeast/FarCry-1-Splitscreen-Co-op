@@ -336,6 +336,11 @@ function Coop_PatchClass(name)
 			return Coop_Glider_Orig(self, params);
 		end
 		what = "glider set up for players 2-4";
+	elseif (type(c.ClientHooks) == "table" and type(c.ClientHooks.OnExplode) == "function" and c.flashTime) then
+		-- flashbang: the white-out in the view of each player who sees it
+		Coop_Flash_Orig = c.ClientHooks.OnExplode;
+		c.ClientHooks.OnExplode = Coop_FlashExplode;
+		what = "flashbang blinds each player who sees it, in their own view";
 	elseif (name == "Waypoint" and type(c.OnContact) == "function") then
 		c.OnContact = Coop_MakeAs(c.OnContact, 2);
 		what = "waypoint: any player";
@@ -463,6 +468,32 @@ function Coop_PlayerPhysCollision(self, Params)
 		end
 	end
 	return Coop_PhysColl_Orig(self, Params);
+end
+
+-- Flashbang in splitscreen: the game's white-out is one full-screen effect
+-- for its local player; each player who sees the flash gets a white fade in
+-- their own view instead (CCoopManager draws g_CoopFlashN until its end time).
+function Coop_FlashExplode(self)
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table" or (not PlayerCanSee)) then
+		return Coop_Flash_Orig(self);
+	end
+	self:DrawObject(0, 0);
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.cnt and p.cnt.health and p.cnt.health > 0) then
+			local see = PlayerCanSee(self, p, 0.3);
+			if (see and see > 0) then
+				local len = see * (self.flashTime or 10);
+				local endt = _time + len;
+				local old = getglobal("g_CoopFlash"..slot);
+				if ((not old) or old < endt) then
+					setglobal("g_CoopFlash"..slot, endt);
+					setglobal("g_CoopFlashLen"..slot, len);
+				end
+				Coop_Log("flashbang: player "..slot.." blinded for "..sprintf("%.1f", len).." s");
+			end
+		end
+	end
 end
 
 -- Behaviours that check "is my target the player" (mutants jumping at the

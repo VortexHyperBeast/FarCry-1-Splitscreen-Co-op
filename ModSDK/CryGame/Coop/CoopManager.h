@@ -185,6 +185,7 @@ private:
 	bool InGameNow();               // a level is running, not in a menu or cutscene
 	bool CanSpawnNow();
 	IEntity *SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroughtBack = 0);
+	void DrawFlash(int nSlot);
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
 	void RemovePlayerEntity(int nSlot);
 	void CheckPlayers();

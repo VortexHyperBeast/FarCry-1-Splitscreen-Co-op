@@ -2898,6 +2898,10 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		}
 	}
 
+	// Flashbang white-out for this player only (set by Coop_FlashExplode).
+	if (bUpdateHud && GetPlayerCount() > 1)
+		DrawFlash(nSlot);
+
 	s_bViewportOverride = false;
 	pRenderer->SetViewport(0, 0, pRenderer->GetWidth(), pRenderer->GetHeight());
 
@@ -3183,6 +3187,34 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 }
 
 // Fallback HUD for players 2-4 (coop_hud 0): health, armor, ammo.
+// White fade over the view of a player blinded by a flashbang: full white for
+// the first part, then fading out. The viewport is the player's view here.
+void CCoopManager::DrawFlash(int nSlot)
+{
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	if (!pSS)
+		return;
+	char szEnd[32], szLen[32];
+	_snprintf(szEnd, sizeof(szEnd), "g_CoopFlash%d", nSlot + 1);
+	_snprintf(szLen, sizeof(szLen), "g_CoopFlashLen%d", nSlot + 1);
+	float fEnd = 0, fLen = 0, fTime = 0;
+	if (!pSS->GetGlobalValue(szEnd, fEnd) || !pSS->GetGlobalValue(szLen, fLen) || !pSS->GetGlobalValue("_time", fTime))
+		return;
+	float fLeft = fEnd - fTime;
+	if (!(fLeft > 0) || !(fLen > 0))
+		return;
+	if (fLeft > fLen + 1.0f)
+	{
+		// a time from before a load: forget it
+		pSS->SetGlobalValue(szEnd, 0.0f);
+		return;
+	}
+	float fAlpha = fLeft / fLen * 1.6f;
+	if (fAlpha > 1.0f)
+		fAlpha = 1.0f;
+	MenuRect(0, 0, 800, 600, 1.0f, 1.0f, 1.0f, fAlpha);
+}
+
 void CCoopManager::DrawCoopHud(int nSlot, const SCoopRect &rc)
 {
 	CPlayer *pPlayer = GetPlayer(m_players[nSlot].id);
