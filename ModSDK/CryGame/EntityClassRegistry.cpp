@@ -14,6 +14,9 @@
 //////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 #include "EntityClassRegistry.h"
 #include "IScriptSystem.h"
 
@@ -265,6 +268,12 @@ bool CEntityClassRegistry::LoadRegistryEntry(EntityClass * pClass,bool bForceRel
 		}
 	}
 	pClass->bLoaded=true;
+#ifdef FC_LOCAL_COOP
+	// Co-op patches for the class (triggers, damage areas...), before any
+	// entity of it starts.
+	if (g_pCoop)
+		g_pCoop->OnEntityScriptLoaded(pClass->strClassName.c_str());
+#endif
 	return true;
 }
 

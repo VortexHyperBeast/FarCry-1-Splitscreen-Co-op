@@ -1,0 +1,429 @@
+-- Far Cry splitscreen co-op: patches for the game's level scripts (Lua 4).
+--
+-- The game's entity scripts were written for one player: "_localplayer" is
+-- player 1, triggers forget who is inside when one player leaves, damage
+-- areas hurt player 1 whoever walks in, vehicles switch player 1's controls
+-- when anybody drives, enemies only fight back against player 1, and key
+-- cards or explosives belong to whoever picked them up.
+--
+-- This file is built into CryGame.dll (CoopLevelLua.inl, made by
+-- tools/coop_lua_to_inl.py). Every wrapper calls the game's own function
+-- unchanged when no co-op game is running (g_CoopOn ~= 1), so single player
+-- plays exactly as before even after a co-op game in the same session.
+
+Coop_LevelVersion = 1;
+if (not g_CoopOn) then g_CoopOn = 0; end
+if (not Coop_WrapOf) then Coop_WrapOf = {}; end
+if (not Coop_IsWrapper) then Coop_IsWrapper = {}; end
+
+function Coop_Log(s)
+	if (Game and Game.CoopTrack) then Game:CoopTrack(s); end
+end
+
+-- The co-op player number (1-4) of an entity, nil for anything else.
+function Coop_Slot(e)
+	if (g_CoopOn == 1 and type(e) == "table" and e.id and g_CoopSlots) then
+		return g_CoopSlots[e.id];
+	end
+	return nil;
+end
+
+function Coop_NoActionMap() end
+
+-- Calls f with the arguments in args (a table with n), with the co-op player
+-- e (players 2-4) as the scripts' _localplayer for the call: the game's
+-- "is it my player?" checks then accept them. Player 1's controls are not
+-- switched meanwhile (Input:SetActionMap does nothing during the call).
+function Coop_CallAs(e, f, args)
+	local s = Coop_Slot(e);
+	if ((not s) or s == 1 or e == _localplayer or (not _localplayer)) then
+		return call(f, args);
+	end
+	local lp = _localplayer;
+	local sam = nil;
+	if (type(Input) == "table") then
+		sam = Input.SetActionMap;
+		Input.SetActionMap = Coop_NoActionMap;
+	end
+	_localplayer = e;
+	local r1, r2, r3 = call(f, args, "x");
+	_localplayer = lp;
+	if (sam) then Input.SetActionMap = sam; end
+	return r1, r2, r3;
+end
+
+-- A wrapper of f that runs it as the co-op player in argument number who
+-- (who < 0: the .entity of argument number -who, a vehicle seat table).
+function Coop_MakeAs(f, who)
+	if (type(f) ~= "function" or Coop_IsWrapper[f]) then return f; end
+	if (Coop_WrapOf[f]) then return Coop_WrapOf[f]; end
+	local w = function(...)
+		local e = nil;
+		if (%who > 0) then
+			e = arg[%who];
+		else
+			local t = arg[-%who];
+			if (type(t) == "table") then e = t.entity; end
+		end
+		return Coop_CallAs(e, %f, arg);
+	end
+	Coop_WrapOf[f] = w;
+	Coop_IsWrapper[w] = 1;
+	return w;
+end
+
+---------------------------------------------------------------------------
+-- Triggers: who is inside. A trigger "leaves" only when the last co-op
+-- player inside leaves (it left as soon as any one of them walked out).
+
+function Coop_InsideAdd(self, e)
+	if (Coop_Slot(e)) then
+		if (type(self.CoopIn) ~= "table") then self.CoopIn = {}; end
+		self.CoopIn[e.id] = 1;
+	end
+end
+
+-- Another living co-op player still inside (e has just left), or nil.
+function Coop_OtherInside(self, e)
+	if (type(self.CoopIn) ~= "table") then return nil; end
+	if (type(e) == "table" and e.id) then self.CoopIn[e.id] = nil; end
+	local found = nil;
+	local gone = {};
+	for id, v in self.CoopIn do
+		local p = System:GetEntity(id);
+		if (p and p.cnt and p.cnt.health and p.cnt.health > 0 and Coop_Slot(p)) then
+			found = p;
+		else
+			gone[id] = 1;
+		end
+	end
+	for id, v in gone do self.CoopIn[id] = nil; end
+	return found;
+end
+
+function Coop_RecordEnter(self, e, a, b)
+	if (g_CoopOn == 1) then Coop_InsideAdd(self, e); end
+end
+
+function Coop_MakeEnter(f)
+	if (type(f) ~= "function" or Coop_IsWrapper[f]) then return f; end
+	local w = function(self, e, a, b)
+		if (g_CoopOn == 1) then Coop_InsideAdd(self, e); end
+		return Coop_CallAs(e, %f, {self, e, a, b; n = 4});
+	end
+	Coop_IsWrapper[w] = 1;
+	return w;
+end
+
+function Coop_MakeLeave(f)
+	if (type(f) ~= "function" or Coop_IsWrapper[f]) then return f; end
+	local w = function(self, e, a, b)
+		if (g_CoopOn == 1 and Coop_Slot(e)) then
+			local other = Coop_OtherInside(self, e);
+			if (other) then
+				-- still occupied: the one who is left takes over
+				if (self.Who == e) then self.Who = other; end
+				return;
+			end
+		end
+		return Coop_CallAs(e, %f, {self, e, a, b; n = 4});
+	end
+	Coop_IsWrapper[w] = 1;
+	return w;
+end
+
+-- Every state table of a trigger class: enter/leave/contact handlers.
+function Coop_PatchStates(c)
+	for k, s in c do
+		if (type(s) == "table" and k ~= "Properties" and k ~= "PropertiesInstance" and k ~= "Editor" and k ~= "CoopIn"
+			and (s.OnEnterArea or s.OnLeaveArea or s.OnContact) and (not s.CoopPatched)) then
+			s.CoopPatched = 1;
+			if (s.OnEnterArea) then
+				s.OnEnterArea = Coop_MakeEnter(s.OnEnterArea);
+			elseif (s.OnLeaveArea) then
+				s.OnEnterArea = Coop_RecordEnter;
+			end
+			if (s.OnLeaveArea) then s.OnLeaveArea = Coop_MakeLeave(s.OnLeaveArea); end
+			if (s.OnContact) then s.OnContact = Coop_MakeAs(s.OnContact, 2); end
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Damage areas (fire, gas, radiation): each player inside takes the damage
+-- (the game hurt player 1, whoever was inside).
+
+function Coop_DA_Enter(self, player, areaId)
+	if (g_CoopOn ~= 1) then return Coop_DA_Orig.Enter(self, player, areaId); end
+	if (type(self.CoopIn) ~= "table") then self.CoopIn = {}; end
+	if (type(player) == "table" and player.id) then self.CoopIn[player.id] = 1; end
+	if (self:GetState() ~= "Active") then self:GotoState("Active"); end
+end
+
+function Coop_DA_EnterActive(self, player, areaId)
+	if (g_CoopOn ~= 1) then return; end
+	if (type(self.CoopIn) ~= "table") then self.CoopIn = {}; end
+	if (type(player) == "table" and player.id) then self.CoopIn[player.id] = 1; end
+end
+
+function Coop_DA_Leave(self, player, areaId)
+	if (g_CoopOn ~= 1) then return Coop_DA_Orig.Leave(self, player, areaId); end
+	if (type(self.CoopIn) == "table" and type(player) == "table" and player.id) then self.CoopIn[player.id] = nil; end
+	local any = nil;
+	if (type(self.CoopIn) == "table") then
+		for id, v in self.CoopIn do any = 1; end
+	end
+	if (not any) then self:GotoState("Inactive"); end
+end
+
+function Coop_DA_Fade(self, player, areaId, fade)
+	if (g_CoopOn ~= 1) then return Coop_DA_Orig.Fade(self, player, areaId, fade); end
+	if (type(self.CoopIn) ~= "table") then self.CoopIn = {}; end
+	if (type(player) == "table" and player.id) then self.CoopIn[player.id] = fade; end
+	self.curDamageRate = self.Properties.damageRate * fade;
+end
+
+function Coop_DA_Update(self, dt)
+	if (g_CoopOn ~= 1) then return Coop_DA_Orig.Update(self, dt); end
+	if (self.isEnabled == 0 or type(self.CoopIn) ~= "table") then return; end
+	if (type(self.CoopDmg) ~= "table") then self.CoopDmg = {}; end
+	local gone = {};
+	for id, fade in self.CoopIn do
+		local p = System:GetEntity(id);
+		if (p and p.cnt and p.cnt.health and p.cnt.health > 0) then
+			local d = self.CoopDmg[id];
+			if (not d) then d = 0; end
+			d = d + self.Properties.damageRate * fade * dt;
+			if (d > 1) then
+				local hit = {
+					damage = d, target = p, shooter = p, dir = {x = 0, y = 0, z = 1},
+					landed = 1, impact_force_mul_final = 0, impact_force_mul = 0,
+					damage_type = "normal",
+				};
+				p:Damage(hit);
+				d = 0;
+			end
+			self.CoopDmg[id] = d;
+		elseif (not p) then
+			gone[id] = 1;
+		end
+	end
+	for id, v in gone do self.CoopIn[id] = nil; self.CoopDmg[id] = nil; end
+end
+
+function Coop_PatchDamageArea(c)
+	if (type(c.Client) ~= "table" or type(c.Client.Inactive) ~= "table" or type(c.Client.Active) ~= "table") then return; end
+	local i = c.Client.Inactive;
+	local a = c.Client.Active;
+	if (i.CoopPatched) then return; end
+	i.CoopPatched = 1;
+	Coop_DA_Orig = { Enter = i.OnEnterArea, Leave = a.OnLeaveArea, Fade = a.OnProceedFadeArea, Update = a.OnUpdate };
+	i.OnEnterArea = Coop_DA_Enter;
+	a.OnEnterArea = Coop_DA_EnterActive;
+	a.OnLeaveArea = Coop_DA_Leave;
+	a.OnProceedFadeArea = Coop_DA_Fade;
+	a.OnUpdate = Coop_DA_Update;
+end
+
+---------------------------------------------------------------------------
+-- Entity classes, patched as soon as their script is loaded (before the
+-- level's entities of the class start), see CCoopManager::OnEntityScriptLoaded.
+
+Coop_TriggerClasses = {
+	ProximityTrigger = 1, ProximityKeyTrigger = 1, SmartProximityTrigger = 1,
+	AreaTrigger = 1, ImpulseTrigger = 1, MultipleTrigger = 1,
+};
+
+function Coop_PatchClass(name)
+	local c = getglobal(name);
+	if (type(c) ~= "table" or c.CoopPatched) then return; end
+	c.CoopPatched = 1;
+	local what = nil;
+	if (Coop_TriggerClasses[name]) then
+		Coop_PatchStates(c);
+		what = "triggers: any player, left only when the last one leaves";
+	end
+	if (type(c.IsValidSource) == "function") then
+		c.IsValidSource = Coop_MakeAs(c.IsValidSource, 2);
+	end
+	if (name == "DamageArea") then
+		Coop_PatchDamageArea(c);
+		what = "damage area hurts each player inside";
+	elseif (name == "ProximityDamage" and type(c.CanBeDamaged) == "function") then
+		c.CanBeDamaged = Coop_MakeAs(c.CanBeDamaged, 2);
+		what = "proximity damage: players 2-4 as player 1";
+	elseif (name == "Waypoint" and type(c.OnContact) == "function") then
+		c.OnContact = Coop_MakeAs(c.OnContact, 2);
+		what = "waypoint: any player";
+	end
+	if (what) then Coop_Log("level scripts: "..name.." - "..what); end
+end
+
+---------------------------------------------------------------------------
+-- Vehicles (VehicleCommon): a co-op partner getting in or out is set up as
+-- the game sets up player 1 (but player 1's controls are left alone), a
+-- locked vehicle refuses them as it refuses player 1, and enemies hear a
+-- vehicle they drive.
+
+function Coop_VC_UpdateServerCommonT(self, dt)
+	local r = Coop_VC_Orig_USCT(self, dt);
+	if (g_CoopOn == 1 and self.bDriverInTheVehicle == 1 and type(self.driverT) == "table") then
+		local d = self.driverT.entity;
+		local s = Coop_Slot(d);
+		if (s and s > 1 and d ~= _localplayer) then
+			local rad = 30;
+			if (self.Properties and self.Properties.fAISoundRadius) then rad = self.Properties.fAISoundRadius; end
+			AI:SoundEvent(self.id, self:GetPos(), rad, 1, 0, d.id);
+		end
+	end
+	return r;
+end
+
+function Coop_PatchVC()
+	if (type(VC) ~= "table" or VC.CoopPatched) then return; end
+	VC.CoopPatched = 1;
+	if (type(VC.AddUserT) == "function") then VC.AddUserT = Coop_MakeAs(VC.AddUserT, -2); end
+	if (type(VC.ReleaseUser) == "function") then VC.ReleaseUser = Coop_MakeAs(VC.ReleaseUser, -2); end
+	if (type(VC.InitLeaving) == "function") then VC.InitLeaving = Coop_MakeAs(VC.InitLeaving, -2); end
+	if (type(VC.AllowedToDrive) == "function") then VC.AllowedToDrive = Coop_MakeAs(VC.AllowedToDrive, 2); end
+	if (type(VC.UpdateServerCommonT) == "function") then
+		Coop_VC_Orig_USCT = VC.UpdateServerCommonT;
+		VC.UpdateServerCommonT = Coop_VC_UpdateServerCommonT;
+	end
+	Coop_Log("level scripts: vehicles - players 2-4 get in and out as player 1, enemies hear them drive");
+end
+
+-- A co-op partner takes a free seat of the vehicle's own: the gunner's,
+-- then a passenger's (never the driver's). 1 = gunner, 2 = passenger, 0 = none.
+function Coop_TakeSeat(vid, pid)
+	local v = System:GetEntity(vid);
+	local p = System:GetEntity(pid);
+	if (type(v) ~= "table" or type(p) ~= "table" or p.theVehicle or type(VC) ~= "table") then return 0; end
+	if (type(v.driverT) ~= "table" or v.bParaglider) then return 0; end
+	if (v.flipTime and v.flipTime > 0) then return 0; end
+	if (VC.VehicleUsable and VC.VehicleUsable(v) == nil) then return 0; end
+	local t = nil;
+	local kind = 0;
+	if (type(v.gunnerT) == "table" and (not v.gunnerT.entity) and v.gunnerT ~= v.driverT) then
+		t = v.gunnerT;
+		kind = 1;
+	end
+	if ((not t) and type(v.passengersTT) == "table" and v.passengerLimit) then
+		for i = 1, v.passengerLimit do
+			local pt = v.passengersTT[i];
+			if (type(pt) == "table" and (not pt.entity)) then
+				t = pt;
+				kind = 2;
+				break;
+			end
+		end
+	end
+	if (not t) then return 0; end
+	if (p.cnt) then p.cnt.use_pressed = nil; end
+	p.lasttouchedvehicle = nil;
+	t.entity = p;
+	VC.AddUserT(v, t);
+	if (p.theVehicle ~= v) then
+		-- the game did not seat them after all
+		if (t.entity == p) then t.entity = nil; end
+		return 0;
+	end
+	return kind;
+end
+
+---------------------------------------------------------------------------
+-- Enemies fight back against whoever hurts them (the game's behaviours only
+-- turned to the shooter when it was player 1).
+
+function Coop_PatchAI()
+	if (type(AIBehaviour) ~= "table") then return; end
+	local n = 0;
+	for name, b in AIBehaviour do
+		if (type(b) == "table" and (not b.CoopPatched) and type(b.OnKnownDamage) == "function") then
+			b.CoopPatched = 1;
+			b.OnKnownDamage = Coop_MakeAs(b.OnKnownDamage, 3);
+			n = n + 1;
+		end
+	end
+	if (n > 0) then Coop_Log("level scripts: "..n.." enemy behaviours fight back against players 2-4"); end
+end
+
+---------------------------------------------------------------------------
+-- Team items: key cards, mission objects and explosives are shared. A
+-- change any player makes (picking up, using up) goes to everybody.
+
+function Coop_CopyFlags(t)
+	local r = {};
+	if (type(t) == "table") then for k, v in t do r[k] = v; end end
+	return r;
+end
+
+function Coop_CountExpl(t)
+	local n = 0;
+	if (type(t) == "table") then for k, v in t do if (v ~= 0) then n = n + 1; end end end
+	return n;
+end
+
+function Coop_SyncFlags(ps, n, field, shared)
+	local old = Coop_CopyFlags(shared);
+	for i = 1, n do
+		local t = ps[i][field];
+		if (type(t) == "table") then
+			for k, v in t do
+				if (v ~= old[k]) then shared[k] = v; end
+			end
+		end
+	end
+end
+
+function Coop_SyncItems()
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return; end
+	local ps = {};
+	local n = 0;
+	local p1 = nil;
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (p and type(p.keycards) == "table" and type(p.objects) == "table" and type(p.explosives) == "table") then
+			n = n + 1;
+			ps[n] = p;
+			if (slot == 1) then p1 = p; end
+		end
+	end
+	if (n < 2) then return; end
+	if (g_CoopInvReset == 1 or type(g_CoopInv) ~= "table") then
+		-- a start, load or join: everybody gets player 1's items
+		g_CoopInvReset = 0;
+		local src = p1;
+		if (not src) then src = ps[1]; end
+		g_CoopInv = { keycards = Coop_CopyFlags(src.keycards), objects = Coop_CopyFlags(src.objects), expl = Coop_CountExpl(src.explosives) };
+	else
+		Coop_SyncFlags(ps, n, "keycards", g_CoopInv.keycards);
+		Coop_SyncFlags(ps, n, "objects", g_CoopInv.objects);
+		local t = g_CoopInv.expl;
+		for i = 1, n do t = t + (Coop_CountExpl(ps[i].explosives) - g_CoopInv.expl); end
+		if (t < 0) then t = 0; end
+		if (t > 4) then t = 4; end
+		if (t ~= g_CoopInv.expl) then Coop_Log("team explosives: "..g_CoopInv.expl.." -> "..t); end
+		g_CoopInv.expl = t;
+	end
+	for i = 1, n do
+		local p = ps[i];
+		for k, v in g_CoopInv.keycards do p.keycards[k] = v; end
+		for k, v in g_CoopInv.objects do p.objects[k] = v; end
+		if (Coop_CountExpl(p.explosives) ~= g_CoopInv.expl) then
+			local e = {};
+			for j = 1, g_CoopInv.expl do e[j] = 1; end
+			p.explosives = e;
+		end
+	end
+end
+
+-- Once a second in a co-op game (CCoopManager::UpdateLevelScripts).
+function Coop_LevelTick()
+	Coop_PatchVC();
+	Coop_PatchAI();
+	for name, v in Coop_TriggerClasses do Coop_PatchClass(name); end
+	Coop_PatchClass("DamageArea");
+	Coop_PatchClass("ProximityDamage");
+	Coop_PatchClass("Waypoint");
+end

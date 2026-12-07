@@ -18,6 +18,30 @@
 #include "xarea.h"
 #include "xPlayer.h"
 #include "TagPoint.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+
+// Area entities whose effect is on the whole screen or the sound (one for
+// everybody): they follow player 1 only. Every other area entity (triggers,
+// damage areas, mines, ladders, doors, pickups...) is told about every player.
+static bool CoopAreaEntityForAll(IEntity *pEntity)
+{
+	static const char *s_effects[] =
+	{
+		"Fog", "EnvColor", "ViewDist", "BFly", "Grasshopper", "Storm",
+		"EAXArea", "EAXPresetArea", "MusicMoodSelector", "MusicThemeSelector",
+		"RandomAmbientSound", "RandomAmbientSoundPreset", "SoundExclusive",
+		"SoundExclusivePreset", "Radio", "SoundSupressor", "AmbientVolume"
+	};
+	const char *szClass = pEntity ? pEntity->GetEntityClassName() : 0;
+	if (!szClass)
+		return false;
+	for (int i = 0; i < sizeof(s_effects) / sizeof(s_effects[0]); i++)
+		if (stricmp(szClass, s_effects[i]) == 0)
+			return false;
+	return true;
+}
+#endif
 
 #ifdef _XBOX
 #ifdef k2
@@ -802,6 +826,14 @@ void	CXAreaMgr::UpdatePlayer(CXAreaUser& user)
 
 	FUNCTION_PROFILER( GetISystem(),PROFILE_GAME );
 
+#ifdef FC_LOCAL_COOP
+	if (g_pCoop && user.m_pEntity && g_pCoop->IsPartnerEntity(user.m_pEntity->GetId()))
+	{
+		UpdatePartner(user);
+		return;
+	}
+#endif
+
 	unsigned int aIdx;
 	// check player position - not foot
 	user.m_vPos = user.m_pEntity->GetPos() + Vec3d(0,0,1);
@@ -983,10 +1015,105 @@ int	CXAreaMgr::FindHighestHostedArea( intVector& hostedAreas, unsigned int curId
 	return maxArea;
 }
 
+#ifdef FC_LOCAL_COOP
+//////////////////////////////////////////////////////////////////////////
+// Players 2-4 entering, leaving and inside an area: only the gameplay
+// entities hear it, and the area's own state (active, last fade), which the
+// effects of player 1's areas use, is left alone.
+void	CXArea::EnterAreaPartner( CXAreaUser& user )
+{
+	if (user.m_pGame->m_bIsLoadingLevelFromFile)
+		return;
+	UpdateIDs( user.m_pGame->GetSystem() );
+	for( unsigned int eIdx=0; eIdx<m_vEntityID.size(); eIdx++ )
+	{
+		IEntity *pEntity = user.m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(m_vEntityID[eIdx]);
+		if (pEntity && CoopAreaEntityForAll(pEntity))
+			pEntity->OnEnterArea( user.m_pEntity, m_AreaID);
+	}
+}
+
+void	CXArea::LeaveAreaPartner( CXAreaUser& user )
+{
+	if (user.m_pGame->m_bIsLoadingLevelFromFile)
+		return;
+	UpdateIDs( user.m_pGame->GetSystem() );
+	for( unsigned int eIdx=0; eIdx<m_vEntityID.size(); eIdx++ )
+	{
+		IEntity *pEntity = user.m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(m_vEntityID[eIdx]);
+		if (pEntity && CoopAreaEntityForAll(pEntity))
+			pEntity->OnLeaveArea( user.m_pEntity, m_AreaID);
+	}
+}
+
+void	CXArea::FadePartner( CXAreaUser& user, const float fadeCoeff )
+{
+	UpdateIDs( user.m_pGame->GetSystem() );
+	for( unsigned int eIdx=0; eIdx<m_vEntityID.size(); eIdx++ )
+	{
+		IEntity *pEntity = user.m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(m_vEntityID[eIdx]);
+		if (pEntity && CoopAreaEntityForAll(pEntity))
+			pEntity->OnProceedFadeArea( user.m_pEntity, m_AreaID, fadeCoeff);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+// A co-op partner's areas: plain inside/outside per area (no exclusive
+// groups: those pick which effect area plays, which is player 1's business).
+void	CXAreaMgr::UpdatePartner(CXAreaUser& user)
+{
+	Vec3 vPos = user.m_pEntity->GetPos() + Vec3d(0,0,1);
+	if (vPos == user.m_vPos && !user.m_HostedAreasIdx.empty())
+		return;
+	user.m_vPos = vPos;
+	for (unsigned int inIdx = 0; inIdx < user.m_HostedAreasIdx.size(); inIdx++)
+	{
+		unsigned int aIdx = user.m_HostedAreasIdx[inIdx];
+		if (aIdx >= m_vpAreas.size())
+		{
+			user.m_HostedAreasIdx.erase(user.m_HostedAreasIdx.begin() + inIdx);
+			inIdx--;
+			continue;
+		}
+		if (!m_vpAreas[aIdx]->IsPointWithin(vPos))
+		{
+			m_vpAreas[aIdx]->LeaveAreaPartner(user);
+			user.m_HostedAreasIdx.erase(user.m_HostedAreasIdx.begin() + inIdx);
+			inIdx--;
+		}
+	}
+	for (unsigned int aIdx = 0; aIdx < m_vpAreas.size(); aIdx++)
+	{
+		bool bHosted = false;
+		for (unsigned int k = 0; k < user.m_HostedAreasIdx.size() && !bHosted; k++)
+			bHosted = (user.m_HostedAreasIdx[k] == (int)aIdx);
+		if (bHosted)
+			m_vpAreas[aIdx]->FadePartner(user, m_vpAreas[aIdx]->CalculateFade(vPos));
+		else if (m_vpAreas[aIdx]->IsPointWithin(vPos))
+		{
+			m_vpAreas[aIdx]->EnterAreaPartner(user);
+			user.m_HostedAreasIdx.push_back(aIdx);
+			m_vpAreas[aIdx]->FadePartner(user, m_vpAreas[aIdx]->CalculateFade(vPos));
+		}
+	}
+}
+#endif
+
 //////////////////////////////////////////////////////////////////////////
 //	do onexit for all areas player is in - do it before kill player
 void	CXAreaMgr::ExitAllAreas(CXAreaUser& user)
 {
+#ifdef FC_LOCAL_COOP
+	// A co-op partner leaving the game or going down: out of their areas.
+	if (g_pCoop && user.m_pEntity && g_pCoop->IsPartnerEntity(user.m_pEntity->GetId()))
+	{
+		for (unsigned int inIdx = 0; inIdx < user.m_HostedAreasIdx.size(); inIdx++)
+			if ((unsigned int)user.m_HostedAreasIdx[inIdx] < m_vpAreas.size())
+				m_vpAreas[user.m_HostedAreasIdx[inIdx]]->LeaveAreaPartner(user);
+		user.m_HostedAreasIdx.clear();
+		return;
+	}
+#endif
 	if( user.m_pEntity != user.m_pGame->GetMyPlayer() )
 		return;
 

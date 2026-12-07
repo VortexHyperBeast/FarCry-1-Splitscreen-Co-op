@@ -157,6 +157,14 @@ public:
 	void	UpdateArea( CXAreaUser& user );
 	float	CalculateFade( const Vec3& pos3D );
 	void	ProceedFade( CXAreaUser& user, const float fadeValue );
+#ifdef FC_LOCAL_COOP
+	// Players 2-4: only the area's gameplay entities (triggers, damage areas,
+	// ladders, mines...) hear about them; fog, sound, music and other effects
+	// that change the whole screen follow player 1 only.
+	void	EnterAreaPartner( CXAreaUser& user );
+	void	LeaveAreaPartner( CXAreaUser& user );
+	void	FadePartner( CXAreaUser& user, const float fadeValue );
+#endif
 
 	void	Draw(const ISystem * const pSystem, const int idx);
 
@@ -241,6 +249,9 @@ public:
 	typedef std::vector<int>	intVector;
 	int		FindHighestHostedArea( intVector& hostedAreas, unsigned int curIdx );
 	void	ExitAllAreas( CXAreaUser& user );
+#ifdef FC_LOCAL_COOP
+	void	UpdatePartner( CXAreaUser& user );   // players 2-4 (see CXArea::EnterAreaPartner)
+#endif
 	CXArea*	GetArea( const Vec3& point );
 	void	DeleteArea( const		IXArea* aPtr );	
 	void	Clear();

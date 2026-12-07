@@ -629,7 +629,15 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 	CDefaultStreamAllocator sa;
 	CStream stm(3000, &sa);   
 
+#ifdef FC_LOCAL_COOP
+	int nCoopSaveHealth = g_pCoop ? g_pCoop->PrepareSave() : -1;
+	bool bCoopSaved = SaveToStream(stm, pos, angles,sFileName);
+	if (g_pCoop)
+		g_pCoop->FinishSave(nCoopSaveHealth);
+	if (bCoopSaved)
+#else
 	if (SaveToStream(stm, pos, angles,sFileName))
+#endif
 	{
 		m_strLastSaveGame = sFileName;
 		assert(g_playerprofile);

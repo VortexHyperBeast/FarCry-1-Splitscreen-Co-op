@@ -130,7 +130,21 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	float fOther = bDriverLeft ? fEdgeR : fEdgeL;   // the side away from the driver
 	float fOwn = bDriverLeft ? fEdgeL : fEdgeR;     // the driver's side
 	Vec3 vLocal;
-	switch (nSeat)
+	// Cars, trucks and the forklift (not boats): the riders are on the back,
+	// side by side across the rear (the front of a vehicle is its +y), a
+	// little above the driver's seat; their real seats are taken first (see
+	// StartRide), this is for a vehicle that is full.
+	const char *szClass = pVehicle->GetEntityClassName();
+	bool bBoat = szClass && (strstr(szClass, "Boat") || strstr(szClass, "boat") || strstr(szClass, "Zodiac"));
+	if (!bBoat && bBox)
+	{
+		float fRear = vLo.y + 0.6f;
+		float fZ = vDriver.z + 0.15f;
+		if (nSeat == 0)      vLocal = Vec3(fEdgeR - 0.2f, fRear, fZ);
+		else if (nSeat == 1) vLocal = Vec3(fEdgeL + 0.2f, fRear, fZ);
+		else                 vLocal = Vec3((vLo.x + vHi.x) * 0.5f, fRear + 0.1f, fZ);
+	}
+	else switch (nSeat)
 	{
 	case 0:  vLocal = Vec3(fOther, vDriver.y, vDriver.z + fUp); break;
 	case 1:  vLocal = Vec3(fOwn, vDriver.y - fFront * fBack, vDriver.z + fUp); break;
@@ -253,11 +267,44 @@ IEntity *CCoopManager::FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNee
 	return pBest;
 }
 
+// A free seat of the vehicle's own (gunner, then passengers; never the
+// driver's): the game seats them as it seats player 1. 0 = none free.
+int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy)
+{
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	if (!pSS || !pVehicle || !pPlayer || pPlayer->m_pVehicle)
+		return 0;
+	pSS->SetGlobalValue("g_CoopSeatResult", 0);
+	char szCode[200];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_TakeSeat) then g_CoopSeatResult = Coop_TakeSeat(%d, %d); end",
+		(int)pVehicle->GetId(), (int)pPlayer->GetEntity()->GetId());
+	RunScript(szCode);
+	int nSeat = 0;
+	pSS->GetGlobalValue("g_CoopSeatResult", nSeat);
+	if (nSeat > 0)
+	{
+		CryLogAlways("[Coop] P%d takes the %s seat of %s (%s)", nSlot + 1, nSeat == 1 ? "gunner" : "passenger", pVehicle->GetName(), szWhy);
+		CoopTrack("P%d vehicle: took the game's %s seat of %s '%s' (%s)", nSlot + 1, nSeat == 1 ? "gunner" : "passenger",
+			pVehicle->GetEntityClassName(), pVehicle->GetName(), szWhy);
+	}
+	return nSeat;
+}
+
 bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy)
 {
 	SCoopPlayer &p = m_players[nSlot];
 	if (nSlot <= 0 || !pVehicle || pPlayer->m_pVehicle || p.idRide || p.bDowned || !pPlayer->IsAlive())
 		return false;
+	// Nobody rides along on a glider (each player has their own, see UpdateGliders).
+	if (stricmp(pVehicle->GetEntityClassName(), "Paraglider") == 0)
+		return false;
+	// The vehicle's own free seat first (a jeep has a gunner and 5 passengers,
+	// the truck 9): riding along on it is for a full vehicle.
+	if (TakeGameSeat(nSlot, pPlayer, pVehicle, szWhy) > 0)
+	{
+		p.fAutoRideUntil = 0;
+		return true;
+	}
 	IEntity *pEnt = pPlayer->GetEntity();
 
 	// Each player has their own seat, whatever order they get in: player 2 seat

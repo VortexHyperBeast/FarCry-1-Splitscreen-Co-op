@@ -101,6 +101,14 @@ public:
 
 	// Who counts as "my player".
 	bool IsLocalPlayer(EntityId id) const;
+	bool IsPartnerEntity(EntityId id) const { return IsCoopOn() && IsLocalPlayer(id); }   // players 2-4 in a co-op game
+	// Level scripts: co-op patches for the game's entity scripts (triggers,
+	// damage areas, vehicles, AI) - see CoopLevel.cpp.
+	void OnEntityScriptLoaded(const char *szClass);   // an entity class's script was just loaded
+	void UpdateLevelScripts();                        // once a second in a game
+	void UpdateGliders();                             // a glider for every player where the level has one
+	int  PrepareSave();                               // a checkpoint is being saved: P1 not saved as down (returns health to put back, -1 none)
+	void FinishSave(int nOldHealth);
 	bool IsRenderingViews() const { return m_bRenderingViews; }
 	int  GetPlayerCount() const;
 	int  GetSlotOfEntity(EntityId id) const;
@@ -199,6 +207,7 @@ private:
 	// Riding along in vehicles (players 2-4).
 	IEntity *FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNeedCoopUser);
 	bool StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy);
+	int  TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy);   // the vehicle's own free seat (1 gunner, 2 passenger, 0 none)
 	bool StartRideAnim(int nSlot, CPlayer *pPlayer, IEntity *pVehicle);   // sitting pose: the vehicle's own, else a crouch
 	void EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool bPlaceOutside = true);
 	void UpdateRide(int nSlot, CPlayer *pPlayer);
@@ -294,6 +303,7 @@ private:
 	void         RestartAfterDeath(int nSlot);
 	void         UpdateRestart();
 	int          m_nFrame;
+	int          m_nLevelCounter;                  // +1 at each level unload (load, checkpoint, level change)
 
 	// Players & inputs screen.
 	bool         m_bMenuOpen;
