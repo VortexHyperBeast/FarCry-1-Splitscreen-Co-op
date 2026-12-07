@@ -1074,7 +1074,7 @@ void CCoopManager::OnLevelUnloaded()
 {
 	CoopResetHudWeapons();
 	m_nLevelCounter++;
-	RunScript("g_CoopInvReset = 1;");
+	RunScript("g_CoopInvReset = 1; g_CoopFlash1 = 0; g_CoopFlash2 = 0; g_CoopFlash3 = 0; g_CoopFlash4 = 0;");
 	m_useTriggers.clear();
 	m_fNextTriggerScan = 0;
 	m_szDownable = "";
