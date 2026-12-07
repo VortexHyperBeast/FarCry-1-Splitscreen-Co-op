@@ -107,7 +107,7 @@ public:
 	void OnEntityScriptLoaded(const char *szClass);   // an entity class's script was just loaded
 	void UpdateLevelScripts();                        // once a second in a game
 	void UpdateGliders();                             // a glider for every player where the level has one
-	int  PrepareSave();                               // a checkpoint is being saved: P1 not saved as down (returns health to put back, -1 none)
+	int  PrepareSave();                               // a checkpoint is being saved: nobody saved as down (returns how many changed)
 	void FinishSave(int nOldHealth);
 	bool IsRenderingViews() const { return m_bRenderingViews; }
 	int  GetPlayerCount() const;
@@ -184,7 +184,7 @@ private:
 	bool IsCoopOn() const;          // co-op allowed and this game is a co-op game
 	bool InGameNow();               // a level is running, not in a menu or cutscene
 	bool CanSpawnNow();
-	IEntity *SpawnPlayerEntity(int nSlot, IEntity *pNear);
+	IEntity *SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroughtBack = 0);
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
 	void RemovePlayerEntity(int nSlot);
 	void CheckPlayers();
@@ -304,6 +304,7 @@ private:
 	void         UpdateRestart();
 	int          m_nFrame;
 	int          m_nLevelCounter;                  // +1 at each level unload (load, checkpoint, level change)
+	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
 
 	// Players & inputs screen.
 	bool         m_bMenuOpen;

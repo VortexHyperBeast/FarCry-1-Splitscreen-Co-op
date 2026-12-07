@@ -335,6 +335,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
   m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuFriendly(1), m_bClaimPads(false), m_nMenuSave(0),
   m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_fRestartAt(0), m_nNoticeSlot(-1), m_fNextHookCheck(0), m_bModulesLogged(false), m_fNextTriggerScan(0), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
+	for (int h = 0; h < COOP_MAX_PLAYERS; h++)
+		m_nSaveHealth[h] = -1;
 	for (int n = 0; n < 16; n++)
 	{
 		m_pSkinModel[n] = 0;
@@ -846,8 +848,10 @@ void CCoopManager::RemovePlayerEntity(int nSlot)
 	p.idRide = 0;
 }
 
-IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
+IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroughtBack)
 {
+	if (pBroughtBack)
+		*pBroughtBack = false;
 	if (!pNear || !m_pGame->m_pServer)
 		return 0;
 
@@ -864,7 +868,9 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear)
 		// (Not one saved while riding in a vehicle: still held there, it could not walk.)
 		if (pOldPlayer && pOldPlayer->IsAlive() && !pOld->IsBound())
 		{
-			CoopTrack("P%d body brought back by the load (entity %d), health %d", nSlot + 1, (int)pOld->GetId(), pOldPlayer->m_stats.health);
+			CoopTrack("P%d body brought back by the load (entity %d), health %d, own weapons kept", nSlot + 1, (int)pOld->GetId(), pOldPlayer->m_stats.health);
+			if (pBroughtBack)
+				*pBroughtBack = true;
 			return pOld;
 		}
 		m_pGame->m_pServer->m_pISystem->RemoveEntity(pOld->GetId(), true);
@@ -1019,7 +1025,8 @@ void CCoopManager::CheckPlayers()
 		if (!pNear)
 			continue;
 
-		IEntity *pEnt = SpawnPlayerEntity(i, pNear);
+		bool bBroughtBack = false;
+		IEntity *pEnt = SpawnPlayerEntity(i, pNear, &bBroughtBack);
 		if (!pEnt)
 			continue;
 		p.id = pEnt->GetId();
@@ -1045,11 +1052,20 @@ void CCoopManager::CheckPlayers()
 		if (pNew)
 		{
 			pNew->m_bFirstPerson = true;
-			CopyLoadout(pNearPlayer, pNew);
+			// A body brought back by a checkpoint has its own saved weapons and ammo.
+			if (!bBroughtBack || (pNew->GetSelectedWeaponId() < 0 && pNew->m_vWeaponSlots[0] == 0))
+				CopyLoadout(pNearPlayer, pNew);
 		}
 		// Their first-person weapon is set up as them a moment later (switching
 		// away and back), so it is not shown in player 1's pose at the first load.
 		p.fWeaponRefreshAt = Now() + 0.4f;
+		// A body saved while down comes back limp: it stands up as after a revive.
+		if (bBroughtBack && pNew && pEnt->GetPhysics() && pEnt->GetPhysics()->GetType() != PE_LIVING)
+		{
+			CoopTrack("P%d body brought back limp (physics type %d): standing up", i + 1, (int)pEnt->GetPhysics()->GetType());
+			p.bRagdoll = true;
+			ReviveSlot(i, pNew, "checkpoint load");
+		}
 	}
 }
 

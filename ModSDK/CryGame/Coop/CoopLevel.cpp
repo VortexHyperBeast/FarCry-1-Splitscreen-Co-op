@@ -164,33 +164,47 @@ void CCoopManager::UpdateGliders()
 }
 
 //////////////////////////////////////////////////////////////////////
-// Saving a checkpoint while player 1 is down would load them with 1 health
-// (down, but no longer downed): they are saved as if just revived.
+// Saving a checkpoint while a player is down would load them with 1 health
+// (down, but no longer downed): they are saved as if just revived. Players
+// 2-4 are saved with their own bodies, weapons and ammo.
 //////////////////////////////////////////////////////////////////////
 int CCoopManager::PrepareSave()
 {
-	if (!IsCoopOn() || !m_players[0].bDowned)
-		return -1;
-	CPlayer *pP1 = GetPlayer(GetP1Id());
-	if (!pP1)
-		return -1;
-	int nOld = pP1->m_stats.health;
-	int nSafe = (int)(pP1->m_stats.maxHealth * 0.35f);
-	if (nSafe < 30)
-		nSafe = 30;
-	if (nOld < nSafe)
-		pP1->m_stats.health = nSafe;
-	CoopTrack("checkpoint saved while P1 is down: saved with health %d (was %d)", pP1->m_stats.health, nOld);
-	return nOld;
+	int nChanged = 0;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		m_nSaveHealth[i] = -1;
+		if (!IsCoopOn() || !m_players[i].bActive || !m_players[i].bDowned)
+			continue;
+		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : m_players[i].id);
+		if (!pPlayer)
+			continue;
+		int nOld = pPlayer->m_stats.health;
+		int nSafe = (int)(pPlayer->m_stats.maxHealth * 0.35f);
+		if (nSafe < 30)
+			nSafe = 30;
+		if (nOld < nSafe)
+		{
+			m_nSaveHealth[i] = nOld;
+			pPlayer->m_stats.health = nSafe;
+			nChanged++;
+		}
+		CoopTrack("checkpoint saved while P%d is down: saved with health %d (was %d)", i + 1, pPlayer->m_stats.health, nOld);
+	}
+	return nChanged;
 }
 
-void CCoopManager::FinishSave(int nOldHealth)
+void CCoopManager::FinishSave(int nChanged)
 {
-	if (nOldHealth < 0)
-		return;
-	CPlayer *pP1 = GetPlayer(GetP1Id());
-	if (pP1)
-		pP1->m_stats.health = nOldHealth;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (m_nSaveHealth[i] < 0)
+			continue;
+		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : m_players[i].id);
+		if (pPlayer)
+			pPlayer->m_stats.health = m_nSaveHealth[i];
+		m_nSaveHealth[i] = -1;
+	}
 }
 
 #endif // FC_LOCAL_COOP
