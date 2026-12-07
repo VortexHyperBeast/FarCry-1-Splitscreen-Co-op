@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.57
+- Mounted guns: players 2-4 get on and off mounted machine guns, mortars and vehicle
+  guns the way player 1 does (the level's "player on the gun" events fire for them too).
+- Hit feedback per player: the screen shake and the red hit-direction marks go to the
+  player who was hit, not to player 1's view.
+- The full-screen hit blur is off in splitscreen (it blurred every view at once).
+- Vehicles: players 2-4 see the "Press USE to drive / ride" and "vehicle damaged" texts
+  in their own view; a partner getting in or out no longer switches the music to the
+  vehicle theme (music follows player 1).
+- Checked: flying foxes (zip lines) already return to the start after each ride, so
+  players take turns; no change needed.
+
 ## v0.56 (campaign pass)
 - Level triggers work for every player: a trigger meant for "the player" (checkpoints,
   objectives, cutscenes, alarms, level ends, use-button switches) now fires for players

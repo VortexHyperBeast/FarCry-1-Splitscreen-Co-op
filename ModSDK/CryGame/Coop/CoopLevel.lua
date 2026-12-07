@@ -45,6 +45,15 @@ function Coop_CallAs(e, f, args)
 		sam = Input.SetActionMap;
 		Input.SetActionMap = Coop_NoActionMap;
 	end
+	-- music follows player 1: a partner in a vehicle does not switch the theme
+	local smt = nil;
+	local smr = nil;
+	if (type(Sound) == "table") then
+		smt = Sound.SetMusicTheme;
+		smr = Sound.ResetMusicThemeOverride;
+		Sound.SetMusicTheme = Coop_NoActionMap;
+		Sound.ResetMusicThemeOverride = Coop_NoActionMap;
+	end
 	local lab = nil;
 	local di = nil;
 	if (type(Hud) == "table") then
@@ -67,6 +76,8 @@ function Coop_CallAs(e, f, args)
 		Hud.dmgindicator = di;
 	end
 	if (sam) then Input.SetActionMap = sam; end
+	if (smt) then Sound.SetMusicTheme = smt; end
+	if (smr) then Sound.ResetMusicThemeOverride = smr; end
 	-- a "Press USE ..." text set for them goes to their view only
 	if (type(Hud) == "table" and Hud.label and Hud.label ~= lab) then
 		g_CoopLabelOwner = e.id;
@@ -333,6 +344,9 @@ function Coop_PatchVC()
 	if (type(VC.ReleaseUser) == "function") then VC.ReleaseUser = Coop_MakeAs(VC.ReleaseUser, -2); end
 	if (type(VC.InitLeaving) == "function") then VC.InitLeaving = Coop_MakeAs(VC.InitLeaving, -2); end
 	if (type(VC.AllowedToDrive) == "function") then VC.AllowedToDrive = Coop_MakeAs(VC.AllowedToDrive, 2); end
+	-- "Press USE to drive / ride" and "vehicle damaged" texts for players 2-4
+	if (type(VC.OnContactClientT) == "function") then VC.OnContactClientT = Coop_MakeAs(VC.OnContactClientT, 2); end
+	if (type(VC.OnContactClientDead) == "function") then VC.OnContactClientDead = Coop_MakeAs(VC.OnContactClientDead, 2); end
 	if (type(VC.UpdateServerCommonT) == "function") then
 		Coop_VC_Orig_USCT = VC.UpdateServerCommonT;
 		VC.UpdateServerCommonT = Coop_VC_UpdateServerCommonT;

@@ -20,6 +20,7 @@ walkthroughs. Nothing here has been played in co-op yet unless a test result say
 | Gliders | one per take-off point | one per player |
 | Enemy retaliation (OnKnownDamage) | only against player 1 | against whoever shoots |
 | Vehicle engine noise for AI | only when player 1 drives | any player |
+| Vehicle prompts, vehicle music | player 1 only | each player sees their own prompt; music follows player 1 (v0.57) |
 | Mission failed (escort dies) | level kills player 1 | checkpoint reload for everyone (v0.55) |
 | Downed / revive | none | down instead of death, revive, all down = checkpoint (v0.39+) |
 
