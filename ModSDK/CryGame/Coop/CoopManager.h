@@ -186,6 +186,7 @@ private:
 	bool CanSpawnNow();
 	IEntity *SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroughtBack = 0);
 	void DrawFlash(int nSlot);
+	void FollowP1Teleport(CPlayer *pP1);
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
 	void RemovePlayerEntity(int nSlot);
 	void CheckPlayers();
@@ -306,6 +307,8 @@ private:
 	int          m_nFrame;
 	int          m_nLevelCounter;                  // +1 at each level unload (load, checkpoint, level change)
 	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
+	Vec3         m_vP1LastPos;                     // player 1 last frame (a scripted teleport moves the team along)
+	int          m_nP1PosLevel;                    // m_nLevelCounter when m_vP1LastPos was taken (-1 none)
 
 	// Players & inputs screen.
 	bool         m_bMenuOpen;

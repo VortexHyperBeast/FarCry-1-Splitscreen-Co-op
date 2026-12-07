@@ -337,6 +337,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 {
 	for (int h = 0; h < COOP_MAX_PLAYERS; h++)
 		m_nSaveHealth[h] = -1;
+	m_vP1LastPos = Vec3(0, 0, 0);
+	m_nP1PosLevel = -1;
 	for (int n = 0; n < 16; n++)
 	{
 		m_pSkinModel[n] = 0;
@@ -1426,6 +1428,7 @@ void CCoopManager::UpdateAfterClient()
 					pIn->KeyPressed(XKEY_T))
 					TeleportP1ToTeammate();
 			}
+			FollowP1Teleport(pPlayer);
 			// Player 1 in a use trigger that another player came into first.
 			if (GetPlayerCount() > 1 && !p.bDowned && pPlayer->IsAlive() && m_pGame->m_pClient &&
 				m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
@@ -2236,6 +2239,7 @@ bool CCoopManager::TeleportP1ToTeammate()
 		return false;
 	}
 	p.fNextTeleport = Now() + 3.0f;
+	m_nP1PosLevel = -1;   // their own teleport: the others stay where they are
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1 teleported to player %d", nBest + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = 0;
 	CryLogAlways("[Coop] P1 teleported next to P%d (%.1f %.1f %.1f)", nBest + 1, vTo.x, vTo.y, vTo.z);
@@ -2246,6 +2250,46 @@ bool CCoopManager::TeleportP1ToTeammate()
 
 // Players 2-4: next to player 1, on the ground with nothing in between, not
 // inside them. Not while down, in a vehicle, or when player 1 is down or dead.
+// A level script moved player 1 far in one step (a cutscene end, a lift, a
+// "next area" teleport): players 2-4 who are up and on foot come along.
+void CCoopManager::FollowP1Teleport(CPlayer *pP1)
+{
+	IEntity *pP1Ent = pP1 ? pP1->GetEntity() : 0;
+	if (!pP1Ent)
+		return;
+	Vec3 vNow = pP1Ent->GetPos();
+	bool bValid = m_nP1PosLevel == m_nLevelCounter;
+	Vec3 vOld = m_vP1LastPos;
+	m_vP1LastPos = vNow;
+	m_nP1PosLevel = m_nLevelCounter;
+	if (!bValid || GetPlayerCount() < 2 || !pP1->IsAlive() || m_players[0].bDowned || pP1->m_pVehicle || m_players[0].idRide)
+		return;
+	const float kJump = 25.0f;
+	if ((vNow - vOld).len2() < kJump * kJump)
+		return;
+	int nMoved = 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
+		if (!pMe || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle || !pMe->GetEntity())
+			continue;
+		if ((pMe->GetEntity()->GetPos() - vNow).len2() < kJump * kJump)
+			continue;
+		Vec3 vTo;
+		if (PlaceNextTo(pMe, pP1Ent, vTo) >= 0)
+		{
+			nMoved++;
+			CoopTrack("P%d followed P1's scripted move (%.0f m) to %.1f %.1f %.1f", i + 1, (vNow - vOld).len(), vTo.x, vTo.y, vTo.z);
+		}
+	}
+	if (nMoved > 0)
+	{
+		strncpy(m_szNotice, "The team followed player 1", sizeof(m_szNotice) - 1);
+		m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+	}
+}
+
 bool CCoopManager::TeleportToP1(int nSlot)
 {
 	SCoopPlayer &p = m_players[nSlot];
