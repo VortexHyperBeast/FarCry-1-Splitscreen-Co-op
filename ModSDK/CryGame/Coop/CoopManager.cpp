@@ -378,6 +378,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bAiming = false;
 		p.nZoomEvent = -1;
 		p.fZoom = 1.0f;
+		p.bBinoc = p.bHeat = false;
 		p.fSwapLabelUntil = 0;
 		p.fBackHeld = 0;
 		p.idRide = 0;
@@ -1038,6 +1039,7 @@ void CCoopManager::CheckPlayers()
 		p.bSprint = p.bAiming = false;
 		p.nZoomEvent = -1;
 		p.fZoom = 1.0f;
+		p.bBinoc = p.bHeat = false;
 		p.szSwapLabel = "";
 		p.szNearLabel = "";
 		p.cmd.Reset();
@@ -1376,8 +1378,9 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	if (pad.Pressed(COOP_PAD_Y))     cmd.AddAction(ACTION_NEXT_WEAPON);
 	if (pad.Pressed(COOP_PAD_UP))    cmd.AddAction(ACTION_FLASHLIGHT);
 	if (pad.Pressed(COOP_PAD_DOWN))  cmd.AddAction(ACTION_CYCLE_GRENADE);
-	if (pad.Held(COOP_PAD_LEFT))     cmd.AddAction(ACTION_LEANLEFT);
-	if (pad.Held(COOP_PAD_RIGHT))    cmd.AddAction(ACTION_LEANRIGHT);
+	// D-pad left: binoculars, right: heat goggles (Vortex: no lean on the pad).
+	if (pad.Pressed(COOP_PAD_LEFT))  ToggleGadget(nSlot, pPlayer, 0);
+	if (pad.Pressed(COOP_PAD_RIGHT)) ToggleGadget(nSlot, pPlayer, 1);
 	if (pad.Pressed(COOP_PAD_RTHUMB)) cmd.AddAction(ACTION_FIREMODE);
 	if (pad.Held(COOP_PAD_BACK) && nSlot == 0) cmd.AddAction(ACTION_HOLDBREATH);
 
@@ -1386,6 +1389,12 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	// zooms the local player), with the values the keyboard's zoom key sends.
 	// Players 2-4 aim in their own view only (see UpdateAfterClient): the game's
 	// zoom script works on one global scope layer and camera, which is player 1's.
+	// Binoculars up: no shooting or throwing (as in the game, the gun is down).
+	if (nSlot > 0 && p.bBinoc)
+	{
+		cmd.RemoveAction(ACTION_FIRE0);
+		cmd.RemoveAction(ACTION_FIRE_GRENADE);
+	}
 	bool bAim = pad.Held(COOP_PAD_LT);
 	if (bAim != p.bAiming)
 	{
@@ -1545,7 +1554,10 @@ void CCoopManager::UpdateAfterClient()
 		// Aim: zoom this player's own view and steady their aim.
 		if (!pPlayer->IsAlive() || p.bDowned || pPlayer->m_pVehicle || p.idRide)
 			p.bAiming = false;
+		UpdateGadgets(i, pPlayer, fFrameTime);
 		float fTarget = p.bAiming ? GetAimZoom(pPlayer) : 1.0f;
+		if (p.bBinoc)
+			fTarget = p.bAiming ? 8.0f : 4.0f;   // binoculars: 4x, 8x with LT held
 		float fStep = fFrameTime * 8.0f;
 		p.fZoom += (fTarget - p.fZoom) * (fStep > 1.0f ? 1.0f : fStep);
 		if (fabsf(p.fZoom - fTarget) < 0.01f)
@@ -1652,6 +1664,7 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	p.bAiming = false;
 	p.bSprint = false;
 	p.fZoom = 1.0f;
+	p.bBinoc = p.bHeat = false;
 	if (pPlayer->GetSelectedWeaponId() >= 0)
 		p.nLastWeapon = pPlayer->GetSelectedWeaponId();
 	pPlayer->m_stats.health = 1;
@@ -2896,6 +2909,8 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 	if (bUpdateHud)
 	{
 		pRenderer->SetViewport(rc.x, rc.y, rc.w, rc.h);
+		if (nSlot > 0 && GetPlayerCount() > 1)
+			DrawGadgets(nSlot, id);
 		if (nSlot == 0 || coop_hud->GetIVal())
 		{
 			if (m_pGame->m_pCurrentUI && m_pGame->m_pClient->m_bDisplayHud)
@@ -3231,6 +3246,158 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 }
 
 // Fallback HUD for players 2-4 (coop_hud 0): health, armor, ammo.
+//////////////////////////////////////////////////////////////////////
+// Binoculars and heat goggles. Player 1's pad uses the game's own (the same
+// as its keys). The game's are one full-screen layer for its local player, so
+// players 2-4 get their own in their view: binoculars zoom their view (4x,
+// 8x with LT) with the gun down; heat goggles tint their view and show warm
+// bodies, using up energy like the game's.
+//////////////////////////////////////////////////////////////////////
+void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
+{
+	if (!pPlayer || !pPlayer->GetEntity())
+		return;
+	if (nSlot == 0)
+	{
+		pPlayer->GetEntity()->SendScriptEvent(ScriptEvent_ItemActivated, nItem);
+		return;
+	}
+	SCoopPlayer &p = m_players[nSlot];
+	if (!pPlayer->IsAlive() || p.bDowned)
+		return;
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	char szCode[512];
+	if (nItem == 0)
+	{
+		if (p.bBinoc)
+			p.bBinoc = false;
+		else if (pPlayer->m_stats.has_binoculars && !pPlayer->m_pVehicle && !p.idRide)
+			p.bBinoc = true;
+		else
+		{
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: no binoculars here", nSlot + 1);
+			m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
+		}
+		CoopTrack("P%d binoculars %s", nSlot + 1, p.bBinoc ? "up" : "down");
+		return;
+	}
+	if (p.bHeat)
+	{
+		p.bHeat = false;
+		CoopTrack("P%d heat goggles off", nSlot + 1);
+		return;
+	}
+	// The goggles must be picked up, and there must be energy for them.
+	_snprintf(szCode, sizeof(szCode),
+		"g_CoopGadgetOk = 0; local e = System:GetEntity(%d);"
+		"if (e and e.items and e.items.heatvisiongoggles and e.Energy and e.cnt and (not e.cnt:IsSwimming())"
+		" and (e.Energy > (e.MinRequiredEnergy or 0))) then g_CoopGadgetOk = 1;"
+		" if (HeatVision and HeatVision.ActivateSnd) then Sound:PlaySound(HeatVision.ActivateSnd); end; end;",
+		(int)pPlayer->GetEntity()->GetId());
+	RunScript(szCode);
+	int nOk = 0;
+	pSS->GetGlobalValue("g_CoopGadgetOk", nOk);
+	p.bHeat = nOk != 0;
+	if (!p.bHeat)
+	{
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: no heat goggles or not enough energy", nSlot + 1);
+		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
+	}
+	CoopTrack("P%d heat goggles %s", nSlot + 1, p.bHeat ? "on" : "refused (none or no energy)");
+}
+
+void CCoopManager::UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	if (nSlot == 0)
+		return;
+	if (!pPlayer->IsAlive() || p.bDowned)
+		p.bBinoc = p.bHeat = false;
+	if (pPlayer->m_pVehicle || p.idRide)
+		p.bBinoc = false;
+	if (!p.bHeat)
+		return;
+	// Energy goes down as with the game's goggles (not while looking through binoculars).
+	char szCode[384];
+	_snprintf(szCode, sizeof(szCode),
+		"g_CoopGadgetOk = 0; local e = System:GetEntity(%d);"
+		"if (e and e.Energy) then"
+		" if (%d == 0 and e.ChangeEnergy) then e.ChangeEnergy(e, -%f * ((HeatVision and HeatVision.EnergyDecreaseRate) or 3)); end;"
+		" if (e.Energy > 0) then g_CoopGadgetOk = 1; end; end;",
+		(int)pPlayer->GetEntity()->GetId(), p.bBinoc ? 1 : 0, fFrameTime);
+	RunScript(szCode);
+	int nOk = 0;
+	m_pGame->GetSystem()->GetIScriptSystem()->GetGlobalValue("g_CoopGadgetOk", nOk);
+	if (!nOk)
+	{
+		p.bHeat = false;
+		CoopTrack("P%d heat goggles off: no energy left", nSlot + 1);
+	}
+}
+
+// Drawn in the player's view (the viewport is theirs), under the HUD.
+void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	if (!p.bBinoc && !p.bHeat)
+		return;
+	ISystem *pSystem = m_pGame->GetSystem();
+	if (p.bHeat)
+	{
+		MenuRect(0, 0, 800, 600, 0.05f, 0.12f, 0.45f, 0.45f);
+		// Warm bodies: people (enemies, Val, teammates) within 80 m.
+		const CCamera &cam = pSystem->GetViewCamera();
+		Matrix34 vm = cam.GetVMatrix();
+		Vec3 edge = cam.GetEdgeP();
+		float fHalfX = cam.GetViewSurfaceX() * 0.5f, fHalfZ = cam.GetViewSurfaceZ() * 0.5f;
+		if (fHalfX > 0 && fHalfZ > 0 && edge.y > 0)
+		{
+			IEntityItPtr pIt = pSystem->GetIEntitySystem()->GetEntityIterator();
+			IEntity *pE;
+			int nDrawn = 0;
+			while ((pE = pIt->Next()) != 0 && nDrawn < 64)
+			{
+				if (pE->GetId() == idSelf || pE->IsGarbage() || !pE->GetContainer() || pE->IsHidden())
+					continue;
+				CPlayer *pOther = 0;
+				pE->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pOther);
+				if (!pOther || !pOther->IsAlive())
+					continue;
+				Vec3 vPos = pE->GetPos();
+				if ((vPos - cam.GetPos()).len2() > 80.0f * 80.0f)
+					continue;
+				Vec3 vLo = vm * (vPos + Vec3(0, 0, 0.1f));
+				Vec3 vHi = vm * (vPos + Vec3(0, 0, 1.8f));
+				if (vLo.y < 0.5f || vHi.y < 0.5f)
+					continue;
+				float x = 400.0f + (vLo.x / vLo.y) * edge.y / fHalfX * 400.0f;
+				float yLo = 300.0f - (vLo.z / vLo.y) * edge.y / fHalfZ * 300.0f;
+				float yHi = 300.0f - (vHi.z / vHi.y) * edge.y / fHalfZ * 300.0f;
+				float h = yLo - yHi;
+				if (!(h > 2.0f) || h > 900.0f)
+					continue;
+				float w = h * 0.38f;
+				if (x + w < 0 || x - w > 800 || yLo < 0 || yHi > 600)
+					continue;
+				MenuRect(x - w * 0.75f, yHi - h * 0.05f, w * 1.5f, h * 1.1f, 1.0f, 0.35f, 0.05f, 0.25f);
+				MenuRect(x - w * 0.5f, yHi, w, h, 1.0f, 0.75f, 0.2f, 0.55f);
+				nDrawn++;
+			}
+		}
+	}
+	if (p.bBinoc)
+	{
+		// Binocular mask: dark edges, two round-ish eye pieces.
+		MenuRect(0, 0, 800, 70, 0, 0, 0, 0.9f);
+		MenuRect(0, 530, 800, 70, 0, 0, 0, 0.9f);
+		MenuRect(0, 70, 50, 460, 0, 0, 0, 0.9f);
+		MenuRect(750, 70, 50, 460, 0, 0, 0, 0.9f);
+		MenuRect(390, 70, 20, 460, 0, 0, 0, 0.6f);
+		MenuRect(399, 290, 2, 20, 0.8f, 1, 0.8f, 0.8f);
+		MenuRect(390, 299, 20, 2, 0.8f, 1, 0.8f, 0.8f);
+	}
+}
+
 // White fade over the view of a player blinded by a flashbang: full white for
 // the first part, then fading out. The viewport is the player's view here.
 void CCoopManager::DrawFlash(int nSlot)

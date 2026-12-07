@@ -42,6 +42,8 @@ struct SCoopPlayer
 	// Pad state kept between frames.
 	bool        bSprint;
 	bool        bAiming;
+	bool        bBinoc;          // players 2-4: binoculars up (D-pad left)
+	bool        bHeat;           // players 2-4: heat goggles on (D-pad right)
 	int         nZoomEvent;      // zoom to send in this player's turn (1 on, 0 off, -1 none)
 	float       fZoom;           // players 2-4: current aim zoom of their view (1 = none)
 	string      szSwapLabel;     // players 2-4: HUD use text set during their turn
@@ -187,6 +189,9 @@ private:
 	IEntity *SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroughtBack = 0);
 	void DrawFlash(int nSlot);
 	void FollowP1Teleport(CPlayer *pP1);
+	void ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem);
+	void UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime);
+	void DrawGadgets(int nSlot, EntityId idSelf);
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
 	void RemovePlayerEntity(int nSlot);
 	void CheckPlayers();
