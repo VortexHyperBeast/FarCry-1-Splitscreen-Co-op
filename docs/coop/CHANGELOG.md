@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.60
+- Flashbangs in splitscreen: each player who sees the flash gets a white-out in their own
+  view, fading as in single player. Before, the game's full-screen effect was for player
+  1 only and covered every view.
+
 ## v0.59
 - Checkpoints: players 2-4 keep their own weapons, ammo, armour and health when a
   checkpoint loads (they got player 1's weapons and ammo on top of their own).

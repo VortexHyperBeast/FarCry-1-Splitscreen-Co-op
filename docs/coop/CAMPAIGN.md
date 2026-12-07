@@ -35,8 +35,9 @@ players 2-4 too.
 Checkpoints (v0.59): players 2-4 keep their own weapons, ammo, armour and health across a
 checkpoint load; anybody down when it was saved comes back up.
 
-Known gaps (not done yet): the sound listener is player 1 (one listener in the engine);
-flashbangs blind only player 1 (the white-out covers the whole screen).
+Flashbangs (v0.60): each player who sees one is blinded in their own view.
+
+Known gap: the sound listener is player 1 (the engine has one listener).
 
 ## Training
 Sewers, a short climb, sneaking past guards, a buggy and a 4WD later; Doyle on radio.
