@@ -92,7 +92,24 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
 			iObjectiveIconID=pRadarTextures[6];
 
   // last radar alpha/used to mask out sound events
+#ifdef FC_LOCAL_COOP
+  // Splitscreen: every player's radar keeps its own smoothing (the compass
+  // turned towards each view's player in turn and the icons faded between them).
+  int nRadarSlot = 0;
+  if (g_pCoop)
+  {
+    nRadarSlot = g_pCoop->GetSlotOfEntity(pPlayer->GetId());
+    if (nRadarSlot < 0 || nRadarSlot >= COOP_MAX_PLAYERS)
+      nRadarSlot = 0;
+  }
+  static float s_fLastAlpha[COOP_MAX_PLAYERS] = { 0 }, s_fLastAvgDist[COOP_MAX_PLAYERS] = { 0 };
+  static float s_fCompass[COOP_MAX_PLAYERS] = { 0 }, s_fNoise[COOP_MAX_PLAYERS] = { 0 }, s_fObjSize[COOP_MAX_PLAYERS] = { 0 };
+  static bool s_bCompassSet[COOP_MAX_PLAYERS] = { false };
+  float &fLastAlpha = s_fLastAlpha[nRadarSlot];
+  float &fLastAvgDist = s_fLastAvgDist[nRadarSlot];
+#else
   static float fLastAlpha=0.0f, fLastAvgDist=0.0f;
+#endif
   ITimer *pTimer=m_pSystem->GetITimer();
 
   float fCurrPosStep=fLastAlpha*5.0f; 
@@ -146,7 +163,16 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
 
   // add the radar
   m_pRenderer->SetState(GS_BLSRC_ONEMINUSDSTALPHA | GS_BLDST_DSTALPHA | GS_NODEPTHTEST);
+#ifdef FC_LOCAL_COOP
+  if (!s_bCompassSet[nRadarSlot])
+  {
+    s_bCompassSet[nRadarSlot] = true;
+    s_fCompass[nRadarSlot] = pPlayer->GetAngles().z;
+  }
+  float &fCurrCompassAngle = s_fCompass[nRadarSlot];
+#else
   static float fCurrCompassAngle=pPlayer->GetAngles().z;
+#endif
   float fCurrAngle=pPlayer->GetAngles().z;
   fCurrCompassAngle+=(pPlayer->GetAngles().z-fCurrCompassAngle)*pTimer->GetFrameTime()*8.0f;    
 #ifdef FC_LOCAL_COOP
@@ -177,7 +203,11 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   m_pRenderer->Draw2dImage(fRadarPosX, fRadarPosY, fRadarW, fRadarH, iRadarID, 0, 1, 1, 0, fCurrCompassAngle+90.0f, fFadeAmount,fFadeAmount, fFadeAmount, 1); 
      
   // add radar noise..
+#ifdef FC_LOCAL_COOP
+  float &fNoiseMove = s_fNoise[nRadarSlot];
+#else
   static float fNoiseMove=0.0f;
+#endif
   fNoiseMove+=pTimer->GetFrameTime()*2.0f;      
   m_pRenderer->Draw2dImage(fRadarPosX, fRadarPosY, fRadarW, fRadarH, iRadarMaskID, 0+fNoiseMove, 0, 0.1f+fNoiseMove, 1.5f, 0, 1, 1.0f, 1.0f, 1.0f);  
 
@@ -354,7 +384,11 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
           b*=0.5f; 
         }
 
+#ifdef FC_LOCAL_COOP
+        float &fCurrSize = s_fObjSize[nRadarSlot];
+#else
         static float fCurrSize=0.0f;
+#endif
         fCurrSize+=pTimer->GetFrameTime()*2.0f;
         if(fCurrSize>1.0f)
         {
