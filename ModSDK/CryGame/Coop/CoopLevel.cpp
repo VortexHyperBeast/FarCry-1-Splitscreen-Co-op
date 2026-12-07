@@ -48,17 +48,8 @@ void CCoopManager::OnEntityScriptLoaded(const char *szClass)
 {
 	if (!szClass || !szClass[0])
 		return;
-	static const char *s_classes[] =
-	{
-		"ProximityTrigger", "ProximityKeyTrigger", "SmartProximityTrigger", "AreaTrigger",
-		"ImpulseTrigger", "MultipleTrigger", "DamageArea", "ProximityDamage", "Waypoint",
-		"MountedWeaponMG", "MountedWeaponMortar", "MountedWeaponVehicle", "Player"
-	};
-	bool bOurs = false;
-	for (int i = 0; i < sizeof(s_classes) / sizeof(s_classes[0]) && !bOurs; i++)
-		bOurs = stricmp(szClass, s_classes[i]) == 0;
-	if (!bOurs)
-		return;
+	// every class goes to Coop_PatchClass: the Lua side picks the ones it
+	// patches by name or by shape (pickups, doors, ...). Classes load once.
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	CoopLevelLibrary(pSS);
 	char szCode[128];

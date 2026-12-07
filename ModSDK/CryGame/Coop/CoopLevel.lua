@@ -310,6 +310,21 @@ function Coop_PatchClass(name)
 			if (type(st) == "table" and type(st.OnDamage) == "function") then st.OnDamage = Coop_MakeAs(st.OnDamage, 1); end
 		end
 		what = "players 2-4 feel their hits (shake, hit direction)";
+	elseif (name == "FlyingFox" and type(c.Client) == "table") then
+		-- zip line: players 2-4 get the prompt (it sent enemies a "use the wire" signal)
+		for k, st in c.Client do
+			if (type(st) == "table" and type(st.OnContact) == "function") then st.OnContact = Coop_MakeAs(st.OnContact, 2); end
+		end
+		what = "zip line prompt for players 2-4";
+	elseif (type(c.CanOpenDoor) == "function") then
+		-- "player only" doors open for players 2-4 as well
+		c.CanOpenDoor = Coop_MakeAs(c.CanOpenDoor, 2);
+		what = "player-only doors open for players 2-4";
+	elseif (type(c.Pick) == "function" and type(c.Client) == "table" and type(c.Client.Active) == "table"
+		and type(c.Client.Active.OnContact) == "function") then
+		-- pickups: the "drop your weapon to pick this up" text for players 2-4
+		c.Client.Active.OnContact = Coop_MakeAs(c.Client.Active.OnContact, 2);
+		what = "pickup prompts for players 2-4";
 	elseif (name == "Waypoint" and type(c.OnContact) == "function") then
 		c.OnContact = Coop_MakeAs(c.OnContact, 2);
 		what = "waypoint: any player";
@@ -407,6 +422,31 @@ function Coop_PatchAI()
 		end
 	end
 	if (n > 0) then Coop_Log("level scripts: "..n.." enemy behaviours fight back against players 2-4"); end
+	local ci = AIBehaviour.Car_idle;
+	if (type(ci) == "table" and (not ci.CoopSeatPatched) and type(ci.PLAYER_ENTERED) == "function") then
+		ci.CoopSeatPatched = 1;
+		Coop_CarIdle_Orig = ci.PLAYER_ENTERED;
+		ci.PLAYER_ENTERED = Coop_CarIdle_PlayerEntered;
+		Coop_Log("level scripts: a car keeps its passengers when players 2-4 take a seat");
+	end
+end
+
+-- An enemy car throws everybody out when someone other than the player or
+-- Val takes the driver's or gunner's seat; players 2-4 count as the player.
+function Coop_SeatIsFoe(t)
+	if (type(t) ~= "table" or (not t.entity)) then return nil; end
+	local e = t.entity;
+	if (e == _localplayer or Coop_Slot(e)) then return nil; end
+	if (e.Properties and e.Properties.special == 1) then return nil; end
+	return 1;
+end
+
+function Coop_CarIdle_PlayerEntered(self, entity, sender)
+	if (g_CoopOn ~= 1) then return Coop_CarIdle_Orig(self, entity, sender); end
+	if (Coop_SeatIsFoe(entity.driverT) or Coop_SeatIsFoe(entity.gunnerT)) then
+		entity:SelectPipe(0, "c_brake");
+		entity:DropPeople();
+	end
 end
 
 ---------------------------------------------------------------------------
