@@ -433,6 +433,8 @@ function Coop_PatchAI()
 		end
 	end
 	if (n > 0) then Coop_Log("level scripts: "..n.." enemy behaviours fight back against players 2-4"); end
+	Coop_PatchAITarget("ChimpIdle", "SEEK_JUMP_ANCHOR");
+	Coop_PatchAITarget("Car_patrol", "OnPlayerSeen");
 	local ci = AIBehaviour.Car_idle;
 	if (type(ci) == "table" and (not ci.CoopSeatPatched) and type(ci.PLAYER_ENTERED) == "function") then
 		ci.CoopSeatPatched = 1;
@@ -461,6 +463,30 @@ function Coop_PlayerPhysCollision(self, Params)
 		end
 	end
 	return Coop_PhysColl_Orig(self, Params);
+end
+
+-- Behaviours that check "is my target the player" (mutants jumping at the
+-- player, patrol cars chasing a player in a vehicle): run as their target.
+function Coop_AsTarget(f)
+	return function(self, entity, a3, a4)
+		if (g_CoopOn == 1 and type(entity) == "table" and entity.id) then
+			local t = AI:GetAttentionTargetOf(entity.id);
+			if (type(t) == "table" and Coop_Slot(t) and t ~= _localplayer) then
+				return Coop_CallAs(t, %f, {self, entity, a3, a4});
+			end
+		end
+		return %f(self, entity, a3, a4);
+	end
+end
+
+function Coop_PatchAITarget(bname, sname)
+	local b = AIBehaviour[bname];
+	if (type(b) ~= "table" or type(b[sname]) ~= "function") then return; end
+	if (not b.CoopTargetPatched) then b.CoopTargetPatched = {}; end
+	if (b.CoopTargetPatched[sname]) then return; end
+	b.CoopTargetPatched[sname] = 1;
+	b[sname] = Coop_AsTarget(b[sname]);
+	Coop_Log("level scripts: "..bname.." "..sname.." also for players 2-4");
 end
 
 -- An enemy car throws everybody out when someone other than the player or

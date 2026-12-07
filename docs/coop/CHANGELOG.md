@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.59
+- Checkpoints: players 2-4 keep their own weapons, ammo, armour and health when a
+  checkpoint loads (they got player 1's weapons and ammo on top of their own).
+- A checkpoint saved while player 2-4 is down loads them standing, as just revived
+  (player 1 already was).
+- Mutants leap at players 2-4 as they do at player 1, and enemy patrol cars chase
+  players 2-4 when they drive.
+
 ## v0.58
 - Doors marked "player only" open for players 2-4 (they stayed shut for them).
 - Pickups: the "drop your weapon to pick this up" text shows for players 2-4 when their

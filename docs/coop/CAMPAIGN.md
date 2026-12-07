@@ -32,8 +32,11 @@ Flying fox (Regulator): the game sends it back to its start after every ride, so
 players take turns. Mounted guns (v0.57): the level's "player in/out" events fire for
 players 2-4 too.
 
-Known gaps (not done yet): the sound listener is player 1; partner ammo is not kept across a checkpoint load
-(they get player 1's weapons).
+Checkpoints (v0.59): players 2-4 keep their own weapons, ammo, armour and health across a
+checkpoint load; anybody down when it was saved comes back up.
+
+Known gaps (not done yet): the sound listener is player 1 (one listener in the engine);
+flashbangs blind only player 1 (the white-out covers the whole screen).
 
 ## Training
 Sewers, a short climb, sneaking past guards, a buggy and a 4WD later; Doyle on radio.
@@ -108,4 +111,6 @@ Elevator, gate terminal, escort Val's forklift past a gate, protect her 3 minute
 
 ## Volcano
 Final level, mutants, Krieger.
-- Nothing level-specific yet.
+- Mutants (Chimps) leap at players 2-4 like at player 1 (v0.59: they leapt only at
+  player 1 and treated the others as fellow AI).
+- Enemy patrol cars chase players 2-4 in vehicles too (v0.59).
