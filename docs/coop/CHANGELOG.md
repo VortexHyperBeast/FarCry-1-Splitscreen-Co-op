@@ -1,5 +1,33 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.56 (campaign pass)
+- Level triggers work for every player: a trigger meant for "the player" (checkpoints,
+  objectives, cutscenes, alarms, level ends, use-button switches) now fires for players
+  2-4 too, and a trigger only counts as left when the last player inside walks out (it
+  fired its "leave" as soon as any one player stepped out).
+- Fog, sky colour, view distance, music and ambient sound areas follow player 1 only:
+  they change the whole picture and the sound for everybody, and flickered when players
+  stood in different areas.
+- Damage areas (fire, gas, radiation) hurt the player standing in them; they hurt
+  player 1 whoever walked in.
+- Team items: key cards, mission items and explosives are shared. What one player picks
+  up, everybody has; a key card used on a door or an explosive planted is gone for all.
+  A loaded checkpoint or a joining player gets player 1's items.
+- Vehicles for 4 players: players 2-4 take the vehicle's own free seats first (gunner,
+  then passengers: the jeep and the truck seat everybody, the patrol boat gives a gunner
+  seat, the buggy a passenger seat); they ride along only when the vehicle is full.
+  Riders on cars, the truck and the forklift sit across the back, not on the sides.
+  Players 2-4 getting in or out no longer switch player 1's keyboard to the vehicle keys
+  (and leave them stuck there); a locked vehicle (one the level wants Val or an enemy to
+  drive) refuses them as it refuses player 1; enemies hear a vehicle they drive.
+- Gliders: where the level has a glider, every player gets one beside it.
+- Enemies fight back against whoever shoots them (they only turned on player 1).
+- The "Press USE ..." text a level script shows for player 2-4 goes to their view.
+- A checkpoint saved while player 1 is down saves them as just revived (it loaded them
+  with 1 health).
+- Radar: each view keeps its own compass and icon smoothing (the compass swung between
+  the players' headings).
+
 ## v0.55
 - Co-op screen during a game: CONTINUE opens the co-op game page (friendly fire and the
   other options); APPLY & CLOSE there applies them.

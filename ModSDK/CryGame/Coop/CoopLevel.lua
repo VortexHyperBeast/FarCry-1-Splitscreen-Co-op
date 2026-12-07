@@ -45,10 +45,18 @@ function Coop_CallAs(e, f, args)
 		sam = Input.SetActionMap;
 		Input.SetActionMap = Coop_NoActionMap;
 	end
+	local lab = nil;
+	if (type(Hud) == "table") then lab = Hud.label; end
 	_localplayer = e;
 	local r1, r2, r3 = call(f, args, "x");
 	_localplayer = lp;
 	if (sam) then Input.SetActionMap = sam; end
+	-- a "Press USE ..." text set for them goes to their view only
+	if (type(Hud) == "table" and Hud.label and Hud.label ~= lab) then
+		g_CoopLabelOwner = e.id;
+		g_CoopLabelText = Hud.label;
+		g_CoopLabelTime = _time;
+	end
 	return r1, r2, r3;
 end
 

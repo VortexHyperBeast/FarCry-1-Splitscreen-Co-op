@@ -2669,6 +2669,20 @@ void CCoopManager::FindHudLabelOwner()
 	m_bHudLabel = true;
 	m_szHudLabel = szLabel;
 
+	// Set for a player 2-4 by one of the game's scripts run as them (CoopLevel.lua).
+	{
+		const char *szOwnText = 0;
+		int nOwner = 0;
+		float fTime = -100.0f, fNowLua = 0.0f;
+		if (pSS->GetGlobalValue("g_CoopLabelText", szOwnText) && szOwnText && strcmp(szOwnText, szLabel) == 0 &&
+			pSS->GetGlobalValue("g_CoopLabelOwner", nOwner) && pSS->GetGlobalValue("g_CoopLabelTime", fTime) &&
+			pSS->GetGlobalValue("_time", fNowLua) && fNowLua - fTime < 0.25f && GetSlotOfEntity((EntityId)nOwner) > 0)
+		{
+			m_idHudLabelOwner = (EntityId)nOwner;
+			return;
+		}
+	}
+
 	IEntityIt *pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
 	if (!pIt)
 		return;
