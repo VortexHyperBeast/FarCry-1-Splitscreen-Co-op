@@ -1,0 +1,7 @@
+run=82
+sha=076075d11b99aedf53a1e2535407368024a177b2
+ref=claude/project-thread-esb6pl
+outcome=cancelled
+error_lines=0
+release=skipped
+package=skipped
