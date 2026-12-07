@@ -40,8 +40,10 @@ Flashbangs (v0.60): each player who sees one is blinded in their own view.
 Scripted moves (v0.61): when a level moves player 1 more than 25 m at once, players 2-4
 on foot come along.
 
-Known gaps: the sound listener is player 1 (the engine has one listener); binoculars
-and heat goggles are player 1 only (the pad has no free button for players 2-4 yet).
+Known gaps: the sound listener is player 1 (the engine has one listener).
+
+Binoculars / heat goggles (v0.62): D-pad left / right for every player; players 2-4
+get their own per-view versions (zoom with mask; blue tint with warm bodies shown).
 
 ## Training
 Sewers, a short climb, sneaking past guards, a buggy and a 4WD later; Doyle on radio.

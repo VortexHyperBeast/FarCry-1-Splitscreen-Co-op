@@ -1,5 +1,16 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.62
+- Controller, every player: D-pad left = binoculars, D-pad right = heat goggles. Lean is
+  gone from the pad (Vortex's call: not needed).
+- Player 1's pad uses the game's own binoculars and heat goggles.
+- Players 2-4 get their own in their view (the game's are one full-screen layer for
+  player 1): binoculars zoom 4x (8x with LT held) behind a binocular mask with the gun
+  down (no shooting or throwing); heat goggles tint the view blue and show people within
+  80 m as warm glowing shapes, using energy as the game's goggles do and switching off
+  when it runs out. Both need the item picked up; they switch off when the player goes
+  down, and binoculars in a vehicle.
+
 ## v0.61
 - When a level script moves player 1 far in one step (after a cutscene, a lift ride, a
   "next area" jump), players 2-4 who are up and on foot are moved next to them; a notice
