@@ -21,6 +21,10 @@ walkthroughs. Nothing here has been played in co-op yet unless a test result say
 | Enemy retaliation (OnKnownDamage) | only against player 1 | against whoever shoots |
 | Vehicle engine noise for AI | only when player 1 drives | any player |
 | Vehicle prompts, vehicle music | player 1 only | each player sees their own prompt; music follows player 1 (v0.57) |
+| Doors with "player only" | player 1 only | any player (v0.58) |
+| Pickup / zip line prompts | player 1 only | each player (v0.58) |
+| Val's vehicle bumping a player | no damage to player 1 | no damage to any player (v0.58) |
+| AI car "stranger in a seat" drop | anyone but player 1 / Val | players 2-4 count as the player (v0.58) |
 | Mission failed (escort dies) | level kills player 1 | checkpoint reload for everyone (v0.55) |
 | Downed / revive | none | down instead of death, revive, all down = checkpoint (v0.39+) |
 

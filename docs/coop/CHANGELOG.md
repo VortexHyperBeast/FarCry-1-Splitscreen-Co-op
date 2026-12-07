@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.58
+- Doors marked "player only" open for players 2-4 (they stayed shut for them).
+- Pickups: the "drop your weapon to pick this up" text shows for players 2-4 when their
+  four weapon slots are full.
+- Zip lines: players 2-4 get the "Press USE" text; touching one no longer sends nearby
+  enemies a "use the wire" signal.
+- Val's vehicle no longer hurts players 2-4 when it bumps them (player 1 was already
+  safe from it).
+- An enemy-type car no longer throws everybody out when player 2-4 takes its gunner or
+  driver seat (the game took them for an enemy; this hit Val's jeep).
+- Gliders: players 2-4 get the same look limits and "switch view" text as player 1.
+
 ## v0.57
 - Mounted guns: players 2-4 get on and off mounted machine guns, mortars and vehicle
   guns the way player 1 does (the level's "player on the gun" events fire for them too).

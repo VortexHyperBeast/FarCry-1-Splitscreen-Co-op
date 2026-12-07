@@ -309,6 +309,7 @@ function Coop_PatchClass(name)
 		for k, st in c.Client do
 			if (type(st) == "table" and type(st.OnDamage) == "function") then st.OnDamage = Coop_MakeAs(st.OnDamage, 1); end
 		end
+		Coop_PatchPlayerCollision();
 		what = "players 2-4 feel their hits (shake, hit direction)";
 	elseif (name == "FlyingFox" and type(c.Client) == "table") then
 		-- zip line: players 2-4 get the prompt (it sent enemies a "use the wire" signal)
@@ -325,6 +326,16 @@ function Coop_PatchClass(name)
 		-- pickups: the "drop your weapon to pick this up" text for players 2-4
 		c.Client.Active.OnContact = Coop_MakeAs(c.Client.Active.OnContact, 2);
 		what = "pickup prompts for players 2-4";
+	elseif (name == "Paraglider" and type(c.Event_DriverIn) == "function") then
+		-- the glider's look limits and "switch view" text for players 2-4 too
+		Coop_Glider_Orig = c.Event_DriverIn;
+		c.Event_DriverIn = function(self, params)
+			if (type(self.driverT) == "table" and self.driverT.entity) then
+				return Coop_CallAs(self.driverT.entity, Coop_Glider_Orig, {self, params});
+			end
+			return Coop_Glider_Orig(self, params);
+		end
+		what = "glider set up for players 2-4";
 	elseif (name == "Waypoint" and type(c.OnContact) == "function") then
 		c.OnContact = Coop_MakeAs(c.OnContact, 2);
 		what = "waypoint: any player";
@@ -429,6 +440,27 @@ function Coop_PatchAI()
 		ci.PLAYER_ENTERED = Coop_CarIdle_PlayerEntered;
 		Coop_Log("level scripts: a car keeps its passengers when players 2-4 take a seat");
 	end
+end
+
+-- Val's vehicle never hurts the player it bumps; the same for players 2-4.
+function Coop_PatchPlayerCollision()
+	if (type(BasicPlayer) ~= "table" or type(BasicPlayer.Server_EventHandler) ~= "table" or (not ScriptEvent_PhysCollision)) then return; end
+	local h = BasicPlayer.Server_EventHandler;
+	if (h.CoopPatched or type(h[ScriptEvent_PhysCollision]) ~= "function") then return; end
+	h.CoopPatched = 1;
+	Coop_PhysColl_Orig = h[ScriptEvent_PhysCollision];
+	h[ScriptEvent_PhysCollision] = Coop_PlayerPhysCollision;
+end
+
+function Coop_PlayerPhysCollision(self, Params)
+	if (g_CoopOn == 1 and self ~= _localplayer and Coop_Slot(self) and type(Params) == "table") then
+		local c = Params.collider;
+		if (type(c) == "table" and c.IsVehicle == 1 and type(c.driverT) == "table" and c.driverT.entity
+			and c.driverT.entity.Properties and c.driverT.entity.Properties.special == 1) then
+			return;
+		end
+	end
+	return Coop_PhysColl_Orig(self, Params);
 end
 
 -- An enemy car throws everybody out when someone other than the player or
