@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.61
+- When a level script moves player 1 far in one step (after a cutscene, a lift ride, a
+  "next area" jump), players 2-4 who are up and on foot are moved next to them; a notice
+  says "The team followed player 1". Player 1's own T teleport does not pull the others.
+
 ## v0.60
 - Flashbangs in splitscreen: each player who sees the flash gets a white-out in their own
   view, fading as in single player. Before, the game's full-screen effect was for player

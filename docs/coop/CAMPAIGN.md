@@ -37,7 +37,11 @@ checkpoint load; anybody down when it was saved comes back up.
 
 Flashbangs (v0.60): each player who sees one is blinded in their own view.
 
-Known gap: the sound listener is player 1 (the engine has one listener).
+Scripted moves (v0.61): when a level moves player 1 more than 25 m at once, players 2-4
+on foot come along.
+
+Known gaps: the sound listener is player 1 (the engine has one listener); binoculars
+and heat goggles are player 1 only (the pad has no free button for players 2-4 yet).
 
 ## Training
 Sewers, a short climb, sneaking past guards, a buggy and a 4WD later; Doyle on radio.
