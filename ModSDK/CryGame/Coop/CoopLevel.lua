@@ -982,3 +982,40 @@ function Coop_DoorSpot(vid, n)
 	g_CoopDoorZ = h.z;
 	return 1;
 end
+
+-- USE by a player 2-4 next to a vehicle the game did not put them in (far from
+-- player 1 the game's contact never saw their USE): the game's own entry
+-- (VC:OnContactServerT) is run for them with USE held. 1 = got in.
+function Coop_EnterNearby(id)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table" or type(p.cnt) ~= "table" or p.theVehicle or type(VC) ~= "table" or (not VC.OnContactServerT)) then return 0; end
+	local p0 = p:GetPos();
+	local mp = { x = p0.x, y = p0.y, z = p0.z };
+	local best = nil;
+	local bd = 100;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return 0; end
+	for i, v in list do
+		if (type(v) == "table" and type(v.driverT) == "table" and v.GetPos and (not v.bParaglider)) then
+			local vp = v:GetPos();
+			local d = (vp.x - mp.x) * (vp.x - mp.x) + (vp.y - mp.y) * (vp.y - mp.y);
+			local near = d < 9;
+			if ((not near) and PointInsideBBox) then near = PointInsideBBox({ x = mp.x, y = mp.y, z = mp.z + 1 }, v, 1.5); end
+			if (near and d < bd) then
+				best = v;
+				bd = d;
+			end
+		end
+	end
+	if (not best) then return 0; end
+	if (best.PropertiesInstance and best.PropertiesInstance.bUsable == 0) then return 0; end
+	p.cnt.use_pressed = 1;
+	p.lasttouchedvehicle = nil;
+	VC.OnContactServerT(best, p);
+	p.cnt.use_pressed = nil;
+	if (p.theVehicle) then
+		if (Game.CoopTrack) then Game:CoopTrack(tostring(p:GetName()).." got into "..tostring(best:GetName()).." (the game's entry run for them)"); end
+		return 1;
+	end
+	return 0;
+end

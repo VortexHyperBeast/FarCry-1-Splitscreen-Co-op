@@ -406,6 +406,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_warp = coop_find = coop_why = coop_warp_player = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
+	m_nSpawnGen = 0;
 	coop_seat_edge = coop_seat_height = coop_seat_back = 0;
 	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
@@ -663,7 +664,7 @@ void CCoopManager::LoadCoopSettings()
 			else if (stricmp(szLine + 5, "coop_warp_player") == 0) { pLast = &s_szLastWarpP; s_bWarpPLine = true; }
 			// (the same line counts again in another level or game)
 			char szCount[32];
-			_snprintf(szCount, sizeof(szCount), "|%d|%d|", m_nLevelCounter, (int)GetP1Id());
+			_snprintf(szCount, sizeof(szCount), "|%d|%d|", m_nLevelCounter, m_nSpawnGen);
 			string szKey = string(m_pGame->GetLevelName() ? m_pGame->GetLevelName() : "") + szCount + pVal;
 			if (pLast && *pLast == szKey)
 			{
@@ -903,6 +904,7 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		*pBroughtBack = false;
 	if (!pNear || !m_pGame->m_pServer)
 		return 0;
+	m_nSpawnGen++;
 
 	char szName[32];
 	_snprintf(szName, sizeof(szName), "CoopPlayer%d", nSlot + 1);
@@ -1620,6 +1622,17 @@ void CCoopManager::UpdateAfterClient()
 			int nUsed = bGameUsed ? 0 : UseNearby(pPlayer, true, 0);
 			if (!bGameUsed && nUsed <= 0 && UseTriggers(i, pPlayer, true, 0) > 0)
 				nUsed = 1;
+			// A vehicle the game's contact did not take them into (far from
+			// player 1): its own entry, run for them.
+			if (!bGameUsed && nUsed <= 0)
+			{
+				char szEnter[96];
+				_snprintf(szEnter, sizeof(szEnter), "g_CoopEntered = 0; if (Coop_EnterNearby) then g_CoopEntered = Coop_EnterNearby(%d); end", (int)p.id);
+				RunScript(szEnter);
+				int nEntered = 0;
+				if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopEntered", nEntered) && nEntered > 0)
+					nUsed = 1;
+			}
 			// A beached boat: push it, as player 1 does by holding USE against it.
 			if (!bGameUsed && nUsed <= 0)
 			{

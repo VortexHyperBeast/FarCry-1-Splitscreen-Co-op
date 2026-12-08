@@ -274,6 +274,7 @@ private:
 	void UpdateWarp();
 	IEntity *FindWarpTarget(const char *szWarp, Vec3 &vTo, bool &bFound);
 	bool WarpOne(int nSlot, const char *szWarp, int nDoor);
+	int m_nSpawnGen;                 // +1 each time players 2-4 are spawned or brought back (a new game, a load)
 	IEntity *m_pWarpVehicle;         // the vehicle the last WarpOne went to (0 = none)               // coop_warp / coop_find (tester tools)
 	bool VehicleWrecked(IEntity *pVehicle);
 	bool VehicleSunk(IEntity *pVehicle);

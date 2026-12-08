@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.80
+- Players 2-4 can get into vehicles anywhere: when USE next to a vehicle did nothing
+  (far from player 1 the game's own entry never saw the press), the game's entry is
+  run for them directly (tracker "got into ... (the game's entry run for them)").
+- A new game of the same level is recognised by players 2-4 being spawned again (the
+  player 1 entity can keep its id); the settings file is read again and a coop_warp
+  line in it runs again.
+- Door warps put players on the ground below the door.
+
 ## v0.79
 - coop_warp to a vehicle: player 1 goes to the driver's door (the spot where the game
   starts its getting-in animation), players 2-4 to the gunner's and passengers'

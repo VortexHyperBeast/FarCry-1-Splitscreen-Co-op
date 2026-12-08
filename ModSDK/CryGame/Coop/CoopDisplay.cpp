@@ -414,17 +414,15 @@ void CCoopManager::UpdateWarp()
 	// its coop_warp / coop_find lines run there too.
 	{
 		static int s_nSeenLevel = -1;
-		static EntityId s_idSeenP1 = 0;
+		static int s_nSeenGen = -1;
 		static float s_fRereadAt = 0;
 		// (a new game of the same level: a new player 1 body)
-		EntityId idP1Now = GetP1Id();
-		if (m_nLevelCounter != s_nSeenLevel || (idP1Now && idP1Now != s_idSeenP1))
+		if (m_nLevelCounter != s_nSeenLevel || m_nSpawnGen != s_nSeenGen)
 		{
-			if (s_nSeenLevel >= 0 || s_idSeenP1)
-				CoopTrack("new level, load or game seen (level count %d, player 1 entity %d): the settings file is read again in 6 s", m_nLevelCounter, (int)idP1Now);
+			if (s_nSeenLevel >= 0)
+				CoopTrack("new level, load or game seen (level count %d, spawns %d): the settings file is read again in 6 s", m_nLevelCounter, m_nSpawnGen);
 			s_nSeenLevel = m_nLevelCounter;
-			if (idP1Now)
-				s_idSeenP1 = idP1Now;
+			s_nSeenGen = m_nSpawnGen;
 			s_fRereadAt = Now() + 6.0f;
 		}
 		if (s_fRereadAt > 0 && Now() >= s_fRereadAt && IsGameRunning() && !IsCutscene())
@@ -581,7 +579,14 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 		if (bVehicle && CoopGetNumber(pSS, "g_CoopDoorOk", nOk) && nOk && CoopGetNumber(pSS, "g_CoopDoorX", dx) && CoopGetNumber(pSS, "g_CoopDoorY", dy) && CoopGetNumber(pSS, "g_CoopDoorZ", dz))
 		{
 			m_pWarpVehicle = pTarget;
-			pMe->SetPos(Vec3(dx, dy, dz + 0.1f));
+			// on the ground below the door (the helper is at seat height)
+			Vec3 vDoor(dx, dy, dz);
+			IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+			ray_hit hit;
+			if (pW && pW->RayWorldIntersection(vectorf(vDoor + Vec3(0, 0, 0.5f)), vectorf(Vec3(0, 0, -4.0f)),
+				ent_terrain | ent_static, rwi_stop_at_pierceable, &hit, 1, pTarget->GetPhysics(), pMe->GetPhysics()) > 0)
+				vDoor.z = hit.pt.z;
+			pMe->SetPos(vDoor + Vec3(0, 0, 0.1f));
 			szHow = "at a door";
 		}
 		else if (bVehicle && nDoor > 1)
