@@ -215,6 +215,7 @@ private:
 	int  FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, Vec3 &vOut);
 	int  FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, bool bLoose, Vec3 &vOut);
 	bool InBadZone(const Vec3 &v);
+	float BadZoneDepth(const Vec3 &v);
 	bool EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IEntity *pSkipB, float *pDist, float *pDeg, float fScale = 1.0f);
 	IEntity *LivingAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB, float fRadius);
 	IEntity *BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB);

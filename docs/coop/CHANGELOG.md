@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.72
+- Last-resort spawn places (Bunker 4P): all candidate places are compared and the
+  least bad is taken (for Bunker: the one closest to the pipe side), instead of the
+  first one found.
+
 ## v0.71
 - Bunker start: the known bad area now covers the whole high-x side of the start
   room (x 1171.8 and up, from the Ally's map), so players go to the pipe side and

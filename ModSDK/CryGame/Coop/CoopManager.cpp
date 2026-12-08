@@ -2107,6 +2107,9 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 	const float fStep = bLoose ? 2.5f : 1.6f;        // ground up or down from the teammate
 	const float fMargin = bLoose ? 0.1f : 0.5f;      // in sight, past the spot
 	int nTry = 0;
+	int nBest = -1;
+	float fBestDepth = 0;
+	Vec3 vBest(0, 0, 0);
 	for (int r = -1; r < 3 * 12; r++, nTry++)
 	{
 		float fDeg = (r < 0) ? fPreferDeg : kDirs[r % 12];
@@ -2186,8 +2189,25 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 		// teammate's way)
 		if (InBadZone(vFeet) || EyeBlocked(vFeet, fYaw, pTarget, pMe, 0, 0, bLoose ? 0.6f : 1.0f))
 			continue;
+		// Last resort (bad places allowed): the least bad of them all.
+		if (m_bIgnoreBadZones)
+		{
+			float fDepth = BadZoneDepth(vFeet);
+			if (nBest < 0 || fDepth < fBestDepth)
+			{
+				nBest = nTry;
+				fBestDepth = fDepth;
+				vBest = vFeet + Vec3(0, 0, 0.1f);
+			}
+			continue;
+		}
 		vOut = vFeet + Vec3(0, 0, 0.1f);
 		return nTry;
+	}
+	if (nBest >= 0)
+	{
+		vOut = vBest;
+		return nBest;
 	}
 	return -1;
 }
@@ -2204,6 +2224,26 @@ static const SCoopBadZone s_badZones[] = {
 	{ "bunker", 1171.8f, 1174.8f, 1411.4f, 1414.8f, 60.0f, 90.0f },
 	{ 0, 0, 0, 0, 0, 0, 0 }
 };
+
+// How far into a bad place (0 outside): the zone's x0 side is its best edge.
+float CCoopManager::BadZoneDepth(const Vec3 &v)
+{
+	const char *szLevel = m_pGame->GetLevelName();
+	if (!szLevel)
+		return 0;
+	char szLow[64];
+	int n = 0;
+	for (; szLevel[n] && n < 63; n++)
+		szLow[n] = (char)tolower((unsigned char)szLevel[n]);
+	szLow[n] = 0;
+	for (int i = 0; s_badZones[i].szLevel; i++)
+	{
+		const SCoopBadZone &z = s_badZones[i];
+		if (strstr(szLow, z.szLevel) && v.x >= z.x0 && v.x <= z.x1 && v.y >= z.y0 && v.y <= z.y1 && v.z >= z.z0 && v.z <= z.z1)
+			return v.x - z.x0;
+	}
+	return 0;
+}
 
 bool CCoopManager::InBadZone(const Vec3 &v)
 {
