@@ -2147,8 +2147,8 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 		{
 			float b = k * gf_PI * 0.5f;
 			Vec3 vSide(cry_cosf(b) * fRoom, cry_sinf(b) * fRoom, 0);
-			for (int h = 0; h < 2 && bRoom; h++)
-				if (pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, h ? 1.3f : 0.5f)), vectorf(vSide), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+			for (int h = 0; h < 3 && bRoom; h++)
+				if (pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, h == 2 ? 1.65f : (h ? 1.3f : 0.5f))), vectorf(vSide), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
 					bRoom = false;
 		}
 		if (!bRoom)

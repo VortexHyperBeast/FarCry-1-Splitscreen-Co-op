@@ -395,6 +395,22 @@ void CCoopManager::CheckSpawnPlaces()
 				pNpcAhead = pNpc;
 			}
 		}
+		// Camera in a wall or pipe (Bunker start): eye height, around the head.
+		if (!szWhy)
+		{
+			IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+			float fMyYaw = DEG2RAD(pMe->GetAngles().z);
+			for (int k = 0; k < 4 && pWorld && !szWhy; k++)
+			{
+				float b = fMyYaw + k * gf_PI * 0.5f;
+				Vec3 vDir(cry_sinf(b), -cry_cosf(b), 0);
+				ray_hit hit;
+				const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+				IPhysicalEntity *pSkip = pMe->GetPhysics();
+				if (pWorld->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 1.65f)), vectorf(vDir * (k == 0 ? 0.5f : 0.3f)), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip))
+					szWhy = "a wall (camera)";
+			}
+		}
 		if (!szWhy)
 			continue;
 		// A place beside or behind player 1, never in front of them (in a pipe the

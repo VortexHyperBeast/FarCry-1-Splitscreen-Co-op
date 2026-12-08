@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.66
+- Spawns: a player 2-4 whose camera starts in a wall or pipe (Bunker start) is moved
+  to a free place beside or behind player 1; free places now also need room around
+  the head, not only at chest and knee height.
+
 ## v0.65 (fixes from the build 90 test)
 - Regulator and other indoor rooms dark for players 2-4: indoor lamps are drawn as
   extra light passes clipped by the renderer's scissor to the room's on-screen
