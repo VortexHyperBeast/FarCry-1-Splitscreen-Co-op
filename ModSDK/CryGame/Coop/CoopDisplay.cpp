@@ -17,6 +17,7 @@
 #include "Game.h"
 #include "XClient.h"
 #include "XPlayer.h"
+#include "XVehicle.h"
 #include "UISystem.h"
 #include "UIButton.h"
 #include "UIScreen.h"
