@@ -458,7 +458,7 @@ void CCoopManager::Init()
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");
 	coop_borderless    = pConsole->CreateVariable("coop_borderless", "1", VF_DUMPTODISK, "Windowed mode (r_Fullscreen 0) becomes a borderless window covering the whole monitor");
 	coop_light_scissor = pConsole->CreateVariable("coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the renderer's scissor (r_Scissor): it clips lamp light to the top-left view's rectangle in every view");
-	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
+	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
 	coop_split_effects = pConsole->CreateVariable("coop_split_effects", "0", VF_DUMPTODISK, "1 = keep motion blur, glare, heat haze and image enhance in splitscreen (they leave ghost images)");
 	coop_layout        = pConsole->CreateVariable("coop_layout", "0", VF_DUMPTODISK, "2 players: 0 = top/bottom, 1 = side by side");
 	// One-shot commands, read and reset every frame.
@@ -541,7 +541,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
