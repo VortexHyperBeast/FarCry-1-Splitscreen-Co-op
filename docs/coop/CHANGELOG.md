@@ -1,5 +1,27 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.63 (fixes from the build 86 test)
+- Level script patches: the log said "FAILED to load" although they were loaded. The
+  game engine reads number values from Lua from the wrong place while a script is
+  running (IScriptSystem::GetGlobalValue for numbers); every number the mod reads from
+  Lua now goes through a table, which reads correctly. This also makes seat choice,
+  trigger results, label owners and flash timings reliable when read during scripts.
+- Binoculars and heat goggles in splitscreen are per view for every player, player 1
+  included (the game's own are whole-screen and showed in all four views); in single
+  player the game's own are used as before. Keys and pad both work.
+- Binoculars show the game's own picture in that player's view: mask, compass, zoom
+  (04X, 08X with LT held) and range.
+- Heat goggles: people are a soft orange glow with a bright outline, so they stay
+  visible inside it; people close by (a metre away) get one too.
+- Spawns: a player who has an NPC standing right in front of them after the start
+  (Val in Swamp) is moved; moves after a spawn never put a player in front of player 1
+  (Control pipe: they stay put if beside or behind is not free); tight places allow
+  lower head room.
+- Inflatable boat: player 4's seat is level with the others (it was low enough for the
+  game to make them swim).
+- Tracker: lines for binoculars/goggles going off when a player goes down or gets into
+  a vehicle, and for refused requests with the reason.
+
 ## v0.62
 - Controller, every player: D-pad left = binoculars, D-pad right = heat goggles. Lean is
   gone from the pad (Vortex's call: not needed).
