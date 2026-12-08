@@ -761,22 +761,45 @@ function Coop_PushNearby(id)
 		return 0;
 	end
 	-- touching it, as the game asks of player 1
-	if (PointInsideBBox and (not PointInsideBBox({ x = mp.x, y = mp.y, z = mp.z + 1 }, best, 1.5))) then
+	if (PointInsideBBox and (not PointInsideBBox({ x = mp.x, y = mp.y, z = mp.z + 1 }, best, 2.0))) then
 		if (Game.CoopTrack) then Game:CoopTrack("push: "..tostring(best:GetName()).." is "..format("%.1f", sqrt(bd)).." m away, go up to it"); end
 		return 0;
 	end
-	-- away from the player (they stand on the land side), a little up:
-	-- about a metre per tap
-	local bp = best:GetPos();
+	-- towards the nearest water (8 directions, 3 then 6 m out from the boat);
+	-- with no water found, away from the player. About a metre or two per tap.
+	local b0 = best:GetPos();
+	local bp = { x = b0.x, y = b0.y, z = b0.z };
 	local dx = bp.x - mp.x;
 	local dy = bp.y - mp.y;
 	local len = sqrt(dx * dx + dy * dy);
 	if (len < 0.1) then return 0; end
+	dx = dx / len;
+	dy = dy / len;
+	local how = "away from the player";
+	if (Game.IsPointInWater) then
+		local found = nil;
+		for r = 1, 2 do
+			for k = 0, 7 do
+				if (not found) then
+					local a = k * 3.14159 / 4;
+					local wx = cos(a * 57.2958);
+					local wy = sin(a * 57.2958);
+					local pt = { x = bp.x + wx * 3 * r, y = bp.y + wy * 3 * r, z = bp.z };
+					if (Game:IsPointInWater(pt)) then
+						found = 1;
+						dx = wx;
+						dy = wy;
+						how = "towards the water ("..(3 * r).." m)";
+					end
+				end
+			end
+		end
+	end
 	local power = best:CanBePushed();
 	if ((not power) or power <= 0) then power = 90; end
-	power = power * 0.45;
-	best:AddImpulseObj({ x = dx / len, y = dy / len, z = 0.3 }, power);
-	if (Game.CoopTrack) then Game:CoopTrack("pushed "..tostring(best:GetName()).." for a player 2-4 from "..format("%.1f", len).." m (power "..tostring(power)..")"); end
+	power = power * 1.7;
+	best:AddImpulseObj({ x = dx, y = dy, z = 0.3 }, power);
+	if (Game.CoopTrack) then Game:CoopTrack("pushed "..tostring(best:GetName()).." for a player 2-4 from "..format("%.1f", len).." m, "..how.." (power "..tostring(power)..")"); end
 	return 1;
 end
 
@@ -892,4 +915,36 @@ function Coop_VehicleHasPlayer(v)
 	end
 	if (type(g_CoopRideVehicles) == "table" and g_CoopRideVehicles[v.id]) then return 1; end
 	return nil;
+end
+
+-- Why a player can't get into a vehicle near them (the game's own checks in
+-- VC:OnContactServerT, in order), for the tracker.
+function Coop_VehicleEntryWhy(id, tag)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table" or (not Game.CoopTrack)) then return; end
+	local p0 = p:GetPos();
+	local mp = { x = p0.x, y = p0.y, z = p0.z };
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	local n = 0;
+	for i, v in list do
+		if (type(v) == "table" and type(v.driverT) == "table" and v.GetPos and n < 4) then
+			local vp = v:GetPos();
+			local dd = (vp.x - mp.x) * (vp.x - mp.x) + (vp.y - mp.y) * (vp.y - mp.y);
+			if (dd < 36) then
+				n = n + 1;
+				local why = "ok";
+				if (p.current_mounted_weapon) then why = "on a mounted gun";
+				elseif (v.flipTime and v.flipTime > 0) then why = "vehicle flipped ("..tostring(v.flipTime)..")";
+				elseif (p.theVehicle) then why = "player still marked in a vehicle: "..tostring(p.theVehicle.GetName and p.theVehicle:GetName());
+				elseif (p.outOfVehicleTime and _time - p.outOfVehicleTime < 1) then why = "just got out";
+				elseif (VC.VehicleUsable and VC.VehicleUsable(v) == nil) then why = "not usable (a boat out of water)";
+				elseif (VC.CandidateVehicle and VC.CandidateVehicle(v, p.lasttouchedvehicle, p) == nil) then why = "another vehicle is closer: "..tostring(p.lasttouchedvehicle and p.lasttouchedvehicle.GetName and p.lasttouchedvehicle:GetName());
+				elseif (VC.GetAvailablePosition and VC.GetAvailablePosition(v, p) == nil) then why = "no free seat";
+				elseif (v.PropertiesInstance and v.PropertiesInstance.bUsable == 0) then why = "level made it unusable";
+				end
+				Game:CoopTrack(tostring(tag)..": "..tostring(p:GetName()).." and "..tostring(v:GetName()).." ("..format("%.1f", sqrt(dd)).." m): "..why);
+			end
+		end
+	end
 end

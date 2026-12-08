@@ -389,6 +389,43 @@ void CCoopManager::UpdateWarp()
 		}
 		CoopTrack("find '%s': %d found%s", szFind, nFound, nFound >= 80 ? " (first 80)" : "");
 	}
+	if (coop_why && coop_why->GetString() && coop_why->GetString()[0])
+	{
+		coop_why->Set("");
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive)
+			{
+				char sz[96];
+				_snprintf(sz, sizeof(sz), "if (Coop_VehicleEntryWhy) then Coop_VehicleEntryWhy(%d, \"why P%d\"); end", (int)(i == 0 ? GetP1Id() : m_players[i].id), i + 1);
+				RunScript(sz);
+			}
+	}
+	// The mutants' behaviours load late (with their characters): their
+	// signal log is set up again every few seconds (once per behaviour).
+	{
+		static float s_fNextAILog = 0;
+		if (Now() >= s_fNextAILog)
+		{
+			s_fNextAILog = Now() + 5.0f;
+			RunScript("if (Coop_PatchAILog and AIBehaviour) then Coop_PatchAILog(); end");
+		}
+	}
+	// A new level or load: the settings file is read again a moment later, so
+	// its coop_warp / coop_find lines run there too.
+	{
+		static int s_nSeenLevel = -1;
+		static float s_fRereadAt = 0;
+		if (m_nLevelCounter != s_nSeenLevel)
+		{
+			s_nSeenLevel = m_nLevelCounter;
+			s_fRereadAt = Now() + 6.0f;
+		}
+		if (s_fRereadAt > 0 && Now() >= s_fRereadAt && IsGameRunning())
+		{
+			s_fRereadAt = 0;
+			LoadCoopSettings();
+		}
+	}
 	if (!coop_warp || !coop_warp->GetString() || !coop_warp->GetString()[0])
 		return;
 	char szWarp[128];
@@ -451,6 +488,9 @@ void CCoopManager::UpdateWarp()
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		if (m_players[i].bActive)
 		{
+			CPlayer *pi = GetPlayer(m_players[i].id);
+			if (pi && m_players[i].idRide)
+				EndRide(i, pi, "warp");
 			m_players[i].fNextTeleport = 0;
 			TeleportToP1(i);
 		}
@@ -489,7 +529,8 @@ void CCoopManager::CheckVehicleExits()
 		IEntity *pMe = pPlayer->GetEntity();
 		Vec3 vMe = pMe->GetPos(), vLo, vHi;
 		pV->GetBBox(vLo, vHi);
-		if (vMe.x < vLo.x || vMe.x > vHi.x || vMe.y < vLo.y || vMe.y > vHi.y || vMe.z < vLo.z - 0.3f || vMe.z > vHi.z + 1.0f)
+		// (standing on it: feet above its floor; swimming beside a boat is fine)
+		if (vMe.x < vLo.x || vMe.x > vHi.x || vMe.y < vLo.y || vMe.y > vHi.y || vMe.z < vLo.z + 0.25f || vMe.z > vHi.z + 1.0f)
 			continue;
 		Vec3 vTo;
 		int n = FindFreeSpot(pV, pMe, 90.0f, 2.2f, vTo);

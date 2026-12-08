@@ -1,5 +1,20 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.77
+- Vehicle entry: when a player 2-4's USE does nothing next to a vehicle, the tracker
+  says which of the game's own checks refused them (flipped, still marked in another
+  vehicle, just got out, boat out of water, another vehicle closer, no free seat,
+  made unusable by the level). Tester cvar coop_why (any text) writes the same for
+  every player, player 1 included.
+- Beached boat push by players 2-4: towards the nearest water (looked for 3 and 6 m
+  around the boat), stronger (a metre or two per tap), works up to 2 m from the hull.
+- coop_warp takes riders off their vehicle first; the settings file is read again a
+  few seconds after each level start or load, so a coop_warp / coop_find line left in
+  it runs again in a new game.
+- Getting out of a boat into the water is no longer treated as standing on it.
+- The Fast mutant behaviour log is set up every few seconds (their behaviours load
+  late, after the entity classes).
+
 ## v0.76
 - Beached boat push by players 2-4: measured from the player who taps (the game hands
   back the same position table on every GetPos, so the distance was wrong), only
