@@ -284,6 +284,7 @@ function Coop_PatchClass(name)
 			if (type(st) == "table") then Coop_PatchVehicleDamage(st); end
 		end
 	end
+	if (AIBehaviour) then Coop_PatchAILog(); end
 	if (Coop_TriggerClasses[name]) then
 		Coop_PatchStates(c);
 		what = "triggers: any player, left only when the last one leaves";
@@ -731,12 +732,14 @@ end
 function Coop_PushNearby(id)
 	local me = System:GetEntity(id);
 	if (type(me) ~= "table" or (not me.GetPos)) then return 0; end
-	local mp = me:GetPos();
+	-- (GetPos gives the same table every call: copy it)
+	local p0 = me:GetPos();
+	local mp = { x = p0.x, y = p0.y, z = p0.z };
 	local best = nil;
 	local bd = 36;
+	local near = nil;
 	local list = System:GetEntities();
 	if (type(list) ~= "table") then return 0; end
-	local near = nil;
 	for i, e in list do
 		if (type(e) == "table" and e ~= me and e.CanBePushed and e.GetPos) then
 			local ep = e:GetPos();
@@ -757,16 +760,23 @@ function Coop_PushNearby(id)
 		if ((not near) and Game.CoopTrack) then Game:CoopTrack("push: no boat within 6 m"); end
 		return 0;
 	end
-	-- the game's push (BasicPlayer:PlayerContact): along the look, a bit up
+	-- touching it, as the game asks of player 1
+	if (PointInsideBBox and (not PointInsideBBox({ x = mp.x, y = mp.y, z = mp.z + 1 }, best, 1.5))) then
+		if (Game.CoopTrack) then Game:CoopTrack("push: "..tostring(best:GetName()).." is "..format("%.1f", sqrt(bd)).." m away, go up to it"); end
+		return 0;
+	end
+	-- away from the player (they stand on the land side), a little up:
+	-- about a metre per tap
+	local bp = best:GetPos();
+	local dx = bp.x - mp.x;
+	local dy = bp.y - mp.y;
+	local len = sqrt(dx * dx + dy * dy);
+	if (len < 0.1) then return 0; end
 	local power = best:CanBePushed();
 	if ((not power) or power <= 0) then power = 90; end
-	local dir = me:GetDirectionVector();
-	if (type(dir) ~= "table") then return 0; end
-	local imp = { x = dir.x, y = dir.y, z = dir.z };
-	if (imp.z < 0.5) then imp.z = 0.5; end
-	-- one tap counts as several of player 1's pushes (they hold USE)
-	best:AddImpulseObj(imp, power * 3);
-	if (Game.CoopTrack) then Game:CoopTrack("pushed "..tostring(best:GetName()).." for a player 2-4 (power "..tostring(power * 3)..")"); end
+	power = power * 0.45;
+	best:AddImpulseObj({ x = dx / len, y = dy / len, z = 0.3 }, power);
+	if (Game.CoopTrack) then Game:CoopTrack("pushed "..tostring(best:GetName()).." for a player 2-4 from "..format("%.1f", len).." m (power "..tostring(power)..")"); end
 	return 1;
 end
 
@@ -776,7 +786,8 @@ end
 function Coop_FriendlyRide(id, range)
 	local me = System:GetEntity(id);
 	if (type(me) ~= "table") then return 0; end
-	local mp = me:GetPos();
+	local p0 = me:GetPos();
+	local mp = { x = p0.x, y = p0.y, z = p0.z };
 	local mySpecies = 0;
 	if (type(me.Properties) == "table" and me.Properties.species) then mySpecies = me.Properties.species; end
 	local list = System:GetEntities();
@@ -786,8 +797,16 @@ function Coop_FriendlyRide(id, range)
 	for i, e in list do
 		if (type(e) == "table" and type(e.driverT) == "table" and (not e.driverT.entity) and e.GetPos and Game.CoopTrack) then
 			local ep = e:GetPos();
-			if ((ep.x - mp.x) * (ep.x - mp.x) + (ep.y - mp.y) * (ep.y - mp.y) < range * range) then
-				Game:CoopTrack("ride: "..tostring(e:GetName()).." has nobody driving it (riding needs a driver)");
+			local ddn = (ep.x - mp.x) * (ep.x - mp.x) + (ep.y - mp.y) * (ep.y - mp.y);
+			local isFork = (type(e.fileModelDead) == "string" and strfind(strlower(e.fileModelDead), "forklift"));
+			if (ddn < range * range and isFork) then
+				-- Val's forklift moves on its own path with nobody in the seat:
+				-- ride it anyway (the game did not seat this player in it)
+				if (best == 0 or ddn < bd) then
+					best = e.id;
+					bd = ddn;
+					Game:CoopTrack("ride: "..tostring(e:GetName()).." has nobody in the driver's seat, riding on it anyway");
+				end
 			end
 		end
 		if (type(e) == "table" and type(e.driverT) == "table" and type(e.driverT.entity) == "table" and e.GetPos) then

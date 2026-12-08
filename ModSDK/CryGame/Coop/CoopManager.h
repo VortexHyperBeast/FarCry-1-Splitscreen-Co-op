@@ -273,6 +273,7 @@ private:
 	void UpdateCutscene();
 	void UpdateWarp();               // coop_warp / coop_find (tester tools)
 	bool VehicleWrecked(IEntity *pVehicle);
+	bool VehicleSunk(IEntity *pVehicle);
 	void CheckVehicleExits();        // got out onto the vehicle itself (a beached boat): put beside it
 	void CheckSpawnPlaces();         // players 2-4 hidden while a cutscene plays
 	bool IsCutscene() const;

@@ -443,6 +443,20 @@ bool CCoopManager::VehicleWrecked(IEntity *pVehicle)
 	return false;
 }
 
+// A car or forklift in deep water (the game throws its driver and gunner out
+// then): riders get off too. Boats are meant to be there.
+bool CCoopManager::VehicleSunk(IEntity *pVehicle)
+{
+	const char *szClass = pVehicle ? pVehicle->GetEntityClassName() : 0;
+	if (!szClass || strstr(szClass, "Boat") || strstr(szClass, "boat") || strstr(szClass, "Zodiac"))
+		return false;
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!p3D)
+		return false;
+	Vec3 v = pVehicle->GetPos();
+	return v.z < p3D->GetWaterLevel(&v) - 0.6f;
+}
+
 // Each frame for a player 2-4: getting in on their own (after a spawn or load,
 // into player 1's vehicle) and the vehicle going away under them.
 void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
@@ -459,6 +473,8 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			EndRide(nSlot, pPlayer, "down");
 		else if (VehicleWrecked(pVehicle))
 			EndRide(nSlot, pPlayer, "vehicle destroyed");
+		else if (VehicleSunk(pVehicle))
+			EndRide(nSlot, pPlayer, "vehicle in the water");
 		else
 		{
 			// Keep sitting (the game's update may start other animations), in the

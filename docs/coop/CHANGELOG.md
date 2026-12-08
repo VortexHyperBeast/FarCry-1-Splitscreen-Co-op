@@ -1,5 +1,19 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.76
+- Beached boat push by players 2-4: measured from the player who taps (the game hands
+  back the same position table on every GetPos, so the distance was wrong), only
+  when touching the boat, pushed away from the player (towards the water when they
+  stand on the land side), about a metre per tap.
+- Factory forklift: players 2-4 can get on it with nobody in its driver's seat (it
+  drives its path with Val out of the seat).
+- Riders get off a car or forklift that goes into deep water.
+- coop_god: hits not taken are written to the tracker with shooter and damage type.
+- coop_warp / coop_find lines run again in a new level, after a load, or when the
+  line was removed and added back.
+- The Fast mutant behaviour log is set up whenever an entity class loads (it never
+  started in build 103).
+
 ## v0.75
 - Vehicles: riders jump off a vehicle that is blown up (they stayed on the burning
   wreck). With coop_god 1, a vehicle a co-op player sits or rides in takes no damage.

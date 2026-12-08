@@ -614,6 +614,11 @@ void CCoopManager::UpgradeCoopSettings()
 	SaveCoopSettings();
 }
 
+// coop_warp / coop_find lines already run (level, load and value), and
+// whether this read of the file had them (a removed line forgets its value).
+static string s_szLastWarp, s_szLastFind;
+static bool s_bWarpLine = false, s_bFindLine = false;
+
 void CCoopManager::LoadCoopSettings()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
@@ -631,6 +636,7 @@ void CCoopManager::LoadCoopSettings()
 	char szLine[512];
 	int nRead = 0;
 	s_passLines.clear();
+	s_bWarpLine = s_bFindLine = false;
 	while (fgets(szLine, sizeof(szLine), f))
 	{
 		char *pEq = strchr(szLine, '=');
@@ -646,17 +652,20 @@ void CCoopManager::LoadCoopSettings()
 			ICVar *pAny = pConsole->GetCVar(szLine + 5);
 			// One-shot tester tools run again only when their line changes
 			// (the file is read again whenever it is saved).
-			static string s_szLastWarp, s_szLastFind;
 			string *pLast = 0;
-			if (stricmp(szLine + 5, "coop_warp") == 0) pLast = &s_szLastWarp;
-			else if (stricmp(szLine + 5, "coop_find") == 0) pLast = &s_szLastFind;
-			if (pLast && *pLast == pVal)
+			if (stricmp(szLine + 5, "coop_warp") == 0) { pLast = &s_szLastWarp; s_bWarpLine = true; }
+			else if (stricmp(szLine + 5, "coop_find") == 0) { pLast = &s_szLastFind; s_bFindLine = true; }
+			// (the same line counts again in another level or game)
+			char szCount[16];
+			_snprintf(szCount, sizeof(szCount), "|%d|", m_nLevelCounter);
+			string szKey = string(m_pGame->GetLevelName() ? m_pGame->GetLevelName() : "") + szCount + pVal;
+			if (pLast && *pLast == szKey)
 			{
 				s_passLines.push_back(string(szLine) + "=" + pVal);
 				continue;
 			}
 			if (pLast)
-				*pLast = pVal;
+				*pLast = szKey;
 			if (pAny)
 				pAny->ForceSet(pVal);
 			CoopTrack("settings file: %s = %s%s", szLine + 5, pVal, pAny ? "" : " (no such variable)");
@@ -674,6 +683,8 @@ void CCoopManager::LoadCoopSettings()
 		}
 	}
 	fclose(f);
+	if (!s_bWarpLine) s_szLastWarp = "";
+	if (!s_bFindLine) s_szLastFind = "";
 	CryLogAlways("[Coop] %d co-op settings read from %s", nRead, s_szSettingsFile);
 	UpgradeCoopSettings();
 	CoopTrack("%d co-op settings read from %s (seat edge %s, height %s, back %s)", nRead, s_szSettingsFile,
@@ -1974,7 +1985,10 @@ static const char *s_szDamageHook =
 	" local shslot = nil; if (sh and sh.id and g_CoopSlots) then shslot = g_CoopSlots[sh.id]; end;"
 	// Tester god mode (coop_god 1): no damage, except a level's mission-failed
 	// kill (1000 from the player themselves).
-	" if (g_CoopGod == 1 and sh ~= t) then return; end;"
+	" if (g_CoopGod == 1 and sh ~= t) then"
+	"  if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" damage from \"..shn..ai..\": \"..tostring(hit.damage)..\" (type \"..tostring(hit.damage_type)..\") not taken, coop_god 1\"); end;"
+	"  return;"
+	" end;"
 	// Friendly fire: another co-op player's bullets and grenades do not hurt
 	// teammates unless coop_friendly_fire is on. A vehicle blowing up is not
 	// stopped (its owner is the vehicle, or its driver with the vehicle as weapon).
