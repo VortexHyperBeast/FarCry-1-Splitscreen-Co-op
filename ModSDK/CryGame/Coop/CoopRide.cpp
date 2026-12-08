@@ -89,6 +89,7 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	// driver sits: riders hung a metre above the boat when player 1 got out).
 	static EntityId s_seatVehicle[8] = { 0 };
 	static Vec3 s_seatDriver[8];
+	static int s_seatLeft[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };   // driver's side (1 left, 0 right, -1 not known)
 	int nCache = -1;
 	for (int c = 0; c < 8 && nCache < 0; c++)
 		if (s_seatVehicle[c] == pVehicle->GetId())
@@ -101,6 +102,7 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 			nCache = s_nNextCache;
 			s_nNextCache = (s_nNextCache + 1) % 8;
 			s_seatVehicle[nCache] = pVehicle->GetId();
+			s_seatLeft[nCache] = -1;
 		}
 		s_seatDriver[nCache] = vDriver;
 	}
@@ -126,7 +128,15 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	float fBack = coop_seat_back ? coop_seat_back->GetFVal() : 0.85f;
 	float fEdgeR = bBox ? vHi.x - fInset : 0.75f;
 	float fEdgeL = bBox ? vLo.x + fInset : -0.75f;
+	// A driver in the middle (patrol boat) sways from side to side: the side
+	// is kept until they are clearly on the other one.
 	bool bDriverLeft = vDriver.x < 0.0f;
+	if (nCache >= 0)
+	{
+		if (s_seatLeft[nCache] < 0 || fabsf(vDriver.x) > 0.25f)
+			s_seatLeft[nCache] = bDriverLeft ? 1 : 0;
+		bDriverLeft = s_seatLeft[nCache] == 1;
+	}
 	float fOther = bDriverLeft ? fEdgeR : fEdgeL;   // the side away from the driver
 	float fOwn = bDriverLeft ? fEdgeL : fEdgeR;     // the driver's side
 	Vec3 vLocal;
@@ -421,6 +431,18 @@ void CCoopManager::EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool 
 	CoopTrack("P%d vehicle: out (%s) at %.1f %.1f %.1f", nSlot + 1, szWhy, vOut.x, vOut.y, vOut.z);
 }
 
+// A vehicle blown up (its script sets bExploded): riders jump off the wreck.
+bool CCoopManager::VehicleWrecked(IEntity *pVehicle)
+{
+	IScriptObject *pSO = pVehicle ? pVehicle->GetScriptObject() : 0;
+	if (!pSO)
+		return false;
+	int nExploded = 0;
+	if (pSO->GetValue("bExploded", nExploded) && nExploded)
+		return true;
+	return false;
+}
+
 // Each frame for a player 2-4: getting in on their own (after a spawn or load,
 // into player 1's vehicle) and the vehicle going away under them.
 void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
@@ -435,6 +457,8 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			EndRide(nSlot, pPlayer, "vehicle gone");
 		else if (!pPlayer->IsAlive() || p.bDowned)
 			EndRide(nSlot, pPlayer, "down");
+		else if (VehicleWrecked(pVehicle))
+			EndRide(nSlot, pPlayer, "vehicle destroyed");
 		else
 		{
 			// Keep sitting (the game's update may start other animations), in the

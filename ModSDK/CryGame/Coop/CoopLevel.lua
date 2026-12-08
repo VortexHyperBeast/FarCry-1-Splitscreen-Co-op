@@ -277,6 +277,13 @@ function Coop_PatchClass(name)
 	if (type(c) ~= "table" or c.CoopPatched) then return; end
 	c.CoopPatched = 1;
 	local what = nil;
+	-- vehicles: tester god mode (coop_god) also keeps the vehicle players sit in whole
+	if (type(c.driverT) == "table" and type(c.Server) == "table") then
+		Coop_PatchVehicleDamage(c.Server);
+		for k, st in c.Server do
+			if (type(st) == "table") then Coop_PatchVehicleDamage(st); end
+		end
+	end
 	if (Coop_TriggerClasses[name]) then
 		Coop_PatchStates(c);
 		what = "triggers: any player, left only when the last one leaves";
@@ -454,6 +461,7 @@ function Coop_PatchAI()
 		end
 	end
 	if (n > 0) then Coop_Log("level scripts: "..n.." enemy behaviours fight back against players 2-4"); end
+	Coop_PatchAILog();
 	Coop_PatchAITarget("ChimpIdle", "SEEK_JUMP_ANCHOR");
 	Coop_PatchAITarget("Car_patrol", "OnPlayerSeen");
 	local ci = AIBehaviour.Car_idle;
@@ -722,34 +730,43 @@ end
 -- down during the contact). Returns 1 if pushed.
 function Coop_PushNearby(id)
 	local me = System:GetEntity(id);
-	if (type(me) ~= "table" or (not me.PlayerContact) or type(me.cnt) ~= "table") then return 0; end
+	if (type(me) ~= "table" or (not me.GetPos)) then return 0; end
 	local mp = me:GetPos();
 	local best = nil;
 	local bd = 36;
 	local list = System:GetEntities();
 	if (type(list) ~= "table") then return 0; end
+	local near = nil;
 	for i, e in list do
 		if (type(e) == "table" and e ~= me and e.CanBePushed and e.GetPos) then
 			local ep = e:GetPos();
 			local dx = ep.x - mp.x;
 			local dy = ep.y - mp.y;
 			local d = dx * dx + dy * dy;
-			if (d < bd and e:CanBePushed()) then
-				best = e;
-				bd = d;
+			if (d < bd) then
+				near = e;
+				if (e:CanBePushed()) then
+					best = e;
+					bd = d;
+				end
 			end
 		end
 	end
-	if (not best) then return 0; end
-	if (PointInsideBBox and (not PointInsideBBox({ x = mp.x, y = mp.y, z = mp.z + 1 }, best, 1.0))) then return 0; end
-	local old = me.cnt.use_pressed;
-	for k = 1, 2 do
-		me.cnt.use_pressed = 1;
-		me.nextPush = nil;
-		me:PlayerContact(best, 1);
+	if (not best) then
+		if (near and Game.CoopTrack) then Game:CoopTrack("push: "..tostring(near:GetName()).." is near but can't be pushed (in water or wrecked)"); end
+		if ((not near) and Game.CoopTrack) then Game:CoopTrack("push: no boat within 6 m"); end
+		return 0;
 	end
-	me.cnt.use_pressed = old;
-	if (Game.CoopTrack) then Game:CoopTrack("pushed "..tostring(best:GetName()).." for a player 2-4"); end
+	-- the game's push (BasicPlayer:PlayerContact): along the look, a bit up
+	local power = best:CanBePushed();
+	if ((not power) or power <= 0) then power = 90; end
+	local dir = me:GetDirectionVector();
+	if (type(dir) ~= "table") then return 0; end
+	local imp = { x = dir.x, y = dir.y, z = dir.z };
+	if (imp.z < 0.5) then imp.z = 0.5; end
+	-- one tap counts as several of player 1's pushes (they hold USE)
+	best:AddImpulseObj(imp, power * 3);
+	if (Game.CoopTrack) then Game:CoopTrack("pushed "..tostring(best:GetName()).." for a player 2-4 (power "..tostring(power * 3)..")"); end
 	return 1;
 end
 
@@ -767,6 +784,12 @@ function Coop_FriendlyRide(id, range)
 	local best = 0;
 	local bd = range * range;
 	for i, e in list do
+		if (type(e) == "table" and type(e.driverT) == "table" and (not e.driverT.entity) and e.GetPos and Game.CoopTrack) then
+			local ep = e:GetPos();
+			if ((ep.x - mp.x) * (ep.x - mp.x) + (ep.y - mp.y) * (ep.y - mp.y) < range * range) then
+				Game:CoopTrack("ride: "..tostring(e:GetName()).." has nobody driving it (riding needs a driver)");
+			end
+		end
 		if (type(e) == "table" and type(e.driverT) == "table" and type(e.driverT.entity) == "table" and e.GetPos) then
 			local d = e.driverT.entity;
 			local ep = e:GetPos();
@@ -788,4 +811,66 @@ function Coop_FriendlyRide(id, range)
 		end
 	end
 	return best;
+end
+
+-- Volcano mutants (Fast) never attacked in build 102: log what their
+-- behaviours receive (first 6 of each signal) to find where it stops.
+Coop_AILogCount = {};
+function Coop_PatchAILog()
+	local names = { "FastAttack", "FastIdle", "FastAlert", "FastInterested" };
+	for i = 1, getn(names) do
+		local bn = names[i];
+		local b = AIBehaviour[bn];
+		if (type(b) == "table" and (not b.CoopLogPatched)) then
+			b.CoopLogPatched = 1;
+			for k, f in b do
+				if (type(f) == "function") then
+					b[k] = Coop_MakeAILog(bn.."."..k, f);
+				end
+			end
+		end
+	end
+end
+
+function Coop_MakeAILog(tag, f)
+	return function(self, entity, a, b, c)
+		local n = Coop_AILogCount[%tag] or 0;
+		if (n < 6 and Game.CoopTrack) then
+			Coop_AILogCount[%tag] = n + 1;
+			local nm = "?";
+			if (type(entity) == "table" and entity.GetName) then nm = entity:GetName(); end
+			local t = nil;
+			if (type(entity) == "table" and entity.id and AI and AI.GetAttentionTargetOf) then t = AI:GetAttentionTargetOf(entity.id); end
+			local tn = tostring(t);
+			if (type(t) == "table" and t.GetName) then tn = t:GetName(); end
+			Game:CoopTrack("AI "..%tag.." on "..tostring(nm)..", target "..tn);
+		end
+		return %f(self, entity, a, b, c);
+	end
+end
+
+function Coop_PatchVehicleDamage(t)
+	if (type(t.OnDamage) ~= "function" or t.CoopGodPatched) then return; end
+	t.CoopGodPatched = 1;
+	local orig = t.OnDamage;
+	t.OnDamage = function(self, hit)
+		if (g_CoopGod == 1 and Coop_VehicleHasPlayer(self)) then return; end
+		return %orig(self, hit);
+	end
+end
+
+function Coop_VehicleHasPlayer(v)
+	if (type(g_CoopSlots) ~= "table") then return nil; end
+	local seats = { v.driverT, v.gunnerT };
+	for i = 1, 2 do
+		local s = seats[i];
+		if (type(s) == "table" and type(s.entity) == "table" and g_CoopSlots[s.entity.id]) then return 1; end
+	end
+	if (type(v.passengersTT) == "table") then
+		for i, s in v.passengersTT do
+			if (type(s) == "table" and type(s.entity) == "table" and g_CoopSlots[s.entity.id]) then return 1; end
+		end
+	end
+	if (type(g_CoopRideVehicles) == "table" and g_CoopRideVehicles[v.id]) then return 1; end
+	return nil;
 end

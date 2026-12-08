@@ -1,5 +1,18 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.75
+- Vehicles: riders jump off a vehicle that is blown up (they stayed on the burning
+  wreck). With coop_god 1, a vehicle a co-op player sits or rides in takes no damage.
+- Beached boats: a USE tap by a player 2-4 now pushes the boat itself (three of
+  player 1's pushes per tap); the tracker says why when nothing is pushed.
+- Riders' seats: a driver sitting in the middle (patrol boat) no longer makes the
+  riders' seats swap sides.
+- Riding: "has nobody driving it" is logged when USE finds a driverless vehicle.
+- coop_find / coop_warp in coop_settings.cfg run once per change of the line (they ran
+  again whenever the file was read).
+- Tracker: what the Volcano mutants' behaviours (Fast) receive, first 6 of each, to
+  find out why they never attack.
+
 ## v0.74
 - Factory: players 2-4 can ride on Val's forklift: USE next to it while she drives
   (any vehicle a friendly character drives counts). USE again gets off.

@@ -644,6 +644,19 @@ void CCoopManager::LoadCoopSettings()
 		if (strncmp(szLine, "cvar.", 5) == 0 && szLine[5])
 		{
 			ICVar *pAny = pConsole->GetCVar(szLine + 5);
+			// One-shot tester tools run again only when their line changes
+			// (the file is read again whenever it is saved).
+			static string s_szLastWarp, s_szLastFind;
+			string *pLast = 0;
+			if (stricmp(szLine + 5, "coop_warp") == 0) pLast = &s_szLastWarp;
+			else if (stricmp(szLine + 5, "coop_find") == 0) pLast = &s_szLastFind;
+			if (pLast && *pLast == pVal)
+			{
+				s_passLines.push_back(string(szLine) + "=" + pVal);
+				continue;
+			}
+			if (pLast)
+				*pLast = pVal;
 			if (pAny)
 				pAny->ForceSet(pVal);
 			CoopTrack("settings file: %s = %s%s", szLine + 5, pVal, pAny ? "" : " (no such variable)");
@@ -2058,6 +2071,15 @@ void CCoopManager::UpdateDamageHook()
 		szSlots += coop_hit_fix && coop_hit_fix->GetIVal() ? "}; g_CoopHitFix = 1;" : "}; g_CoopHitFix = 0;";
 		szSlots += coop_friendly_fire && coop_friendly_fire->GetIVal() ? " g_CoopFriendlyFire = 1;" : " g_CoopFriendlyFire = 0;";
 		szSlots += coop_god && coop_god->GetIVal() ? " g_CoopGod = 1;" : " g_CoopGod = 0;";
+		szSlots += " g_CoopRideVehicles = {";
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && m_players[i].idRide)
+			{
+				char sz[24];
+				_snprintf(sz, sizeof(sz), "[%d]=1,", (int)m_players[i].idRide);
+				szSlots += sz;
+			}
+		szSlots += "};";
 		static string s_szSlots;
 		if (szSlots != s_szSlots)
 		{
