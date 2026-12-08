@@ -414,10 +414,17 @@ void CCoopManager::UpdateWarp()
 	// its coop_warp / coop_find lines run there too.
 	{
 		static int s_nSeenLevel = -1;
+		static EntityId s_idSeenP1 = 0;
 		static float s_fRereadAt = 0;
-		if (m_nLevelCounter != s_nSeenLevel)
+		// (a new game of the same level: a new player 1 body)
+		EntityId idP1Now = GetP1Id();
+		if (m_nLevelCounter != s_nSeenLevel || (idP1Now && idP1Now != s_idSeenP1))
 		{
+			if (s_nSeenLevel >= 0 || s_idSeenP1)
+				CoopTrack("new level, load or game seen (level count %d, player 1 entity %d): the settings file is read again in 6 s", m_nLevelCounter, (int)idP1Now);
 			s_nSeenLevel = m_nLevelCounter;
+			if (idP1Now)
+				s_idSeenP1 = idP1Now;
 			s_fRereadAt = Now() + 6.0f;
 		}
 		if (s_fRereadAt > 0 && Now() >= s_fRereadAt && IsGameRunning() && !IsCutscene())
@@ -431,6 +438,19 @@ void CCoopManager::UpdateWarp()
 	{
 		m_fWarpRetryAt = 0;
 		coop_warp->Set(m_szWarpRetry.c_str());
+	}
+	if (coop_warp_player && coop_warp_player->GetString() && coop_warp_player->GetString()[0])
+	{
+		char szW[128];
+		strncpy(szW, coop_warp_player->GetString(), sizeof(szW) - 1);
+		szW[sizeof(szW) - 1] = 0;
+		coop_warp_player->Set("");
+		int nWho = atoi(szW);
+		const char *szTarget = strchr(szW, ' ');
+		if (nWho < 1 || nWho > COOP_MAX_PLAYERS || !szTarget || !m_players[nWho - 1].bActive)
+			CoopTrack("warp_player '%s': give \"N target\" with N an active player 1-4", szW);
+		else
+			WarpOne(nWho - 1, szTarget + 1, 1);
 	}
 	if (!coop_warp || !coop_warp->GetString() || !coop_warp->GetString()[0])
 		return;
@@ -458,63 +478,129 @@ void CCoopManager::UpdateWarp()
 		CoopTrack("warp '%s' waiting (try %d): player 1 is down, in a vehicle or in a cutscene", szWarp, s_nTries);
 		return;
 	}
-	IEntity *pP1Ent = pP1->GetEntity();
-	IEntity *pTarget = 0;
-	Vec3 vTo;
-	float x, y, z;
-	if (sscanf(szWarp, "%f %f %f", &x, &y, &z) == 3)
-		vTo = Vec3(x, y, z);
-	else
-	{
-		if (strncmp(szWarp, "class:", 6) == 0)
-		{
-			char szClass[96];
-			strncpy(szClass, szWarp + 6, sizeof(szClass) - 1);
-			szClass[sizeof(szClass) - 1] = 0;
-			int nWant = 1;
-			char *pColon = strchr(szClass, ':');
-			if (pColon)
-			{
-				*pColon = 0;
-				nWant = atoi(pColon + 1);
-				if (nWant < 1) nWant = 1;
-			}
-			int nSeen = 0;
-			IEntityItPtr pIt = pES->GetEntityIterator();
-			IEntity *pE;
-			while ((pE = pIt->Next()) != 0)
-				if (!pE->IsGarbage() && pE->GetEntityClassName() && stricmp(pE->GetEntityClassName(), szClass) == 0 && ++nSeen == nWant)
-				{
-					pTarget = pE;
-					break;
-				}
-		}
-		else
-			pTarget = pES->GetEntity(szWarp);
-		if (!pTarget)
-		{
-			CoopTrack("warp '%s': nothing found (coop_find lists names and classes)", szWarp);
-			return;
-		}
-		vTo = pTarget->GetPos();
-	}
-	pP1Ent->SetPos(vTo + Vec3(0, 0, 0.3f));
-	// beside the target entity (not inside a vehicle or a character), close
-	// enough to a vehicle to get in (the game's reach is about 2 m)
-	Vec3 vFree;
-	if (pTarget && (FindFreeSpot(pTarget, pP1Ent, 90.0f, 1.7f, vFree) >= 0 || FindFreeSpot(pTarget, pP1Ent, -90.0f, 1.7f, vFree) >= 0))
-		pP1Ent->SetPos(vFree);
-	CoopTrack("warp '%s': player 1 to %.1f %.1f %.1f", szWarp, pP1Ent->GetPos().x, pP1Ent->GetPos().y, pP1Ent->GetPos().z);
+	// Player 1 first (a vehicle: the driver's door), then the others: a
+	// vehicle's other doors (gunner, passengers), else beside player 1.
+	if (!WarpOne(0, szWarp, 1))
+		return;
 	m_nP1PosLevel = -1;   // no "follow player 1's teleport" for this
+	int nDoor = 2;
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		if (m_players[i].bActive)
 		{
+			if (m_pWarpVehicle && WarpOne(i, szWarp, nDoor))
+			{
+				nDoor++;
+				continue;
+			}
 			CPlayer *pi = GetPlayer(m_players[i].id);
 			if (pi && m_players[i].idRide)
 				EndRide(i, pi, "warp");
 			m_players[i].fNextTeleport = 0;
 			TeleportToP1(i);
 		}
+}
+
+// Finds a warp target: "x y z", an entity name, or "class:Name[:n]".
+IEntity *CCoopManager::FindWarpTarget(const char *szWarp, Vec3 &vTo, bool &bFound)
+{
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	bFound = false;
+	float x, y, z;
+	if (sscanf(szWarp, "%f %f %f", &x, &y, &z) == 3)
+	{
+		vTo = Vec3(x, y, z);
+		bFound = true;
+		return 0;
+	}
+	IEntity *pTarget = 0;
+	if (strncmp(szWarp, "class:", 6) == 0)
+	{
+		char szClass[96];
+		strncpy(szClass, szWarp + 6, sizeof(szClass) - 1);
+		szClass[sizeof(szClass) - 1] = 0;
+		int nWant = 1;
+		char *pColon = strchr(szClass, ':');
+		if (pColon)
+		{
+			*pColon = 0;
+			nWant = atoi(pColon + 1);
+			if (nWant < 1) nWant = 1;
+		}
+		int nSeen = 0;
+		IEntityItPtr pIt = pES->GetEntityIterator();
+		IEntity *pE;
+		while ((pE = pIt->Next()) != 0)
+			if (!pE->IsGarbage() && pE->GetEntityClassName() && stricmp(pE->GetEntityClassName(), szClass) == 0 && ++nSeen == nWant)
+			{
+				pTarget = pE;
+				break;
+			}
+	}
+	else
+		pTarget = pES->GetEntity(szWarp);
+	if (pTarget)
+	{
+		vTo = pTarget->GetPos();
+		bFound = true;
+	}
+	return pTarget;
+}
+
+// One player to a warp target. A vehicle: at the "in" spot of door nDoor
+// (1 = driver), where the game lets them get in with USE.
+bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
+{
+	m_pWarpVehicle = 0;
+	CPlayer *pPl = GetPlayer(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	if (!pPl || !pPl->IsAlive() || m_players[nSlot].bDowned || pPl->m_pVehicle)
+	{
+		CoopTrack("warp '%s': P%d is down or in a vehicle", szWarp, nSlot + 1);
+		return false;
+	}
+	if (m_players[nSlot].idRide)
+		EndRide(nSlot, pPl, "warp");
+	Vec3 vTo;
+	bool bFound = false;
+	IEntity *pTarget = FindWarpTarget(szWarp, vTo, bFound);
+	if (!bFound)
+	{
+		CoopTrack("warp '%s': nothing found (coop_find lists names and classes)", szWarp);
+		return false;
+	}
+	IEntity *pMe = pPl->GetEntity();
+	const char *szHow = "at the place";
+	if (pTarget)
+	{
+		char szCode[160];
+		_snprintf(szCode, sizeof(szCode), "g_CoopDoorOk = 0; g_CoopIsVehicle = 0; if (Coop_DoorSpot) then g_CoopDoorOk = Coop_DoorSpot(%d, %d); end", (int)pTarget->GetId(), nDoor);
+		RunScript(szCode);
+		int nOk = 0, nIsVehicle = 0;
+		float dx = 0, dy = 0, dz = 0;
+		IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+		bool bVehicle = CoopGetNumber(pSS, "g_CoopIsVehicle", nIsVehicle) && nIsVehicle;
+		if (bVehicle && CoopGetNumber(pSS, "g_CoopDoorOk", nOk) && nOk && CoopGetNumber(pSS, "g_CoopDoorX", dx) && CoopGetNumber(pSS, "g_CoopDoorY", dy) && CoopGetNumber(pSS, "g_CoopDoorZ", dz))
+		{
+			m_pWarpVehicle = pTarget;
+			pMe->SetPos(Vec3(dx, dy, dz + 0.1f));
+			szHow = "at a door";
+		}
+		else if (bVehicle && nDoor > 1)
+			return false;   // no such door: the caller puts them beside player 1
+		else
+		{
+			Vec3 vFree;
+			pMe->SetPos(vTo + Vec3(0, 0, 0.3f));
+			if (FindFreeSpot(pTarget, pMe, 90.0f, 1.7f, vFree) >= 0 || FindFreeSpot(pTarget, pMe, -90.0f, 1.7f, vFree) >= 0)
+				pMe->SetPos(vFree);
+			szHow = "beside it";
+			if (bVehicle)
+				m_pWarpVehicle = pTarget;
+		}
+	}
+	else
+		pMe->SetPos(vTo + Vec3(0, 0, 0.3f));
+	CoopTrack("warp '%s': P%d %s (door %d) at %.1f %.1f %.1f", szWarp, nSlot + 1, szHow, nDoor, pMe->GetPos().x, pMe->GetPos().y, pMe->GetPos().z);
+	return true;
 }
 
 // Getting out of a vehicle the game can put a player on top of it when the

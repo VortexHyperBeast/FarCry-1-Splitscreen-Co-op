@@ -958,3 +958,27 @@ function Coop_VehicleEntryWhy(id, tag)
 		end
 	end
 end
+
+-- Where a player stands to get into seat n of a vehicle (1 = driver, 2 =
+-- gunner, 3+ = passengers): the seat's "in" helper, where the game starts the
+-- getting-in animation. Sets g_CoopDoorX/Y/Z, returns 1 if there is one.
+function Coop_DoorSpot(vid, n)
+	local v = System:GetEntity(vid);
+	if (type(v) ~= "table" or type(v.driverT) ~= "table" or (not v.GetHelperPos)) then return 0; end
+	g_CoopIsVehicle = 1;
+	local seats = { v.driverT };
+	if (type(v.gunnerT) == "table" and v.gunnerT ~= v.driverT) then tinsert(seats, v.gunnerT); end
+	if (type(v.passengersTT) == "table") then
+		for i = 1, getn(v.passengersTT) do
+			if (type(v.passengersTT[i]) == "table") then tinsert(seats, v.passengersTT[i]); end
+		end
+	end
+	local t = seats[n];
+	if (type(t) ~= "table" or (not t.in_helper)) then return 0; end
+	local h = v:GetHelperPos(t.in_helper);
+	if (type(h) ~= "table" or (not h.x)) then return 0; end
+	g_CoopDoorX = h.x;
+	g_CoopDoorY = h.y;
+	g_CoopDoorZ = h.z;
+	return 1;
+end

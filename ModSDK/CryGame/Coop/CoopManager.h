@@ -271,7 +271,10 @@ private:
 	void ScanLevels();
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
 	void UpdateCutscene();
-	void UpdateWarp();               // coop_warp / coop_find (tester tools)
+	void UpdateWarp();
+	IEntity *FindWarpTarget(const char *szWarp, Vec3 &vTo, bool &bFound);
+	bool WarpOne(int nSlot, const char *szWarp, int nDoor);
+	IEntity *m_pWarpVehicle;         // the vehicle the last WarpOne went to (0 = none)               // coop_warp / coop_find (tester tools)
 	bool VehicleWrecked(IEntity *pVehicle);
 	bool VehicleSunk(IEntity *pVehicle);
 	void CheckVehicleExits();        // got out onto the vehicle itself (a beached boat): put beside it
@@ -412,6 +415,7 @@ private:
 	ICVar *coop_warp;              // test: "x y z", an entity name or "class:Name[:n]": everyone goes there
 	string m_szWarpRetry;          // coop_warp waiting for player 1 (in a vehicle, a cutscene)
 	float  m_fWarpRetryAt;
+	ICVar *coop_warp_player;       // test: "N target": only player N, to a vehicle's driver's door
 	ICVar *coop_why;               // test: vehicle entry reasons to the tracker
 	ICVar *coop_find;              // test: entities whose name or class has this text, written to the tracker
 	ICVar *coop_god;               // test: co-op players take no damage

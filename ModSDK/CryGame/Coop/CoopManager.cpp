@@ -403,8 +403,9 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_warp = coop_find = coop_why = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_warp = coop_find = coop_why = coop_warp_player = 0;
 	m_fWarpRetryAt = 0;
+	m_pWarpVehicle = 0;
 	coop_seat_edge = coop_seat_height = coop_seat_back = 0;
 	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
@@ -454,6 +455,7 @@ void CCoopManager::Init()
 	coop_view_lights   = pConsole->CreateVariable("coop_view_lights", "1", VF_DUMPTODISK, "1: every split view gets the dynamic lights near it (0 = only those player 1's view sees, darker rooms for players 2-4)");
 	coop_count         = pConsole->CreateVariable("coop_count", "2", VF_DUMPTODISK, "players chosen on the co-op screen last time (2-4)");
 	coop_warp          = pConsole->CreateVariable("coop_warp", "", 0, "Test: everyone goes to \"x y z\", to an entity's name, or to \"class:ClassName[:n]\" (the n-th of that class); cleared after");
+	coop_warp_player   = pConsole->CreateVariable("coop_warp_player", "", 0, "Test: \"N target\" (target as coop_warp): only player N goes there; a vehicle: its driver's door; cleared after");
 	coop_why           = pConsole->CreateVariable("coop_why", "", 0, "Test: any text: why each player can or cannot get into the vehicles within 6 m, in coop_tracker.log; cleared after");
 	coop_find          = pConsole->CreateVariable("coop_find", "", 0, "Test: lists entities whose name or class contains this text (with positions) in coop_tracker.log; cleared after");
 	coop_god           = pConsole->CreateVariable("coop_god", "0", 0, "Test: 1 = co-op players take no damage (a level's own mission-failed kill still works)");
@@ -618,8 +620,8 @@ void CCoopManager::UpgradeCoopSettings()
 
 // coop_warp / coop_find lines already run (level, load and value), and
 // whether this read of the file had them (a removed line forgets its value).
-static string s_szLastWarp, s_szLastFind, s_szLastWhy;
-static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false;
+static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP;
+static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false;
 
 void CCoopManager::LoadCoopSettings()
 {
@@ -638,7 +640,7 @@ void CCoopManager::LoadCoopSettings()
 	char szLine[512];
 	int nRead = 0;
 	s_passLines.clear();
-	s_bWarpLine = s_bFindLine = s_bWhyLine = false;
+	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = false;
 	while (fgets(szLine, sizeof(szLine), f))
 	{
 		char *pEq = strchr(szLine, '=');
@@ -658,9 +660,10 @@ void CCoopManager::LoadCoopSettings()
 			if (stricmp(szLine + 5, "coop_warp") == 0) { pLast = &s_szLastWarp; s_bWarpLine = true; }
 			else if (stricmp(szLine + 5, "coop_find") == 0) { pLast = &s_szLastFind; s_bFindLine = true; }
 			else if (stricmp(szLine + 5, "coop_why") == 0) { pLast = &s_szLastWhy; s_bWhyLine = true; }
+			else if (stricmp(szLine + 5, "coop_warp_player") == 0) { pLast = &s_szLastWarpP; s_bWarpPLine = true; }
 			// (the same line counts again in another level or game)
-			char szCount[16];
-			_snprintf(szCount, sizeof(szCount), "|%d|", m_nLevelCounter);
+			char szCount[32];
+			_snprintf(szCount, sizeof(szCount), "|%d|%d|", m_nLevelCounter, (int)GetP1Id());
 			string szKey = string(m_pGame->GetLevelName() ? m_pGame->GetLevelName() : "") + szCount + pVal;
 			if (pLast && *pLast == szKey)
 			{
@@ -689,6 +692,7 @@ void CCoopManager::LoadCoopSettings()
 	if (!s_bWarpLine) s_szLastWarp = "";
 	if (!s_bFindLine) s_szLastFind = "";
 	if (!s_bWhyLine) s_szLastWhy = "";
+	if (!s_bWarpPLine) s_szLastWarpP = "";
 	CryLogAlways("[Coop] %d co-op settings read from %s", nRead, s_szSettingsFile);
 	UpgradeCoopSettings();
 	CoopTrack("%d co-op settings read from %s (seat edge %s, height %s, back %s)", nRead, s_szSettingsFile,

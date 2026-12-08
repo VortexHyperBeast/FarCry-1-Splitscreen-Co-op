@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.79
+- coop_warp to a vehicle: player 1 goes to the driver's door (the spot where the game
+  starts its getting-in animation), players 2-4 to the gunner's and passengers'
+  doors, the rest beside player 1. Everyone can get in with USE from there.
+- coop_warp_player "N target": only player N goes there (a vehicle: its driver's
+  door), e.g. "2 class:Buggy:3" to have player 2 drive.
+- A new game of the same level (a new player 1 body) also counts as new: the
+  settings file is read again and its coop_warp line runs again; logged.
+
 ## v0.78
 - coop_warp to a vehicle puts player 1 about 1.7 m from its centre (within the
   game's reach to get in; it was 2.5-3.9 m). coop_why also gives the distance to the
