@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.82
+- Door warps to a boat in water put the player at the surface, not on the sea bed.
+- The "kept awake near players 2-4" tracker line repeats once a minute (the set has
+  always been refreshed twice a second as players move).
+- Volcano start: the pillar rows beside the start corridor (no collision) are bad
+  places for players 2-4; they line up in the corridor instead.
+
 ## v0.81
 - Vehicles and everything else near players 2-4 keep running far from player 1. The
   engine starts each entity asleep and wakes it the first time it is drawn; a

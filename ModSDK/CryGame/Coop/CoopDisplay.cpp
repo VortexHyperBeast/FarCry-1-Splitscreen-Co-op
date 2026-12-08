@@ -592,6 +592,11 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 			if (pW && pW->RayWorldIntersection(vectorf(vDoor + Vec3(0, 0, 0.5f)), vectorf(Vec3(0, 0, -4.0f)),
 				ent_terrain | ent_static, rwi_stop_at_pierceable, &hit, 1, pTarget->GetPhysics(), pMe->GetPhysics()) > 0)
 				vDoor.z = hit.pt.z;
+			// a boat's door over water: at the surface, not on the sea bed
+			I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+			float fWater = p3D ? p3D->GetWaterLevel(&vDoor) : -1e6f;
+			if (vDoor.z < fWater - 0.3f)
+				vDoor.z = fWater - 0.3f;
 			pMe->SetPos(vDoor + Vec3(0, 0, 0.1f));
 			szHow = "at a door";
 		}
@@ -614,10 +619,6 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 	return true;
 }
 
-// Getting out of a vehicle the game can put a player on top of it when the
-// sides are blocked (a beached boat with riders on its edges: player 1 stood in
-// the boat between them). A moment after getting out, someone still over the
-// vehicle is put beside it.
 // The engine starts every entity asleep in single player and wakes it the
 // first time it is drawn (CEntity::DrawEntity); a sleeping entity gets no
 // update at all: no script OnUpdate, so a vehicle never lets its driver out
@@ -670,13 +671,19 @@ void CCoopManager::KeepPartnersAwake()
 				break;
 			}
 	}
-	if (m_nWakeLogGen != m_nSpawnGen)
+	// logged at each start, then once a minute (the set follows the players)
+	if (m_nWakeLogGen != m_nSpawnGen || fNow >= m_fWakeLogAt)
 	{
 		m_nWakeLogGen = m_nSpawnGen;
+		m_fWakeLogAt = fNow + 60.0f;
 		CoopTrack("kept awake near players 2-4: %d things within 80 m (twice a second)", nNear);
 	}
 }
 
+// Getting out of a vehicle the game can put a player on top of it when the
+// sides are blocked (a beached boat with riders on its edges: player 1 stood in
+// the boat between them). A moment after getting out, someone still over the
+// vehicle is put beside it.
 void CCoopManager::CheckVehicleExits()
 {
 	float fNow = Now();

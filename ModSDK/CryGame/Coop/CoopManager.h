@@ -340,6 +340,7 @@ private:
 	bool         m_bSpotAvoid;                     // FindFreeSpot: keep 1.6 m from m_vSpotAvoid
 	Vec3         m_vSpotAvoid;
 	bool         m_bSpotOnlyPreferred;             // FindFreeSpot: only the asked place
+	float        m_fWakeLogAt;                     // next periodic wake log
 	float        m_fWakeAt;                        // next KeepPartnersAwake sweep
 	int          m_nWakeLogGen;                    // m_nSpawnGen of the last wake log
 	float        m_fNoFollowUntil;                 // no FollowP1Teleport before this (tester warps)

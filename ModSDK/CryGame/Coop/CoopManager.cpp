@@ -347,6 +347,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	m_nP1PosLevel = -1;
 	m_fNoFollowUntil = 0;
 	m_fWakeAt = 0;
+	m_fWakeLogAt = 0;
 	m_nWakeLogGen = -1;
 	for (int n = 0; n < 16; n++)
 	{
@@ -2332,6 +2333,11 @@ static const SCoopBadZone s_badZones[] = {
 	// Bunker start room: the jutting wall on the high-x side covers more of the
 	// view the further a camera is from the pipe side (Ally map, build 97).
 	{ "bunker", 1171.8f, 1174.8f, 1411.4f, 1414.8f, 60.0f, 90.0f },
+	// Volcano start corridor (facing -x): pillar rows on both sides have no
+	// collision (eye rays never hit them, b100: P4 at y 1417.5 stood inside
+	// one, P2 1418.7 / P3 1421.3 had one filling half the view).
+	{ "volcano", 709.0f, 720.0f, 1405.0f, 1418.4f, 45.0f, 60.0f },
+	{ "volcano", 709.0f, 720.0f, 1421.0f, 1432.0f, 45.0f, 60.0f },
 	{ 0, 0, 0, 0, 0, 0, 0 }
 };
 
