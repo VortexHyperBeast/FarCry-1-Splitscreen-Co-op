@@ -402,6 +402,7 @@ private:
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
 	ICVar *coop_level;             // last level started from the co-op screen
 	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor
+	ICVar *coop_god;               // test: co-op players take no damage
 	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)
 	ICVar *coop_light_vis;         // 1 = split views: lights are not dropped by the engine's 'seen last frame' test
 	ICVar *coop_split_effects;     // 1 = keep motion blur, glare and image enhance in splitscreen

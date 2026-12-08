@@ -385,6 +385,14 @@ function Coop_PatchVC()
 	if (type(VC.AllowedToDrive) == "function") then VC.AllowedToDrive = Coop_MakeAs(VC.AllowedToDrive, 2); end
 	-- "Press USE to drive / ride" and "vehicle damaged" texts for players 2-4
 	if (type(VC.OnContactClientT) == "function") then VC.OnContactClientT = Coop_MakeAs(VC.OnContactClientT, 2); end
+	-- a rider (sitting in the boat) gets no "push the boat" / "drive" text: USE gets them out
+	if (type(VC.OnContactClientT) == "function") then
+		Coop_VC_OrigContactT = VC.OnContactClientT;
+		VC.OnContactClientT = function(self, player)
+			if (type(player) == "table" and player.coop_riding == 1) then return; end
+			return Coop_VC_OrigContactT(self, player);
+		end
+	end
 	if (type(VC.OnContactClientDead) == "function") then VC.OnContactClientDead = Coop_MakeAs(VC.OnContactClientDead, 2); end
 	if (type(VC.UpdateServerCommonT) == "function") then
 		Coop_VC_Orig_USCT = VC.UpdateServerCommonT;
@@ -707,4 +715,40 @@ function Coop_LevelTick()
 	Coop_PatchClass("MountedWeaponMortar");
 	Coop_PatchClass("MountedWeaponVehicle");
 	Coop_PatchClass("Player");
+end
+
+-- USE by a player 2-4 next to a beached boat: push it, as player 1 does by
+-- holding USE against it (the game pushes only while its player's use key is
+-- down during the contact). Returns 1 if pushed.
+function Coop_PushNearby(id)
+	local me = System:GetEntity(id);
+	if (type(me) ~= "table" or (not me.PlayerContact) or type(me.cnt) ~= "table") then return 0; end
+	local mp = me:GetPos();
+	local best = nil;
+	local bd = 36;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return 0; end
+	for i, e in list do
+		if (type(e) == "table" and e ~= me and e.CanBePushed and e.GetPos) then
+			local ep = e:GetPos();
+			local dx = ep.x - mp.x;
+			local dy = ep.y - mp.y;
+			local d = dx * dx + dy * dy;
+			if (d < bd and e:CanBePushed()) then
+				best = e;
+				bd = d;
+			end
+		end
+	end
+	if (not best) then return 0; end
+	if (PointInsideBBox and (not PointInsideBBox({ x = mp.x, y = mp.y, z = mp.z + 1 }, best, 1.0))) then return 0; end
+	local old = me.cnt.use_pressed;
+	for k = 1, 2 do
+		me.cnt.use_pressed = 1;
+		me.nextPush = nil;
+		me:PlayerContact(best, 1);
+	end
+	me.cnt.use_pressed = old;
+	if (Game.CoopTrack) then Game:CoopTrack("pushed "..tostring(best:GetName()).." for a player 2-4"); end
+	return 1;
 end

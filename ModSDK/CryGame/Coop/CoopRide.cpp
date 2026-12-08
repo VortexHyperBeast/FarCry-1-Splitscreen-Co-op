@@ -174,10 +174,14 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	// Logged whenever a seat's place changes (a new boat, or the settings
 	// file was changed), with the values used now.
 	static Vec3 s_vSeatLogged[3] = { Vec3(0, 0, 0), Vec3(0, 0, 0), Vec3(0, 0, 0) };
+	static float s_fSeatLogTime[3] = { -100.0f, -100.0f, -100.0f };
 	int nLog = CLAMP(nSeat, 0, 2);
-	if ((vLocal - s_vSeatLogged[nLog]).GetLength() > 0.02f)
+	// (the driver's place moves a little all the time while driving: at most
+	// one line per seat every 10 s, for a real change)
+	if ((vLocal - s_vSeatLogged[nLog]).GetLength() > 0.1f && Now() - s_fSeatLogTime[nLog] > 10.0f)
 	{
 		s_vSeatLogged[nLog] = vLocal;
+		s_fSeatLogTime[nLog] = Now();
 		CoopTrack("seat %d: driver at %.2f %.2f %.2f, vehicle box %.2f %.2f %.2f - %.2f %.2f %.2f, place %.2f %.2f %.2f (vehicle space; edge %.2f height %.2f back %.2f)",
 			nSeat + 1, vDriver.x, vDriver.y, vDriver.z, vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, vLocal.x, vLocal.y, vLocal.z, fInset, fUp, fBack);
 	}

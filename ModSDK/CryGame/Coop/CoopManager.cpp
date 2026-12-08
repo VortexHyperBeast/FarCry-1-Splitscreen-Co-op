@@ -401,7 +401,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = 0;
 	coop_seat_edge = coop_seat_height = coop_seat_back = 0;
 	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
@@ -450,6 +450,7 @@ void CCoopManager::Init()
 	coop_view_first    = pConsole->CreateVariable("coop_view_first", "0", 0, "Test: the split view drawn first (0 = player 1's, 1 = player 2's...)");
 	coop_view_lights   = pConsole->CreateVariable("coop_view_lights", "1", VF_DUMPTODISK, "1: every split view gets the dynamic lights near it (0 = only those player 1's view sees, darker rooms for players 2-4)");
 	coop_count         = pConsole->CreateVariable("coop_count", "2", VF_DUMPTODISK, "players chosen on the co-op screen last time (2-4)");
+	coop_god           = pConsole->CreateVariable("coop_god", "0", 0, "Test: 1 = co-op players take no damage (a level's own mission-failed kill still works)");
 	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "1", VF_DUMPTODISK, "1 (default): co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
 	coop_hit_fix       = pConsole->CreateVariable("coop_hit_fix", "1", VF_DUMPTODISK, "1: an enemy bullet that the damage rules drop for players 2-4 still hurts them");
 	coop_prone_hold    = pConsole->CreateVariable("coop_prone_hold", "0.35", VF_DUMPTODISK, "Seconds holding the pad's crouch button (B / Circle) to lie down");
@@ -543,7 +544,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -1522,6 +1523,12 @@ void CCoopManager::UpdateAfterClient()
 		}
 		p.nZoomEvent = -1;
 		bool bUsePress = p.cmd.CheckAction(ACTION_USE);
+		// For the level scripts: a rider gets no "push the boat" or "drive" text.
+		{
+			IScriptObject *pSORide = pPlayer->GetEntity()->GetScriptObject();
+			if (pSORide)
+				pSORide->SetValue("coop_riding", p.idRide ? 1 : 0);
+		}
 		if (p.idRide)
 		{
 			// Riding: sitting still, looking around (the camera, see RenderView);
@@ -1567,6 +1574,19 @@ void CCoopManager::UpdateAfterClient()
 			int nUsed = bGameUsed ? 0 : UseNearby(pPlayer, true, 0);
 			if (!bGameUsed && nUsed <= 0 && UseTriggers(i, pPlayer, true, 0) > 0)
 				nUsed = 1;
+			// A beached boat: push it, as player 1 does by holding USE against it.
+			if (!bGameUsed && nUsed <= 0)
+			{
+				char szPush[96];
+				_snprintf(szPush, sizeof(szPush), "if (Coop_PushNearby) then g_CoopPushed = Coop_PushNearby(%d); end", (int)p.id);
+				int nPushed = 0;
+				RunScript(szPush);
+				if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopPushed", nPushed) && nPushed > 0)
+				{
+					nUsed = 1;
+					RunScript("g_CoopPushed = 0");
+				}
+			}
 			CryLogAlways("[Coop] P%d use: game %s, nearby %s", i + 1, bGameUsed ? "used" : "nothing",
 				bGameUsed ? "-" : (nUsed > 0 ? "used" : (nUsed == 0 ? "nothing usable" : "refused")));
 			CoopTrack("P%d use pressed: game %s, nearby %s", i + 1, bGameUsed ? "used something" : "nothing",
@@ -1894,6 +1914,7 @@ static const char *s_szDamageHook =
 	" if (g_CoopDownable and target and target.id) then slot = g_CoopDownable[target.id]; end;"
 	" if (not slot) then return Coop_OrigApplyDamage(self, target, damage, dtype); end;"
 	" if (slot == 0) then return; end;"
+	" if (g_CoopGod == 1 and damage and damage < 999) then return; end;"
 	" local td = self.TimeDied; local dp = self.player_death_pos;"
 	" Coop_RealGotoState = target.GotoState; Coop_WentDead = nil;"
 	" target.GotoState = Coop_FakeGotoState;"
@@ -1924,6 +1945,9 @@ static const char *s_szDamageHook =
 	" if (sh and sh.GetName) then shn = sh:GetName(); end;"
 	" if (sh and sh.ai) then ai = \" (enemy)\"; end;"
 	" local shslot = nil; if (sh and sh.id and g_CoopSlots) then shslot = g_CoopSlots[sh.id]; end;"
+	// Tester god mode (coop_god 1): no damage, except a level's mission-failed
+	// kill (1000 from the player themselves).
+	" if (g_CoopGod == 1 and sh ~= t) then return; end;"
 	// Friendly fire: another co-op player's bullets and grenades do not hurt
 	// teammates unless coop_friendly_fire is on. A vehicle blowing up is not
 	// stopped (its owner is the vehicle, or its driver with the vehicle as weapon).
@@ -2019,6 +2043,7 @@ void CCoopManager::UpdateDamageHook()
 		}
 		szSlots += coop_hit_fix && coop_hit_fix->GetIVal() ? "}; g_CoopHitFix = 1;" : "}; g_CoopHitFix = 0;";
 		szSlots += coop_friendly_fire && coop_friendly_fire->GetIVal() ? " g_CoopFriendlyFire = 1;" : " g_CoopFriendlyFire = 0;";
+		szSlots += coop_god && coop_god->GetIVal() ? " g_CoopGod = 1;" : " g_CoopGod = 0;";
 		static string s_szSlots;
 		if (szSlots != s_szSlots)
 		{
@@ -2291,7 +2316,9 @@ bool CCoopManager::EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IE
 		for (int k = 0; k < 11; k++)
 		{
 			float fDegK = kDeg[k];
-			float fLen = (fabsf(fDegK) >= 90.0f ? 0.35f : 0.75f) * fScale;
+			// straight ahead a little further: a square pillar filling the
+			// middle of the view (Volcano start)
+			float fLen = (fabsf(fDegK) >= 90.0f ? 0.35f : (fabsf(fDegK) <= 15.0f ? 1.1f : 0.75f)) * fScale;
 			float b = fYaw + DEG2RAD(fDegK);
 			Vec3 vDir(cry_sinf(b), -cry_cosf(b), 0);
 			// Out from the eye, then back in from the end: an eye already inside

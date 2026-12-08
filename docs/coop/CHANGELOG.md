@@ -1,5 +1,18 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.73
+- Beached boats: players 2-4 can push one into the water with USE next to it (a few
+  presses; player 1 holds USE as in single player). Once it floats, anyone can get in.
+- A player riding in a boat no longer gets the "push the boat into water" or drive
+  text from the boat (USE gets them out, as before).
+- Spawn wall test reaches 1.1 m straight ahead (square pillars in the middle of the
+  view at the Volcano start).
+- Tracker: the riders' seat line is written at most every 10 s per seat (it was
+  written several times a second while driving).
+- Test cvar coop_god 1 (also as cvar.coop_god=1 in coop_settings.cfg): co-op players
+  take no damage, so testers can reach later parts of a level; a level's own
+  mission-failed kill still works.
+
 ## v0.72
 - Last-resort spawn places (Bunker 4P): all candidate places are compared and the
   least bad is taken (for Bunker: the one closest to the pipe side), instead of the
