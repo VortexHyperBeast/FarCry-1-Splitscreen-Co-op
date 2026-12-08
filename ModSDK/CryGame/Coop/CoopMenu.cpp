@@ -165,6 +165,7 @@ void CCoopManager::PreUpdate()
 	m_input.Update();
 	UpdateDisplay();
 	UpdateCutscene();
+	KeepPartnersAwake();
 	CheckVehicleExits();
 	UpdateWarp();
 	CheckSpawnPlaces();

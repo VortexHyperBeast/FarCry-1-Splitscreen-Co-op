@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.81
+- Vehicles and everything else near players 2-4 keep running far from player 1. The
+  engine starts each entity asleep and wakes it the first time it is drawn; a
+  vehicle only a partner had been near could stay asleep, so it took no input and
+  never let its driver out until player 1 came near. Now the vehicle a partner is in
+  is woken every frame and everything within 80 m of players 2-4 twice a second
+  (tracker "kept awake near players 2-4").
+- A tester warp of player 1 (coop_warp_player 1 ...) no longer pulls the others
+  along as a "scripted move".
+- USE inside a vehicle no longer logs a "still marked in a vehicle" refusal before
+  getting out.
+
 ## v0.80
 - Players 2-4 can get into vehicles anywhere: when USE next to a vehicle did nothing
   (far from player 1 the game's own entry never saw the press), the game's entry is

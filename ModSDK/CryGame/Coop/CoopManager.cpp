@@ -345,6 +345,9 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	m_bIgnoreBadZones = false;
 	m_vSpotAvoid = Vec3(0, 0, 0);
 	m_nP1PosLevel = -1;
+	m_fNoFollowUntil = 0;
+	m_fWakeAt = 0;
+	m_nWakeLogGen = -1;
 	for (int n = 0; n < 16; n++)
 	{
 		m_pSkinModel[n] = 0;
@@ -1616,7 +1619,11 @@ void CCoopManager::UpdateAfterClient()
 		// Use: the game's use handler takes the things the player's box touches.
 		// If nothing took it (use_pressed stays set), try again with a slightly
 		// bigger box, calling OnUse ourselves.
-		if (bUsePress && pPlayer->IsAlive() && !p.bDowned)
+		// In a vehicle: the vehicle's own update takes use_pressed and lets
+		// them out; no nearby use or refusal log.
+		if (bUsePress && pPlayer->IsAlive() && !p.bDowned && pPlayer->m_pVehicle)
+			CoopTrack("P%d use pressed in a vehicle: getting out", i + 1);
+		else if (bUsePress && pPlayer->IsAlive() && !p.bDowned)
 		{
 			bool bGameUsed = !pPlayer->m_stats.use_pressed;
 			int nUsed = bGameUsed ? 0 : UseNearby(pPlayer, true, 0);
@@ -2577,6 +2584,8 @@ void CCoopManager::FollowP1Teleport(CPlayer *pP1)
 	Vec3 vOld = m_vP1LastPos;
 	m_vP1LastPos = vNow;
 	m_nP1PosLevel = m_nLevelCounter;
+	if (Now() < m_fNoFollowUntil)
+		return;   // a tester warp just moved player 1
 	if (!bValid || GetPlayerCount() < 2 || !pP1->IsAlive() || m_players[0].bDowned || pP1->m_pVehicle || m_players[0].idRide)
 		return;
 	const float kJump = 25.0f;

@@ -278,6 +278,7 @@ private:
 	IEntity *m_pWarpVehicle;         // the vehicle the last WarpOne went to (0 = none)               // coop_warp / coop_find (tester tools)
 	bool VehicleWrecked(IEntity *pVehicle);
 	bool VehicleSunk(IEntity *pVehicle);
+	void KeepPartnersAwake();        // wake entities near players 2-4 (the engine wakes only what is drawn)
 	void CheckVehicleExits();        // got out onto the vehicle itself (a beached boat): put beside it
 	void CheckSpawnPlaces();         // players 2-4 hidden while a cutscene plays
 	bool IsCutscene() const;
@@ -339,6 +340,9 @@ private:
 	bool         m_bSpotAvoid;                     // FindFreeSpot: keep 1.6 m from m_vSpotAvoid
 	Vec3         m_vSpotAvoid;
 	bool         m_bSpotOnlyPreferred;             // FindFreeSpot: only the asked place
+	float        m_fWakeAt;                        // next KeepPartnersAwake sweep
+	int          m_nWakeLogGen;                    // m_nSpawnGen of the last wake log
+	float        m_fNoFollowUntil;                 // no FollowP1Teleport before this (tester warps)
 	int          m_nP1PosLevel;                    // m_nLevelCounter when m_vP1LastPos was taken (-1 none)
 
 	// Players & inputs screen.

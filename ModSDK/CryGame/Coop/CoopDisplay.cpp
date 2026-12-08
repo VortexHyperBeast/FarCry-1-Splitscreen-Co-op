@@ -481,6 +481,7 @@ void CCoopManager::UpdateWarp()
 	if (!WarpOne(0, szWarp, 1))
 		return;
 	m_nP1PosLevel = -1;   // no "follow player 1's teleport" for this
+	m_fNoFollowUntil = Now() + 2.0f;
 	int nDoor = 2;
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		if (m_players[i].bActive)
@@ -557,6 +558,11 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 	}
 	if (m_players[nSlot].idRide)
 		EndRide(nSlot, pPl, "warp");
+	if (nSlot == 0)
+	{
+		m_nP1PosLevel = -1;   // a tester warp of player 1: the others don't follow
+		m_fNoFollowUntil = Now() + 2.0f;
+	}
 	Vec3 vTo;
 	bool bFound = false;
 	IEntity *pTarget = FindWarpTarget(szWarp, vTo, bFound);
@@ -612,6 +618,65 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 // sides are blocked (a beached boat with riders on its edges: player 1 stood in
 // the boat between them). A moment after getting out, someone still over the
 // vehicle is put beside it.
+// The engine starts every entity asleep in single player and wakes it the
+// first time it is drawn (CEntity::DrawEntity); a sleeping entity gets no
+// update at all: no script OnUpdate, so a vehicle never lets its driver out
+// and never takes its input. Things only players 2-4 have been near (far from
+// player 1) could stay asleep, so they are woken here: the vehicles they are
+// in every frame, everything within 80 m of them twice a second.
+void CCoopManager::KeepPartnersAwake()
+{
+	if (!IsCoopOn() || GetPlayerCount() < 2)
+		return;
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	if (!pES)
+		return;
+	Vec3 vAt[COOP_MAX_PLAYERS];
+	int nAt = 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		CPlayer *pPl = p.bActive ? GetPlayer(p.id) : 0;
+		if (!pPl || !pPl->GetEntity())
+			continue;
+		if (pPl->m_pVehicle && pPl->m_pVehicle->GetEntity())
+			pPl->m_pVehicle->GetEntity()->SetSleep(false);
+		if (p.idRide)
+		{
+			IEntity *pR = pES->GetEntity(p.idRide);
+			if (pR)
+				pR->SetSleep(false);
+		}
+		vAt[nAt++] = pPl->GetEntity()->GetPos();
+	}
+	float fNow = Now();
+	if (!nAt || fNow < m_fWakeAt)
+		return;
+	m_fWakeAt = fNow + 0.5f;
+	const float kR2 = 80.0f * 80.0f;
+	int nNear = 0;
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage())
+			continue;
+		Vec3 v = pE->GetPos();
+		for (int n = 0; n < nAt; n++)
+			if ((v - vAt[n]).len2() < kR2)
+			{
+				pE->SetSleep(false);
+				nNear++;
+				break;
+			}
+	}
+	if (m_nWakeLogGen != m_nSpawnGen)
+	{
+		m_nWakeLogGen = m_nSpawnGen;
+		CoopTrack("kept awake near players 2-4: %d things within 80 m (twice a second)", nNear);
+	}
+}
+
 void CCoopManager::CheckVehicleExits()
 {
 	float fNow = Now();
