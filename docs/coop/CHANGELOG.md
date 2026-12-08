@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.67
+- Spawns (Bunker start): the camera-in-a-wall test now casts rays at eye height
+  across the whole view (to 0.75 m ahead, 0.35 m to the sides), so a wall at an angle
+  is found too; free places with such a wall are skipped when the spawn picks a place.
+  The tracker logs each spawn check with the nearest wall distance.
+
 ## v0.66
 - Spawns: a player 2-4 whose camera starts in a wall or pipe (Bunker start) is moved
   to a free place beside or behind player 1; free places now also need room around

@@ -364,7 +364,10 @@ void CCoopManager::CheckSpawnPlaces()
 		IEntity *pMe = pPlayer->GetEntity();
 		Vec3 vPos = pMe->GetPos();
 		if ((vPos - p.vSpawnPos).GetLength() > 0.5f)
+		{
+			CoopTrack("P%d spawn check skipped: already moved %.2f m", i + 1, (vPos - p.vSpawnPos).GetLength());
 			continue;   // already walked away
+		}
 		const char *szWhy = 0;
 		IEntity *pIn = BodyBlockedAt(vPos, pMe, pP1);
 		if (pIn)
@@ -395,20 +398,17 @@ void CCoopManager::CheckSpawnPlaces()
 				pNpcAhead = pNpc;
 			}
 		}
-		// Camera in a wall or pipe (Bunker start): eye height, around the head.
-		if (!szWhy)
+		// Camera in a wall or pipe (Bunker start): rays at eye height.
+		static char s_szWall[96];
 		{
-			IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
-			float fMyYaw = DEG2RAD(pMe->GetAngles().z);
-			for (int k = 0; k < 4 && pWorld && !szWhy; k++)
+			float fDist, fDeg;
+			bool bWall = EyeBlocked(vPos, DEG2RAD(pMe->GetAngles().z), pMe, pP1, &fDist, &fDeg);
+			CoopTrack("P%d spawn check: %s, nearest wall at eye height %.2f m (%+.0f deg)", i + 1, szWhy ? szWhy : "fine", bWall ? fDist : -1.0f, fDeg);
+			if (!szWhy && bWall)
 			{
-				float b = fMyYaw + k * gf_PI * 0.5f;
-				Vec3 vDir(cry_sinf(b), -cry_cosf(b), 0);
-				ray_hit hit;
-				const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
-				IPhysicalEntity *pSkip = pMe->GetPhysics();
-				if (pWorld->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 1.65f)), vectorf(vDir * (k == 0 ? 0.5f : 0.3f)), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip))
-					szWhy = "a wall (camera)";
+				_snprintf(s_szWall, sizeof(s_szWall), "a wall %.2f m from the camera", fDist);
+				s_szWall[sizeof(s_szWall) - 1] = 0;
+				szWhy = s_szWall;
 			}
 		}
 		if (!szWhy)

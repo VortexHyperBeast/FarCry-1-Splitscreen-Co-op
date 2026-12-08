@@ -214,6 +214,7 @@ private:
 	bool TeleportP1ToTeammate();     // T key: player 1 next to the closest teammate
 	int  FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, Vec3 &vOut);
 	int  FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, bool bLoose, Vec3 &vOut);
+	bool EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IEntity *pSkipB, float *pDist, float *pDeg);
 	IEntity *LivingAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB, float fRadius);
 	IEntity *BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB);
 	int  PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut);

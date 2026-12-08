@@ -2180,10 +2180,51 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 		// the rays start inside them and miss them)
 		if (BodyBlockedAt(vFeet, pTarget, pMe))
 			continue;
+		// a camera with a wall filling part of the view (they face the
+		// teammate's way)
+		if (!bLoose && EyeBlocked(vFeet, fYaw, pTarget, pMe, 0, 0))
+			continue;
 		vOut = vFeet + Vec3(0, 0, 0.1f);
 		return nTry;
 	}
 	return -1;
+}
+
+// A wall or pipe right in front of the eyes (the camera would show it across
+// part of the view: Bunker start): rays at eye height across the view (to 0.75 m
+// ahead) and to the sides (0.35 m). fYaw in radians, 0 = looking along -y.
+bool CCoopManager::EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IEntity *pSkipB, float *pDist, float *pDeg)
+{
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	if (pDist) *pDist = 99.0f;
+	if (pDeg) *pDeg = 0;
+	if (!pWorld)
+		return false;
+	const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+	IPhysicalEntity *pS1 = pSkipA ? pSkipA->GetPhysics() : 0, *pS2 = pSkipB ? pSkipB->GetPhysics() : 0;
+	static const float kDeg[11] = { 0, 15, -15, 30, -30, 45, -45, 60, -60, 90, -90 };
+	bool bBlocked = false;
+	for (int h = 0; h < 2; h++)
+	{
+		Vec3 vEye = vFeet + Vec3(0, 0, h ? 1.75f : 1.5f);
+		for (int k = 0; k < 11; k++)
+		{
+			float fLen = fabsf(kDeg[k]) >= 90.0f ? 0.35f : 0.75f;
+			float b = fYaw + DEG2RAD(kDeg[k]);
+			Vec3 vDir(cry_sinf(b), -cry_cosf(b), 0);
+			ray_hit hit;
+			if (pWorld->RayWorldIntersection(vectorf(vEye), vectorf(vDir * fLen), kMask, rwi_stop_at_pierceable, &hit, 1, pS1, pS2))
+			{
+				bBlocked = true;
+				if (pDist && hit.dist < *pDist)
+				{
+					*pDist = hit.dist;
+					if (pDeg) *pDeg = kDeg[k];
+				}
+			}
+		}
+	}
+	return bBlocked;
 }
 
 // Another living body (an NPC, an enemy) within fRadius of these feet.
