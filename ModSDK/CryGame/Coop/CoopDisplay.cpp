@@ -403,7 +403,13 @@ void CCoopManager::CheckSpawnPlaces()
 		{
 			float fDist, fDeg;
 			bool bWall = EyeBlocked(vPos, DEG2RAD(pMe->GetAngles().z), pMe, pP1, &fDist, &fDeg);
-			CoopTrack("P%d spawn check: %s, nearest wall at eye height %.2f m (%+.0f deg)", i + 1, szWhy ? szWhy : "fine", bWall ? fDist : -1.0f, fDeg);
+			// (test of the ray itself: the floor under them must be hit)
+			IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+			ray_hit gh;
+			bool bFloor = pW && pW->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 1.5f)), vectorf(Vec3(0, 0, -2.5f)),
+				ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &gh, 1, pMe->GetPhysics(), pP1->GetPhysics()) > 0;
+			CoopTrack("P%d spawn check: %s, nearest wall at eye height %.2f m (%+.0f deg), floor ray %s", i + 1, szWhy ? szWhy : "fine",
+				bWall ? fDist : -1.0f, fDeg, bFloor ? "hit" : "MISSED");
 			if (!szWhy && bWall)
 			{
 				_snprintf(s_szWall, sizeof(s_szWall), "a wall %.2f m from the camera", fDist);

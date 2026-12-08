@@ -2182,7 +2182,7 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 			continue;
 		// a camera with a wall filling part of the view (they face the
 		// teammate's way)
-		if (!bLoose && EyeBlocked(vFeet, fYaw, pTarget, pMe, 0, 0))
+		if (EyeBlocked(vFeet, fYaw, pTarget, pMe, 0, 0, bLoose ? 0.6f : 1.0f))
 			continue;
 		vOut = vFeet + Vec3(0, 0, 0.1f);
 		return nTry;
@@ -2193,13 +2193,19 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 // A wall or pipe right in front of the eyes (the camera would show it across
 // part of the view: Bunker start): rays at eye height across the view (to 0.75 m
 // ahead) and to the sides (0.35 m). fYaw in radians, 0 = looking along -y.
-bool CCoopManager::EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IEntity *pSkipB, float *pDist, float *pDeg)
+bool CCoopManager::EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IEntity *pSkipB, float *pDist, float *pDeg, float fScale)
 {
-	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	ISystem *pSystem = m_pGame->GetSystem();
+	IPhysicalWorld *pWorld = pSystem->GetIPhysicalWorld();
 	if (pDist) *pDist = 99.0f;
 	if (pDeg) *pDeg = 0;
 	if (!pWorld)
 		return false;
+	// Rooms load their walls into physics only near a camera: make sure they are
+	// there around this spot.
+	I3DEngine *p3D = pSystem->GetI3DEngine();
+	if (p3D)
+		p3D->CheckPhysicalized(vFeet - Vec3(2, 2, 0), vFeet + Vec3(2, 2, 2.5f));
 	const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
 	IPhysicalEntity *pS1 = pSkipA ? pSkipA->GetPhysics() : 0, *pS2 = pSkipB ? pSkipB->GetPhysics() : 0;
 	static const float kDeg[11] = { 0, 15, -15, 30, -30, 45, -45, 60, -60, 90, -90 };
@@ -2209,17 +2215,25 @@ bool CCoopManager::EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IE
 		Vec3 vEye = vFeet + Vec3(0, 0, h ? 1.75f : 1.5f);
 		for (int k = 0; k < 11; k++)
 		{
-			float fLen = fabsf(kDeg[k]) >= 90.0f ? 0.35f : 0.75f;
+			float fLen = (fabsf(kDeg[k]) >= 90.0f ? 0.35f : 0.75f) * fScale;
 			float b = fYaw + DEG2RAD(kDeg[k]);
 			Vec3 vDir(cry_sinf(b), -cry_cosf(b), 0);
-			ray_hit hit;
-			if (pWorld->RayWorldIntersection(vectorf(vEye), vectorf(vDir * fLen), kMask, rwi_stop_at_pierceable, &hit, 1, pS1, pS2))
+			// Out from the eye, then back in from the end: an eye already inside
+			// a wall's solid gets no hit going out, but one coming in.
+			for (int r = 0; r < 2; r++)
 			{
-				bBlocked = true;
-				if (pDist && hit.dist < *pDist)
+				ray_hit hit;
+				Vec3 vFrom = r ? vEye + vDir * fLen : vEye;
+				Vec3 vRay = r ? vDir * -fLen : vDir * fLen;
+				if (pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(vRay), kMask, rwi_stop_at_pierceable, &hit, 1, pS1, pS2))
 				{
-					*pDist = hit.dist;
-					if (pDeg) *pDeg = kDeg[k];
+					bBlocked = true;
+					float fD = r ? fLen - hit.dist : hit.dist;
+					if (pDist && fD < *pDist)
+					{
+						*pDist = fD;
+						if (pDeg) *pDeg = kDeg[k];
+					}
 				}
 			}
 		}

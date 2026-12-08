@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.68
+- Spawns (Bunker start): the eye-height wall test found nothing in build 94. It now
+  makes sure the room's walls are loaded into physics around the spot first, and
+  casts each ray both out from the eye and back in towards it (an eye already inside
+  a wall gets no hit going out). The same test now also checks every place a player
+  is moved to, tight places included (closer limits there).
+- Tracker: the spawn check line also says whether a test ray hit the floor.
+
 ## v0.67
 - Spawns (Bunker start): the camera-in-a-wall test now casts rays at eye height
   across the whole view (to 0.75 m ahead, 0.35 m to the sides), so a wall at an angle
