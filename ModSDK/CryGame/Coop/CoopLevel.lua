@@ -310,6 +310,14 @@ function Coop_PatchClass(name)
 			if (type(st) == "table" and type(st.OnDamage) == "function") then st.OnDamage = Coop_MakeAs(st.OnDamage, 1); end
 		end
 		Coop_PatchPlayerCollision();
+		-- binoculars / heat goggles keys: per view in a co-op game
+		if (type(c.ItemActivation) == "table") then
+			for item = 0, 1 do
+				if (type(c.ItemActivation[item]) == "function") then
+					c.ItemActivation[item] = Coop_MakeItemSwitch(c.ItemActivation[item], item);
+				end
+			end
+		end
 		what = "players 2-4 feel their hits (shake, hit direction)";
 	elseif (name == "FlyingFox" and type(c.Client) == "table") then
 		-- zip line: players 2-4 get the prompt (it sent enemies a "use the wire" signal)
@@ -493,6 +501,42 @@ function Coop_FlashExplode(self)
 				Coop_Log("flashbang: player "..slot.." blinded for "..sprintf("%.1f", len).." s");
 			end
 		end
+	end
+end
+
+-- Binoculars (0) and heat goggles (1) in a co-op game: the game's are one
+-- full-screen layer, so the request goes to CCoopManager (per view).
+function Coop_MakeItemSwitch(f, item)
+	return function(self)
+		if (g_CoopOn == 1) then
+			local s = Coop_Slot(self);
+			if (s) then
+				g_CoopGadgetReq = s * 10 + %item;
+				return;
+			end
+		end
+		return %f(self);
+	end
+end
+
+-- The game's binocular picture (mask, compass, zoom, range) in one view,
+-- for the player with that id (drawn in their view's HUD pass).
+function Coop_DrawBinoculars(id, factor)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table" or type(Binoculars) ~= "table" or (not Binoculars.TID_Background)) then return; end
+	if (Binoculars.TID_Compass) then
+		local u = (-p:GetAngles().z + 217) / 360 + 0.27;
+		System:DrawImageColorCoords(Binoculars.TID_Compass, 401, 185, 60, 16, 4, 1, 1, 1, 1, u - 0.04, 1, u + 0.04, 0);
+	end
+	System:DrawImage(Binoculars.TID_Background, 0, 0, 800, 600, 4);
+	Game:SetHUDFont("radiosta", "binozoom");
+	Game:WriteHudString(50, 292, format("%02dX", factor), 0.0, 1, 0.9, 0.5, 15, 15);
+	local pt = nil;
+	if (p.cnt and p.cnt.GetViewIntersection) then pt = p.cnt:GetViewIntersection(); end
+	if (pt) then
+		Game:WriteHudString(400, 232, format("%07.2fm", pt.len * 1.5), 0.0, 1, 0.9, 0.5, 15, 15);
+	else
+		Game:WriteHudString(400, 232, "----.--m", 0.0, 1, 0.9, 0.5, 15, 15);
 	end
 end
 

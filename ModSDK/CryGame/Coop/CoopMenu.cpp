@@ -1935,7 +1935,7 @@ void CCoopManager::UpdateCheckpointClick()
 		}
 	}
 	int nChanged = 0;
-	if (pSS->GetGlobalValue("g_CoopCkChanged", nChanged) && nChanged)
+	if (CoopGetNumber(pSS, "g_CoopCkChanged", nChanged) && nChanged)
 	{
 		pSS->SetGlobalValue("g_CoopCkChanged", 0);
 		s_nChangedFrame = m_nFrame;

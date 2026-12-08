@@ -29,14 +29,14 @@ static void CoopLevelLibrary(IScriptSystem *pSS)
 	if (!pSS)
 		return;
 	int nVersion = 0;
-	if (pSS->GetGlobalValue("Coop_LevelVersion", nVersion) && nVersion == 1)
+	if (CoopGetNumber(pSS, "Coop_LevelVersion", nVersion) && nVersion == 1)
 		return;
 	string szAll;
 	for (int i = 0; i < sizeof(s_coopLevelLua) / sizeof(s_coopLevelLua[0]); i++)
 		szAll += s_coopLevelLua[i];
 	pSS->ExecuteBuffer(szAll.c_str(), szAll.size());
 	nVersion = 0;
-	pSS->GetGlobalValue("Coop_LevelVersion", nVersion);
+	CoopGetNumber(pSS, "Coop_LevelVersion", nVersion);
 	CryLogAlways("[Coop] level script patches %s (%d bytes)", nVersion == 1 ? "loaded" : "FAILED to load", (int)szAll.size());
 	CoopTrack("level script patches %s", nVersion == 1 ? "loaded" : "FAILED to load (Lua error, see log.txt)");
 }

@@ -15,6 +15,13 @@
 #include "XEntityProcessingCmd.h"
 
 #define COOP_MAX_PLAYERS 4
+
+struct IScriptSystem;
+// The engine's IScriptSystem::GetGlobalValue(int/float) reads the wrong stack
+// slot when Lua is running (class loads, script callbacks): numbers are read
+// through a table instead.
+bool CoopGetNumber(IScriptSystem *pSS, const char *szName, float &fVal);
+bool CoopGetNumber(IScriptSystem *pSS, const char *szName, int &nVal);
 #define COOP_MENU_BUTTON_NAME "CoopSplitscreenButton"      // one per menu screen: the screen name follows
 #define COOP_DISPLAY_BUTTON_NAME "CoopDisplayModeButton"
 
@@ -313,6 +320,7 @@ private:
 	int          m_nLevelCounter;                  // +1 at each level unload (load, checkpoint, level change)
 	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
 	Vec3         m_vP1LastPos;                     // player 1 last frame (a scripted teleport moves the team along)
+	bool         m_bSpotNoFront;                   // FindFreeSpot: skip places in front of the teammate
 	int          m_nP1PosLevel;                    // m_nLevelCounter when m_vP1LastPos was taken (-1 none)
 
 	// Players & inputs screen.

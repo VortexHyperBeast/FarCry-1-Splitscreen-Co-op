@@ -151,7 +151,7 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	default:
 		// Behind the gap between the driver and player 2, a little lower:
 		// looking forward between their heads, not into player 2's back.
-		vLocal = Vec3((vDriver.x + fOther) * 0.5f, vDriver.y - fFront * fBack, vDriver.z + fUp - 0.1f);
+		vLocal = Vec3((vDriver.x + fOther) * 0.5f, vDriver.y - fFront * fBack, vDriver.z + fUp);   // level with the others (lower, the water reached them: swimming)
 		break;
 	}
 	ICVar *pExact = (nSeat >= 0 && nSeat < 3) ? coop_seat[nSeat] : 0;
@@ -280,7 +280,7 @@ int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, c
 		(int)pVehicle->GetId(), (int)pPlayer->GetEntity()->GetId());
 	RunScript(szCode);
 	int nSeat = 0;
-	pSS->GetGlobalValue("g_CoopSeatResult", nSeat);
+	CoopGetNumber(pSS, "g_CoopSeatResult", nSeat);
 	if (nSeat > 0)
 	{
 		CryLogAlways("[Coop] P%d takes the %s seat of %s (%s)", nSlot + 1, nSeat == 1 ? "gunner" : "passenger", pVehicle->GetName(), szWhy);

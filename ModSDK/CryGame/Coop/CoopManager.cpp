@@ -338,6 +338,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	for (int h = 0; h < COOP_MAX_PLAYERS; h++)
 		m_nSaveHealth[h] = -1;
 	m_vP1LastPos = Vec3(0, 0, 0);
+	m_bSpotNoFront = false;
 	m_nP1PosLevel = -1;
 	for (int n = 0; n < 16; n++)
 	{
@@ -1262,6 +1263,8 @@ void CCoopManager::UpdateBeforeClient()
 				m_players[0].nZoomEvent = -1;
 				m_players[0].bAiming = m_players[0].bSprint = false;
 			}
+			if (m_players[0].bBinoc)
+				m_players[0].nZoomEvent = -1;   // LT steps the binocular zoom instead
 			if (m_players[0].nZoomEvent >= 0)
 			{
 				pP1->GetEntity()->SendScriptEvent(ScriptEvent_ZoomToggle, m_players[0].nZoomEvent);
@@ -1298,7 +1301,7 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	IEntityCamera *pCam = pPlayer->GetEntity()->GetCamera();
 	if (pCam)
 		fFovMul = (float)(pCam->GetFov() / 1.5707963267948966);
-	if (nSlot > 0 && p.fZoom > 1.0f)
+	if ((nSlot > 0 || p.bBinoc) && p.fZoom > 1.0f)
 		fFovMul /= p.fZoom;
 	float fSpeed = coop_look[nSlot]->GetFVal() * fFrameTime * fFovMul;
 	// Response curve: fine aim near the centre.
@@ -1390,7 +1393,7 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	// Players 2-4 aim in their own view only (see UpdateAfterClient): the game's
 	// zoom script works on one global scope layer and camera, which is player 1's.
 	// Binoculars up: no shooting or throwing (as in the game, the gun is down).
-	if (nSlot > 0 && p.bBinoc)
+	if (p.bBinoc)
 	{
 		cmd.RemoveAction(ACTION_FIRE0);
 		cmd.RemoveAction(ACTION_FIRE_GRENADE);
@@ -1438,6 +1441,26 @@ void CCoopManager::UpdateAfterClient()
 					TeleportP1ToTeammate();
 			}
 			FollowP1Teleport(pPlayer);
+			// Binoculars / heat goggles asked for by a key (the game's item keys
+			// call Coop_ItemActivation in a co-op game).
+			{
+				int nReq = 0;
+				if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopGadgetReq", nReq) && nReq > 0)
+				{
+					RunScript("g_CoopGadgetReq = 0;");
+					int nReqSlot = nReq / 10 - 1, nItem = nReq % 10;
+					if (nReqSlot >= 0 && nReqSlot < COOP_MAX_PLAYERS && m_players[nReqSlot].bActive)
+						ToggleGadget(nReqSlot, GetPlayer(nReqSlot == 0 ? GetP1Id() : m_players[nReqSlot].id), nItem);
+				}
+			}
+			UpdateGadgets(0, pPlayer, fFrameTime);
+			{
+				float fTarget = p.bBinoc ? (p.bAiming ? 8.0f : 4.0f) : 1.0f;
+				float fStep = fFrameTime * 8.0f;
+				p.fZoom += (fTarget - p.fZoom) * (fStep > 1.0f ? 1.0f : fStep);
+				if (fabsf(p.fZoom - fTarget) < 0.01f)
+					p.fZoom = fTarget;
+			}
 			// Player 1 in a use trigger that another player came into first.
 			if (GetPlayerCount() > 1 && !p.bDowned && pPlayer->IsAlive() && m_pGame->m_pClient &&
 				m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
@@ -1770,7 +1793,7 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	m_pGame->GetSystem()->GetIScriptSystem()->SetGlobalValue("g_CoopStateFixed", 0);
 	RunScript(szCode);
 	int nFixed = 0;
-	m_pGame->GetSystem()->GetIScriptSystem()->GetGlobalValue("g_CoopStateFixed", nFixed);
+	CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopStateFixed", nFixed);
 	pPlayer->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
 
 	bool bStood = pPlayer->CoopForceStand();
@@ -2007,13 +2030,13 @@ void CCoopManager::UpdateDamageHook()
 		pSS->SetGlobalValue("g_CoopHookNew", 0);
 		RunScript(s_szDamageHook);
 		int nNew = 0;
-		if (pSS->GetGlobalValue("g_CoopHookNew", nNew) && nNew)
+		if (CoopGetNumber(pSS, "g_CoopHookNew", nNew) && nNew)
 			CryLogAlways("[Coop] damage hook installed (players go down instead of dying)");
 	}
 	// The level killed a player (mission failed): back to the checkpoint.
 	{
 		int nKill = 0;
-		if (pSS->GetGlobalValue("g_CoopScriptedKill", nKill) && nKill)
+		if (CoopGetNumber(pSS, "g_CoopScriptedKill", nKill) && nKill)
 		{
 			pSS->SetGlobalValue("g_CoopScriptedKill", 0);
 			RestartAfterDeath(-2);
@@ -2025,7 +2048,7 @@ void CCoopManager::UpdateDamageHook()
 		char szVar[32];
 		_snprintf(szVar, sizeof(szVar), "g_CoopWentDown%d", i + 1);
 		int n = 0;
-		if (!pSS->GetGlobalValue(szVar, n) || !n)
+		if (!CoopGetNumber(pSS, szVar, n) || !n)
 			continue;
 		pSS->SetGlobalValue(szVar, 0);
 		SCoopPlayer &p = m_players[i];
@@ -2078,6 +2101,8 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 	{
 		float fDeg = (r < 0) ? fPreferDeg : kDirs[r % 12];
 		float fDist = (r < 0) ? fPreferDist : (bLoose ? kDistsLoose[r / 12] : kDists[r / 12]);
+		if (m_bSpotNoFront && fabsf(fDeg) < 60.0f)
+			continue;   // not in the teammate's view
 		// A yaw of 0 looks along -y (ConvertToRadAngles: forward = sin(yaw),
 		// -cos(yaw)), so a direction of 0 degrees, in front, is yaw - 90.
 		float a = fYaw + DEG2RAD(fDeg) - gf_PI * 0.5f;
@@ -2104,7 +2129,7 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 		if (!bTargetWet && p3D && fGround < p3D->GetWaterLevel(&vFeet) - 0.3f)
 			continue;
 		// head room
-		if (pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, 0.3f)), vectorf(Vec3(0, 0, 1.6f)), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+		if (pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, 0.3f)), vectorf(Vec3(0, 0, bLoose ? 1.2f : 1.6f)), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
 			continue;
 		// room around the body at chest and knee height
 		bool bRoom = true;
@@ -2263,6 +2288,30 @@ bool CCoopManager::TeleportP1ToTeammate()
 
 // Players 2-4: next to player 1, on the ground with nothing in between, not
 // inside them. Not while down, in a vehicle, or when player 1 is down or dead.
+bool CoopGetNumber(IScriptSystem *pSS, const char *szName, float &fVal)
+{
+	if (!pSS || !szName)
+		return false;
+	char szCode[160];
+	_snprintf(szCode, sizeof(szCode), "g_CoopNumBox = { v = %s };", szName);
+	szCode[sizeof(szCode) - 1] = 0;
+	if (!pSS->ExecuteBuffer(szCode, strlen(szCode)))
+		return false;
+	_SmartScriptObject soBox(pSS, true);
+	if (!pSS->GetGlobalValue("g_CoopNumBox", soBox))
+		return false;
+	return soBox->GetValue("v", fVal);
+}
+
+bool CoopGetNumber(IScriptSystem *pSS, const char *szName, int &nVal)
+{
+	float f = 0;
+	if (!CoopGetNumber(pSS, szName, f))
+		return false;
+	nVal = (int)(f >= 0 ? f + 0.5f : f - 0.5f);
+	return true;
+}
+
 // A level script moved player 1 far in one step (a cutscene end, a lift, a
 // "next area" teleport): players 2-4 who are up and on foot come along.
 void CCoopManager::FollowP1Teleport(CPlayer *pP1)
@@ -2424,7 +2473,7 @@ int CCoopManager::UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pL
 			"end;", (int)pT->GetId(), (int)pPlayer->GetEntity()->GetId(), bUse ? 1 : 0);
 		RunScript(szCode);
 		int nRes = 0;
-		pSS->GetGlobalValue("g_CoopTrig", nRes);
+		CoopGetNumber(pSS, "g_CoopTrig", nRes);
 		if (bUse && nRes == 1)
 		{
 			CryLogAlways("[Coop] P%d pressed %s (use trigger)", nSlot + 1, pT->GetName());
@@ -2748,8 +2797,8 @@ void CCoopManager::FindHudLabelOwner()
 		int nOwner = 0;
 		float fTime = -100.0f, fNowLua = 0.0f;
 		if (pSS->GetGlobalValue("g_CoopLabelText", szOwnText) && szOwnText && strcmp(szOwnText, szLabel) == 0 &&
-			pSS->GetGlobalValue("g_CoopLabelOwner", nOwner) && pSS->GetGlobalValue("g_CoopLabelTime", fTime) &&
-			pSS->GetGlobalValue("_time", fNowLua) && fNowLua - fTime < 0.25f && GetSlotOfEntity((EntityId)nOwner) > 0)
+			CoopGetNumber(pSS, "g_CoopLabelOwner", nOwner) && CoopGetNumber(pSS, "g_CoopLabelTime", fTime) &&
+			CoopGetNumber(pSS, "_time", fNowLua) && fNowLua - fTime < 0.25f && GetSlotOfEntity((EntityId)nOwner) > 0)
 		{
 			m_idHudLabelOwner = (EntityId)nOwner;
 			return;
@@ -2876,7 +2925,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		}
 		if (coop_fov_fix->GetIVal())
 			cam.SetFov(CoopViewFov(cam.GetFov(), ScreenWidth(pRenderer), ScreenHeight(pRenderer), rc.w, rc.h, coop_fov_max->GetFVal()));
-		if (nSlot > 0 && m_players[nSlot].fZoom > 1.001f)
+		if ((nSlot > 0 || m_players[nSlot].bBinoc) && m_players[nSlot].fZoom > 1.001f)
 			cam.SetFov(2.0f * atanf(tanf(cam.GetFov() * 0.5f) / m_players[nSlot].fZoom));
 		cam.SetProjRatio((float)rc.h / (float)rc.w);
 		cam.Update(rc.w, rc.h);
@@ -2909,7 +2958,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 	if (bUpdateHud)
 	{
 		pRenderer->SetViewport(rc.x, rc.y, rc.w, rc.h);
-		if (nSlot > 0 && GetPlayerCount() > 1)
+		if (GetPlayerCount() > 1)
 			DrawGadgets(nSlot, id);
 		if (nSlot == 0 || coop_hud->GetIVal())
 		{
@@ -2945,6 +2994,14 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 				if (GetPlayerCount() > 1)
 					HudStateIn(nSlot);
 				m_pGame->m_pCurrentUI->Update();
+				// Binoculars: the game's own mask, compass, zoom and range, in this view.
+				if (GetPlayerCount() > 1 && m_players[nSlot].bBinoc)
+				{
+					char szBino[96];
+					_snprintf(szBino, sizeof(szBino), "if (Coop_DrawBinoculars) then Coop_DrawBinoculars(%d, %d); end", (int)id,
+						m_players[nSlot].bAiming ? 8 : 4);
+					RunScript(szBino);
+				}
 				if (GetPlayerCount() > 1)
 					HudStateOut(nSlot);
 				s_bSizeOverride = false;
@@ -3257,28 +3314,38 @@ void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
 {
 	if (!pPlayer || !pPlayer->GetEntity())
 		return;
-	if (nSlot == 0)
+	if (nSlot == 0 && GetPlayerCount() < 2)
 	{
 		pPlayer->GetEntity()->SendScriptEvent(ScriptEvent_ItemActivated, nItem);
 		return;
 	}
 	SCoopPlayer &p = m_players[nSlot];
 	if (!pPlayer->IsAlive() || p.bDowned)
+	{
+		CoopTrack("P%d %s refused: down", nSlot + 1, nItem == 0 ? "binoculars" : "heat goggles");
 		return;
+	}
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	char szCode[512];
 	if (nItem == 0)
 	{
+		const char *szWhy = 0;
 		if (p.bBinoc)
 			p.bBinoc = false;
-		else if (pPlayer->m_stats.has_binoculars && !pPlayer->m_pVehicle && !p.idRide)
-			p.bBinoc = true;
+		else if (!pPlayer->m_stats.has_binoculars)
+			szWhy = "no binoculars picked up";
+		else if (pPlayer->m_pVehicle || p.idRide)
+			szWhy = "not in a vehicle";
 		else
+			p.bBinoc = true;
+		if (szWhy)
 		{
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: no binoculars here", nSlot + 1);
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: binoculars - %s", nSlot + 1, szWhy);
 			m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
+			CoopTrack("P%d binoculars refused: %s", nSlot + 1, szWhy);
 		}
-		CoopTrack("P%d binoculars %s", nSlot + 1, p.bBinoc ? "up" : "down");
+		else
+			CoopTrack("P%d binoculars %s", nSlot + 1, p.bBinoc ? "up" : "down");
 		return;
 	}
 	if (p.bHeat)
@@ -3296,7 +3363,7 @@ void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
 		(int)pPlayer->GetEntity()->GetId());
 	RunScript(szCode);
 	int nOk = 0;
-	pSS->GetGlobalValue("g_CoopGadgetOk", nOk);
+	CoopGetNumber(pSS, "g_CoopGadgetOk", nOk);
 	p.bHeat = nOk != 0;
 	if (!p.bHeat)
 	{
@@ -3309,12 +3376,21 @@ void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
 void CCoopManager::UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime)
 {
 	SCoopPlayer &p = m_players[nSlot];
-	if (nSlot == 0)
-		return;
-	if (!pPlayer->IsAlive() || p.bDowned)
+	if (GetPlayerCount() < 2)
+	{
 		p.bBinoc = p.bHeat = false;
-	if (pPlayer->m_pVehicle || p.idRide)
+		return;
+	}
+	if ((!pPlayer->IsAlive() || p.bDowned) && (p.bBinoc || p.bHeat))
+	{
+		CoopTrack("P%d went down: binoculars and heat goggles off", nSlot + 1);
+		p.bBinoc = p.bHeat = false;
+	}
+	if ((pPlayer->m_pVehicle || p.idRide) && p.bBinoc)
+	{
+		CoopTrack("P%d in a vehicle: binoculars off", nSlot + 1);
 		p.bBinoc = false;
+	}
 	if (!p.bHeat)
 		return;
 	// Energy goes down as with the game's goggles (not while looking through binoculars).
@@ -3327,7 +3403,7 @@ void CCoopManager::UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		(int)pPlayer->GetEntity()->GetId(), p.bBinoc ? 1 : 0, fFrameTime);
 	RunScript(szCode);
 	int nOk = 0;
-	m_pGame->GetSystem()->GetIScriptSystem()->GetGlobalValue("g_CoopGadgetOk", nOk);
+	CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopGadgetOk", nOk);
 	if (!nOk)
 	{
 		p.bHeat = false;
@@ -3368,33 +3444,29 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 					continue;
 				Vec3 vLo = vm * (vPos + Vec3(0, 0, 0.1f));
 				Vec3 vHi = vm * (vPos + Vec3(0, 0, 1.8f));
-				if (vLo.y < 0.5f || vHi.y < 0.5f)
+				if (vLo.y < 0.2f || vHi.y < 0.2f)
 					continue;
 				float x = 400.0f + (vLo.x / vLo.y) * edge.y / fHalfX * 400.0f;
 				float yLo = 300.0f - (vLo.z / vLo.y) * edge.y / fHalfZ * 300.0f;
 				float yHi = 300.0f - (vHi.z / vHi.y) * edge.y / fHalfZ * 300.0f;
 				float h = yLo - yHi;
-				if (!(h > 2.0f) || h > 900.0f)
+				if (!(h > 2.0f) || h > 6000.0f)
 					continue;
 				float w = h * 0.38f;
 				if (x + w < 0 || x - w > 800 || yLo < 0 || yHi > 600)
 					continue;
-				MenuRect(x - w * 0.75f, yHi - h * 0.05f, w * 1.5f, h * 1.1f, 1.0f, 0.35f, 0.05f, 0.25f);
-				MenuRect(x - w * 0.5f, yHi, w, h, 1.0f, 0.75f, 0.2f, 0.55f);
+				// A warm glow with a bright edge: the body stays visible inside.
+				float x0 = x - w * 0.5f, y0 = yHi, t = w * 0.07f;
+				if (t < 1.0f) t = 1.0f;
+				if (t > 6.0f) t = 6.0f;
+				MenuRect(x0, y0, w, h, 1.0f, 0.55f, 0.1f, 0.16f);
+				MenuRect(x0, y0, w, t, 1.0f, 0.8f, 0.25f, 0.75f);
+				MenuRect(x0, y0 + h - t, w, t, 1.0f, 0.8f, 0.25f, 0.75f);
+				MenuRect(x0, y0, t, h, 1.0f, 0.8f, 0.25f, 0.75f);
+				MenuRect(x0 + w - t, y0, t, h, 1.0f, 0.8f, 0.25f, 0.75f);
 				nDrawn++;
 			}
 		}
-	}
-	if (p.bBinoc)
-	{
-		// Binocular mask: dark edges, two round-ish eye pieces.
-		MenuRect(0, 0, 800, 70, 0, 0, 0, 0.9f);
-		MenuRect(0, 530, 800, 70, 0, 0, 0, 0.9f);
-		MenuRect(0, 70, 50, 460, 0, 0, 0, 0.9f);
-		MenuRect(750, 70, 50, 460, 0, 0, 0, 0.9f);
-		MenuRect(390, 70, 20, 460, 0, 0, 0, 0.6f);
-		MenuRect(399, 290, 2, 20, 0.8f, 1, 0.8f, 0.8f);
-		MenuRect(390, 299, 20, 2, 0.8f, 1, 0.8f, 0.8f);
 	}
 }
 
@@ -3409,7 +3481,7 @@ void CCoopManager::DrawFlash(int nSlot)
 	_snprintf(szEnd, sizeof(szEnd), "g_CoopFlash%d", nSlot + 1);
 	_snprintf(szLen, sizeof(szLen), "g_CoopFlashLen%d", nSlot + 1);
 	float fEnd = 0, fLen = 0, fTime = 0;
-	if (!pSS->GetGlobalValue(szEnd, fEnd) || !pSS->GetGlobalValue(szLen, fLen) || !pSS->GetGlobalValue("_time", fTime))
+	if (!CoopGetNumber(pSS, szEnd, fEnd) || !CoopGetNumber(pSS, szLen, fLen) || !CoopGetNumber(pSS, "_time", fTime))
 		return;
 	float fLeft = fEnd - fTime;
 	if (!(fLeft > 0) || !(fLen > 0))

@@ -329,10 +329,43 @@ void CCoopManager::CheckSpawnPlaces()
 			if (fLen < 4.0f && fLen > 0.01f && (d * vFwd) > 0.6f * fLen)
 				szWhy = "player 1's view";
 		}
+		// Someone (Val after the Swamp cutscene) standing right in front of them.
+		static char s_szNpc[96];
+		if (!szWhy)
+		{
+			float fMyYaw = DEG2RAD(pMe->GetAngles().z);
+			Vec3 vMyFwd(cry_sinf(fMyYaw), -cry_cosf(fMyYaw), 0);
+			IEntity *pNpc = LivingAt(vPos + vMyFwd * 0.9f, pMe, pP1, 0.8f);
+			if (pNpc && GetSlotOfEntity(pNpc->GetId()) < 0)
+			{
+				_snprintf(s_szNpc, sizeof(s_szNpc), "front of %s", pNpc->GetName());
+				s_szNpc[sizeof(s_szNpc) - 1] = 0;
+				szWhy = s_szNpc;
+			}
+		}
 		if (!szWhy)
 			continue;
+		// A place beside or behind player 1, never in front of them (in a pipe the
+		// only free places can be in front: then they stay where they are,
+		// unless they are inside something).
 		Vec3 vTo;
-		int n = PlaceNextTo(pPlayer, pP1, vTo);
+		m_bSpotNoFront = true;
+		int n = FindFreeSpot(pP1, pMe, 180.0f, 1.4f, vTo);
+		m_bSpotNoFront = false;
+		if (n >= 0)
+		{
+			pMe->SetPos(vTo);
+			Vec3 vAng = pMe->GetAngles();
+			vAng.z = pP1->GetAngles().z;
+			pMe->SetAngles(vAng);
+		}
+		else if (pIn)
+			n = PlaceNextTo(pPlayer, pP1, vTo);
+		else
+		{
+			CoopTrack("P%d was in %s after the spawn: no free place beside or behind P1, stays", i + 1, szWhy);
+			continue;
+		}
 		CoopTrack("P%d was in %s after the spawn: moved next to P1 (place %d) at %.2f %.2f %.2f", i + 1, szWhy, n, vTo.x, vTo.y, vTo.z);
 	}
 }
