@@ -11,6 +11,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include <ctype.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -2182,7 +2183,7 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 			continue;
 		// a camera with a wall filling part of the view (they face the
 		// teammate's way)
-		if (EyeBlocked(vFeet, fYaw, pTarget, pMe, 0, 0, bLoose ? 0.6f : 1.0f))
+		if (InBadZone(vFeet) || EyeBlocked(vFeet, fYaw, pTarget, pMe, 0, 0, bLoose ? 0.6f : 1.0f))
 			continue;
 		vOut = vFeet + Vec3(0, 0, 0.1f);
 		return nTry;
@@ -2193,6 +2194,33 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 // A wall or pipe right in front of the eyes (the camera would show it across
 // part of the view: Bunker start): rays at eye height across the view (to 0.75 m
 // ahead) and to the sides (0.35 m). fYaw in radians, 0 = looking along -y.
+// Places known to put a camera into scenery that has no collision, so the
+// wall rays can't see it (Bunker start: a corner just left of the camera).
+struct SCoopBadZone { const char *szLevel; float x0, x1, y0, y1, z0, z1; };
+static const SCoopBadZone s_badZones[] = {
+	{ "bunker", 1172.3f, 1173.6f, 1411.9f, 1412.85f, 60.0f, 90.0f },
+	{ 0, 0, 0, 0, 0, 0, 0 }
+};
+
+bool CCoopManager::InBadZone(const Vec3 &v)
+{
+	const char *szLevel = m_pGame->GetLevelName();
+	if (!szLevel || !szLevel[0])
+		return false;
+	char szLow[64];
+	int n = 0;
+	for (; szLevel[n] && n < 63; n++)
+		szLow[n] = (char)tolower((unsigned char)szLevel[n]);
+	szLow[n] = 0;
+	for (int i = 0; s_badZones[i].szLevel; i++)
+	{
+		const SCoopBadZone &z = s_badZones[i];
+		if (strstr(szLow, z.szLevel) && v.x >= z.x0 && v.x <= z.x1 && v.y >= z.y0 && v.y <= z.y1 && v.z >= z.z0 && v.z <= z.z1)
+			return true;
+	}
+	return false;
+}
+
 bool CCoopManager::EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IEntity *pSkipB, float *pDist, float *pDeg, float fScale)
 {
 	ISystem *pSystem = m_pGame->GetSystem();
@@ -2208,16 +2236,17 @@ bool CCoopManager::EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IE
 		p3D->CheckPhysicalized(vFeet - Vec3(2, 2, 0), vFeet + Vec3(2, 2, 2.5f));
 	const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
 	IPhysicalEntity *pS1 = pSkipA ? pSkipA->GetPhysics() : 0, *pS2 = pSkipB ? pSkipB->GetPhysics() : 0;
-	// Every 10 degrees across the view (the wide split views see far to the
-	// sides): 1 m ahead up to 60 degrees, 0.45 m beyond.
+	// Across the view: 0.75 m ahead up to 60 degrees, 0.35 m to the sides
+	// (longer rays, build 96, caught round pipes and rejected good places).
+	static const float kDeg[11] = { 0, 15, -15, 30, -30, 45, -45, 60, -60, 90, -90 };
 	bool bBlocked = false;
 	for (int h = 0; h < 2; h++)
 	{
 		Vec3 vEye = vFeet + Vec3(0, 0, h ? 1.75f : 1.5f);
-		for (int k = 0; k < 19; k++)
+		for (int k = 0; k < 11; k++)
 		{
-			float fDegK = (float)((k & 1) ? (k + 1) / 2 * 10 : -(k / 2) * 10);   // 0, 10, -10, 20, -20 ...
-			float fLen = (fabsf(fDegK) > 60.0f ? 0.45f : 1.0f) * fScale;
+			float fDegK = kDeg[k];
+			float fLen = (fabsf(fDegK) >= 90.0f ? 0.35f : 0.75f) * fScale;
 			float b = fYaw + DEG2RAD(fDegK);
 			Vec3 vDir(cry_sinf(b), -cry_cosf(b), 0);
 			// Out from the eye, then back in from the end: an eye already inside

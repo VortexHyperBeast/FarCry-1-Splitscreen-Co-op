@@ -408,6 +408,8 @@ void CCoopManager::CheckSpawnPlaces()
 			ray_hit gh;
 			bool bFloor = pW && pW->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 1.5f)), vectorf(Vec3(0, 0, -2.5f)),
 				ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &gh, 1, pMe->GetPhysics(), pP1->GetPhysics()) > 0;
+			if (!szWhy && InBadZone(vPos))
+				szWhy = "a known spot with scenery in the camera";
 			if (!szWhy && bWall)
 			{
 				_snprintf(s_szWall, sizeof(s_szWall), "a wall %.2f m from the camera", fDist);
@@ -447,6 +449,11 @@ void CCoopManager::CheckSpawnPlaces()
 			m_bSpotOnlyPreferred = false;
 		}
 		m_bSpotAvoid = false;
+		if (n >= 0 && (vTo - vPos).GetLength() < 0.3f)
+		{
+			CoopTrack("P%d was in %s after the spawn: the only free place is where they stand, stays", i + 1, szWhy);
+			continue;
+		}
 		if (n >= 0)
 		{
 			pMe->SetPos(vTo);

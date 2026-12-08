@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.70
+- Spawns, Bunker start: the corner beside the camera there has no collision, so no
+  ray can find it. The spot is now listed as a known bad place: nobody is placed there,
+  and a player who starts there is moved. The wall rays are back to the build 95
+  reach, because the longer rays in build 96 rejected good places (Bunker) and caught
+  round pipes (Control).
+- A move to the spot where the player already stands is now logged as "stays".
+
 ## v0.69
 - Spawns (Bunker, Cooler): the wall test looks every 10 degrees across the view, 1 m
   ahead up to 60 degrees to each side and 0.45 m beyond (it used 15-degree steps and
