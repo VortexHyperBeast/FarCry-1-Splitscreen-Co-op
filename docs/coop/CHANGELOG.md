@@ -1,5 +1,18 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.78
+- coop_warp to a vehicle puts player 1 about 1.7 m from its centre (within the
+  game's reach to get in; it was 2.5-3.9 m). coop_why also gives the distance to the
+  driver's door.
+- Beached boat push towards the water now works: water is where the ground lies
+  under the water's surface (the old test looked at the boat's own height, always
+  dry on the beach).
+- coop_warp waits (every 2 s, up to a minute) while player 1 is in a vehicle or a
+  cutscene, e.g. at a level start; the re-read of the settings file for a new level
+  waits for the cutscene to end and is logged.
+- Getting out of a boat on the water with no dry place beside it: logged as "on the
+  water: stays".
+
 ## v0.77
 - Vehicle entry: when a player 2-4's USE does nothing next to a vehicle, the tracker
   says which of the game's own checks refused them (flipped, still marked in another

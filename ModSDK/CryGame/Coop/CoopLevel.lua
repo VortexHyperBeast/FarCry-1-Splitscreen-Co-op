@@ -776,8 +776,9 @@ function Coop_PushNearby(id)
 	dx = dx / len;
 	dy = dy / len;
 	local how = "away from the player";
-	if (Game.IsPointInWater) then
+	do
 		local found = nil;
+		local wl = Game:GetWaterHeight(bp);
 		for r = 1, 2 do
 			for k = 0, 7 do
 				if (not found) then
@@ -785,7 +786,9 @@ function Coop_PushNearby(id)
 					local wx = cos(a * 57.2958);
 					local wy = sin(a * 57.2958);
 					local pt = { x = bp.x + wx * 3 * r, y = bp.y + wy * 3 * r, z = bp.z };
-					if (Game:IsPointInWater(pt)) then
+					-- water there: the ground lies under the water's surface
+					local te = System:GetTerrainElevation(pt);
+					if (wl and te and te < wl - 0.2) then
 						found = 1;
 						dx = wx;
 						dy = wy;
@@ -943,7 +946,14 @@ function Coop_VehicleEntryWhy(id, tag)
 				elseif (VC.GetAvailablePosition and VC.GetAvailablePosition(v, p) == nil) then why = "no free seat";
 				elseif (v.PropertiesInstance and v.PropertiesInstance.bUsable == 0) then why = "level made it unusable";
 				end
-				Game:CoopTrack(tostring(tag)..": "..tostring(p:GetName()).." and "..tostring(v:GetName()).." ("..format("%.1f", sqrt(dd)).." m): "..why);
+				local door = "";
+				if (v.GetHelperPos and v.driverT.in_helper) then
+					local h = v:GetHelperPos(v.driverT.in_helper);
+					if (type(h) == "table" and h.x) then
+						door = format(", driver's door %.1f m", sqrt((h.x - mp.x) * (h.x - mp.x) + (h.y - mp.y) * (h.y - mp.y)));
+					end
+				end
+				Game:CoopTrack(tostring(tag)..": "..tostring(p:GetName()).." and "..tostring(v:GetName()).." ("..format("%.1f", sqrt(dd)).." m from its centre"..door.."): "..why);
 			end
 		end
 	end

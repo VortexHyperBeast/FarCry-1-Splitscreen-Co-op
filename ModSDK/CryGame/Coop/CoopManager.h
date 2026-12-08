@@ -410,6 +410,8 @@ private:
 	ICVar *coop_level;             // last level started from the co-op screen
 	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor
 	ICVar *coop_warp;              // test: "x y z", an entity name or "class:Name[:n]": everyone goes there
+	string m_szWarpRetry;          // coop_warp waiting for player 1 (in a vehicle, a cutscene)
+	float  m_fWarpRetryAt;
 	ICVar *coop_why;               // test: vehicle entry reasons to the tracker
 	ICVar *coop_find;              // test: entities whose name or class has this text, written to the tracker
 	ICVar *coop_god;               // test: co-op players take no damage

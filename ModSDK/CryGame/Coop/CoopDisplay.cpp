@@ -420,11 +420,17 @@ void CCoopManager::UpdateWarp()
 			s_nSeenLevel = m_nLevelCounter;
 			s_fRereadAt = Now() + 6.0f;
 		}
-		if (s_fRereadAt > 0 && Now() >= s_fRereadAt && IsGameRunning())
+		if (s_fRereadAt > 0 && Now() >= s_fRereadAt && IsGameRunning() && !IsCutscene())
 		{
 			s_fRereadAt = 0;
+			CoopTrack("settings file read again for the new level or load (its coop_warp / coop_find lines run again)");
 			LoadCoopSettings();
 		}
+	}
+	if (m_fWarpRetryAt > 0 && Now() >= m_fWarpRetryAt)
+	{
+		m_fWarpRetryAt = 0;
+		coop_warp->Set(m_szWarpRetry.c_str());
 	}
 	if (!coop_warp || !coop_warp->GetString() || !coop_warp->GetString()[0])
 		return;
@@ -433,9 +439,23 @@ void CCoopManager::UpdateWarp()
 	szWarp[sizeof(szWarp) - 1] = 0;
 	coop_warp->Set("");
 	CPlayer *pP1 = GetPlayer(GetP1Id());
-	if (!pP1 || !pP1->IsAlive() || pP1->m_pVehicle)
+	if (!pP1 || !pP1->IsAlive() || pP1->m_pVehicle || IsCutscene())
 	{
-		CoopTrack("warp '%s' refused: player 1 is down or in a vehicle", szWarp);
+		// tried again every 2 s for a minute (a level that starts in a boat
+		// or a cutscene)
+		static string s_szWaiting;
+		static int s_nTries = 0;
+		if (s_szWaiting != szWarp)
+		{
+			s_szWaiting = szWarp;
+			s_nTries = 0;
+		}
+		if (++s_nTries <= 30)
+		{
+			m_szWarpRetry = szWarp;
+			m_fWarpRetryAt = Now() + 2.0f;
+		}
+		CoopTrack("warp '%s' waiting (try %d): player 1 is down, in a vehicle or in a cutscene", szWarp, s_nTries);
 		return;
 	}
 	IEntity *pP1Ent = pP1->GetEntity();
@@ -479,9 +499,10 @@ void CCoopManager::UpdateWarp()
 		vTo = pTarget->GetPos();
 	}
 	pP1Ent->SetPos(vTo + Vec3(0, 0, 0.3f));
-	// beside the target entity (not inside a vehicle or a character)
+	// beside the target entity (not inside a vehicle or a character), close
+	// enough to a vehicle to get in (the game's reach is about 2 m)
 	Vec3 vFree;
-	if (pTarget && FindFreeSpot(pTarget, pP1Ent, 90.0f, 2.5f, vFree) >= 0)
+	if (pTarget && (FindFreeSpot(pTarget, pP1Ent, 90.0f, 1.7f, vFree) >= 0 || FindFreeSpot(pTarget, pP1Ent, -90.0f, 1.7f, vFree) >= 0))
 		pP1Ent->SetPos(vFree);
 	CoopTrack("warp '%s': player 1 to %.1f %.1f %.1f", szWarp, pP1Ent->GetPos().x, pP1Ent->GetPos().y, pP1Ent->GetPos().z);
 	m_nP1PosLevel = -1;   // no "follow player 1's teleport" for this
@@ -542,7 +563,12 @@ void CCoopManager::CheckVehicleExits()
 			CoopTrack("P%d got out onto %s: put beside it (place %d) at %.2f %.2f %.2f", i + 1, pV->GetName(), n, vTo.x, vTo.y, vTo.z);
 		}
 		else
-			CoopTrack("P%d got out onto %s: no free place beside it", i + 1, pV->GetName());
+		{
+			I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+			Vec3 vVPos = pV->GetPos();
+			bool bAfloat = p3D && vVPos.z < p3D->GetWaterLevel(&vVPos) + 0.5f;
+			CoopTrack("P%d got out onto %s: no free place beside it%s", i + 1, pV->GetName(), bAfloat ? " (on the water: stays, can swim)" : "");
+		}
 	}
 }
 
