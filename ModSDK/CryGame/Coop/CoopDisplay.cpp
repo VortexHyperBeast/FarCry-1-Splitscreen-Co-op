@@ -165,6 +165,29 @@ void CCoopManager::UpdateDisplay()
 	else if (!bWantOff && m_bEffectsOff)
 		RestoreScreenEffects();
 
+	// Lights: the engine drops a dynamic light whose owner or room was not drawn
+	// in the last view (e_dynamic_light_exact_vis_test), so a lamp player 1 can't
+	// see was missing from the other views (Regulator). Off while split.
+	{
+		static int s_nLightVisSaved = -1;
+		ICVar *pLV = pConsole->GetCVar("e_dynamic_light_exact_vis_test");
+		bool bWantLV = IsSplitActive() && coop_light_vis && coop_light_vis->GetIVal();
+		if (pLV && bWantLV && s_nLightVisSaved < 0)
+		{
+			s_nLightVisSaved = pLV->GetIVal();
+			pLV->ForceSet("0");
+			CryLogAlways("[Coop] splitscreen: exact light visibility test off (was %d, coop_light_vis 0 keeps it)", s_nLightVisSaved);
+		}
+		else if (pLV && !bWantLV && s_nLightVisSaved >= 0)
+		{
+			char sBuf[16];
+			sprintf(sBuf, "%d", s_nLightVisSaved);
+			pLV->ForceSet(sBuf);
+			s_nLightVisSaved = -1;
+			CryLogAlways("[Coop] exact light visibility test restored");
+		}
+	}
+
 	// Player 1's body: hidden again for first person once splitscreen ends.
 	if (m_bBodiesForced && !IsSplitActive())
 	{
@@ -348,10 +371,27 @@ void CCoopManager::CheckSpawnPlaces()
 		// A place beside or behind player 1, never in front of them (in a pipe the
 		// only free places can be in front: then they stay where they are,
 		// unless they are inside something).
+		// Beside first (behind, player 1's back fills their view), then
+		// further behind; in a pipe with neither free: well ahead along player
+		// 1's view (4.5 m or more, small in their view), never close in front.
 		Vec3 vTo;
 		m_bSpotNoFront = true;
-		int n = FindFreeSpot(pP1, pMe, 180.0f, 1.4f, vTo);
+		int n = FindFreeSpot(pP1, pMe, 90.0f, 1.4f, vTo);
 		m_bSpotNoFront = false;
+		if (n < 0 && !pIn)
+		{
+			static const float s_ahead[3] = { 4.5f, 6.0f, 7.5f };
+			m_bSpotOnlyPreferred = true;
+			for (int a = 0; a < 3 && n < 0; a++)
+			{
+				// one more step for each player, so they do not stand in a line
+				float fDist = s_ahead[a] + (i - 1) * 1.2f;
+				n = FindFreeSpot(pP1, pMe, 0.0f, fDist, vTo);
+				if (n >= 0)
+					n += 500;
+			}
+			m_bSpotOnlyPreferred = false;
+		}
 		if (n >= 0)
 		{
 			pMe->SetPos(vTo);

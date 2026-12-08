@@ -103,7 +103,7 @@ Val drives a Humvee (locked), you ride; she must survive; mission fails if she d
 
 ## Regulator
 Canyon, flying fox, keycards, steam valves in order, red switch, cargo choppers.
-- Open issue: players 2-4 see darker rooms indoors (tests in the v0.55/v0.56 checklists).
+- Darker rooms for players 2-4: v0.64 turns off the engine's exact light visibility test in split (lamps whose room P1 could not see were dropped); tests in the v0.64 checklist.
 - Flying fox: one rider at a time; it returns to the start for the next player.
 
 ## Catacombs / Dam

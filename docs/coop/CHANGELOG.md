@@ -1,5 +1,21 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.64 (fixes from the build 89 test)
+- Heat goggles in splitscreen use the game's own heat look on people (the heat
+  shaders), applied only while that player's view is drawn, so the other views stay
+  normal. The old drawn outlines are kept as coop_heat_style 0 and now line up in the
+  2-player layout (they were too wide and shifted: the camera's width was the full
+  screen's).
+- Spawns: a player moved after the start goes beside player 1 first (never in front
+  of player 1's camera, never straight behind if the side is free); when only the
+  front is open (Control pipe), they go a few metres ahead along the path instead of
+  staying inside player 1's view.
+- Going down with binoculars or heat goggles on logs the "off" line in the tracker.
+- Regulator and other indoor rooms: the engine dropped any lamp whose room was not
+  seen in player 1's view, so players 2-4 lost it (e_dynamic_light_exact_vis_test).
+  Splitscreen now turns that test off and restores it after (coop_light_vis 0 keeps
+  the engine's test, for comparison).
+
 ## v0.63 (fixes from the build 86 test)
 - Level script patches: the log said "FAILED to load" although they were loaded. The
   game engine reads number values from Lua from the wrong place while a script is

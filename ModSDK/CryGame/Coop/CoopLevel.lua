@@ -540,6 +540,49 @@ function Coop_DrawBinoculars(id, factor)
 	end
 end
 
+-- Heat goggles in one split view: the game's heat shaders (as HeatVision
+-- and BasicPlayer.ProcessPlayerEffects set them on other people) on the
+-- people within 80 m, for this view's drawing only; on = 0 puts back each
+-- one's own look (BasicPlayer.SetPlayerEffect).
+function Coop_HeatBodies(id, on)
+	if (on == 1) then
+		g_CoopHeatList = {};
+		local me = System:GetEntity(id);
+		if (type(me) ~= "table" or (not me.GetPos)) then return; end
+		local t = {};
+		Game:GetPlayerEntitiesInRadius(me:GetPos(), 80, t, 1);
+		if (type(t) ~= "table") then return; end
+		for i, cell in t do
+			local e = cell.pEntity;
+			if (type(e) == "table" and e ~= me and e.SetShader and e.SetSecondShader) then
+				e:SetShader("", 4);
+				e:SetShader("TemplCryVision_Mask", 0);
+				e:SetSecondShader("TemplCryVision", 2);
+				local h = 0.5;
+				if (e.fBodyHeat) then h = e.fBodyHeat + 0.4; end
+				if (h > 0.85) then h = 0.85; end
+				if (e.SetShaderFloat) then e:SetShaderFloat("BodyHeat", h, 0, 0); end
+				tinsert(g_CoopHeatList, e);
+			end
+		end
+	else
+		if (type(g_CoopHeatList) ~= "table") then return; end
+		for i = 1, getn(g_CoopHeatList) do
+			local e = g_CoopHeatList[i];
+			if (type(e) == "table" and e.SetShader) then
+				if (BasicPlayer and BasicPlayer.SetPlayerEffect and type(e.pEffectStack) == "table" and getn(e.pEffectStack) > 0) then
+					BasicPlayer.SetPlayerEffect(e);
+					if (BasicPlayer.UpdatePlayerEffectParams) then BasicPlayer.UpdatePlayerEffectParams(e); end
+				else
+					e:SetShader("", 4);
+					e:SetSecondShader("", 4);
+				end
+			end
+		end
+		g_CoopHeatList = nil;
+	end
+end
+
 -- Behaviours that check "is my target the player" (mutants jumping at the
 -- player, patrol cars chasing a player in a vehicle): run as their target.
 function Coop_AsTarget(f)

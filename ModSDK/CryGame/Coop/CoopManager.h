@@ -321,6 +321,7 @@ private:
 	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
 	Vec3         m_vP1LastPos;                     // player 1 last frame (a scripted teleport moves the team along)
 	bool         m_bSpotNoFront;                   // FindFreeSpot: skip places in front of the teammate
+	bool         m_bSpotOnlyPreferred;             // FindFreeSpot: only the asked place
 	int          m_nP1PosLevel;                    // m_nLevelCounter when m_vP1LastPos was taken (-1 none)
 
 	// Players & inputs screen.
@@ -382,6 +383,7 @@ private:
 	ICVar *coop_look_speed;        // right stick, degrees per second
 	ICVar *coop_invert_y;
 	ICVar *coop_fov_fix;           // 1 = native picture in split views
+	ICVar *coop_heat_style;        // heat goggles in split views: 1 = game shaders, 0 = outlines
 	ICVar *coop_fov_max;           // widest horizontal angle for wide views, degrees
 	ICVar *coop_hud;               // 1 = game HUD in every view, 0 = simple HUD for players 2-4
 	ICVar *coop_revive;            // downed/revive on
@@ -394,6 +396,7 @@ private:
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
 	ICVar *coop_level;             // last level started from the co-op screen
 	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor
+	ICVar *coop_light_vis;         // 1 = split views: lights are not dropped by the engine's 'seen last frame' test
 	ICVar *coop_split_effects;     // 1 = keep motion blur, glare and image enhance in splitscreen
 	ICVar *coop_pad[COOP_MAX_PLAYERS];
 	// Per-player settings, saved by player number: coop_p1_look .. coop_p4_rumble.

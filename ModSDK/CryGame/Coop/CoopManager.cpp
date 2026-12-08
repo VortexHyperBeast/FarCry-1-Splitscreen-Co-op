@@ -339,6 +339,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		m_nSaveHealth[h] = -1;
 	m_vP1LastPos = Vec3(0, 0, 0);
 	m_bSpotNoFront = false;
+	m_bSpotOnlyPreferred = false;
 	m_nP1PosLevel = -1;
 	for (int n = 0; n < 16; n++)
 	{
@@ -396,7 +397,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = 0;
 	coop_seat_edge = coop_seat_height = coop_seat_back = 0;
 	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
@@ -426,6 +427,7 @@ void CCoopManager::Init()
 	coop_look_speed    = pConsole->CreateVariable("coop_look_speed", "160", VF_DUMPTODISK, "Right stick turn speed, degrees per second");
 	coop_invert_y      = pConsole->CreateVariable("coop_invert_y", "0", VF_DUMPTODISK, "Invert right stick up/down");
 	pConsole->CreateVariable("coop_menu_background", "1", VF_DUMPTODISK, "1 = the mod's menu picture behind the menus, 0 = the game's own");
+	coop_heat_style    = pConsole->CreateVariable("coop_heat_style", "1", VF_DUMPTODISK, "Heat goggles for split views: 1 = the game's heat shaders on people, 0 = outlines");
 	coop_fov_fix       = pConsole->CreateVariable("coop_fov_fix", "1", VF_DUMPTODISK, "1 = native picture in split views (no stretching), 0 = old behaviour");
 	coop_fov_max       = pConsole->CreateVariable("coop_fov_max", "105", VF_DUMPTODISK, "Widest horizontal view angle, in degrees, for views wider than the screen");
 	coop_hud           = pConsole->CreateVariable("coop_hud", "1", VF_DUMPTODISK, "1 = game HUD in every view, 0 = simple HUD for players 2-4");
@@ -453,6 +455,7 @@ void CCoopManager::Init()
 	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");
 	coop_borderless    = pConsole->CreateVariable("coop_borderless", "1", VF_DUMPTODISK, "Windowed mode (r_Fullscreen 0) becomes a borderless window covering the whole monitor");
+	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
 	coop_split_effects = pConsole->CreateVariable("coop_split_effects", "0", VF_DUMPTODISK, "1 = keep motion blur, glare, heat haze and image enhance in splitscreen (they leave ghost images)");
 	coop_layout        = pConsole->CreateVariable("coop_layout", "0", VF_DUMPTODISK, "2 players: 0 = top/bottom, 1 = side by side");
 	// One-shot commands, read and reset every frame.
@@ -535,7 +538,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -1687,6 +1690,8 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	p.bAiming = false;
 	p.bSprint = false;
 	p.fZoom = 1.0f;
+	if (p.bBinoc || p.bHeat)
+		CoopTrack("P%d went down: binoculars and heat goggles off", nSlot + 1);
 	p.bBinoc = p.bHeat = false;
 	if (pPlayer->GetSelectedWeaponId() >= 0)
 		p.nLastWeapon = pPlayer->GetSelectedWeaponId();
@@ -2101,6 +2106,8 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 	{
 		float fDeg = (r < 0) ? fPreferDeg : kDirs[r % 12];
 		float fDist = (r < 0) ? fPreferDist : (bLoose ? kDistsLoose[r / 12] : kDists[r / 12]);
+		if (m_bSpotOnlyPreferred && r >= 0)
+			break;      // only the asked place
 		if (m_bSpotNoFront && fabsf(fDeg) < 60.0f)
 			continue;   // not in the teammate's view
 		// A yaw of 0 looks along -y (ConvertToRadAngles: forward = sin(yaw),
@@ -2950,9 +2957,19 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		}
 	}
 
+	// Heat goggles: the game's heat shaders on the people seen in this view only.
+	bool bHeatBodies = GetPlayerCount() > 1 && m_players[nSlot].bHeat && coop_heat_style->GetIVal() == 1;
+	if (bHeatBodies)
+	{
+		char szHeat[96];
+		_snprintf(szHeat, sizeof(szHeat), "if (Coop_HeatBodies) then Coop_HeatBodies(%d, 1); end", (int)id);
+		RunScript(szHeat);
+	}
 	s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
 	pSystem->Render();
 	s_bSizeOverride = false;
+	if (bHeatBodies)
+		RunScript("if (Coop_HeatBodies) then Coop_HeatBodies(0, 0); end");
 
 	// HUD for this view, drawn inside its rectangle.
 	if (bUpdateHud)
@@ -3420,13 +3437,17 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 	ISystem *pSystem = m_pGame->GetSystem();
 	if (p.bHeat)
 	{
-		MenuRect(0, 0, 800, 600, 0.05f, 0.12f, 0.45f, 0.45f);
+		bool bShaders = coop_heat_style->GetIVal() == 1;
+		MenuRect(0, 0, 800, 600, 0.05f, 0.12f, 0.45f, bShaders ? 0.3f : 0.45f);
 		// Warm bodies: people (enemies, Val, teammates) within 80 m.
 		const CCamera &cam = pSystem->GetViewCamera();
 		Matrix34 vm = cam.GetVMatrix();
 		Vec3 edge = cam.GetEdgeP();
 		float fHalfX = cam.GetViewSurfaceX() * 0.5f, fHalfZ = cam.GetViewSurfaceZ() * 0.5f;
-		if (fHalfX > 0 && fHalfZ > 0 && edge.y > 0)
+		// Across the view: the vertical scale over the view's own width/height
+		// (the camera's surface size is the full screen's in wide views).
+		float fAspect = (s_viewport.w > 0 && s_viewport.h > 0) ? (float)s_viewport.w / (float)s_viewport.h : 4.0f / 3.0f;
+		if (!bShaders && fHalfX > 0 && fHalfZ > 0 && edge.y > 0)
 		{
 			IEntityItPtr pIt = pSystem->GetIEntitySystem()->GetEntityIterator();
 			IEntity *pE;
@@ -3446,7 +3467,7 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 				Vec3 vHi = vm * (vPos + Vec3(0, 0, 1.8f));
 				if (vLo.y < 0.2f || vHi.y < 0.2f)
 					continue;
-				float x = 400.0f + (vLo.x / vLo.y) * edge.y / fHalfX * 400.0f;
+				float x = 400.0f + (vLo.x / vLo.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
 				float yLo = 300.0f - (vLo.z / vLo.y) * edge.y / fHalfZ * 300.0f;
 				float yHi = 300.0f - (vHi.z / vHi.y) * edge.y / fHalfZ * 300.0f;
 				float h = yLo - yHi;
