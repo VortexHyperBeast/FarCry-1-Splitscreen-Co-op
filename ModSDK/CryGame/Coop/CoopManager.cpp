@@ -2208,15 +2208,17 @@ bool CCoopManager::EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IE
 		p3D->CheckPhysicalized(vFeet - Vec3(2, 2, 0), vFeet + Vec3(2, 2, 2.5f));
 	const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
 	IPhysicalEntity *pS1 = pSkipA ? pSkipA->GetPhysics() : 0, *pS2 = pSkipB ? pSkipB->GetPhysics() : 0;
-	static const float kDeg[11] = { 0, 15, -15, 30, -30, 45, -45, 60, -60, 90, -90 };
+	// Every 10 degrees across the view (the wide split views see far to the
+	// sides): 1 m ahead up to 60 degrees, 0.45 m beyond.
 	bool bBlocked = false;
 	for (int h = 0; h < 2; h++)
 	{
 		Vec3 vEye = vFeet + Vec3(0, 0, h ? 1.75f : 1.5f);
-		for (int k = 0; k < 11; k++)
+		for (int k = 0; k < 19; k++)
 		{
-			float fLen = (fabsf(kDeg[k]) >= 90.0f ? 0.35f : 0.75f) * fScale;
-			float b = fYaw + DEG2RAD(kDeg[k]);
+			float fDegK = (float)((k & 1) ? (k + 1) / 2 * 10 : -(k / 2) * 10);   // 0, 10, -10, 20, -20 ...
+			float fLen = (fabsf(fDegK) > 60.0f ? 0.45f : 1.0f) * fScale;
+			float b = fYaw + DEG2RAD(fDegK);
 			Vec3 vDir(cry_sinf(b), -cry_cosf(b), 0);
 			// Out from the eye, then back in from the end: an eye already inside
 			// a wall's solid gets no hit going out, but one coming in.
@@ -2232,7 +2234,7 @@ bool CCoopManager::EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IE
 					if (pDist && fD < *pDist)
 					{
 						*pDist = fD;
-						if (pDeg) *pDeg = kDeg[k];
+						if (pDeg) *pDeg = fDegK;
 					}
 				}
 			}

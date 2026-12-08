@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.69
+- Spawns (Bunker, Cooler): the wall test looks every 10 degrees across the view, 1 m
+  ahead up to 60 degrees to each side and 0.45 m beyond (it used 15-degree steps and
+  0.75 m, and slipped past a corner just left of the camera). Places a player is
+  moved to use the same test (0.6 m / 0.27 m in tight places).
+- Tracker: the spawn check line is written after the wall test (it said "fine" before
+  a wall move), and a move logs the wall distance at the new place.
+
 ## v0.68
 - Spawns (Bunker start): the eye-height wall test found nothing in build 94. It now
   makes sure the room's walls are loaded into physics around the spot first, and

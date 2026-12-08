@@ -408,14 +408,14 @@ void CCoopManager::CheckSpawnPlaces()
 			ray_hit gh;
 			bool bFloor = pW && pW->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 1.5f)), vectorf(Vec3(0, 0, -2.5f)),
 				ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &gh, 1, pMe->GetPhysics(), pP1->GetPhysics()) > 0;
-			CoopTrack("P%d spawn check: %s, nearest wall at eye height %.2f m (%+.0f deg), floor ray %s", i + 1, szWhy ? szWhy : "fine",
-				bWall ? fDist : -1.0f, fDeg, bFloor ? "hit" : "MISSED");
 			if (!szWhy && bWall)
 			{
 				_snprintf(s_szWall, sizeof(s_szWall), "a wall %.2f m from the camera", fDist);
 				s_szWall[sizeof(s_szWall) - 1] = 0;
 				szWhy = s_szWall;
 			}
+			CoopTrack("P%d spawn check: %s, nearest wall at eye height %.2f m (%+.0f deg), floor ray %s", i + 1, szWhy ? szWhy : "fine",
+				bWall ? fDist : -1.0f, fDeg, bFloor ? "hit" : "MISSED");
 		}
 		if (!szWhy)
 			continue;
@@ -461,7 +461,12 @@ void CCoopManager::CheckSpawnPlaces()
 			CoopTrack("P%d was in %s after the spawn: no free place beside or behind P1, stays", i + 1, szWhy);
 			continue;
 		}
-		CoopTrack("P%d was in %s after the spawn: moved next to P1 (place %d) at %.2f %.2f %.2f", i + 1, szWhy, n, vTo.x, vTo.y, vTo.z);
+		{
+			float fNewDist, fNewDeg;
+			bool bNewWall = EyeBlocked(pMe->GetPos(), DEG2RAD(pMe->GetAngles().z), pMe, pP1, &fNewDist, &fNewDeg);
+			CoopTrack("P%d was in %s after the spawn: moved next to P1 (place %d) at %.2f %.2f %.2f, new place: nearest wall %.2f m (%+.0f deg)",
+				i + 1, szWhy, n, vTo.x, vTo.y, vTo.z, bNewWall ? fNewDist : -1.0f, fNewDeg);
+		}
 	}
 }
 
