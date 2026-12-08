@@ -340,6 +340,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	m_vP1LastPos = Vec3(0, 0, 0);
 	m_bSpotNoFront = false;
 	m_bSpotOnlyPreferred = false;
+	m_bSpotAvoid = false;
+	m_vSpotAvoid = Vec3(0, 0, 0);
 	m_nP1PosLevel = -1;
 	for (int n = 0; n < 16; n++)
 	{
@@ -397,7 +399,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = 0;
 	coop_seat_edge = coop_seat_height = coop_seat_back = 0;
 	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
@@ -455,7 +457,8 @@ void CCoopManager::Init()
 	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");
 	coop_borderless    = pConsole->CreateVariable("coop_borderless", "1", VF_DUMPTODISK, "Windowed mode (r_Fullscreen 0) becomes a borderless window covering the whole monitor");
-	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
+	coop_light_scissor = pConsole->CreateVariable("coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the renderer's scissor (r_Scissor): it clips lamp light to the top-left view's rectangle in every view");
+	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
 	coop_split_effects = pConsole->CreateVariable("coop_split_effects", "0", VF_DUMPTODISK, "1 = keep motion blur, glare, heat haze and image enhance in splitscreen (they leave ghost images)");
 	coop_layout        = pConsole->CreateVariable("coop_layout", "0", VF_DUMPTODISK, "2 players: 0 = top/bottom, 1 = side by side");
 	// One-shot commands, read and reset every frame.
@@ -2166,6 +2169,13 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 		}
 		if (bTaken)
 			continue;
+		// away from someone in the way (Val in Swamp)
+		if (m_bSpotAvoid)
+		{
+			Vec3 d = m_vSpotAvoid - vFeet;
+			if (fabsf(d.z) < 2.0f && d.x * d.x + d.y * d.y < 1.6f * 1.6f)
+				continue;
+		}
 		// not inside someone or something else (an NPC, a vehicle, a crate:
 		// the rays start inside them and miss them)
 		if (BodyBlockedAt(vFeet, pTarget, pMe))
@@ -3473,7 +3483,9 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 				float h = yLo - yHi;
 				if (!(h > 2.0f) || h > 6000.0f)
 					continue;
-				float w = h * 0.38f;
+				// a body is about 0.3 of its height wide, in pixels: the units
+				// are 800 x 600 over this view whatever its shape
+				float w = h * 0.3f * (4.0f / 3.0f) / fAspect;
 				if (x + w < 0 || x - w > 800 || yLo < 0 || yHi > 600)
 					continue;
 				// A warm glow with a bright edge: the body stays visible inside.

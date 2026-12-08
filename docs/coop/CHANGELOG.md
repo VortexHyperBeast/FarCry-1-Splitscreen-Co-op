@@ -1,5 +1,18 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.65 (fixes from the build 90 test)
+- Regulator and other indoor rooms dark for players 2-4: indoor lamps are drawn as
+  extra light passes clipped by the renderer's scissor to the room's on-screen
+  rectangle, and that rectangle is worked out from the top-left corner of the
+  screen, not of the view. So the light only landed in the top-left view (player 1).
+  Splitscreen now turns the scissor off (r_Scissor) and restores it after;
+  coop_light_scissor 0 keeps it, for comparison.
+- Swamp start: a player with Val (or anyone) right in front is now moved to a free
+  place at least 1.6 m from that person; before, "beside player 1" was where they
+  already stood.
+- Heat goggles outlines (coop_heat_style 0): box width follows the view's shape (they
+  were up to four times too wide in the wide 2-player views).
+
 ## v0.64 (fixes from the build 89 test)
 - Heat goggles in splitscreen use the game's own heat look on people (the heat
   shaders), applied only while that player's view is drawn, so the other views stay

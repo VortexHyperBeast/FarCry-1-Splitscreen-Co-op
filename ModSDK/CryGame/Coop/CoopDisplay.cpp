@@ -188,6 +188,33 @@ void CCoopManager::UpdateDisplay()
 		}
 	}
 
+	// Scissor: indoor lamps are drawn as extra light passes clipped to the
+	// portal's rectangle, worked out from 0,0 of the screen, not of the view,
+	// so they only lit the top-left view (Regulator). Off while split; the
+	// scissor test is switched off first (the renderer ignores calls while
+	// r_Scissor is 0, so it would stay on).
+	{
+		static int s_nScissorSaved = -1;
+		ICVar *pSc = pConsole->GetCVar("r_Scissor");
+		bool bWantSc = IsSplitActive() && coop_light_scissor && coop_light_scissor->GetIVal();
+		if (pSc && bWantSc && s_nScissorSaved < 0)
+		{
+			s_nScissorSaved = pSc->GetIVal();
+			if (pSystem->GetIRenderer())
+				pSystem->GetIRenderer()->SetScissor();
+			pSc->ForceSet("0");
+			CryLogAlways("[Coop] splitscreen: renderer scissor off (was %d, coop_light_scissor 0 keeps it)", s_nScissorSaved);
+		}
+		else if (pSc && !bWantSc && s_nScissorSaved >= 0)
+		{
+			char sBuf[16];
+			sprintf(sBuf, "%d", s_nScissorSaved);
+			pSc->ForceSet(sBuf);
+			s_nScissorSaved = -1;
+			CryLogAlways("[Coop] renderer scissor restored");
+		}
+	}
+
 	// Player 1's body: hidden again for first person once splitscreen ends.
 	if (m_bBodiesForced && !IsSplitActive())
 	{
@@ -354,6 +381,7 @@ void CCoopManager::CheckSpawnPlaces()
 		}
 		// Someone (Val after the Swamp cutscene) standing right in front of them.
 		static char s_szNpc[96];
+		IEntity *pNpcAhead = 0;
 		if (!szWhy)
 		{
 			float fMyYaw = DEG2RAD(pMe->GetAngles().z);
@@ -364,6 +392,7 @@ void CCoopManager::CheckSpawnPlaces()
 				_snprintf(s_szNpc, sizeof(s_szNpc), "front of %s", pNpc->GetName());
 				s_szNpc[sizeof(s_szNpc) - 1] = 0;
 				szWhy = s_szNpc;
+				pNpcAhead = pNpc;
 			}
 		}
 		if (!szWhy)
@@ -376,6 +405,9 @@ void CCoopManager::CheckSpawnPlaces()
 		// 1's view (4.5 m or more, small in their view), never close in front.
 		Vec3 vTo;
 		m_bSpotNoFront = true;
+		m_bSpotAvoid = pNpcAhead != 0;
+		if (pNpcAhead)
+			m_vSpotAvoid = pNpcAhead->GetPos();
 		int n = FindFreeSpot(pP1, pMe, 90.0f, 1.4f, vTo);
 		m_bSpotNoFront = false;
 		if (n < 0 && !pIn)
@@ -392,6 +424,7 @@ void CCoopManager::CheckSpawnPlaces()
 			}
 			m_bSpotOnlyPreferred = false;
 		}
+		m_bSpotAvoid = false;
 		if (n >= 0)
 		{
 			pMe->SetPos(vTo);

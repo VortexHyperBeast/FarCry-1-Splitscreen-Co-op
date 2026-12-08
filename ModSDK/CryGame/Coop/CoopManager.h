@@ -321,6 +321,8 @@ private:
 	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
 	Vec3         m_vP1LastPos;                     // player 1 last frame (a scripted teleport moves the team along)
 	bool         m_bSpotNoFront;                   // FindFreeSpot: skip places in front of the teammate
+	bool         m_bSpotAvoid;                     // FindFreeSpot: keep 1.6 m from m_vSpotAvoid
+	Vec3         m_vSpotAvoid;
 	bool         m_bSpotOnlyPreferred;             // FindFreeSpot: only the asked place
 	int          m_nP1PosLevel;                    // m_nLevelCounter when m_vP1LastPos was taken (-1 none)
 
@@ -396,6 +398,7 @@ private:
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
 	ICVar *coop_level;             // last level started from the co-op screen
 	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor
+	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)
 	ICVar *coop_light_vis;         // 1 = split views: lights are not dropped by the engine's 'seen last frame' test
 	ICVar *coop_split_effects;     // 1 = keep motion blur, glare and image enhance in splitscreen
 	ICVar *coop_pad[COOP_MAX_PLAYERS];
