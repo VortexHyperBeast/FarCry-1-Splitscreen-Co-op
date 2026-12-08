@@ -342,6 +342,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	m_bSpotNoFront = false;
 	m_bSpotOnlyPreferred = false;
 	m_bSpotAvoid = false;
+	m_bIgnoreBadZones = false;
 	m_vSpotAvoid = Vec3(0, 0, 0);
 	m_nP1PosLevel = -1;
 	for (int n = 0; n < 16; n++)
@@ -2198,12 +2199,16 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 // wall rays can't see it (Bunker start: a corner just left of the camera).
 struct SCoopBadZone { const char *szLevel; float x0, x1, y0, y1, z0, z1; };
 static const SCoopBadZone s_badZones[] = {
-	{ "bunker", 1172.3f, 1173.6f, 1411.9f, 1412.85f, 60.0f, 90.0f },
+	// Bunker start room: the jutting wall on the high-x side covers more of the
+	// view the further a camera is from the pipe side (Ally map, build 97).
+	{ "bunker", 1171.8f, 1174.8f, 1411.4f, 1414.8f, 60.0f, 90.0f },
 	{ 0, 0, 0, 0, 0, 0, 0 }
 };
 
 bool CCoopManager::InBadZone(const Vec3 &v)
 {
+	if (m_bIgnoreBadZones)
+		return false;
 	const char *szLevel = m_pGame->GetLevelName();
 	if (!szLevel || !szLevel[0])
 		return false;

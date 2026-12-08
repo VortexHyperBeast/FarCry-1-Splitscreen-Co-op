@@ -448,6 +448,18 @@ void CCoopManager::CheckSpawnPlaces()
 			}
 			m_bSpotOnlyPreferred = false;
 		}
+		// Last resort: a known bad place (a wall strip in the view) beats
+		// standing in player 1's view (Bunker doorway).
+		if (n < 0 && !pIn)
+		{
+			m_bIgnoreBadZones = true;
+			m_bSpotNoFront = true;
+			n = FindFreeSpot(pP1, pMe, 90.0f, 1.4f, vTo);
+			m_bSpotNoFront = false;
+			m_bIgnoreBadZones = false;
+			if (n >= 0)
+				n += 1000;
+		}
 		m_bSpotAvoid = false;
 		if (n >= 0 && (vTo - vPos).GetLength() < 0.3f)
 		{

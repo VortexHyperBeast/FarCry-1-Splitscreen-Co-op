@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.71
+- Bunker start: the known bad area now covers the whole high-x side of the start
+  room (x 1171.8 and up, from the Ally's map), so players go to the pipe side and
+  behind player 1. If no place is left, a known bad place (a wall strip in the view)
+  is used as a last resort rather than leaving a player in player 1's view in the
+  doorway (tracker: place 1000+).
+
 ## v0.70
 - Spawns, Bunker start: the corner beside the camera there has no collision, so no
   ray can find it. The spot is now listed as a known bad place: nobody is placed there,

@@ -323,6 +323,7 @@ private:
 	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
 	Vec3         m_vP1LastPos;                     // player 1 last frame (a scripted teleport moves the team along)
 	bool         m_bSpotNoFront;                   // FindFreeSpot: skip places in front of the teammate
+	bool         m_bIgnoreBadZones;                // last resort: known bad places allowed
 	bool         m_bSpotAvoid;                     // FindFreeSpot: keep 1.6 m from m_vSpotAvoid
 	Vec3         m_vSpotAvoid;
 	bool         m_bSpotOnlyPreferred;             // FindFreeSpot: only the asked place
