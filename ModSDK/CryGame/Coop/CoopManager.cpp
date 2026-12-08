@@ -392,6 +392,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nRideWeapon = -1;
 		p.fRideCheckAt = 0;
 		p.fAutoRideUntil = 0;
+		p.idInVehicle = p.idExitVehicle = 0;
+		p.fExitCheckAt = 0;
 		p.fRideSince = 0;
 		p.fRideYaw = 0;
 		p.fSpawnCheck = 0;
@@ -401,7 +403,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_warp = coop_find = 0;
 	coop_seat_edge = coop_seat_height = coop_seat_back = 0;
 	coop_seat[0] = coop_seat[1] = coop_seat[2] = 0;
 	m_players[0].bActive = true;   // player 1 is always in
@@ -450,6 +452,8 @@ void CCoopManager::Init()
 	coop_view_first    = pConsole->CreateVariable("coop_view_first", "0", 0, "Test: the split view drawn first (0 = player 1's, 1 = player 2's...)");
 	coop_view_lights   = pConsole->CreateVariable("coop_view_lights", "1", VF_DUMPTODISK, "1: every split view gets the dynamic lights near it (0 = only those player 1's view sees, darker rooms for players 2-4)");
 	coop_count         = pConsole->CreateVariable("coop_count", "2", VF_DUMPTODISK, "players chosen on the co-op screen last time (2-4)");
+	coop_warp          = pConsole->CreateVariable("coop_warp", "", 0, "Test: everyone goes to \"x y z\", to an entity's name, or to \"class:ClassName[:n]\" (the n-th of that class); cleared after");
+	coop_find          = pConsole->CreateVariable("coop_find", "", 0, "Test: lists entities whose name or class contains this text (with positions) in coop_tracker.log; cleared after");
 	coop_god           = pConsole->CreateVariable("coop_god", "0", 0, "Test: 1 = co-op players take no damage (a level's own mission-failed kill still works)");
 	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "1", VF_DUMPTODISK, "1 (default): co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
 	coop_hit_fix       = pConsole->CreateVariable("coop_hit_fix", "1", VF_DUMPTODISK, "1: an enemy bullet that the damage rules drop for players 2-4 still hurts them");
@@ -1551,6 +1555,16 @@ void CCoopManager::UpdateAfterClient()
 			if (bUsePress && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
 			{
 				IEntity *pRide = FindRideVehicle(pPlayer, 5.0f, true);
+				// or one a friendly character drives (Val's forklift in Factory)
+				if (!pRide)
+				{
+					char szFr[96];
+					_snprintf(szFr, sizeof(szFr), "g_CoopRideId = 0; if (Coop_FriendlyRide) then g_CoopRideId = Coop_FriendlyRide(%d, 5); end", (int)p.id);
+					RunScript(szFr);
+					int nRideId = 0;
+					if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopRideId", nRideId) && nRideId > 0)
+						pRide = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity((EntityId)nRideId);
+				}
 				if (pRide && StartRide(i, pPlayer, pRide, "use"))
 				{
 					p.cmd.RemoveAction(ACTION_USE);

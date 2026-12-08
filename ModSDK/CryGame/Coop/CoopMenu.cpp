@@ -165,6 +165,8 @@ void CCoopManager::PreUpdate()
 	m_input.Update();
 	UpdateDisplay();
 	UpdateCutscene();
+	CheckVehicleExits();
+	UpdateWarp();
 	CheckSpawnPlaces();
 	HandleConsoleCommands();
 	CheckSettingsFile();
@@ -1203,6 +1205,19 @@ void CCoopManager::UpdateMenu()
 			m_menuStickLatch[k] = true;
 		}
 
+		// Level picker: on its own, so no other input on the same frame (a
+		// stick a little off centre) takes the press.
+		if (m_nMenuPage == PAGE_GAME && pad.Pressed(COOP_PAD_LB))
+		{
+			MenuPressButton(MENU_BTN_LEVEL_PREV);
+			CoopTrack("co-op screen: controller %d LB -> level %d", k + 1, m_nMenuLevel);
+		}
+		if (m_nMenuPage == PAGE_GAME && pad.Pressed(COOP_PAD_RB))
+		{
+			MenuPressButton(MENU_BTN_LEVEL);
+			CoopTrack("co-op screen: controller %d RB -> level %d", k + 1, m_nMenuLevel);
+		}
+
 		int nCur = MenuSlotOfPad(k);
 		if (nDir && nCur >= 0)
 		{
@@ -1263,10 +1278,7 @@ void CCoopManager::UpdateMenu()
 			m_nMenuLayout = m_nMenuLayout ? 0 : 1;
 		else if (pad.Pressed(COOP_PAD_BACK) && m_nMenuPage == PAGE_PLAYERS)
 			MenuSetCount(m_nMenuCount % COOP_MAX_PLAYERS + 1);
-		else if (pad.Pressed(COOP_PAD_LB) && m_nMenuPage == PAGE_GAME)
-			MenuPressButton(MENU_BTN_LEVEL_PREV);
-		else if (pad.Pressed(COOP_PAD_RB) && m_nMenuPage == PAGE_GAME)
-			MenuPressButton(MENU_BTN_LEVEL);
+
 		else if (nCur >= 0)
 		{
 			// Own settings.

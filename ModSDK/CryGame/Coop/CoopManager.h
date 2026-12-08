@@ -75,6 +75,9 @@ struct SCoopPlayer
 	int         nRideWeapon;     // weapon held before getting in (-1 = none)
 	float       fRideCheckAt;    // after a use press: get in if the game did not seat them (0 = no)
 	float       fAutoRideUntil;  // after a spawn or load: get into player 1's vehicle until then
+	EntityId    idInVehicle;     // the game's vehicle they were in last frame (0 = none)
+	EntityId    idExitVehicle;   // just got out of it: checked they are not standing on it
+	float       fExitCheckAt;
 	float       fRideSince;      // when they got in (use within a moment does not get out)
 	float       fRideYaw;        // the vehicle's heading last frame (the look turns with it)
 	string      szRideAnim;      // the sitting animation that played
@@ -268,6 +271,8 @@ private:
 	void ScanLevels();
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
 	void UpdateCutscene();
+	void UpdateWarp();               // coop_warp / coop_find (tester tools)
+	void CheckVehicleExits();        // got out onto the vehicle itself (a beached boat): put beside it
 	void CheckSpawnPlaces();         // players 2-4 hidden while a cutscene plays
 	bool IsCutscene() const;
 	void AddMainMenuButton();
@@ -402,6 +407,8 @@ private:
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
 	ICVar *coop_level;             // last level started from the co-op screen
 	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor
+	ICVar *coop_warp;              // test: "x y z", an entity name or "class:Name[:n]": everyone goes there
+	ICVar *coop_find;              // test: entities whose name or class has this text, written to the tracker
 	ICVar *coop_god;               // test: co-op players take no damage
 	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)
 	ICVar *coop_light_vis;         // 1 = split views: lights are not dropped by the engine's 'seen last frame' test

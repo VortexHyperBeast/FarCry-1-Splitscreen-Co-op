@@ -346,6 +346,164 @@ void CCoopManager::UpdateDisplay()
 // moved yet and stands in player 1's view close in front, or inside an NPC or
 // a vehicle, is put next to player 1 again (player 1's facing at the spawn can
 // still change while the level starts).
+// Tester tools: coop_find lists entities (name, class, position) in the
+// tracker; coop_warp puts player 1 next to a place or entity and the others
+// beside player 1. Both clear themselves.
+static bool CoopHasText(const char *sz, const char *szFind)
+{
+	if (!sz)
+		return false;
+	char a[128], b[128];
+	int i;
+	for (i = 0; sz[i] && i < 127; i++) a[i] = (char)tolower((unsigned char)sz[i]);
+	a[i] = 0;
+	for (i = 0; szFind[i] && i < 127; i++) b[i] = (char)tolower((unsigned char)szFind[i]);
+	b[i] = 0;
+	return strstr(a, b) != 0;
+}
+
+void CCoopManager::UpdateWarp()
+{
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	if (!pES || !IsCoopOn())
+		return;
+	if (coop_find && coop_find->GetString() && coop_find->GetString()[0])
+	{
+		char szFind[128];
+		strncpy(szFind, coop_find->GetString(), sizeof(szFind) - 1);
+		szFind[sizeof(szFind) - 1] = 0;
+		coop_find->Set("");
+		int nFound = 0;
+		IEntityItPtr pIt = pES->GetEntityIterator();
+		IEntity *pE;
+		while ((pE = pIt->Next()) != 0 && nFound < 80)
+		{
+			if (pE->IsGarbage())
+				continue;
+			if (strcmp(szFind, "*") != 0 && !CoopHasText(pE->GetName(), szFind) && !CoopHasText(pE->GetEntityClassName(), szFind))
+				continue;
+			Vec3 v = pE->GetPos();
+			CoopTrack("find '%s': %s (class %s) at %.1f %.1f %.1f", szFind, pE->GetName(), pE->GetEntityClassName(), v.x, v.y, v.z);
+			nFound++;
+		}
+		CoopTrack("find '%s': %d found%s", szFind, nFound, nFound >= 80 ? " (first 80)" : "");
+	}
+	if (!coop_warp || !coop_warp->GetString() || !coop_warp->GetString()[0])
+		return;
+	char szWarp[128];
+	strncpy(szWarp, coop_warp->GetString(), sizeof(szWarp) - 1);
+	szWarp[sizeof(szWarp) - 1] = 0;
+	coop_warp->Set("");
+	CPlayer *pP1 = GetPlayer(GetP1Id());
+	if (!pP1 || !pP1->IsAlive() || pP1->m_pVehicle)
+	{
+		CoopTrack("warp '%s' refused: player 1 is down or in a vehicle", szWarp);
+		return;
+	}
+	IEntity *pP1Ent = pP1->GetEntity();
+	IEntity *pTarget = 0;
+	Vec3 vTo;
+	float x, y, z;
+	if (sscanf(szWarp, "%f %f %f", &x, &y, &z) == 3)
+		vTo = Vec3(x, y, z);
+	else
+	{
+		if (strncmp(szWarp, "class:", 6) == 0)
+		{
+			char szClass[96];
+			strncpy(szClass, szWarp + 6, sizeof(szClass) - 1);
+			szClass[sizeof(szClass) - 1] = 0;
+			int nWant = 1;
+			char *pColon = strchr(szClass, ':');
+			if (pColon)
+			{
+				*pColon = 0;
+				nWant = atoi(pColon + 1);
+				if (nWant < 1) nWant = 1;
+			}
+			int nSeen = 0;
+			IEntityItPtr pIt = pES->GetEntityIterator();
+			IEntity *pE;
+			while ((pE = pIt->Next()) != 0)
+				if (!pE->IsGarbage() && pE->GetEntityClassName() && stricmp(pE->GetEntityClassName(), szClass) == 0 && ++nSeen == nWant)
+				{
+					pTarget = pE;
+					break;
+				}
+		}
+		else
+			pTarget = pES->GetEntity(szWarp);
+		if (!pTarget)
+		{
+			CoopTrack("warp '%s': nothing found (coop_find lists names and classes)", szWarp);
+			return;
+		}
+		vTo = pTarget->GetPos();
+	}
+	pP1Ent->SetPos(vTo + Vec3(0, 0, 0.3f));
+	// beside the target entity (not inside a vehicle or a character)
+	Vec3 vFree;
+	if (pTarget && FindFreeSpot(pTarget, pP1Ent, 90.0f, 2.5f, vFree) >= 0)
+		pP1Ent->SetPos(vFree);
+	CoopTrack("warp '%s': player 1 to %.1f %.1f %.1f", szWarp, pP1Ent->GetPos().x, pP1Ent->GetPos().y, pP1Ent->GetPos().z);
+	m_nP1PosLevel = -1;   // no "follow player 1's teleport" for this
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive)
+		{
+			m_players[i].fNextTeleport = 0;
+			TeleportToP1(i);
+		}
+}
+
+// Getting out of a vehicle the game can put a player on top of it when the
+// sides are blocked (a beached boat with riders on its edges: player 1 stood in
+// the boat between them). A moment after getting out, someone still over the
+// vehicle is put beside it.
+void CCoopManager::CheckVehicleExits()
+{
+	float fNow = Now();
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	for (int i = 0; i < COOP_MAX_PLAYERS && IsCoopOn(); i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (!p.bActive)
+			continue;
+		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : p.id);
+		if (!pPlayer)
+			continue;
+		EntityId idNow = (pPlayer->m_pVehicle && pPlayer->m_pVehicle->GetEntity()) ? pPlayer->m_pVehicle->GetEntity()->GetId() : 0;
+		if (p.idInVehicle && !idNow)
+		{
+			p.idExitVehicle = p.idInVehicle;
+			p.fExitCheckAt = fNow + 0.6f;
+		}
+		p.idInVehicle = idNow;
+		if (!p.idExitVehicle || fNow < p.fExitCheckAt)
+			continue;
+		EntityId idV = p.idExitVehicle;
+		p.idExitVehicle = 0;
+		IEntity *pV = pES ? pES->GetEntity(idV) : 0;
+		if (!pV || idNow || p.idRide || !pPlayer->IsAlive())
+			continue;
+		IEntity *pMe = pPlayer->GetEntity();
+		Vec3 vMe = pMe->GetPos(), vLo, vHi;
+		pV->GetBBox(vLo, vHi);
+		if (vMe.x < vLo.x || vMe.x > vHi.x || vMe.y < vLo.y || vMe.y > vHi.y || vMe.z < vLo.z - 0.3f || vMe.z > vHi.z + 1.0f)
+			continue;
+		Vec3 vTo;
+		int n = FindFreeSpot(pV, pMe, 90.0f, 2.2f, vTo);
+		if (n < 0)
+			n = FindFreeSpot(pV, pMe, -90.0f, 2.2f, vTo);
+		if (n >= 0)
+		{
+			pMe->SetPos(vTo);
+			CoopTrack("P%d got out onto %s: put beside it (place %d) at %.2f %.2f %.2f", i + 1, pV->GetName(), n, vTo.x, vTo.y, vTo.z);
+		}
+		else
+			CoopTrack("P%d got out onto %s: no free place beside it", i + 1, pV->GetName());
+	}
+}
+
 void CCoopManager::CheckSpawnPlaces()
 {
 	if (m_bHiddenForCutscene)

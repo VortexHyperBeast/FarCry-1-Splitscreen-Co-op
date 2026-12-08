@@ -1,5 +1,18 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.74
+- Factory: players 2-4 can ride on Val's forklift: USE next to it while she drives
+  (any vehicle a friendly character drives counts). USE again gets off.
+- Getting out of a vehicle onto the vehicle itself (a beached boat with riders on
+  its edges: player 1 stood in the boat) now puts the player beside it.
+- Co-op screen level picker: LB/RB are read on their own (a stick slightly off
+  centre on the same frame took the press), and each press is logged.
+- Tester tools (console or "cvar.NAME=VALUE" in coop_settings.cfg, both clear
+  themselves): coop_find TEXT lists entities whose name or class contains TEXT, with
+  positions, in coop_tracker.log ("*" = all, first 80); coop_warp puts player 1 at
+  "x y z", next to an entity by name, or next to "class:ClassName[:n]" (the n-th of
+  that class), and players 2-4 beside player 1.
+
 ## v0.73
 - Beached boats: players 2-4 can push one into the water with USE next to it (a few
   presses; player 1 holds USE as in single player). Once it floats, anyone can get in.

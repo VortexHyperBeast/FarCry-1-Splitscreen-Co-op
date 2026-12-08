@@ -752,3 +752,40 @@ function Coop_PushNearby(id)
 	if (Game.CoopTrack) then Game:CoopTrack("pushed "..tostring(best:GetName()).." for a player 2-4"); end
 	return 1;
 end
+
+-- USE by a player 2-4 next to a vehicle a friendly character drives (Val's
+-- forklift in Factory): its id, to ride along on it, or 0. Friendly = same
+-- species as the player, or Val.
+function Coop_FriendlyRide(id, range)
+	local me = System:GetEntity(id);
+	if (type(me) ~= "table") then return 0; end
+	local mp = me:GetPos();
+	local mySpecies = 0;
+	if (type(me.Properties) == "table" and me.Properties.species) then mySpecies = me.Properties.species; end
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return 0; end
+	local best = 0;
+	local bd = range * range;
+	for i, e in list do
+		if (type(e) == "table" and type(e.driverT) == "table" and type(e.driverT.entity) == "table" and e.GetPos) then
+			local d = e.driverT.entity;
+			local ep = e:GetPos();
+			local dx = ep.x - mp.x;
+			local dy = ep.y - mp.y;
+			local dd = dx * dx + dy * dy;
+			if (dd < bd and d.ai) then
+				local sp = nil;
+				if (type(d.Properties) == "table") then sp = d.Properties.species; end
+				local nm = "";
+				if (d.GetName) then nm = strlower(tostring(d:GetName())); end
+				if (sp == mySpecies or strfind(nm, "val")) then
+					best = e.id;
+					bd = dd;
+				elseif (Game.CoopTrack) then
+					Game:CoopTrack("ride: "..tostring(e:GetName()).." driven by "..nm.." (species "..tostring(sp).."), not friendly");
+				end
+			end
+		end
+	end
+	return best;
+end
