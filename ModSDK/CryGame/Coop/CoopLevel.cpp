@@ -148,8 +148,8 @@ void CCoopManager::UpdateGliders()
 		// Places beside it, then behind it: only where there is ground at the
 		// glider's height (a cliff-top take-off spot: Pier's clones beside the
 		// edge fell 125 m in build 113).
-		static const float s_side[12] = { 3.5f, -3.5f, 7.0f, -7.0f, 0.0f, 3.5f, -3.5f, 0.0f, 7.0f, -7.0f, 3.5f, -3.5f };
-		static const float s_back[12] = { 0.0f, 0.0f, 0.0f, 0.0f, 3.5f, 3.5f, 3.5f, 7.0f, 3.5f, 3.5f, 7.0f, 7.0f };
+		static const float s_side[16] = { 3.5f, -3.5f, 7.0f, -7.0f, 0.0f, 3.5f, -3.5f, 0.0f, 7.0f, -7.0f, 3.5f, -3.5f, 0.0f, 7.0f, -7.0f, 0.0f };
+		static const float s_back[16] = { 0.0f, 0.0f, 0.0f, 0.0f, 3.5f, 3.5f, 3.5f, 7.0f, 3.5f, 3.5f, 7.0f, 7.0f, 10.5f, 7.0f, 7.0f, 14.0f };
 		IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
 		// the ground under the glider itself (its origin is not on the ground)
 		float fHomeGround = vHome.z;
@@ -169,21 +169,41 @@ void CCoopManager::UpdateGliders()
 				continue;
 			Vec3 vPos = vHome + vRight * 3.5f * (float)(k + 1);
 			bool bGround = false;
-			for (; nCand < 12 && !bGround; nCand++)
+			for (; nCand < 16 && !bGround; nCand++)
 			{
 				Vec3 vTry = vHome + vRight * s_side[nCand] - vFwd * s_back[nCand];
-				ray_hit hit;
-				if (pW && pW->RayWorldIntersection(vectorf(Vec3(vTry.x, vTry.y, fHomeGround + 2.5f)), vectorf(Vec3(0, 0, -5.0f)),
-					ent_terrain | ent_static, rwi_stop_at_pierceable, &hit, 1, pG->GetPhysics()) > 0
-					&& fabsf(hit.pt.z - fHomeGround) < 1.0f)
+				// ground under the whole glider (centre, wing tips, nose, tail),
+				// not just its centre: Pier's copies with their centre on the
+				// edge slid off in build 116
+				static const float s_px[5] = { 0.0f, 2.5f, -2.5f, 0.0f, 0.0f };
+				static const float s_py[5] = { 0.0f, 0.0f, 0.0f, 2.0f, -2.0f };
+				bool bAll = pW != 0;
+				float fCentre = fHomeGround;
+				for (int q = 0; q < 5 && bAll; q++)
+				{
+					Vec3 vQ = vTry + vRight * s_px[q] + vFwd * s_py[q];
+					ray_hit hit;
+					if (pW->RayWorldIntersection(vectorf(Vec3(vQ.x, vQ.y, fHomeGround + 2.5f)), vectorf(Vec3(0, 0, -5.0f)),
+						ent_terrain | ent_static, rwi_stop_at_pierceable, &hit, 1, pG->GetPhysics()) > 0
+						&& fabsf(hit.pt.z - fHomeGround) < 1.0f)
+					{
+						if (q == 0)
+							fCentre = hit.pt.z;
+					}
+					else
+						bAll = false;
+				}
+				if (bAll)
 				{
 					bool bFar = true;
 					for (int u = 0; u < nUsed; u++)
-						if ((vUsed[u] - vTry).Length() < 2.5f)
+						if ((vUsed[u] - vTry).Length() < 3.0f)
 							bFar = false;
+					if ((vTry - vHome).Length() < 3.0f)
+						bFar = false;
 					if (bFar)
 					{
-						vPos = Vec3(vTry.x, vTry.y, vHome.z + (hit.pt.z - fHomeGround));
+						vPos = Vec3(vTry.x, vTry.y, vHome.z + (fCentre - fHomeGround));
 						bGround = true;
 					}
 				}

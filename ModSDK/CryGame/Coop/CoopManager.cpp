@@ -15,6 +15,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <map>
 #include "XClient.h"
 #include "XServer.h"
 #include "XPlayer.h"
@@ -627,6 +628,10 @@ void CCoopManager::UpgradeCoopSettings()
 // coop_warp / coop_find lines already run (level, load and value), and
 // whether this read of the file had them (a removed line forgets its value).
 static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastEvent;
+// "cvar." lines other than the one-shot tools: the value before the file set
+// it, put back when the line is removed (ai_ignoreplayer stayed 1).
+static std::map<string, string> s_cvarOrig;
+static std::vector<string> s_cvarSeen;
 static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false, s_bEventLine = false;
 
 void CCoopManager::LoadCoopSettings()
@@ -647,6 +652,7 @@ void CCoopManager::LoadCoopSettings()
 	int nRead = 0;
 	s_passLines.clear();
 	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = s_bEventLine = false;
+	s_cvarSeen.clear();
 	while (fgets(szLine, sizeof(szLine), f))
 	{
 		char *pEq = strchr(szLine, '=');
@@ -683,6 +689,13 @@ void CCoopManager::LoadCoopSettings()
 			}
 			if (pLast)
 				*pLast = szKey;
+			if (pAny && !pLast)
+			{
+				string szName = szLine + 5;
+				s_cvarSeen.push_back(szName);
+				if (s_cvarOrig.find(szName) == s_cvarOrig.end())
+					s_cvarOrig[szName] = pAny->GetString() ? pAny->GetString() : "";
+			}
 			if (pAny)
 				pAny->ForceSet(pVal);
 			CoopTrack("settings file: %s = %s%s", szLine + 5, pVal, pAny ? "" : " (no such variable)");
@@ -702,6 +715,22 @@ void CCoopManager::LoadCoopSettings()
 			CoopTrack("settings file: line '%s' not used (tester lines start with cvar., e.g. cvar.coop_warp_player=3 Boat7)", szLine);
 	}
 	fclose(f);
+	for (std::map<string, string>::iterator it = s_cvarOrig.begin(); it != s_cvarOrig.end(); )
+	{
+		bool bSeen = false;
+		for (size_t k = 0; k < s_cvarSeen.size() && !bSeen; k++)
+			bSeen = stricmp(s_cvarSeen[k].c_str(), it->first.c_str()) == 0;
+		if (bSeen)
+		{
+			++it;
+			continue;
+		}
+		ICVar *pBack = pConsole->GetCVar(it->first.c_str());
+		if (pBack)
+			pBack->ForceSet(it->second.c_str());
+		CoopTrack("settings file: the %s line is gone: back to %s", it->first.c_str(), it->second.c_str());
+		s_cvarOrig.erase(it++);
+	}
 	if (!s_bWarpLine) s_szLastWarp = "";
 	if (!s_bFindLine) s_szLastFind = "";
 	if (!s_bWhyLine) s_szLastWhy = "";
@@ -1673,7 +1702,11 @@ void CCoopManager::UpdateAfterClient()
 		// In a vehicle: the vehicle's own update takes use_pressed and lets
 		// them out; no nearby use or refusal log.
 		if (bUsePress && pPlayer->IsAlive() && !p.bDowned && pPlayer->m_pVehicle)
-			CoopTrack("P%d use pressed in a vehicle: getting out", i + 1);
+		{
+			char szIn[96];
+			_snprintf(szIn, sizeof(szIn), "if (Coop_InVehicleUse) then Coop_InVehicleUse(%d); end", (int)p.id);
+			RunScript(szIn);
+		}
 		else if (bUsePress && pPlayer->IsAlive() && !p.bDowned)
 		{
 			bool bGameUsed = !pPlayer->m_stats.use_pressed;
@@ -2549,8 +2582,12 @@ int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
 	int n = FindFreeSpot(pTarget, pMe->GetEntity(), 90.0f, 1.4f, vOut);
 	if (n < 0)
 	{
-		// nowhere free (a pit, a narrow deck): on the teammate, the bodies push apart
-		vOut = pTarget->GetPos() + Vec3(0, 0, 0.1f);
+		// nowhere free (a pit, a narrow deck, a lift): around the teammate, each
+		// player on their own side 0.7 m out (not all on one spot), the bodies
+		// push apart
+		int nSlot = GetSlotOfEntity(pMe->GetEntity()->GetId());
+		float fA = DEG2RAD(120.0f * (float)(nSlot < 1 ? 1 : nSlot));
+		vOut = pTarget->GetPos() + Vec3(0.7f * cry_cosf(fA), 0.7f * cry_sinf(fA), 0.1f);
 		n = 999;
 	}
 	pMe->GetEntity()->SetPos(vOut);

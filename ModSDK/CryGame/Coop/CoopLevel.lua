@@ -360,6 +360,19 @@ function Coop_PatchClass(name)
 			end
 			return Coop_Glider_Orig(self, params);
 		end
+		-- a flying glider "collides" with anything it touches and drops its
+		-- pilot (Paraglider:OnContactServer); co-op gliders take off side by side,
+		-- so touching another player or glider no longer drops anyone
+		if (type(c.OnContactServer) == "function") then
+			Coop_Glider_OrigContact = c.OnContactServer;
+			c.OnContactServer = function(self, collider)
+				if (g_CoopOn == 1 and type(self.driverT) == "table" and self.driverT.entity and collider ~= self.driverT.entity and type(collider) == "table"
+					and (collider.bParaglider or Coop_Slot(collider) or (collider.theVehicle and collider.theVehicle.bParaglider))) then
+					return;
+				end
+				return Coop_Glider_OrigContact(self, collider);
+			end
+		end
 		what = "glider set up for players 2-4";
 	elseif (type(c.ClientHooks) == "table" and type(c.ClientHooks.OnExplode) == "function" and c.flashTime) then
 		-- flashbang: the white-out in the view of each player who sees it
@@ -1217,9 +1230,14 @@ function Coop_MountNearby(p, mp)
 		if (Game.CoopTrack) then Game:CoopTrack("mounted gun "..tostring(best:GetName())..": no contact function to run"); end
 		return 0;
 	end
+	-- the gun takes only someone standing on its spot: put them there first
+	local gp = best:GetPos();
+	local was = { x = mp.x, y = mp.y, z = mp.z };
+	p:SetPos({ x = gp.x, y = gp.y, z = mp.z });
 	p.cnt.use_pressed = 1;
 	Coop_CallAs(p, f, { best, p; n = 2 });
 	p.cnt.use_pressed = nil;
+	if (not p.current_mounted_weapon) then p:SetPos(was); end
 	if (Game.CoopTrack) then
 		Game:CoopTrack(tostring(p:GetName()).." at mounted gun "..tostring(best:GetName()).." ("..format("%.1f", sqrt(bd)).." m): "..(p.current_mounted_weapon and "on it" or "not taken"));
 	end
@@ -1235,4 +1253,18 @@ function Coop_MakeMountLog(f)
 		end
 		return r;
 	end
+end
+
+-- USE inside a vehicle: why it may not let them out (tracker).
+function Coop_InVehicleUse(id)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table" or type(p.theVehicle) ~= "table" or not Game.CoopTrack) then return; end
+	local v = p.theVehicle;
+	local why = "getting out";
+	if (type(v.Properties) == "table" and v.Properties.bLockUser == 1) then
+		why = "the level locks this vehicle's seats (bLockUser 1): nobody gets out until the level lets them";
+	elseif (VC and VC.CanGetOut and v.driverT and v.driverT.entity == p and VC.CanGetOut(v, v.driverT) == nil) then
+		why = "the game says no room to get out here";
+	end
+	Game:CoopTrack(tostring(p:GetName()).." USE in "..tostring(v:GetName())..": "..why);
 end

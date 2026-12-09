@@ -1,5 +1,18 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.88
+- Gliders: a flying glider no longer drops its pilot when it touches another
+  player or glider (co-op gliders take off side by side; P4's take-off dropped P2).
+- Glider copies need ground under the whole glider (centre, wing tips, nose, tail),
+  3 m from the others; more places behind the glider are tried.
+- Mounted guns: players 2-4 are put on the gun's spot for its own contact (it takes
+  only someone standing there), back where they were if it does not take them.
+- Warps and teleports with no free place spread players 0.7 m around player 1 by
+  slot instead of stacking them on one spot.
+- USE in a vehicle logs why nobody gets out when the level locks the seats.
+- A removed "cvar." line in the settings file puts the variable back to its value
+  from before (ai_ignoreplayer, coop_god).
+
 ## v0.87
 - Gliders: players 2-4 get on with USE (the glider's own take-off entry is run for
   them; gliders were left out of the far-from-P1 entry before).
