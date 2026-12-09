@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.84
+- Volcano start: the whole pillar stretch around player 1 is a bad place; players
+  2-4 go to the open floor ahead (as player 4's fallback did in build 111).
+- Friendly NPCs (Val and other escorts): hits by co-op players and their death are
+  logged ("friendly Valerie DIED: killed by ...").
+- Triggers log who entered them ("trigger X entered by P2", once per 5 s each).
+- coop_event: "Name ?" lists an entity's events, AI character, behaviour, health and
+  position; "Name signal:SIGNAL" sends an AI signal; "Name move:x y z" moves it.
+
 ## v0.83
 - Volcano start: only the middle strip of the start corridor counts as a free place
   (the pillar rows have no collision); spawn lines also give player 1's position.

@@ -2020,7 +2020,13 @@ static const char *s_szDamageHook =
 	" local t = nil; if (hit) then t = hit.target; end;"
 	" local slot = nil;"
 	" if (t and t.id and g_CoopSlots) then slot = g_CoopSlots[t.id]; end;"
-	" if (not slot or not t.cnt) then return Coop_OrigOnDamage(self, hit); end;"
+	" if (not slot or not t.cnt) then"
+	"  if (t and t.cnt and Coop_IsFriendlyNpc and Coop_IsFriendlyNpc(t)) then"
+	"   local fh0 = t.cnt.health; local fr = Coop_OrigOnDamage(self, hit);"
+	"   Coop_LogFriendlyHit(t, hit, fh0); return fr;"
+	"  end;"
+	"  return Coop_OrigOnDamage(self, hit);"
+	" end;"
 	" local sh = hit.shooter; local shn = \"?\"; local ai = \"\";"
 	" if (sh and sh.GetName) then shn = sh:GetName(); end;"
 	" if (sh and sh.ai) then ai = \" (enemy)\"; end;"
@@ -2349,8 +2355,10 @@ static const SCoopBadZone s_badZones[] = {
 	// one, P2 1418.7 / P3 1421.3 had one filling half the view).
 	// b110: spots at y 1418.7 / 1420.9 still had a pillar 0.5 m beside the eye,
 	// so only the middle strip of the corridor is kept (players line up).
-	{ "volcano", 709.0f, 720.0f, 1405.0f, 1419.2f, 45.0f, 60.0f },
-	{ "volcano", 709.0f, 720.0f, 1420.4f, 1432.0f, 45.0f, 60.0f },
+	// b111: even the middle strip near player 1 (714.5 1420) had a pillar in
+	// view; the open floor 7 m ahead (x < 709, P4's fallback 707.6 1420.5) is
+	// clean, so the whole pillar stretch is bad.
+	{ "volcano", 709.0f, 720.0f, 1405.0f, 1432.0f, 45.0f, 60.0f },
 	{ 0, 0, 0, 0, 0, 0, 0 }
 };
 

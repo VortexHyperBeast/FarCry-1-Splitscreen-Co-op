@@ -287,6 +287,7 @@ function Coop_PatchClass(name)
 	if (AIBehaviour) then Coop_PatchAILog(); end
 	if (Coop_TriggerClasses[name]) then
 		Coop_PatchStates(c);
+		if (type(c.Event_Enter) == "function") then c.Event_Enter = Coop_MakeTrigLog(c.Event_Enter); end
 		what = "triggers: any player, left only when the last one leaves";
 	end
 	if (type(c.IsValidSource) == "function") then
@@ -1029,8 +1030,27 @@ function Coop_FireEvent(name, ev)
 		Game:CoopTrack("event: no entity named '"..tostring(name).."' (coop_find lists names)");
 		return;
 	end
+	if (strsub(ev, 1, 7) == "signal:") then
+		local sig = strsub(ev, 8);
+		local filt = SIGNALFILTER_SENDER; if (filt == nil) then filt = 0; end
+		AI:Signal(filt, 1, sig, e.id);
+		Game:CoopTrack("event: AI signal "..sig.." sent to "..name);
+		return;
+	end
+	if (strsub(ev, 1, 5) == "move:") then
+		local x, y, z;
+		local rest = strsub(ev, 6);
+		local a, b, sx, sy, sz = strfind(rest, "([%-%d%.]+)[ ,]+([%-%d%.]+)[ ,]+([%-%d%.]+)");
+		if (sx) then
+			e:SetPos({ x = tonumber(sx), y = tonumber(sy), z = tonumber(sz) });
+			Game:CoopTrack("event: "..name.." moved to "..sx.." "..sy.." "..sz);
+		else
+			Game:CoopTrack("event: move needs x y z, e.g. move:600 881.6 12.5");
+		end
+		return;
+	end
 	local f = e["Event_"..ev];
-	if (type(f) ~= "function") then
+	if (ev == "?" or type(f) ~= "function") then
 		local evs = "";
 		for k, v in e do
 			if (type(k) == "string" and type(v) == "function" and strsub(k, 1, 6) == "Event_") then
@@ -1038,6 +1058,13 @@ function Coop_FireEvent(name, ev)
 			end
 		end
 		Game:CoopTrack("event: "..name.." has no event '"..tostring(ev).."'; it has:"..evs);
+		local pp = e:GetPos();
+		local info = "event: "..name.." ("..tostring(e.type)..") at "..format("%.1f %.1f %.1f", pp.x, pp.y, pp.z);
+		if (e.cnt and e.cnt.health) then info = info..", health "..tostring(e.cnt.health); end
+		if (type(e.Properties) == "table") then
+			info = info..", character "..tostring(e.Properties.aicharacter_character)..", behaviour "..tostring(e.Properties.aibehavior_behaviour)..", special "..tostring(e.Properties.special);
+		end
+		Game:CoopTrack(info.." (also: signal:NAME, move:x y z)");
 		return;
 	end
 	f(e, _localplayer);
@@ -1066,4 +1093,51 @@ function Coop_NearbyNames(p, r, prefix)
 		end
 	end
 	Game:CoopTrack(prefix..s);
+end
+
+-- Friendly NPCs (Val and other escorts): hits by co-op players and deaths
+-- are written to the tracker (a dead escort fails the mission).
+function Coop_IsFriendlyNpc(t)
+	if (type(t) ~= "table" or not t.cnt or not t.GetName) then return nil; end
+	if (g_CoopSlots and g_CoopSlots[t.id]) then return nil; end
+	if (t.type ~= "Player") then return nil; end
+	local nm = strlower(tostring(t:GetName()));
+	if (strfind(nm, "val")) then return 1; end
+	if (type(t.Properties) == "table" and t.Properties.special == 1) then return 1; end
+	return nil;
+end
+
+function Coop_LogFriendlyHit(t, hit, h0)
+	if (not Game.CoopTrack) then return; end
+	local sh = hit.shooter;
+	local shn = "?"; if (type(sh) == "table" and sh.GetName) then shn = tostring(sh:GetName()); end
+	local slot = nil; if (type(sh) == "table" and sh.id and g_CoopSlots) then slot = g_CoopSlots[sh.id]; end
+	local h1 = t.cnt.health;
+	if (slot) then shn = shn.." (player "..slot..")"; end
+	if (h0 and h0 > 0 and h1 and h1 <= 0) then
+		Game:CoopTrack("friendly "..tostring(t:GetName()).." DIED: killed by "..shn.." ("..tostring(hit.damage).." damage)");
+	elseif (slot) then
+		Game:CoopTrack("friendly "..tostring(t:GetName()).." hit by "..shn..": "..tostring(hit.damage).." damage, health "..tostring(h0).." -> "..tostring(h1));
+	end
+end
+
+-- Trigger entered: by whom (tracker), at most once per trigger per 5 s.
+Coop_TrigLogAt = {};
+function Coop_LogTrigger(self, sender)
+	if (not Game.CoopTrack or not self.GetName) then return; end
+	local nm = tostring(self:GetName());
+	local now = _time; if (type(now) ~= "number") then now = 0; end
+	if (Coop_TrigLogAt[nm] and now < Coop_TrigLogAt[nm]) then return; end
+	Coop_TrigLogAt[nm] = now + 5;
+	local who = "?";
+	if (type(sender) == "table" and sender.id and g_CoopSlots and g_CoopSlots[sender.id]) then who = "P"..g_CoopSlots[sender.id];
+	elseif (type(sender) == "table" and sender.GetName) then who = tostring(sender:GetName()); end
+	Game:CoopTrack("trigger "..nm.." entered by "..who);
+end
+
+function Coop_MakeTrigLog(f)
+	return function(self, sender)
+		Coop_LogTrigger(self, sender);
+		return %f(self, sender);
+	end
 end
