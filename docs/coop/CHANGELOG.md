@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## Next (unreleased)
+- Co-op notices ("Player 2 is back up") are cleared on a level change or load.
+
 ## v0.93
 - Tracker: a checkpoint load from the pause menu of a co-op game says "co-op stays
   on" (it said "a new co-op game").

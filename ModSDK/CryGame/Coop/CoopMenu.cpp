@@ -1846,6 +1846,8 @@ void CCoopManager::OnStartOrLoad(bool bStartLevel)
 	// 0 and old levels' use triggers were kept). Player bodies and ids are left
 	// to the spawn code, which already handles level changes and loads.
 	m_nLevelCounter++;
+	m_szNotice[0] = 0;   // ("Player 2 is back up" stayed up after a level change: its timer is the level clock)
+	m_fNoticeTime = 0;
 	m_useTriggers.clear();
 	m_fNextTriggerScan = 0;
 	// (team items: everybody gets player 1's started or loaded key cards and explosives)
