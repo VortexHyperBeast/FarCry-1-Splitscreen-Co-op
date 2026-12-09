@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.89
+- Glider copies with no ground beside the glider (Pier's cliff top) are no longer put
+  over the drop: they come one at a time on the glider's own take-off spot, each once
+  the one there has taken off.
+- Tracker: "P3 reviving P2" when a revive starts; USE while reviving or on a mounted
+  gun no longer logs "nearby nothing usable".
+
 ## v0.88
 - Gliders: a flying glider no longer drops its pilot when it touches another
   player or glider (co-op gliders take off side by side; P4's take-off dropped P2).

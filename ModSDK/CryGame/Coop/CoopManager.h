@@ -278,6 +278,7 @@ private:
 	IEntity *m_pWarpVehicle;         // the vehicle the last WarpOne went to (0 = none)               // coop_warp / coop_find (tester tools)
 	bool VehicleWrecked(IEntity *pVehicle);
 	bool VehicleSunk(IEntity *pVehicle);
+	bool IsNextToDowned(int nSlot) const;   // a downed teammate's helper or reviver
 	void KeepPartnersAwake();        // wake entities near players 2-4 (the engine wakes only what is drawn)
 	void CheckVehicleExits();        // got out onto the vehicle itself (a beached boat): put beside it
 	void CheckSpawnPlaces();         // players 2-4 hidden while a cutscene plays

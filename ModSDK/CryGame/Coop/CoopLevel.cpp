@@ -104,6 +104,10 @@ void CCoopManager::UpdateGliders()
 	if (!pES)
 		return;
 	static std::vector<EntityId> s_seen;   // gliders already looked at in this level
+	// No ground for a copy beside the glider (Pier's cliff top): the copies come
+	// one at a time on the take-off spot itself, each once the one before left.
+	struct SGliderQueue { EntityId idOrig; string szOrig; Vec3 vHome, vAng; int nNext, nLast; };
+	static std::vector<SGliderQueue> s_queue;
 	static int s_nLevel = -1;
 	// (a new game of the same level keeps the level count and can reuse entity
 	// ids: the spawn count tells it apart)
@@ -112,6 +116,7 @@ void CCoopManager::UpdateGliders()
 	{
 		s_nLevel = nLevel;
 		s_seen.clear();
+		s_queue.clear();
 	}
 	int nPlayers = GetPlayerCount();
 	std::vector<IEntity *> gliders;
@@ -209,7 +214,20 @@ void CCoopManager::UpdateGliders()
 				}
 			}
 			if (!bGround)
-				vPos = vHome + vRight * 3.5f * (float)(k + 1);   // no ground found: beside it as before
+			{
+				// no ground: queued for the take-off spot (UpdateGliderQueue below)
+				SGliderQueue q;
+				q.idOrig = pG->GetId();
+				q.szOrig = pG->GetName();
+				q.vHome = vHome;
+				q.vAng = vAng;
+				q.nNext = k + 1;
+				q.nLast = k + 1 + (nPlayers - nNear) - 1;
+				if (q.nLast > 3) q.nLast = 3;
+				s_queue.push_back(q);
+				CoopTrack("glider %s: no room beside it for %d more: they come one at a time on its spot, as each takes off", pG->GetName(), q.nLast - q.nNext + 1);
+				break;
+			}
 			if (nUsed < 3)
 				vUsed[nUsed++] = vPos;
 			CEntityDesc ed;
@@ -222,6 +240,37 @@ void CCoopManager::UpdateGliders()
 			CoopTrack("glider %s: added %s for another player at %.1f %.1f %.1f (%s%s)", pG->GetName(), szName,
 				ed.pos.x, ed.pos.y, ed.pos.z, pNew ? "ok" : "FAILED", bGround ? "" : ", no ground found beside it");
 		}
+	}
+	// Queued copies: the next one appears on the take-off spot once no glider
+	// is within 4 m of it (the one there took off).
+	for (unsigned int qi = 0; qi < s_queue.size(); qi++)
+	{
+		SGliderQueue &q = s_queue[qi];
+		if (q.nNext > q.nLast)
+			continue;
+		bool bBusy = false;
+		for (unsigned int g = 0; g < gliders.size() && !bBusy; g++)
+			if ((gliders[g]->GetPos() - q.vHome).Length() < 4.0f)
+				bBusy = true;
+		if (bBusy)
+			continue;
+		char szName[64];
+		_snprintf(szName, sizeof(szName), "CoopGlider_%s_%d", q.szOrig.c_str(), q.nNext);
+		q.nNext++;
+		if (m_pGame->m_pServer->m_pISystem->GetEntity(szName))
+			continue;
+		CEntityDesc ed;
+		ed.ClassId = 0;
+		IEntity *pOrigE = pES->GetEntity(q.idOrig);
+		if (!pOrigE)
+			continue;
+		ed.ClassId = pOrigE->GetClassId();
+		ed.className = pOrigE->GetEntityClassName();
+		ed.name = szName;
+		ed.pos = q.vHome;
+		ed.angles = q.vAng;
+		IEntity *pNew = m_pGame->m_pServer->m_pISystem->SpawnEntity(ed);
+		CoopTrack("glider %s: next copy %s on its take-off spot (%s)", q.szOrig.c_str(), szName, pNew ? "ok" : "FAILED");
 	}
 }
 

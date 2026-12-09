@@ -1707,6 +1707,10 @@ void CCoopManager::UpdateAfterClient()
 			_snprintf(szIn, sizeof(szIn), "if (Coop_InVehicleUse) then Coop_InVehicleUse(%d); end", (int)p.id);
 			RunScript(szIn);
 		}
+		else if (bUsePress && pPlayer->IsAlive() && !p.bDowned && pPlayer->m_pMountedWeapon)
+			CoopTrack("P%d use pressed on a mounted gun: getting off", i + 1);
+		else if (bUsePress && pPlayer->IsAlive() && !p.bDowned && IsNextToDowned(i))
+			;   // reviving (logged when it starts)
 		else if (bUsePress && pPlayer->IsAlive() && !p.bDowned)
 		{
 			bool bGameUsed = !pPlayer->m_stats.use_pressed;
@@ -2043,6 +2047,14 @@ void CCoopManager::CorrectAIFire(IEntity *pShooter, Vec3 &vFireDir)
 		s_nLogged++;
 		CryLogAlways("[Coop] enemy %s shoots at P%d: aim moved %.2f m to the body", pShooter->GetName(), nSlot + 1, vOff.Length());
 	}
+}
+
+bool CCoopManager::IsNextToDowned(int nSlot) const
+{
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		if (j != nSlot && m_players[j].bActive && m_players[j].bDowned && (m_players[j].nReviver == nSlot || m_players[j].nHelperNear == nSlot))
+			return true;
+	return false;
 }
 
 bool CCoopManager::IsPlayerDowned(EntityId id) const
@@ -3003,6 +3015,8 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 
 		if (bReviving)
 		{
+			if (d.fReviveProgress <= 0.0f && d.nReviver >= 0)
+				CoopTrack("P%d reviving P%d", d.nReviver + 1, i + 1);
 			d.fReviveProgress += fFrameTime / max(0.5f, coop_revive_time->GetFVal());
 			if (d.fReviveProgress >= 1.0f)
 			{
