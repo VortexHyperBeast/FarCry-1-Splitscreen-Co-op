@@ -1839,7 +1839,7 @@ bool CCoopManager::UseCoopSaves() const
 void CCoopManager::OnStartOrLoad(bool bStartLevel)
 {
 	CoopTrack("%s (%s)", bStartLevel ? "START LEVEL" : "LOAD GAME / CHECKPOINT",
-		m_nPendingSession == 1 ? "a new co-op game" : m_nPendingSession == 0 ? "a new single-player game" :
+		m_nPendingSession == 1 ? (m_bCoopSession ? "co-op, from a co-op game: co-op stays on" : "a new co-op game") : m_nPendingSession == 0 ? "a new single-player game" :
 		m_bCoopSession ? "level change or reload: co-op stays on" : "level change or reload: single player");
 	m_bLocalSwapped = false;
 	// Per-level state (OnLevelUnloaded was never called: the level count stayed

@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.93
+- Tracker: a checkpoint load from the pause menu of a co-op game says "co-op stays
+  on" (it said "a new co-op game").
+
 ## v0.92
 - Level change or load: the co-op per-level reset now runs (it was never called:
   the level count stayed 0, old levels' use-trigger lists were kept, downed flags
