@@ -1,0 +1,135 @@
+-- Selecting Windows SDK version 10.0.26100.0 to target Windows 10.0.20348.
+-- The CXX compiler identification is MSVC 19.44.35230.0
+-- The C compiler identification is MSVC 19.44.35230.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x86/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x86/cl.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Configuring done (13.3s)
+-- Generating done (0.0s)
+-- Build files have been written to: D:/a/FarCry-1-Splitscreen-Co-op/FarCry-1-Splitscreen-Co-op/build
+
+  Checking File Globs
+  1>Checking Build System
+  Building Custom Rule D:/a/FarCry-1-Splitscreen-Co-op/FarCry-1-Splitscreen-Co-op/cmake/CryGame/CMakeLists.txt
+cl : command line  warning D9035: option 'Zc:forScope-' has been deprecated and will be removed in a future release [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+cl : command line  warning D9035: option 'Zc:forScope-' has been deprecated and will be removed in a future release [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+  AIHandler.cpp
+cl : command line  warning D9035: option 'Zc:forScope-' has been deprecated and will be removed in a future release [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+  AdvCamSystem.cpp
+cl : command line  warning D9035: option 'Zc:forScope-' has been deprecated and will be removed in a future release [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+  BitStream_Base.cpp
+cl : command line  warning D9035: option 'Zc:forScope-' has been deprecated and will be removed in a future release [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+  BitStream_Compressed.cpp
+  BugsFlock.cpp
+  CryGame.cpp
+  EntityClassRegistry.cpp
+  Flock.cpp
+  Game.cpp
+  GameActionInput.cpp
+  GameCallbacks.cpp
+  GameClientServer.cpp
+  GameDevMode.cpp
+  GameEquipPacks.cpp
+  GameEvents.cpp
+  GameLoading.cpp
+  GameMemStats.cpp
+  GameMisc.cpp
+  GameMods.cpp
+  GameMovieUser.cpp
+  GameRadar.cpp
+  GameTagPoints.cpp
+  IngameDialog.cpp
+  NetEntityInfo.cpp
+  ScriptObjectAI.cpp
+  ScriptObjectAdvCamSystem.cpp
+  ScriptObjectBoids.cpp
+  ScriptObjectClient.cpp
+  ScriptObjectGame.cpp
+  ScriptObjectInput.cpp
+  ScriptObjectLanguage.cpp
+  ScriptObjectPlayer.cpp
+  ScriptObjectRenderer.cpp
+  ScriptObjectServer.cpp
+  ScriptObjectServerSlot.cpp
+  ScriptObjectSpectator.cpp
+  ScriptObjectStream.cpp
+  ScriptObjectSynched2DTable.cpp
+  ScriptObjectUI.cpp
+  ScriptObjectVehicle.cpp
+  ScriptObjectWeaponClass.cpp
+  ScriptTimerMgr.cpp
+  Spectator.cpp
+  StdAfx.cpp
+  StringTableMgr.cpp
+  Synched2DTable.cpp
+  SynchedRandomSeed.cpp
+  TimeDemoRecorder.cpp
+  UIButton.cpp
+  UICVars.cpp
+  UICheckBox.cpp
+  UIComboBox.cpp
+  UIDivX_Video.cpp
+  UIEditBox.cpp
+  UIHud.cpp
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\StringTableMgr.cpp(485,22): warning C4477: 'sprintf' : format string '%S' requires an argument of type '__wchar_t *', but variadic argument 1 has type 'const _Elem *' [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\StringTableMgr.cpp(485,22): warning C4477:         with [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\StringTableMgr.cpp(485,22): warning C4477:         [ [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\StringTableMgr.cpp(485,22): warning C4477:             _Elem=char [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\StringTableMgr.cpp(485,22): warning C4477:         ] [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
+      D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\StringTableMgr.cpp(485,22):
+      consider using '%hS' in the format string
+      D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\StringTableMgr.cpp(485,22):
+      consider using '%TS' in the format string
+  
+  UIListView.cpp
+  UIScreen.cpp
+  UIScrollBar.cpp
+  UIStatic.cpp
+  UISystem.cpp
+  UIVideoPanel.cpp
+  UIWidget.cpp
+  WeaponClass.cpp
+  WeaponSystemEx.cpp
+  XArea.cpp
+  XClient.cpp
+  XClientSnapshot.cpp
+  XDemoMgr.cpp
+  XEntityProcessingCmd.cpp
+  XNetwork.cpp
+  XNetworkStats.cpp
+  XObjectProxy.cpp
+  XPlayer.cpp
+  XPlayerCamera.cpp
+  XPlayerLight.cpp
+  XPuppetProxy.cpp
+  XServer.cpp
+  XServerRules.cpp
+  XServerSlot.cpp
+  XSnapshot.cpp
+  XSurfaceMgr.cpp
+  XSystemBase.cpp
+  XSystemClient.cpp
+  XSystemDummy.cpp
+  XSystemEntities.cpp
+  XSystemServer.cpp
+  XVehicle.cpp
+  XVehicleProxy.cpp
+  XVehicleProxyHeli.cpp
+  XVehicleSystem.cpp
+  XplayerVehicle.cpp
+  CoopDisplay.cpp
+  CoopInput.cpp
+  CoopLevel.cpp
+  CoopManager.cpp
+  CoopMenu.cpp
+  CoopRide.cpp
+  CoopTracker.cpp
+     Creating library D:/a/FarCry-1-Splitscreen-Co-op/FarCry-1-Splitscreen-Co-op/build/cmake/CryGame/Release/CryGame.lib and object D:/a/FarCry-1-Splitscreen-Co-op/FarCry-1-Splitscreen-Co-op/build/cmake/CryGame/Release/CryGame.exp
+  CryGame.vcxproj -> D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\bin\Release\CryGame.dll
