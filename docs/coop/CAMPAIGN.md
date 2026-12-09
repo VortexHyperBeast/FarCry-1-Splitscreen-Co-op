@@ -55,7 +55,8 @@ Sewers, a short climb, sneaking past guards, a buggy and a 4WD later; Doyle on r
 ## Carrier
 Swim in, a small boat on chains, attack helicopter, minigun, alarm you can switch off.
 - Open issue from build 69: player 4 started stuck in water. v0.55 changed the spawn
-  search (looser second pass, never left in a pit); still to confirm.
+  search (looser second pass, never left in a pit); Carrier start confirmed fine on
+  builds 99, 110 and 113.
 - Alarm switch is a use trigger: any player can switch it off.
 
 ## Fort
@@ -82,7 +83,7 @@ Indoor and mixed levels: valves, lifts, keycards, Fat Boys, steam (damage areas)
 - Steam and gas now hurt only the player standing in them.
 - Valves and switches: use triggers for any player.
 - Control: open issue (build 71): a teammate started in front of player 1 in the pipe;
-  v0.55 moved the spawn line and re-checks; still to confirm.
+  v0.55 moved the spawn line and re-checks; P4 moved down the pipe, confirmed build 92.
 - Rebellion: 4WDs and a glider (one glider per player).
 
 ## Cooler
@@ -115,7 +116,9 @@ Buggy; plant explosives on rubble and hold 15 s; helicopter wreck turret, keycar
   the reactor gate and chamber proximity triggers react to Valerie only (by design).
 Elevator, gate terminal, escort Val's forklift past a gate, protect her 3 minutes.
 - Open issue (build 69): players started inside Val's forklift; v0.55 moves anyone
-  inside a vehicle after the cutscene; still to confirm.
+  inside a vehicle after the cutscene; Factory start confirmed fine on builds 110-111.
+- Escort: Valerie's hits and death are logged (v0.84/v0.85). A full escort walk-through
+  on foot (gates, pathing, grenades) still needs a human playthrough.
 - Forklift: driver only, riders on the back.
 
 ## Volcano
@@ -123,3 +126,7 @@ Final level, mutants, Krieger.
 - Mutants (Chimps) leap at players 2-4 like at player 1 (v0.59: they leapt only at
   player 1 and treated the others as fellow AI).
 - Enemy patrol cars chase players 2-4 in vehicles too (v0.59).
+- Start: the pillar rows around player 1 have no collision; players 2-4 get fixed
+  start places on the open floor ahead (v0.85, confirmed build 113).
+- Valerie dying at Krieger fails the mission (normal level logic); hits on her there
+  were enemy explosions (build 113). Mutants and Krieger hit all four (build 110).

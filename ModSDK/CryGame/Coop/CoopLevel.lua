@@ -1119,7 +1119,12 @@ function Coop_LogFriendlyHit(t, hit, h0)
 	local slot = nil; if (type(sh) == "table" and sh.id and g_CoopSlots) then slot = g_CoopSlots[sh.id]; end
 	if (slot) then shn = shn.." (player "..slot..")"; elseif (type(sh) == "table" and sh.ai) then shn = shn.." (enemy)"; end
 	local how = "";
-	if (hit.explosion) then how = how..", explosion"; end
+	if (hit.explosion) then
+		-- (a co-op player's grenade gets its thrower as owner before this,
+		-- GuessExplosionOwner; with no owner it was an enemy's or the level's)
+		if (type(sh) ~= "table") then how = how..", explosion (not a co-op player's grenade: an enemy's or the level's)";
+		else how = how..", explosion"; end
+	end
 	if (hit.damage_type) then how = how..", type "..tostring(hit.damage_type); end
 	if (type(hit.weapon) == "table") then
 		local wn = hit.weapon.name; if (not wn and hit.weapon.GetName) then wn = hit.weapon:GetName(); end
