@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.90
+- Pause menu checkpoint list in co-op: LOAD (and double-click / one-click) now loads
+  the checkpoint directly for everyone. Before, the single-player confirm box was
+  opened unseen and the menu stopped answering, even "Return to game".
+- Tracker: "level start: N players, friendly fire ON/OFF, enemy health xN" at each
+  level, load or new game; "PN picked up NAME" for pickups; damage from drowning and
+  falls is named so.
+
 ## v0.89
 - Glider copies with no ground beside the glider (Pier's cliff top) are no longer put
   over the drop: they come one at a time on the glider's own take-off spot, each once

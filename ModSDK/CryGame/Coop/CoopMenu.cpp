@@ -1903,6 +1903,8 @@ void CCoopManager::UpdateCheckpointClick()
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	IInput *pInput = m_pGame->GetSystem()->GetIInput();
 	CUISystem *pUI = m_pGame->GetUISystem();
+	if (pSS && !CoopGameRunning())
+		pSS->SetGlobalValue("g_CoopGameRunning", 0);
 	if (!pSS || !pUI || !CoopGameRunning())
 		return;
 	if (m_nFrame >= s_nNextWrap || m_nFrame < s_nNextWrap - 60)
@@ -1915,6 +1917,36 @@ void CCoopManager::UpdateCheckpointClick()
 			"  local l = pg.GUI.CheckpointList;"
 			"  l.CoopOneClick = 1; l.CoopOldChanged = l.OnChanged;"
 			"  l.OnChanged = function(s) if (s.CoopOldChanged) then s.CoopOldChanged(s); end; g_CoopCkList = s; g_CoopCkChanged = 1; end;"
+			" end;"
+			"end;"
+			// In a co-op game the game's load asks "end the current game?" in a
+			// message box that did not show (build 118: nothing loaded, the menu
+			// stopped taking clicks). Load buttons and double-clicks load the
+			// selected co-op checkpoint directly (CCoopManager, g_CoopLoadReq).
+			"function Coop_LoadSelected()"
+			" local tPages = { UI.PageInGameSingle, UI.PageCampaignLoad };"
+			" for i, pg in tPages do"
+			"  if (pg and pg.GUI and pg.GUI.CheckpointList and pg.CheckpointName) then"
+			"   local sel = pg.GUI.CheckpointList:GetSelection(0);"
+			"   if (sel and pg.CheckpointName[sel] and (g_CoopCkList == nil or g_CoopCkList == pg.GUI.CheckpointList)) then"
+			"    g_CoopLoadName = pg.CheckpointName[sel]; g_CoopLoadReq = 1;"
+			"    if (Game.CoopTrack) then Game:CoopTrack(\"checkpoint list: loading \"..tostring(g_CoopLoadName)); end;"
+			"    return 1;"
+			"   end;"
+			"  end;"
+			" end;"
+			" if (Game.CoopTrack) then Game:CoopTrack(\"checkpoint list: nothing selected to load\"); end;"
+			" return 0;"
+			"end;"
+			"local tLoad = { UI.PageCampaignLoad, UI.PageInGameSingle };"
+			"for i, pg in tLoad do"
+			" if (pg and pg.GUI) then"
+			"  local b = pg.GUI.loadgame; if (b == nil) then b = pg.GUI.LoadGame; end;"
+			"  if (b and b.OnCommand and not b.CoopDirect) then"
+			"   b.CoopDirect = 1; b.CoopOld = b.OnCommand;"
+			"   b.OnCommand = function(s) if (g_CoopGameRunning == 1) then Coop_LoadSelected(); else s.CoopOld(s); end; end;"
+			"   if (pg.GUI.CheckpointList) then pg.GUI.CheckpointList.OnCommand = b.OnCommand; end;"
+			"  end;"
 			" end;"
 			"end;"
 			// Diagnostics: the pause menu's checkpoint list came up empty after a
@@ -1957,7 +1989,26 @@ void CCoopManager::UpdateCheckpointClick()
 	{
 		s_nChangedFrame = s_nClickFrame = -100;
 		CoopTrack("checkpoint list: one click on a checkpoint, loading it");
-		RunScript("if (g_CoopCkList and g_CoopCkList.OnCommand) then g_CoopCkList.OnCommand(g_CoopCkList); end;");
+		RunScript("if (Coop_LoadSelected) then Coop_LoadSelected(); end;");
+	}
+	pSS->SetGlobalValue("g_CoopGameRunning", 1);
+	int nReq = 0;
+	if (CoopGetNumber(pSS, "g_CoopLoadReq", nReq) && nReq)
+	{
+		pSS->SetGlobalValue("g_CoopLoadReq", 0);
+		// the same way as a load from the co-op screen: stays a co-op game
+		m_nPendingSession = 1;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			m_players[i].bDowned = false; m_players[i].bBledOut = false;
+			m_players[i].fDownedTime = 0;
+			m_players[i].fReviveProgress = 0;
+		}
+		RunScript(
+			"UI:TerminateGame();"
+			"setglobal(\"g_LevelStated\", 0);"
+			"setglobal(\"g_GameType\", \"Default\");"
+			"Game:SendMessage(\"LoadGame \"..tostring(g_CoopLoadName));");
 	}
 }
 

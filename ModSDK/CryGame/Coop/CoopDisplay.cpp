@@ -443,6 +443,8 @@ void CCoopManager::UpdateWarp()
 			s_nSeenLevel = m_nLevelCounter;
 			s_nSeenGen = m_nSpawnGen;
 			s_fRereadAt = Now() + 6.0f;
+			CoopTrack("level start: %d players, friendly fire %s, enemy health x%.2f", GetPlayerCount(),
+				(coop_friendly_fire && coop_friendly_fire->GetIVal()) ? "ON" : "OFF", GetEnemyHealthScale());
 		}
 		if (s_fRereadAt > 0 && Now() >= s_fRereadAt && IsGameRunning() && !IsCutscene())
 		{

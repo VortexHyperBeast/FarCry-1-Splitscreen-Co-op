@@ -350,6 +350,20 @@ function Coop_PatchClass(name)
 		and type(c.Client.Active.OnContact) == "function") then
 		-- pickups: the "drop your weapon to pick this up" text for players 2-4
 		c.Client.Active.OnContact = Coop_MakeAs(c.Client.Active.OnContact, 2);
+		-- tracker: who picked what up
+		if (type(c.AttemptPick) == "function") then
+			c.CoopOrigPick = c.AttemptPick;
+			c.AttemptPick = function(self, collider, entering)
+				local st = nil; if (self.GetState) then st = self:GetState(); end
+				local r = self.CoopOrigPick(self, collider, entering);
+				if (Game.CoopTrack and self.GetState and st ~= "Picked" and self:GetState() == "Picked" and type(collider) == "table") then
+					local who = tostring(collider.GetName and collider:GetName());
+					local s = Coop_Slot(collider); if (s) then who = "P"..s; end
+					Game:CoopTrack(who.." picked up "..tostring(self:GetName()));
+				end
+				return r;
+			end
+		end
 		what = "pickup prompts for players 2-4";
 	elseif (name == "Paraglider" and type(c.Event_DriverIn) == "function") then
 		-- the glider's look limits and "switch view" text for players 2-4 too

@@ -2118,6 +2118,7 @@ static const char *s_szDamageHook =
 	" end;"
 	" local sh = hit.shooter; local shn = \"?\"; local ai = \"\";"
 	" if (sh and sh.GetName) then shn = sh:GetName(); end;"
+	" if (sh == t and hit.drowning) then shn = \"drowning\"; elseif (sh == t and hit.falling) then shn = \"a fall\"; end;"
 	" if (sh and sh.ai) then ai = \" (enemy)\"; end;"
 	" local shslot = nil; if (sh and sh.id and g_CoopSlots) then shslot = g_CoopSlots[sh.id]; end;"
 	// Tester god mode (coop_god 1): no damage, except a level's mission-failed
