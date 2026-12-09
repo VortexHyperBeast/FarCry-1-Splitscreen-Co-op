@@ -1,5 +1,20 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.86
+- Level start triggers stay player 1's for the first 3 s after players 2-4 spawn
+  (Boat: the "add_to_boat" trigger put player 2, who spawned on player 1, in the
+  start boat's driver seat).
+- Warps get a player out of a game seat first (as USE would) instead of refusing.
+- A vehicle warp without a door for a player puts them beside the vehicle, not
+  beside player 1; riding on a teammate's vehicle works from 6.5 m (was 5).
+- Vehicle entry refusal says "too far to ride on it" instead of "no free seat" when
+  distance is the reason.
+- Partner gliders go only where there is ground at the glider's height (Pier: two
+  fell off the cliff); a new game of the same level adds them again (Rebellion's
+  second game had none, so a warp to one found nothing).
+- Spawns at a start in a vehicle log "at the teammate's vehicle" instead of "no free
+  place found".
+
 ## v0.85
 - Volcano start: players 2-4 get fixed places on the open floor 7 m ahead of player 1
   (the search could not leave the pillar stretch in v0.84 and stacked them on P1).

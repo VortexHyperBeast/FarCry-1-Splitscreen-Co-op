@@ -914,6 +914,8 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	if (!pNear || !m_pGame->m_pServer)
 		return 0;
 	m_nSpawnGen++;
+	// level start triggers stay player 1's for the first 3 s (CoopLevel.lua Coop_MakeEnter)
+	RunScript("if (type(_time) == \"number\") then g_CoopTrigGrace = _time + 3; end");
 
 	char szName[32];
 	_snprintf(szName, sizeof(szName), "CoopPlayer%d", nSlot + 1);
@@ -994,15 +996,30 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	}
 	if (nSpot < 0)
 		nSpot = FindFreeSpot(pNear, pEnt, s_deg[nSlot], s_dist[nSlot], vFree);
+	const char *szInVehicle = 0;
 	if (nSpot >= 0)
 		pEnt->SetPos(vFree);
 	else
+	{
 		pEnt->SetPos(pNear->GetPos() + Vec3(0, 0, 0.1f));   // nowhere free: on the teammate, the bodies push apart
+		// a start in a vehicle (the start boat): no room around player 1 is
+		// expected, they ride with them a moment later
+		IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+		IEntityItPtr pIt = pES->GetEntityIterator();   // (never 0 in a game)
+		IEntity *pV;
+		while ((pV = pIt->Next()) != 0 && !szInVehicle)
+		{
+			CVehicle *pVeh = 0;
+			if (!pV->IsGarbage() && pV->GetContainer() && pV->GetContainer()->QueryContainerInterface(CIT_IVEHICLE, (void **)&pVeh) && pVeh
+				&& (pV->GetPos() - pNear->GetPos()).Length() < 4.0f)
+				szInVehicle = pV->GetName();
+		}
+	}
 	m_players[nSlot].vSpawnPos = pEnt->GetPos();
 	m_players[nSlot].fSpawnCheck = Now() + 1.5f;
 	CoopTrack("P%d spawned (entity %d) next to %s (at %.2f %.2f %.2f facing %.0f), %s at %.2f %.2f %.2f", nSlot + 1, (int)pEnt->GetId(), pNear->GetName(),
 		pNear->GetPos().x, pNear->GetPos().y, pNear->GetPos().z, pNear->GetAngles().z,
-		nSpot < 0 ? "no free place found, on the teammate" : nSpot == 900 ? "the level's start place" : (nSpot == 0 ? "own place free" : (nSpot >= 100 ? "moved to a tight place" : "moved to a free place")),
+		nSpot < 0 ? (szInVehicle ? "at the teammate's vehicle (a start in a vehicle: they ride)" : "no free place found, on the teammate") : nSpot == 900 ? "the level's start place" : (nSpot == 0 ? "own place free" : (nSpot >= 100 ? "moved to a tight place" : "moved to a free place")),
 		pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z);
 	return pEnt;
 }
@@ -1621,7 +1638,7 @@ void CCoopManager::UpdateAfterClient()
 			// seats are for its driver and gunner).
 			if (bUsePress && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
 			{
-				IEntity *pRide = FindRideVehicle(pPlayer, 5.0f, true);
+				IEntity *pRide = FindRideVehicle(pPlayer, 6.5f, true);
 				// or one a friendly character drives (Val's forklift in Factory)
 				if (!pRide)
 				{

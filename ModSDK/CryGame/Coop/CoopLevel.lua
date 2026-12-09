@@ -146,6 +146,13 @@ end
 function Coop_MakeEnter(f)
 	if (type(f) ~= "function" or Coop_IsWrapper[f]) then return f; end
 	local w = function(self, e, a, b)
+		-- the first moments of a level or load: the level's start triggers (put
+		-- the player in the start boat...) are player 1's, partners spawning on
+		-- top of them do not fire them
+		if (g_CoopOn == 1 and g_CoopTrigGrace and type(_time) == "number" and _time < g_CoopTrigGrace) then
+			local s = Coop_Slot(e);
+			if (s and s > 1) then return; end
+		end
 		if (g_CoopOn == 1) then Coop_InsideAdd(self, e); end
 		return Coop_CallAs(e, %f, {self, e, a, b; n = 4});
 	end
@@ -945,6 +952,8 @@ function Coop_VehicleEntryWhy(id, tag)
 				elseif (VC.VehicleUsable and VC.VehicleUsable(v) == nil) then why = "not usable (a boat out of water)";
 				elseif (VC.CandidateVehicle and VC.CandidateVehicle(v, p.lasttouchedvehicle, p) == nil) then why = "another vehicle is closer: "..tostring(p.lasttouchedvehicle and p.lasttouchedvehicle.GetName and p.lasttouchedvehicle:GetName());
 				elseif (VC.GetAvailablePosition and VC.GetAvailablePosition(v, p) == nil) then why = "no free seat";
+					-- riding on it (players 2-4 next to a teammate's vehicle) needs them close
+					if (sqrt(dd) > 6.5) then why = "no free seat, and too far to ride on it (within 6.5 m of its centre)"; else why = "no free seat (riding on it needs a teammate driving it)"; end
 				elseif (v.PropertiesInstance and v.PropertiesInstance.bUsable == 0) then why = "level made it unusable";
 				end
 				local door = "";
@@ -1163,4 +1172,12 @@ function Coop_MakeTrigLog(f)
 		Coop_LogTrigger(self, sender);
 		return %f(self, sender);
 	end
+end
+
+-- Get a player out of the vehicle seat the game gave them (tester warps).
+function Coop_LeaveVehicle(id)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table" or type(p.theVehicle) ~= "table" or not VC or not VC.ReleaseUserOnShutdown) then return 0; end
+	Coop_CallAs(p, VC.ReleaseUserOnShutdown, { p.theVehicle, p; n = 2 });
+	return 1;
 end

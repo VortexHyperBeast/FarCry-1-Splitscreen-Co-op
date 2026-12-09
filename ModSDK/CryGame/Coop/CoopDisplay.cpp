@@ -570,6 +570,14 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 {
 	m_pWarpVehicle = 0;
 	CPlayer *pPl = GetPlayer(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	if (pPl && pPl->IsAlive() && !m_players[nSlot].bDowned && pPl->m_pVehicle && pPl->GetEntity())
+	{
+		// in a game seat: out first (as USE would)
+		char szLeave[96];
+		_snprintf(szLeave, sizeof(szLeave), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)pPl->GetEntity()->GetId());
+		RunScript(szLeave);
+		CoopTrack("warp '%s': P%d out of the vehicle seat first: %s", szWarp, nSlot + 1, pPl->m_pVehicle ? "still seated" : "out");
+	}
 	if (!pPl || !pPl->IsAlive() || m_players[nSlot].bDowned || pPl->m_pVehicle)
 	{
 		CoopTrack("warp '%s': P%d is down or in a vehicle", szWarp, nSlot + 1);
@@ -619,8 +627,6 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 			pMe->SetPos(vDoor + Vec3(0, 0, 0.1f));
 			szHow = "at a door";
 		}
-		else if (bVehicle && nDoor > 1)
-			return false;   // no such door: the caller puts them beside player 1
 		else
 		{
 			Vec3 vFree;
