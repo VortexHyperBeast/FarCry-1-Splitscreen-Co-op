@@ -970,7 +970,30 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	static const float s_deg[COOP_MAX_PLAYERS] = { 90.0f, 90.0f, -90.0f, 90.0f };
 	static const float s_dist[COOP_MAX_PLAYERS] = { 1.3f, 1.3f, 1.3f, 2.5f };
 	Vec3 vFree;
-	int nSpot = FindFreeSpot(pNear, pEnt, s_deg[nSlot], s_dist[nSlot], vFree);
+	int nSpot = -1;
+	// Level starts with a fixed place per player (scenery without collision
+	// around player 1, see s_badZones).
+	struct SStartSpots { const char *szLevel; float x, y, r; float p[3][3]; };
+	static const SStartSpots s_starts[] = {
+		// Volcano: pillar rows around player 1; open floor 7 m ahead (b111)
+		{ "volcano", 714.5f, 1420.0f, 3.0f, { { 707.6f, 1420.5f, 51.1f }, { 706.4f, 1419.8f, 51.1f }, { 706.4f, 1421.2f, 51.1f } } },
+		{ 0, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } }
+	};
+	{
+		char szLow[64] = "";
+		const char *szLevel = m_pGame->GetLevelName();
+		for (int c = 0; szLevel && szLevel[c] && c < 63; c++) { szLow[c] = (char)tolower((unsigned char)szLevel[c]); szLow[c + 1] = 0; }
+		Vec3 vP = pNear->GetPos();
+		for (int k = 0; s_starts[k].szLevel && nSlot >= 1 && nSlot <= 3; k++)
+			if (strstr(szLow, s_starts[k].szLevel) && fabsf(vP.x - s_starts[k].x) < s_starts[k].r && fabsf(vP.y - s_starts[k].y) < s_starts[k].r)
+			{
+				const float *q = s_starts[k].p[nSlot - 1];
+				vFree = Vec3(q[0], q[1], q[2] + 0.1f);
+				nSpot = 900;
+			}
+	}
+	if (nSpot < 0)
+		nSpot = FindFreeSpot(pNear, pEnt, s_deg[nSlot], s_dist[nSlot], vFree);
 	if (nSpot >= 0)
 		pEnt->SetPos(vFree);
 	else
@@ -979,7 +1002,7 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	m_players[nSlot].fSpawnCheck = Now() + 1.5f;
 	CoopTrack("P%d spawned (entity %d) next to %s (at %.2f %.2f %.2f facing %.0f), %s at %.2f %.2f %.2f", nSlot + 1, (int)pEnt->GetId(), pNear->GetName(),
 		pNear->GetPos().x, pNear->GetPos().y, pNear->GetPos().z, pNear->GetAngles().z,
-		nSpot < 0 ? "no free place found, on the teammate" : (nSpot == 0 ? "own place free" : (nSpot >= 100 ? "moved to a tight place" : "moved to a free place")),
+		nSpot < 0 ? "no free place found, on the teammate" : nSpot == 900 ? "the level's start place" : (nSpot == 0 ? "own place free" : (nSpot >= 100 ? "moved to a tight place" : "moved to a free place")),
 		pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z);
 	return pEnt;
 }

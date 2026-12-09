@@ -1107,17 +1107,35 @@ function Coop_IsFriendlyNpc(t)
 	return nil;
 end
 
+Coop_FriendHitAt = {};
 function Coop_LogFriendlyHit(t, hit, h0)
 	if (not Game.CoopTrack) then return; end
 	local sh = hit.shooter;
-	local shn = "?"; if (type(sh) == "table" and sh.GetName) then shn = tostring(sh:GetName()); end
+	local shn = "nobody";
+	if (type(sh) == "table") then
+		shn = "?";
+		if (sh.GetName) then shn = tostring(sh:GetName()); end
+	end
 	local slot = nil; if (type(sh) == "table" and sh.id and g_CoopSlots) then slot = g_CoopSlots[sh.id]; end
+	if (slot) then shn = shn.." (player "..slot..")"; elseif (type(sh) == "table" and sh.ai) then shn = shn.." (enemy)"; end
+	local how = "";
+	if (hit.explosion) then how = how..", explosion"; end
+	if (hit.damage_type) then how = how..", type "..tostring(hit.damage_type); end
+	if (type(hit.weapon) == "table") then
+		local wn = hit.weapon.name; if (not wn and hit.weapon.GetName) then wn = hit.weapon:GetName(); end
+		how = how..", weapon "..tostring(wn);
+	end
 	local h1 = t.cnt.health;
-	if (slot) then shn = shn.." (player "..slot..")"; end
+	local nm = tostring(t:GetName());
+	local now = _time; if (type(now) ~= "number") then now = 0; end
 	if (h0 and h0 > 0 and h1 and h1 <= 0) then
-		Game:CoopTrack("friendly "..tostring(t:GetName()).." DIED: killed by "..shn.." ("..tostring(hit.damage).." damage)");
-	elseif (slot) then
-		Game:CoopTrack("friendly "..tostring(t:GetName()).." hit by "..shn..": "..tostring(hit.damage).." damage, health "..tostring(h0).." -> "..tostring(h1));
+		Game:CoopTrack("friendly "..nm.." DIED: killed by "..shn.." ("..tostring(hit.damage).." damage"..how..")");
+	elseif (h1 ~= h0 or slot) then
+		-- every hit from a co-op player; others at most twice a second
+		if (slot or not Coop_FriendHitAt[nm] or now >= Coop_FriendHitAt[nm]) then
+			Coop_FriendHitAt[nm] = now + 0.5;
+			Game:CoopTrack("friendly "..nm.." hit by "..shn..": "..tostring(hit.damage).." damage"..how..", health "..tostring(h0).." -> "..tostring(h1));
+		end
 	end
 end
 

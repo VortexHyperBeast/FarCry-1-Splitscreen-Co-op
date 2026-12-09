@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.85
+- Volcano start: players 2-4 get fixed places on the open floor 7 m ahead of player 1
+  (the search could not leave the pillar stretch in v0.84 and stacked them on P1).
+  Level start places live in a small table (s_starts) in SpawnPlayerEntity.
+- Escort hits: every hit on Val and other escorts is logged (enemy hits at most twice
+  a second), with shooter (player / enemy / nobody), explosion, damage type and weapon.
+
 ## v0.84
 - Volcano start: the whole pillar stretch around player 1 is a bad place; players
   2-4 go to the open floor ahead (as player 4's fallback did in build 111).

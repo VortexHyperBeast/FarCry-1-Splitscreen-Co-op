@@ -111,6 +111,8 @@ Buggy; plant explosives on rubble and hold 15 s; helicopter wreck turret, keycar
 - Explosives and keycard shared. Buggy: 2 real seats, 2 riders.
 
 ## Factory
+- Escort test path (b112): `coop_event=Valerie Follow` (her own event) makes her follow;
+  the reactor gate and chamber proximity triggers react to Valerie only (by design).
 Elevator, gate terminal, escort Val's forklift past a gate, protect her 3 minutes.
 - Open issue (build 69): players started inside Val's forklift; v0.55 moves anyone
   inside a vehicle after the cutscene; still to confirm.
