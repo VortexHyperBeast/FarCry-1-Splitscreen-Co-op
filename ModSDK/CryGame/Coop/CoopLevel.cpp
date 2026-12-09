@@ -148,9 +148,17 @@ void CCoopManager::UpdateGliders()
 		// Places beside it, then behind it: only where there is ground at the
 		// glider's height (a cliff-top take-off spot: Pier's clones beside the
 		// edge fell 125 m in build 113).
-		static const float s_side[8] = { 3.5f, -3.5f, 7.0f, -7.0f, 0.0f, 3.5f, -3.5f, 0.0f };
-		static const float s_back[8] = { 0.0f, 0.0f, 0.0f, 0.0f, 3.5f, 3.5f, 3.5f, 7.0f };
+		static const float s_side[12] = { 3.5f, -3.5f, 7.0f, -7.0f, 0.0f, 3.5f, -3.5f, 0.0f, 7.0f, -7.0f, 3.5f, -3.5f };
+		static const float s_back[12] = { 0.0f, 0.0f, 0.0f, 0.0f, 3.5f, 3.5f, 3.5f, 7.0f, 3.5f, 3.5f, 7.0f, 7.0f };
 		IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+		// the ground under the glider itself (its origin is not on the ground)
+		float fHomeGround = vHome.z;
+		{
+			ray_hit hit;
+			if (pW && pW->RayWorldIntersection(vectorf(vHome + Vec3(0, 0, 1.0f)), vectorf(Vec3(0, 0, -8.0f)),
+				ent_terrain | ent_static, rwi_stop_at_pierceable, &hit, 1, pG->GetPhysics()) > 0)
+				fHomeGround = hit.pt.z;
+		}
 		Vec3 vUsed[3];
 		int nUsed = 0, nCand = 0;
 		for (int k = 0; nNear < nPlayers && k < 3; k++, nNear++)
@@ -161,13 +169,13 @@ void CCoopManager::UpdateGliders()
 				continue;
 			Vec3 vPos = vHome + vRight * 3.5f * (float)(k + 1);
 			bool bGround = false;
-			for (; nCand < 8 && !bGround; nCand++)
+			for (; nCand < 12 && !bGround; nCand++)
 			{
 				Vec3 vTry = vHome + vRight * s_side[nCand] - vFwd * s_back[nCand];
 				ray_hit hit;
-				if (pW && pW->RayWorldIntersection(vectorf(vTry + Vec3(0, 0, 2.0f)), vectorf(Vec3(0, 0, -4.0f)),
+				if (pW && pW->RayWorldIntersection(vectorf(Vec3(vTry.x, vTry.y, fHomeGround + 2.5f)), vectorf(Vec3(0, 0, -5.0f)),
 					ent_terrain | ent_static, rwi_stop_at_pierceable, &hit, 1, pG->GetPhysics()) > 0
-					&& fabsf(hit.pt.z - vHome.z) < 1.2f)
+					&& fabsf(hit.pt.z - fHomeGround) < 1.0f)
 				{
 					bool bFar = true;
 					for (int u = 0; u < nUsed; u++)
@@ -175,13 +183,13 @@ void CCoopManager::UpdateGliders()
 							bFar = false;
 					if (bFar)
 					{
-						vPos = Vec3(vTry.x, vTry.y, vHome.z);
+						vPos = Vec3(vTry.x, vTry.y, vHome.z + (hit.pt.z - fHomeGround));
 						bGround = true;
 					}
 				}
 			}
 			if (!bGround)
-				vPos = vHome + Vec3(0, 0, 0.5f * (float)(k + 1));   // no ground beside: stacked on it
+				vPos = vHome + vRight * 3.5f * (float)(k + 1);   // no ground found: beside it as before
 			if (nUsed < 3)
 				vUsed[nUsed++] = vPos;
 			CEntityDesc ed;
@@ -192,7 +200,7 @@ void CCoopManager::UpdateGliders()
 			ed.angles = vAng;
 			IEntity *pNew = m_pGame->m_pServer->m_pISystem->SpawnEntity(ed);
 			CoopTrack("glider %s: added %s for another player at %.1f %.1f %.1f (%s%s)", pG->GetName(), szName,
-				ed.pos.x, ed.pos.y, ed.pos.z, pNew ? "ok" : "FAILED", bGround ? "" : ", no ground beside it: on top");
+				ed.pos.x, ed.pos.y, ed.pos.z, pNew ? "ok" : "FAILED", bGround ? "" : ", no ground found beside it");
 		}
 	}
 }

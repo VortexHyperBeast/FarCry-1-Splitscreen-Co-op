@@ -655,8 +655,12 @@ void CCoopManager::LoadCoopSettings()
 		*pEq = 0;
 		char *pVal = pEq + 1;
 		size_t n = strlen(pVal);
-		while (n && (pVal[n - 1] == '\n' || pVal[n - 1] == '\r'))
-			pVal[--n] = 0;
+		while (n && (pVal[n - 1] == '\n' || pVal[n - 1] == '\r' || pVal[n - 1] == ' ' || pVal[n - 1] == '\t'))
+			pVal[--n] = 0;   // (a trailing space made "Buggy1 " find nothing)
+		while (*pVal == ' ' || *pVal == '\t')
+			pVal++;
+		for (size_t e = strlen(szLine); e && (szLine[e - 1] == ' ' || szLine[e - 1] == '\t'); e--)
+			szLine[e - 1] = 0;
 		if (strncmp(szLine, "cvar.", 5) == 0 && szLine[5])
 		{
 			ICVar *pAny = pConsole->GetCVar(szLine + 5);

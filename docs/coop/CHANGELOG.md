@@ -1,5 +1,16 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.87
+- Gliders: players 2-4 get on with USE (the glider's own take-off entry is run for
+  them; gliders were left out of the far-from-P1 entry before).
+- Partner glider copies: the ground is measured under the level's glider (its
+  origin is above the ground) and each copy needs ground at that height, sides
+  first, then behind; no more stacking on the original.
+- Mounted guns: USE within 2.2 m runs the gun's own contact for players 2-4; the
+  tracker logs who mans a gun.
+- coop_event "Name ?" also shows state, bActive and enabled flags (lifts, triggers).
+- Settings file values and names are trimmed ("Buggy1 " found nothing).
+
 ## v0.86
 - Level start triggers stay player 1's for the first 3 s after players 2-4 spawn
   (Boat: the "add_to_boat" trigger put player 2, who spawned on player 1, in the

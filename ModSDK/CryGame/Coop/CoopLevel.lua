@@ -318,7 +318,8 @@ function Coop_PatchClass(name)
 			end
 		end
 		if (type(c.ReleaseUser) == "function") then c.ReleaseUser = Coop_MakeAs(c.ReleaseUser, 0); end
-		if (type(c.SetGunner) == "function") then c.SetGunner = Coop_MakeAs(c.SetGunner, 2); end
+		if (type(c.SetGunner) == "function") then c.SetGunner = Coop_MakeMountLog(Coop_MakeAs(c.SetGunner, 2)); end
+		c.CoopMounted = 1;
 		what = "mounted gun: players 2-4 as player 1";
 	elseif (name == "Player" and type(c.Client) == "table") then
 		-- a hit on players 2-4: their own camera shake and red hit-direction edges
@@ -1006,7 +1007,7 @@ function Coop_EnterNearby(id)
 	local list = System:GetEntities();
 	if (type(list) ~= "table") then return 0; end
 	for i, v in list do
-		if (type(v) == "table" and type(v.driverT) == "table" and v.GetPos and (not v.bParaglider)) then
+		if (type(v) == "table" and type(v.driverT) == "table" and v.GetPos and not (v.bParaglider and v.driverT.entity)) then
 			local vp = v:GetPos();
 			local d = (vp.x - mp.x) * (vp.x - mp.x) + (vp.y - mp.y) * (vp.y - mp.y);
 			local near = d < 9;
@@ -1017,11 +1018,16 @@ function Coop_EnterNearby(id)
 			end
 		end
 	end
-	if (not best) then return 0; end
+	if (not best) then return Coop_MountNearby(p, mp); end
 	if (best.PropertiesInstance and best.PropertiesInstance.bUsable == 0) then return 0; end
 	p.cnt.use_pressed = 1;
 	p.lasttouchedvehicle = nil;
-	VC.OnContactServerT(best, p);
+	if (best.bParaglider and type(best.OnContactServer) == "function") then
+		-- a glider: its own entry (lifts it for the take-off), as that player
+		Coop_CallAs(p, best.OnContactServer, { best, p; n = 2 });
+	else
+		VC.OnContactServerT(best, p);
+	end
 	p.cnt.use_pressed = nil;
 	if (p.theVehicle) then
 		if (Game.CoopTrack) then Game:CoopTrack(tostring(p:GetName()).." got into "..tostring(best:GetName()).." (the game's entry run for them)"); end
@@ -1073,6 +1079,9 @@ function Coop_FireEvent(name, ev)
 		if (type(e.Properties) == "table") then
 			info = info..", character "..tostring(e.Properties.aicharacter_character)..", behaviour "..tostring(e.Properties.aibehavior_behaviour)..", special "..tostring(e.Properties.special);
 		end
+		if (e.GetState) then info = info..", state "..tostring(e:GetState()); end
+		info = info..", bActive "..tostring(e.bActive)..", isEnabled "..tostring(e.isEnabled);
+		if (type(e.Properties) == "table") then info = info..", Properties.bEnabled "..tostring(e.Properties.bEnabled)..", bActive "..tostring(e.Properties.bActive); end
 		Game:CoopTrack(info.." (also: signal:NAME, move:x y z)");
 		return;
 	end
@@ -1180,4 +1189,50 @@ function Coop_LeaveVehicle(id)
 	if (type(p) ~= "table" or type(p.theVehicle) ~= "table" or not VC or not VC.ReleaseUserOnShutdown) then return 0; end
 	Coop_CallAs(p, VC.ReleaseUserOnShutdown, { p.theVehicle, p; n = 2 });
 	return 1;
+end
+
+-- Mounted guns: the game takes a player only when they touch the gun; players
+-- 2-4 pressing USE within 2.2 m get the gun's own contact run for them.
+function Coop_MountNearby(p, mp)
+	if (p.current_mounted_weapon) then return 0; end
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return 0; end
+	local best = nil;
+	local bd = 2.2 * 2.2;
+	for i, v in list do
+		if (type(v) == "table" and v.CoopMounted and v.GetPos) then
+			local vp = v:GetPos();
+			local d = (vp.x - mp.x) * (vp.x - mp.x) + (vp.y - mp.y) * (vp.y - mp.y);
+			if (d < bd and abs(vp.z - mp.z) < 2.5) then best = v; bd = d; end
+		end
+	end
+	if (not best) then return 0; end
+	local f = nil;
+	if (type(best.Server) == "table" and best.GetState) then
+		local st = best.Server[best:GetState()];
+		if (type(st) == "table") then f = st.OnContact; end
+	end
+	if (type(f) ~= "function") then f = best.OnContactServer; end
+	if (type(f) ~= "function") then
+		if (Game.CoopTrack) then Game:CoopTrack("mounted gun "..tostring(best:GetName())..": no contact function to run"); end
+		return 0;
+	end
+	p.cnt.use_pressed = 1;
+	Coop_CallAs(p, f, { best, p; n = 2 });
+	p.cnt.use_pressed = nil;
+	if (Game.CoopTrack) then
+		Game:CoopTrack(tostring(p:GetName()).." at mounted gun "..tostring(best:GetName()).." ("..format("%.1f", sqrt(bd)).." m): "..(p.current_mounted_weapon and "on it" or "not taken"));
+	end
+	if (p.current_mounted_weapon) then return 1; end
+	return 0;
+end
+
+function Coop_MakeMountLog(f)
+	return function(self, player, a, b)
+		local r = %f(self, player, a, b);
+		if (Game.CoopTrack and type(player) == "table" and player.GetName) then
+			Game:CoopTrack("mounted gun "..tostring(self.GetName and self:GetName()).." gunner: "..tostring(player:GetName()));
+		end
+		return r;
+	end
 end
