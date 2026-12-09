@@ -1838,8 +1838,23 @@ bool CCoopManager::UseCoopSaves() const
 
 void CCoopManager::OnStartOrLoad(bool bStartLevel)
 {
-	CoopTrack("%s (co-op session %d)", bStartLevel ? "START LEVEL" : "LOAD GAME / CHECKPOINT", m_nPendingSession);
+	CoopTrack("%s (%s)", bStartLevel ? "START LEVEL" : "LOAD GAME / CHECKPOINT",
+		m_nPendingSession == 1 ? "a new co-op game" : m_nPendingSession == 0 ? "a new single-player game" :
+		m_bCoopSession ? "level change or reload: co-op stays on" : "level change or reload: single player");
 	m_bLocalSwapped = false;
+	// Per-level state (OnLevelUnloaded was never called: the level count stayed
+	// 0 and old levels' use triggers were kept). Player bodies and ids are left
+	// to the spawn code, which already handles level changes and loads.
+	m_nLevelCounter++;
+	m_useTriggers.clear();
+	m_fNextTriggerScan = 0;
+	// (team items: everybody gets player 1's started or loaded key cards and explosives)
+	RunScript("g_CoopInvReset = 1; g_CoopFlash1 = 0; g_CoopFlash2 = 0; g_CoopFlash3 = 0; g_CoopFlash4 = 0;");
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		m_players[i].bDowned = false; m_players[i].bBledOut = false;
+		m_players[i].fDownedTime = 0;
+	}
 	if (m_nPendingSession < 0)
 		return;   // a level change or a checkpoint reload: the same kind of game
 	bool bCoop = m_nPendingSession == 1;

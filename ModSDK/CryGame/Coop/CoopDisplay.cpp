@@ -452,12 +452,14 @@ void CCoopManager::UpdateWarp()
 			s_fRereadAt = Now() + 6.0f;
 			static int s_nStartLevel = -1;
 			static float s_fStartAt = 0;
-			// (the spawn count changes again as players 2-4 spawn: one line a start)
-			if (m_nLevelCounter != s_nStartLevel || Now() < s_fStartAt || Now() > s_fStartAt + 3.0f)
+			// (the spawn count changes again as players 2-4 spawn: one line a start;
+			// real time, the game clock restarts at each level or load)
+			float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+			if (m_nLevelCounter != s_nStartLevel || fReal < s_fStartAt || fReal > s_fStartAt + 3.0f)
 			CoopTrack("level start: %d players, friendly fire %s, enemy health x%.2f", GetPlayerCount(),
 				(coop_friendly_fire && coop_friendly_fire->GetIVal()) ? "ON" : "OFF", GetEnemyHealthScale());
 			s_nStartLevel = m_nLevelCounter;
-			s_fStartAt = Now();
+			s_fStartAt = fReal;
 		}
 		if (s_fRereadAt > 0 && Now() >= s_fRereadAt && IsGameRunning() && !IsCutscene())
 		{

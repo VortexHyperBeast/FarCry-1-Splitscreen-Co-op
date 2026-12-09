@@ -112,17 +112,19 @@ void CCoopManager::UpdateGliders()
 	// (a new game of the same level keeps the level count and can reuse entity
 	// ids: the spawn count tells it apart)
 	// (the spawn count also changes as players 2-4 spawn right after a start:
-	// a change within 3 s of the last one is the same start, not a new game)
+	// a change within 3 s of the last one is the same start, not a new game;
+	// real time: the game clock restarts at each level or load)
 	static int s_nLevelCount = -1;
 	static float s_fLevelAt = 0;
 	int nLevel = m_nLevelCounter * 100000 + m_nSpawnGen;
-	if (nLevel != s_nLevel && m_nLevelCounter == s_nLevelCount && Now() >= s_fLevelAt && Now() < s_fLevelAt + 3.0f)
+	float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+	if (nLevel != s_nLevel && m_nLevelCounter == s_nLevelCount && fReal >= s_fLevelAt && fReal < s_fLevelAt + 3.0f)
 		s_nLevel = nLevel;
 	if (nLevel != s_nLevel)
 	{
 		s_nLevel = nLevel;
 		s_nLevelCount = m_nLevelCounter;
-		s_fLevelAt = Now();
+		s_fLevelAt = fReal;
 		s_seen.clear();
 		s_queue.clear();
 	}
@@ -198,7 +200,7 @@ void CCoopManager::UpdateGliders()
 					ray_hit hit;
 					if (pW->RayWorldIntersection(vectorf(Vec3(vQ.x, vQ.y, fHomeGround + 2.5f)), vectorf(Vec3(0, 0, -5.0f)),
 						ent_terrain | ent_static, rwi_stop_at_pierceable, &hit, 1, pG->GetPhysics()) > 0
-						&& fabsf(hit.pt.z - fHomeGround) < 1.0f)
+						&& fabsf(hit.pt.z - fHomeGround) < (q == 0 ? 1.0f : 1.6f))
 					{
 						if (q == 0)
 							fCentre = hit.pt.z;

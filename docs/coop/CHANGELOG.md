@@ -1,5 +1,18 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.92
+- Level change or load: the co-op per-level reset now runs (it was never called:
+  the level count stayed 0, old levels' use-trigger lists were kept, downed flags
+  and team items were not reset). Players 2-4 can no longer be pulled along by a
+  "player 1 jumped" check comparing positions from two different levels.
+- Tracker: the level-start line and the glider pass use real time for their
+  "same start" check (the game clock restarts per level, so a quick load or level
+  change was taken for the same start and skipped the line, e.g. Fort).
+- Tracker: START LEVEL / LOAD GAME say "a new co-op game" or "level change or
+  reload: co-op stays on" instead of a session number.
+- Glider copies: wing tips, nose and tail may be 1.6 m off the take-off height
+  (was 1 m; Rebellion got only two copies beside two gliders).
+
 ## v0.91
 - Pickups by players 2-4: health packs work (health.lua asked for the picker's
   network slot, which partners do not have; the script error stopped the pick).
