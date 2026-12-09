@@ -422,6 +422,7 @@ private:
 	string m_szWarpRetry;          // coop_warp waiting for player 1 (in a vehicle, a cutscene)
 	float  m_fWarpRetryAt;
 	ICVar *coop_warp_player;       // test: "N target": only player N, to a vehicle's driver's door
+	ICVar *coop_event;             // test: fire a level entity's event
 	ICVar *coop_why;               // test: vehicle entry reasons to the tracker
 	ICVar *coop_find;              // test: entities whose name or class has this text, written to the tracker
 	ICVar *coop_god;               // test: co-op players take no damage

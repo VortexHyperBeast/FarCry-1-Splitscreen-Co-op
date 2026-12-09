@@ -407,7 +407,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_warp = coop_find = coop_why = coop_warp_player = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -461,6 +461,7 @@ void CCoopManager::Init()
 	coop_count         = pConsole->CreateVariable("coop_count", "2", VF_DUMPTODISK, "players chosen on the co-op screen last time (2-4)");
 	coop_warp          = pConsole->CreateVariable("coop_warp", "", 0, "Test: everyone goes to \"x y z\", to an entity's name, or to \"class:ClassName[:n]\" (the n-th of that class); cleared after");
 	coop_warp_player   = pConsole->CreateVariable("coop_warp_player", "", 0, "Test: \"N target\" (target as coop_warp): only player N goes there; a vehicle: its driver's door; cleared after");
+	coop_event         = pConsole->CreateVariable("coop_event", "", 0, "Test: \"EntityName EventName\": runs that entity's Event_EventName as player 1 (fires a level trigger to skip ahead); cleared after");
 	coop_why           = pConsole->CreateVariable("coop_why", "", 0, "Test: any text: why each player can or cannot get into the vehicles within 6 m, in coop_tracker.log; cleared after");
 	coop_find          = pConsole->CreateVariable("coop_find", "", 0, "Test: lists entities whose name or class contains this text (with positions) in coop_tracker.log; cleared after");
 	coop_god           = pConsole->CreateVariable("coop_god", "0", 0, "Test: 1 = co-op players take no damage (a level's own mission-failed kill still works)");
@@ -625,8 +626,8 @@ void CCoopManager::UpgradeCoopSettings()
 
 // coop_warp / coop_find lines already run (level, load and value), and
 // whether this read of the file had them (a removed line forgets its value).
-static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP;
-static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false;
+static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastEvent;
+static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false, s_bEventLine = false;
 
 void CCoopManager::LoadCoopSettings()
 {
@@ -645,7 +646,7 @@ void CCoopManager::LoadCoopSettings()
 	char szLine[512];
 	int nRead = 0;
 	s_passLines.clear();
-	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = false;
+	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = s_bEventLine = false;
 	while (fgets(szLine, sizeof(szLine), f))
 	{
 		char *pEq = strchr(szLine, '=');
@@ -666,6 +667,7 @@ void CCoopManager::LoadCoopSettings()
 			else if (stricmp(szLine + 5, "coop_find") == 0) { pLast = &s_szLastFind; s_bFindLine = true; }
 			else if (stricmp(szLine + 5, "coop_why") == 0) { pLast = &s_szLastWhy; s_bWhyLine = true; }
 			else if (stricmp(szLine + 5, "coop_warp_player") == 0) { pLast = &s_szLastWarpP; s_bWarpPLine = true; }
+			else if (stricmp(szLine + 5, "coop_event") == 0) { pLast = &s_szLastEvent; s_bEventLine = true; }
 			// (the same line counts again in another level or game)
 			char szCount[32];
 			_snprintf(szCount, sizeof(szCount), "|%d|%d|", m_nLevelCounter, m_nSpawnGen);
@@ -692,12 +694,15 @@ void CCoopManager::LoadCoopSettings()
 			pVar->Set(pVal);
 			nRead++;
 		}
+		else if (strstr(szLine, "coop_"))
+			CoopTrack("settings file: line '%s' not used (tester lines start with cvar., e.g. cvar.coop_warp_player=3 Boat7)", szLine);
 	}
 	fclose(f);
 	if (!s_bWarpLine) s_szLastWarp = "";
 	if (!s_bFindLine) s_szLastFind = "";
 	if (!s_bWhyLine) s_szLastWhy = "";
 	if (!s_bWarpPLine) s_szLastWarpP = "";
+	if (!s_bEventLine) s_szLastEvent = "";
 	CryLogAlways("[Coop] %d co-op settings read from %s", nRead, s_szSettingsFile);
 	UpgradeCoopSettings();
 	CoopTrack("%d co-op settings read from %s (seat edge %s, height %s, back %s)", nRead, s_szSettingsFile,
@@ -972,7 +977,8 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		pEnt->SetPos(pNear->GetPos() + Vec3(0, 0, 0.1f));   // nowhere free: on the teammate, the bodies push apart
 	m_players[nSlot].vSpawnPos = pEnt->GetPos();
 	m_players[nSlot].fSpawnCheck = Now() + 1.5f;
-	CoopTrack("P%d spawned (entity %d) next to %s (facing %.0f), %s at %.2f %.2f %.2f", nSlot + 1, (int)pEnt->GetId(), pNear->GetName(), pNear->GetAngles().z,
+	CoopTrack("P%d spawned (entity %d) next to %s (at %.2f %.2f %.2f facing %.0f), %s at %.2f %.2f %.2f", nSlot + 1, (int)pEnt->GetId(), pNear->GetName(),
+		pNear->GetPos().x, pNear->GetPos().y, pNear->GetPos().z, pNear->GetAngles().z,
 		nSpot < 0 ? "no free place found, on the teammate" : (nSpot == 0 ? "own place free" : (nSpot >= 100 ? "moved to a tight place" : "moved to a free place")),
 		pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z);
 	return pEnt;
@@ -2037,6 +2043,11 @@ static const char *s_szDamageHook =
 	// player that death reloads the checkpoint; in co-op it must not turn into a
 	// revivable down that leaves the mission broken.
 	" if (sh == t and (not hit.explosion) and hit.damage and hit.damage >= 999 and hit.damage_type == nil) then"
+	"  if (Coop_NearbyNames) then Coop_NearbyNames(t, 25, \"P\"..slot..\" level kill: things within 25 m: \"); end;"
+	"  if (g_CoopGod == 1) then"
+	"   if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" killed by the level (\"..tostring(hit.damage)..\" from themselves, no type): mission fail IGNORED, coop_god 1\"); end;"
+	"   return;"
+	"  end;"
 	"  g_CoopScriptedKill = slot;"
 	"  if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" killed by the level (\"..tostring(hit.damage)..\" from themselves, no type): mission failed\"); end;"
 	" end;"
@@ -2336,8 +2347,10 @@ static const SCoopBadZone s_badZones[] = {
 	// Volcano start corridor (facing -x): pillar rows on both sides have no
 	// collision (eye rays never hit them, b100: P4 at y 1417.5 stood inside
 	// one, P2 1418.7 / P3 1421.3 had one filling half the view).
-	{ "volcano", 709.0f, 720.0f, 1405.0f, 1418.4f, 45.0f, 60.0f },
-	{ "volcano", 709.0f, 720.0f, 1421.0f, 1432.0f, 45.0f, 60.0f },
+	// b110: spots at y 1418.7 / 1420.9 still had a pillar 0.5 m beside the eye,
+	// so only the middle strip of the corridor is kept (players line up).
+	{ "volcano", 709.0f, 720.0f, 1405.0f, 1419.2f, 45.0f, 60.0f },
+	{ "volcano", 709.0f, 720.0f, 1420.4f, 1432.0f, 45.0f, 60.0f },
 	{ 0, 0, 0, 0, 0, 0, 0 }
 };
 
@@ -2590,6 +2603,8 @@ void CCoopManager::FollowP1Teleport(CPlayer *pP1)
 	Vec3 vOld = m_vP1LastPos;
 	m_vP1LastPos = vNow;
 	m_nP1PosLevel = m_nLevelCounter;
+	if (m_fNoFollowUntil > Now() + 3.0f)
+		m_fNoFollowUntil = 0;   // the clock started again (new level or load)
 	if (Now() < m_fNoFollowUntil)
 		return;   // a tester warp just moved player 1
 	if (!bValid || GetPlayerCount() < 2 || !pP1->IsAlive() || m_players[0].bDowned || pP1->m_pVehicle || m_players[0].idRide)

@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.83
+- Volcano start: only the middle strip of the start corridor counts as a free place
+  (the pillar rows have no collision); spawn lines also give player 1's position.
+- Tester tool coop_event "EntityName EventName": runs a level entity's event as
+  player 1 (fires a trigger to skip ahead); an unknown event lists the entity's events.
+- coop_god 1 also ignores a level's mission-fail kill (logged "mission fail IGNORED");
+  every level kill logs the entities within 25 m to find its trigger.
+- Timers that outlived a level (the clock starts again per level or load) no longer
+  hold back the wake sweep, its log and the warp follow block.
+- Settings file lines that name a coop_ setting without the cvar. prefix are logged
+  as not used.
+
 ## v0.82
 - Door warps to a boat in water put the player at the surface, not on the sea bed.
 - The "kept awake near players 2-4" tracker line repeats once a minute (the set has

@@ -389,6 +389,25 @@ void CCoopManager::UpdateWarp()
 		}
 		CoopTrack("find '%s': %d found%s", szFind, nFound, nFound >= 80 ? " (first 80)" : "");
 	}
+	if (coop_event && coop_event->GetString() && coop_event->GetString()[0])
+	{
+		char szEv[128];
+		strncpy(szEv, coop_event->GetString(), sizeof(szEv) - 1);
+		szEv[sizeof(szEv) - 1] = 0;
+		coop_event->Set("");
+		char *pSp = strchr(szEv, ' ');
+		if (!pSp)
+			CoopTrack("event '%s': give \"EntityName EventName\"", szEv);
+		else
+		{
+			*pSp = 0;
+			char szCode[256];
+			_snprintf(szCode, sizeof(szCode), "if (Coop_FireEvent) then Coop_FireEvent(\"%s\", \"%s\"); end", szEv, pSp + 1);
+			szCode[sizeof(szCode) - 1] = 0;
+			if (!strchr(szEv, '"') && !strchr(pSp + 1, '"'))
+				RunScript(szCode);
+		}
+	}
 	if (coop_why && coop_why->GetString() && coop_why->GetString()[0])
 	{
 		coop_why->Set("");
@@ -651,6 +670,11 @@ void CCoopManager::KeepPartnersAwake()
 		vAt[nAt++] = pPl->GetEntity()->GetPos();
 	}
 	float fNow = Now();
+	// (the clock starts again with each level or load)
+	if (m_fWakeAt > fNow + 1.0f)
+		m_fWakeAt = 0;
+	if (m_fWakeLogAt > fNow + 61.0f)
+		m_fWakeLogAt = 0;
 	if (!nAt || fNow < m_fWakeAt)
 		return;
 	m_fWakeAt = fNow + 0.5f;

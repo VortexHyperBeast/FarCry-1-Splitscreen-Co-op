@@ -1019,3 +1019,51 @@ function Coop_EnterNearby(id)
 	end
 	return 0;
 end
+
+-- Tester tool (cvar coop_event "EntityName EventName"): run a level entity's
+-- event as player 1, e.g. fire a trigger to skip ahead in a mission.
+function Coop_FireEvent(name, ev)
+	if (not Game.CoopTrack) then return; end
+	local e = System:GetEntityByName(name);
+	if (type(e) ~= "table") then
+		Game:CoopTrack("event: no entity named '"..tostring(name).."' (coop_find lists names)");
+		return;
+	end
+	local f = e["Event_"..ev];
+	if (type(f) ~= "function") then
+		local evs = "";
+		for k, v in e do
+			if (type(k) == "string" and type(v) == "function" and strsub(k, 1, 6) == "Event_") then
+				evs = evs.." "..strsub(k, 7);
+			end
+		end
+		Game:CoopTrack("event: "..name.." has no event '"..tostring(ev).."'; it has:"..evs);
+		return;
+	end
+	f(e, _localplayer);
+	Game:CoopTrack("event: "..name.." "..ev.." fired (as player 1)");
+end
+
+-- Names and classes of entities near a player (diagnostics).
+function Coop_NearbyNames(p, r, prefix)
+	if (not Game.CoopTrack or type(p) ~= "table" or not p.GetPos) then return; end
+	local p0 = p:GetPos();
+	local mp = { x = p0.x, y = p0.y, z = p0.z };
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	local s = "";
+	local n = 0;
+	for i, v in list do
+		if (type(v) == "table" and v.GetPos and v ~= p and n < 24) then
+			local vp = v:GetPos();
+			local dx = vp.x - mp.x; local dy = vp.y - mp.y; local dz = vp.z - mp.z;
+			if (dx * dx + dy * dy + dz * dz < r * r) then
+				local nm = "?";
+				if (v.GetName) then nm = tostring(v:GetName()); end
+				s = s..nm.." ("..tostring(v.type)..") ";
+				n = n + 1;
+			end
+		end
+	end
+	Game:CoopTrack(prefix..s);
+end
