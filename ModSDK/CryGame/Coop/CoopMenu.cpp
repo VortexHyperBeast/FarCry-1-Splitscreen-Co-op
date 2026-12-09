@@ -1893,10 +1893,8 @@ void CCoopManager::EndGameToMainMenu()
 }
 
 // The pause menu's checkpoint list loads a checkpoint on a double-click only
-// (its OnCommand). During a co-op game one click on a checkpoint loads it: the
-// list's OnChanged is wrapped to flag a change, and a change that comes with a
-// mouse click inside the list (not one made when a level row fills the list)
-// runs the list's OnCommand, the same as the game's double-click and Load.
+// (its OnCommand). The list's OnChanged is wrapped to flag a change, and a change
+// that comes with a mouse click inside the list is logged as a selection.
 void CCoopManager::UpdateCheckpointClick()
 {
 	static int s_nClickFrame = -100, s_nChangedFrame = -100, s_nNextWrap = 0;
@@ -1988,8 +1986,8 @@ void CCoopManager::UpdateCheckpointClick()
 	if (s_nChangedFrame >= 0 && s_nClickFrame >= 0 && abs(s_nChangedFrame - s_nClickFrame) <= 3 && m_nFrame - s_nChangedFrame <= 3)
 	{
 		s_nChangedFrame = s_nClickFrame = -100;
-		CoopTrack("checkpoint list: one click on a checkpoint, loading it");
-		RunScript("if (Coop_LoadSelected) then Coop_LoadSelected(); end;");
+		// one click only selects (build 119 tester); LOAD or a double-click loads
+		CoopTrack("checkpoint list: a checkpoint selected (LOAD or a double-click loads it)");
 	}
 	pSS->SetGlobalValue("g_CoopGameRunning", 1);
 	int nReq = 0;

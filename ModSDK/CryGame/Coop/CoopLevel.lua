@@ -21,6 +21,72 @@ function Coop_Log(s)
 end
 
 -- The co-op player number (1-4) of an entity, nil for anything else.
+-- pickups by players 2-4: they have no server slot, and health.lua calls
+-- Server:GetServerSlotByEntityId(id):GetId() unchecked (the error stopped the
+-- pick), so partners get a stub slot while picking; the tracker logs who picked what
+Coop_PickSlotStub = { SendCommand = function(self, cmd) end, GetId = function(self) return -1; end };
+function Coop_PickSlot(srv, id)
+	local r = Coop_PickSlotOrig(srv, id);
+	if (r == nil and Coop_PickSlotFor == id) then return Coop_PickSlotStub; end
+	return r;
+end
+function Coop_PickupAttempt(self, collider, entering)
+	if (Coop_PickupOrig == nil) then return; end
+	local st = nil; if (self.GetState) then st = self:GetState(); end
+	local s = nil; if (type(collider) == "table") then s = Coop_Slot(collider); end
+	local r;
+	if (s and s > 1 and Server and type(Server.GetServerSlotByEntityId) == "function" and Server.GetServerSlotByEntityId ~= Coop_PickSlot) then
+		Coop_PickSlotOrig = Server.GetServerSlotByEntityId;
+		Coop_PickSlotFor = collider.id;
+		Server.GetServerSlotByEntityId = Coop_PickSlot;
+		r = Coop_PickupOrig(self, collider, entering);
+		Server.GetServerSlotByEntityId = Coop_PickSlotOrig;
+		Coop_PickSlotFor = nil;
+	else
+		r = Coop_PickupOrig(self, collider, entering);
+	end
+	if (Game.CoopTrack and self.GetState and st ~= "Picked" and self:GetState() == "Picked" and type(collider) == "table") then
+		local who = tostring(collider.GetName and collider:GetName());
+		if (s) then who = "P"..s; end
+		Game:CoopTrack(who.." picked up "..tostring(self:GetName()));
+	end
+	return r;
+end
+
+-- Level end, tester: coop_event "levelend" (next level in campaign order) or
+-- "levelend:Name" goes on the way a finished level does (StartLevelFade), so the
+-- carry-over of all players can be tested without playing the level through.
+Coop_Order = { "training", "carrier", "fort", "pier", "research", "treehouse", "rebellion", "steam",
+	"archive", "mangrove", "bunker", "control", "cooler", "boat", "swamp", "regulator",
+	"catacombs", "dam", "factory", "volcano" };
+function Coop_LevelEnd(arg)
+	local lv = strlower(tostring(getglobal("g_LevelName")));
+	local nxt = arg;
+	if (nxt == nil or nxt == "" or nxt == "next") then
+		nxt = nil;
+		for i = 1, getn(Coop_Order) do
+			if (Coop_Order[i] == lv) then nxt = Coop_Order[i + 1]; end
+		end
+	end
+	if (nxt == nil) then Coop_Log("level end: no level after '"..lv.."' (give levelend:Name)"); return; end
+	local msg = nxt;
+	if (type(DEFIANT) == "table") then
+		for i, t in DEFIANT do
+			if (type(t) == "table" and t[1] and strlower(t[1]) == strlower(nxt) and t[2]) then msg = t[1].." "..t[2]; end
+		end
+	end
+	Coop_Log("level end (tester): '"..lv.."' -> StartLevelFade "..msg);
+	Game:SendMessage("StartLevelFade "..msg);
+end
+
+-- Tracker: level changes the game asks for (how a level really ends)
+function Coop_SendMessage(g, msg)
+	if (g_CoopOn == 1 and type(msg) == "string" and strfind(strlower(msg), "level")) then
+		Coop_Log("game message: "..msg.." (level '"..tostring(getglobal("g_LevelName")).."')");
+	end
+	return Coop_SendMessageOrig(g, msg);
+end
+
 function Coop_Slot(e)
 	if (g_CoopOn == 1 and type(e) == "table" and e.id and g_CoopSlots) then
 		return g_CoopSlots[e.id];
@@ -280,6 +346,16 @@ Coop_TriggerClasses = {
 };
 
 function Coop_PatchClass(name)
+	if (Game and type(Game.SendMessage) == "function" and Game.SendMessage ~= Coop_SendMessage) then
+		Coop_SendMessageOrig = Game.SendMessage;
+		Game.SendMessage = Coop_SendMessage;
+	end
+	-- BasePickup's Server states call BasePickup.AttemptPick directly, so the
+	-- shared function is wrapped (again whenever a pickup script reloads it)
+	if (type(BasePickup) == "table" and type(BasePickup.AttemptPick) == "function" and BasePickup.AttemptPick ~= Coop_PickupAttempt) then
+		Coop_PickupOrig = BasePickup.AttemptPick;
+		BasePickup.AttemptPick = Coop_PickupAttempt;
+	end
 	local c = getglobal(name);
 	if (type(c) ~= "table" or c.CoopPatched) then return; end
 	c.CoopPatched = 1;
@@ -350,20 +426,6 @@ function Coop_PatchClass(name)
 		and type(c.Client.Active.OnContact) == "function") then
 		-- pickups: the "drop your weapon to pick this up" text for players 2-4
 		c.Client.Active.OnContact = Coop_MakeAs(c.Client.Active.OnContact, 2);
-		-- tracker: who picked what up
-		if (type(c.AttemptPick) == "function") then
-			c.CoopOrigPick = c.AttemptPick;
-			c.AttemptPick = function(self, collider, entering)
-				local st = nil; if (self.GetState) then st = self:GetState(); end
-				local r = self.CoopOrigPick(self, collider, entering);
-				if (Game.CoopTrack and self.GetState and st ~= "Picked" and self:GetState() == "Picked" and type(collider) == "table") then
-					local who = tostring(collider.GetName and collider:GetName());
-					local s = Coop_Slot(collider); if (s) then who = "P"..s; end
-					Game:CoopTrack(who.." picked up "..tostring(self:GetName()));
-				end
-				return r;
-			end
-		end
 		what = "pickup prompts for players 2-4";
 	elseif (name == "Paraglider" and type(c.Event_DriverIn) == "function") then
 		-- the glider's look limits and "switch view" text for players 2-4 too

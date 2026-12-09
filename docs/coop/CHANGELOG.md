@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.91
+- Pickups by players 2-4: health packs work (health.lua asked for the picker's
+  network slot, which partners do not have; the script error stopped the pick).
+  The tracker logs "PN picked up NAME" for every pickup (the game calls the shared
+  BasePickup.AttemptPick, which is now the one wrapped).
+- Pause checkpoint list: one click only selects; LOAD or a double-click loads.
+- Tracker: one "level start" line and one glider pass per start (players 2-4
+  spawning right after a start no longer counts as a new game).
+- Tester: coop_event "levelend" (or "levelend:Name") ends the level the way a
+  finished level does (StartLevelFade to the next campaign level); the tracker logs
+  every level message the game sends ("game message: ...").
+
 ## v0.90
 - Pause menu checkpoint list in co-op: LOAD (and double-click / one-click) now loads
   the checkpoint directly for everyone. Before, the single-player confirm box was

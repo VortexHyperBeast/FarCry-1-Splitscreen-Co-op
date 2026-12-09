@@ -396,8 +396,15 @@ void CCoopManager::UpdateWarp()
 		szEv[sizeof(szEv) - 1] = 0;
 		coop_event->Set("");
 		char *pSp = strchr(szEv, ' ');
-		if (!pSp)
-			CoopTrack("event '%s': give \"EntityName EventName\"", szEv);
+		if (!pSp && strnicmp(szEv, "levelend", 8) == 0 && !strchr(szEv, '"'))
+		{
+			char szCode[160];
+			_snprintf(szCode, sizeof(szCode), "if (Coop_LevelEnd) then Coop_LevelEnd(\"%s\"); end", szEv[8] == ':' ? szEv + 9 : "next");
+			szCode[sizeof(szCode) - 1] = 0;
+			RunScript(szCode);
+		}
+		else if (!pSp)
+			CoopTrack("event '%s': give \"EntityName EventName\" or levelend[:Level]", szEv);
 		else
 		{
 			*pSp = 0;
@@ -443,8 +450,14 @@ void CCoopManager::UpdateWarp()
 			s_nSeenLevel = m_nLevelCounter;
 			s_nSeenGen = m_nSpawnGen;
 			s_fRereadAt = Now() + 6.0f;
+			static int s_nStartLevel = -1;
+			static float s_fStartAt = 0;
+			// (the spawn count changes again as players 2-4 spawn: one line a start)
+			if (m_nLevelCounter != s_nStartLevel || Now() < s_fStartAt || Now() > s_fStartAt + 3.0f)
 			CoopTrack("level start: %d players, friendly fire %s, enemy health x%.2f", GetPlayerCount(),
 				(coop_friendly_fire && coop_friendly_fire->GetIVal()) ? "ON" : "OFF", GetEnemyHealthScale());
+			s_nStartLevel = m_nLevelCounter;
+			s_fStartAt = Now();
 		}
 		if (s_fRereadAt > 0 && Now() >= s_fRereadAt && IsGameRunning() && !IsCutscene())
 		{

@@ -111,10 +111,18 @@ void CCoopManager::UpdateGliders()
 	static int s_nLevel = -1;
 	// (a new game of the same level keeps the level count and can reuse entity
 	// ids: the spawn count tells it apart)
+	// (the spawn count also changes as players 2-4 spawn right after a start:
+	// a change within 3 s of the last one is the same start, not a new game)
+	static int s_nLevelCount = -1;
+	static float s_fLevelAt = 0;
 	int nLevel = m_nLevelCounter * 100000 + m_nSpawnGen;
+	if (nLevel != s_nLevel && m_nLevelCounter == s_nLevelCount && Now() >= s_fLevelAt && Now() < s_fLevelAt + 3.0f)
+		s_nLevel = nLevel;
 	if (nLevel != s_nLevel)
 	{
 		s_nLevel = nLevel;
+		s_nLevelCount = m_nLevelCounter;
+		s_fLevelAt = Now();
 		s_seen.clear();
 		s_queue.clear();
 	}
