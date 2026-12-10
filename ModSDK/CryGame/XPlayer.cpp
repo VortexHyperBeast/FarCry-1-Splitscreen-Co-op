@@ -1457,6 +1457,12 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 		m_NotRunTime = m_NotRunTimeClient;
 		m_RunningTime = m_RunningTimeClient;
 		m_WalkingTime = m_WalkingTimeClient;
+#ifdef FC_LOCAL_COOP
+		// co-op players 2-4 are not the client player, but their stamina is
+		// spent here each frame (UpdatePhysics): taking back the saved value
+		// undid every frame's sprint (partners never ran out)
+		if (!(g_pCoop && g_pCoop->GetSlotOfEntity(m_pEntity->GetId()) > 0))
+#endif
 		m_stats.stamina = m_staminaClient;
 	}
 
@@ -6172,7 +6178,16 @@ bool CPlayer::IsVisible() const
 	{
 		// If was rendered recently.
 		int nCurrRenderFrame = (int)m_pGame->GetSystem()->GetIRenderer()->GetFrameID();
-		if (abs(nCurrRenderFrame-m_pEntity->GetDrawFrame(0)) < 3)
+		int nWindow = 3;
+#ifdef FC_LOCAL_COOP
+		// Each split-screen view starts its own render frame (the frame id goes up
+		// once a view), so "drawn in the last 3 frames" missed anyone seen in one
+		// view only: enemies counted as unseen kept a stale body turn (shooting
+		// with their back to player 1, or sideways).
+		if (g_pCoop && g_pCoop->IsCoopOn())
+			nWindow = 3 * max(1, g_pCoop->GetPlayerCount()) + 1;
+#endif
+		if (abs(nCurrRenderFrame-m_pEntity->GetDrawFrame(0)) < nWindow)
 			return true;
 	}
 	return false;

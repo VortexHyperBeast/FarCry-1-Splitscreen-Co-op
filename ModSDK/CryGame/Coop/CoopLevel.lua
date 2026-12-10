@@ -87,6 +87,26 @@ function Coop_SendMessage(g, msg)
 	return Coop_SendMessageOrig(g, msg);
 end
 
+-- Tester infinite ammo (coop_test_ammo 1, sent as g_CoopTestAmmo): every
+-- co-op player's clip is kept full and some spare ammo kept, four times a second.
+function Coop_TestAmmo()
+	if (g_CoopTestAmmo ~= 1 or type(g_CoopSlots) ~= "table") then return; end
+	for id, slot in g_CoopSlots do
+		local e = System:GetEntity(id);
+		if (e and type(e.cnt) == "table" and e.cnt.health and e.cnt.health > 0) then
+			local fp = e.fireparams;
+			if (type(fp) == "table" and fp.AmmoType ~= "Unlimited" and type(fp.bullets_per_clip) == "number" and fp.bullets_per_clip > 0) then
+				if (e.cnt.ammo_in_clip and e.cnt.ammo_in_clip < fp.bullets_per_clip) then e.cnt.ammo_in_clip = fp.bullets_per_clip; end
+				local spare = fp.bullets_per_clip * 3;
+				if (e.cnt.ammo and e.cnt.ammo < spare) then
+					e.cnt.ammo = spare;
+					if (type(e.Ammo) == "table" and fp.AmmoType) then e.Ammo[fp.AmmoType] = spare; end
+				end
+			end
+		end
+	end
+end
+
 function Coop_Slot(e)
 	if (g_CoopOn == 1 and type(e) == "table" and e.id and g_CoopSlots) then
 		return g_CoopSlots[e.id];

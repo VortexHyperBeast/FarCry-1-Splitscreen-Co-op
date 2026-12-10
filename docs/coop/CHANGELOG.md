@@ -1,7 +1,20 @@
 # Far Cry splitscreen co-op: changelog
 
-## Next (unreleased)
+## v0.94
+- Stamina per player: players 2-4 now use up stamina when they sprint (each
+  frame's use was undone by the game's network catch-up step, meant for remote
+  players), and every view's stamina bar shows its own player (all views showed
+  player 1's, so player 1 sprinting seemed to drain everyone).
+- Enemies turn their body to whoever they shoot at: with split screen each view
+  starts its own render frame, so the game's "seen in the last 3 frames" check
+  missed enemies seen in one view only and froze their body turn (shooting with
+  their back turned or sideways). The window now covers all views.
 - Co-op notices ("Player 2 is back up") are cleared on a level change or load.
+- Test only (coop_settings.cfg): coop_test_ammo=1 keeps every co-op player's clip
+  full with spare ammo; coop_test_damage=10 makes co-op players' hits on enemies
+  ten times as strong; coop_god=1 (already there) stops damage to co-op players.
+- Not changed: walking slower with the sniper rifle is the original game (the
+  rifle's script sets half speed; M4 0.9, P90 0.88).
 
 ## v0.93
 - Tracker: a checkpoint load from the pause menu of a co-op game says "co-op stays

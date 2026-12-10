@@ -408,7 +408,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -466,6 +466,8 @@ void CCoopManager::Init()
 	coop_why           = pConsole->CreateVariable("coop_why", "", 0, "Test: any text: why each player can or cannot get into the vehicles within 6 m, in coop_tracker.log; cleared after");
 	coop_find          = pConsole->CreateVariable("coop_find", "", 0, "Test: lists entities whose name or class contains this text (with positions) in coop_tracker.log; cleared after");
 	coop_god           = pConsole->CreateVariable("coop_god", "0", 0, "Test: 1 = co-op players take no damage (a level's own mission-failed kill still works)");
+	coop_test_ammo     = pConsole->CreateVariable("coop_test_ammo", "0", 0, "Test: 1 = co-op players' clips and spare ammo stay full");
+	coop_test_damage   = pConsole->CreateVariable("coop_test_damage", "1", 0, "Test: co-op players' hits on enemies do this many times the damage (10 = ten times)");
 	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "1", VF_DUMPTODISK, "1 (default): co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
 	coop_hit_fix       = pConsole->CreateVariable("coop_hit_fix", "1", VF_DUMPTODISK, "1: an enemy bullet that the damage rules drop for players 2-4 still hurts them");
 	coop_prone_hold    = pConsole->CreateVariable("coop_prone_hold", "0.35", VF_DUMPTODISK, "Seconds holding the pad's crouch button (B / Circle) to lie down");
@@ -559,7 +561,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_test_ammo", "coop_test_damage", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -2114,6 +2116,10 @@ static const char *s_szDamageHook =
 	"   local fh0 = t.cnt.health; local fr = Coop_OrigOnDamage(self, hit);"
 	"   Coop_LogFriendlyHit(t, hit, fh0); return fr;"
 	"  end;"
+	// Tester damage multiplier (coop_test_damage): co-op players' hits on others
+	"  if (g_CoopDmgMul and g_CoopDmgMul ~= 1 and hit and hit.damage and hit.shooter and hit.shooter.id and g_CoopSlots and g_CoopSlots[hit.shooter.id]) then"
+	"   hit.damage = hit.damage * g_CoopDmgMul;"
+	"  end;"
 	"  return Coop_OrigOnDamage(self, hit);"
 	" end;"
 	" local sh = hit.shooter; local shn = \"?\"; local ai = \"\";"
@@ -2228,6 +2234,14 @@ void CCoopManager::UpdateDamageHook()
 		szSlots += coop_hit_fix && coop_hit_fix->GetIVal() ? "}; g_CoopHitFix = 1;" : "}; g_CoopHitFix = 0;";
 		szSlots += coop_friendly_fire && coop_friendly_fire->GetIVal() ? " g_CoopFriendlyFire = 1;" : " g_CoopFriendlyFire = 0;";
 		szSlots += coop_god && coop_god->GetIVal() ? " g_CoopGod = 1;" : " g_CoopGod = 0;";
+		{
+			char szT[64];
+			float fMul = coop_test_damage ? coop_test_damage->GetFVal() : 1.0f;
+			_snprintf(szT, sizeof(szT), " g_CoopDmgMul = %.2f; g_CoopTestAmmo = %d;", fMul > 0.0f ? fMul : 1.0f,
+				coop_test_ammo ? coop_test_ammo->GetIVal() : 0);
+			szT[sizeof(szT) - 1] = 0;
+			szSlots += szT;
+		}
 		szSlots += " g_CoopRideVehicles = {";
 		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 			if (m_players[i].bActive && m_players[i].idRide)

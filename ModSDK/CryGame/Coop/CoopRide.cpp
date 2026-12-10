@@ -773,6 +773,20 @@ void CCoopManager::HudStateIn(int nSlot)
 	szCode += "].weapons_alpha == nil)) then Hud.weapons_alpha = 0; end;";
 	if (bWeaponChanged)
 		szCode += "if (Hud) then Hud.weapons_alpha = 1; end;";
+	// Stamina and breath bars: the game sets Hud.staminalevel / breathlevel from
+	// player 1's script timer only, so every view showed player 1's stamina.
+	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS)
+	{
+		CPlayer *pView = GetPlayer((nSlot == 0) ? m_players[0].id : m_players[nSlot].id);
+		if (pView)
+		{
+			char szSt[128];
+			_snprintf(szSt, sizeof(szSt), "if (Hud) then Hud.staminalevel = %.3f; Hud.breathlevel = %.3f; end;",
+				pView->m_StaminaTable.StaminaHUD, pView->m_StaminaTable.BreathHUD);
+			szSt[sizeof(szSt) - 1] = 0;
+			szCode += szSt;
+		}
+	}
 	RunScript(szCode.c_str());
 }
 

@@ -427,6 +427,8 @@ private:
 	ICVar *coop_why;               // test: vehicle entry reasons to the tracker
 	ICVar *coop_find;              // test: entities whose name or class has this text, written to the tracker
 	ICVar *coop_god;               // test: co-op players take no damage
+	ICVar *coop_test_ammo;         // test: co-op players never run out of ammo
+	ICVar *coop_test_damage;       // test: damage multiplier for co-op players' hits on others
 	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)
 	ICVar *coop_light_vis;         // 1 = split views: lights are not dropped by the engine's 'seen last frame' test
 	ICVar *coop_split_effects;     // 1 = keep motion blur, glare and image enhance in splitscreen
