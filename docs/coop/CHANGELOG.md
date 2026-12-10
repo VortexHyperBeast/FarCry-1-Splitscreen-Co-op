@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.09 (test build)
+- Truck: the co-op seat picker (USE next to a vehicle a teammate drives) also
+  skips seats whose sitting pose is in use (P3 and P4 both got the right-hand
+  bench pose and sat in one spot); with none left they ride along on the back.
+
 ## v1.08 (test build)
 - Glider copies are also held upright: on Rebellion's slope a held copy tipped
   over (28-37 degrees) and the game refused it as a "flipped" vehicle.

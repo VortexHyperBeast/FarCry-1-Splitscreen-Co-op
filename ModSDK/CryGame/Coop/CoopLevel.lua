@@ -635,9 +635,17 @@ function Coop_TakeSeat(vid, pid)
 		kind = 1;
 	end
 	if ((not t) and type(v.passengersTT) == "table" and v.passengerLimit) then
+		-- a free seat whose sitting pose nobody in it uses (seats sharing one
+		-- pose put the bodies in one spot: the truck's bench, b139); none: they
+		-- ride along instead
+		local used = {};
 		for i = 1, v.passengerLimit do
 			local pt = v.passengersTT[i];
-			if (type(pt) == "table" and (not pt.entity)) then
+			if (type(pt) == "table" and pt.entity and pt.sit_anim) then used[pt.sit_anim] = 1; end
+		end
+		for i = 1, v.passengerLimit do
+			local pt = v.passengersTT[i];
+			if (type(pt) == "table" and (not pt.entity) and not (pt.sit_anim and used[pt.sit_anim])) then
 				t = pt;
 				kind = 2;
 				break;
