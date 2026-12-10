@@ -457,10 +457,12 @@ void CCoopManager::UpdateWarp()
 			// real time, the game clock restarts at each level or load)
 			float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
 			if (m_nLevelCounter != s_nStartLevel || fReal < s_fStartAt || fReal > s_fStartAt + 3.0f)
-			CoopTrack("level start: %d players, friendly fire %s, enemy health x%.2f, test cheats %s (god %s, ammo %s, damage x%s)", GetPlayerCount(),
+			CoopTrack("level start: %d players, friendly fire %s, enemy health x%.2f, test cheats %s (god %s, ammo %s, damage x%s, as in effect)", GetPlayerCount(),
 				(coop_friendly_fire && coop_friendly_fire->GetIVal()) ? "ON" : "OFF", GetEnemyHealthScale(),
 				(coop_test_cheats && coop_test_cheats->GetIVal()) ? "ON" : "OFF",
-				coop_god ? coop_god->GetString() : "-", coop_test_ammo ? coop_test_ammo->GetString() : "-", coop_test_damage ? coop_test_damage->GetString() : "-");
+				(coop_test_cheats && coop_test_cheats->GetIVal()) || (coop_god && coop_god->GetIVal()) ? "1" : "0",
+				(coop_test_cheats && coop_test_cheats->GetIVal()) || (coop_test_ammo && coop_test_ammo->GetIVal()) ? "1" : "0",
+				(coop_test_cheats && coop_test_cheats->GetIVal() && (!coop_test_damage || coop_test_damage->GetFVal() < 10.0f)) ? "10" : (coop_test_damage ? coop_test_damage->GetString() : "1"));
 			if (coop_test_cheats && coop_test_cheats->GetIVal())
 			{
 				_snprintf(m_szNotice, sizeof(m_szNotice), "TEST CHEATS ON (god mode, infinite ammo, 10x damage) - F6 or the co-op game page turns them off");

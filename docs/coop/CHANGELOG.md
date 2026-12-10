@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.99
+- Swimming at the surface in a split view: the view's camera is kept 30 cm clear
+  of the water surface (a camera right on it drew a black band across the gun and
+  a broken water line, build 129 Pier).
+- Tracker: the level-start line shows the test cheats as in effect (it showed the
+  separate switches, "god 0, ammo 0" while F6 cheats were on).
+
 ## v0.98
 - Far-apart players: animated things (the players, enemies, animals) near players
   2-4 and the four players themselves are updated every frame. The engine only

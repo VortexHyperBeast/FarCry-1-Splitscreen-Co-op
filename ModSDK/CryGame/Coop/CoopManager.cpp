@@ -3441,6 +3441,20 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 			cam.SetFov(CoopViewFov(cam.GetFov(), ScreenWidth(pRenderer), ScreenHeight(pRenderer), rc.w, rc.h, coop_fov_max->GetFVal()));
 		if ((nSlot > 0 || m_players[nSlot].bBinoc) && m_players[nSlot].fZoom > 1.001f)
 			cam.SetFov(2.0f * atanf(tanf(cam.GetFov() * 0.5f) / m_players[nSlot].fZoom));
+		// A camera right at the water surface (swimming) drew a black band and a
+		// broken water line in a split view (build 129, P3 at Pier): the camera is
+		// kept clearly above or below the surface.
+		{
+			I3DEngine *p3DW = pSystem->GetI3DEngine();
+			Vec3 vCamPos = cam.GetPos();
+			float fWater = p3DW ? p3DW->GetWaterLevel(&vCamPos) : -1e6f;
+			float fD = vCamPos.z - fWater;
+			if (fWater > -1e5f && fabsf(fD) < 0.3f)
+			{
+				vCamPos.z = fWater + (fD >= -0.1f ? 0.3f : -0.3f);
+				cam.SetPos(vCamPos);
+			}
+		}
 		cam.SetProjRatio((float)rc.h / (float)rc.w);
 		cam.Update(rc.w, rc.h);
 		pSystem->SetViewCamera(cam);
