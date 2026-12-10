@@ -519,7 +519,8 @@ void CCoopManager::UpdateWarp()
 			m_szWarpRetry = szWarp;
 			m_fWarpRetryAt = Now() + 2.0f;
 		}
-		CoopTrack("warp '%s' waiting (try %d): player 1 is down, in a vehicle or in a cutscene", szWarp, s_nTries);
+		CoopTrack("warp '%s' waiting (try %d): player 1 is %s", szWarp, s_nTries,
+			!pP1 ? "not there yet" : !pP1->IsAlive() ? "down" : pP1->m_pVehicle ? "in a vehicle" : "in a cutscene (the level's intro: the warp runs once it ends)");
 		return;
 	}
 	// Player 1 first (a vehicle: the driver's door), then the others: a

@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.01 (test build)
+- Forklift: the back rider sits at the driver's seat height also when nobody
+  drives (on Factory and Swamp they sat low, the camera inside the forklift).
+- Tester warp: the waiting line says why (player 1 down, in a vehicle, or in the
+  level's intro cutscene, as on Factory's start).
+
 ## v1.00 (test build)
 - Rebellion gliders: a free glider copy counts as taken only while its pilot is
   really on it (P4 found "nothing usable" next to a free copy), and USE reaches a

@@ -155,7 +155,9 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 		float fZ = vLo.z + 0.25f;
 		if (nSeat == 0)      vLocal = Vec3(0.35f, fFork, fZ);
 		else if (nSeat == 1) vLocal = Vec3(-0.35f, fFork, fZ);
-		else                 vLocal = Vec3((vLo.x + vHi.x) * 0.5f, vLo.y + 0.1f, vDriver.z - 0.1f);
+		// (at the driver's seat height also with nobody driving: from the
+		// default driver point it sat 0.8 m low, its camera in the forklift)
+		else                 vLocal = Vec3((vLo.x + vHi.x) * 0.5f, vLo.y + 0.1f, vLo.z + 1.1f);
 	}
 	else if (!bBoat && bBox)
 	{
