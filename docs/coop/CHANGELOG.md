@@ -1,5 +1,21 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.00 (test build)
+- Rebellion gliders: a free glider copy counts as taken only while its pilot is
+  really on it (P4 found "nothing usable" next to a free copy), and USE reaches a
+  glider from 4.5 m.
+- Forklift riders: two sit on the forks in front, low, the third on the
+  counterweight at the back (they sat in the driver's head: player 1's camera
+  was inside a rider on Archive).
+- Spawn check: a player still in a wall with no place beside or behind player 1
+  (Dam start) now takes any free place, in front of player 1 too, or one beside
+  another teammate.
+- Pier start: fixed places for players 2-4 (player 3 stood at the cliff edge and
+  fell after a load).
+- Tester warp to a vehicle with no free door: players are put clear of the
+  vehicle's body (they were put into Rebellion's Buggy7 and shoved it into the
+  water).
+
 ## v0.99
 - Swimming at the surface in a split view: the view's camera is kept 30 cm clear
   of the water surface (a camera right on it drew a black band across the gun and

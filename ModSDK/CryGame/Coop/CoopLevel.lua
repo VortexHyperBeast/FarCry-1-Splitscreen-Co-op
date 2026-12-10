@@ -1162,10 +1162,15 @@ function Coop_EnterNearby(id)
 	local list = System:GetEntities();
 	if (type(list) ~= "table") then return 0; end
 	for i, v in list do
-		if (type(v) == "table" and type(v.driverT) == "table" and v.GetPos and not (v.bParaglider and v.driverT.entity)) then
+		-- (a glider counts as taken only if its pilot is really on it: the driver
+		-- table can be shared between the level's glider and our copies, build
+		-- 130: P4 found "nothing usable" beside a free copy)
+		local taken = type(v) == "table" and v.bParaglider and type(v.driverT) == "table" and type(v.driverT.entity) == "table" and v.driverT.entity.theVehicle == v;
+		if (type(v) == "table" and type(v.driverT) == "table" and v.GetPos and not taken) then
 			local vp = v:GetPos();
 			local d = (vp.x - mp.x) * (vp.x - mp.x) + (vp.y - mp.y) * (vp.y - mp.y);
 			local near = d < 9;
+			if (v.bParaglider and d < 20) then near = 1; end   -- gliders: 4.5 m (copies stand 3 m apart and slide a little)
 			if ((not near) and PointInsideBBox) then near = PointInsideBBox({ x = mp.x, y = mp.y, z = mp.z + 1 }, v, 1.5); end
 			if (near and d < bd) then
 				best = v;

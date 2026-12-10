@@ -144,7 +144,20 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	// StartRide), this is for a vehicle that is full.
 	const char *szClass = pVehicle->GetEntityClassName();
 	bool bBoat = szClass && (strstr(szClass, "Boat") || strstr(szClass, "boat") || strstr(szClass, "Zodiac"));
-	if (!bBoat && bBox)
+	bool bForklift = szClass && (strstr(szClass, "Forklift") || strstr(szClass, "forklift"));
+	if (bForklift && bBox)
+	{
+		// The forklift is narrow: on its back the riders were in the driver's
+		// head (b130, Archive: player 1's camera inside a rider). Two sit on the
+		// forks in front, low (under the driver's eyes); the third on the
+		// counterweight at the very back.
+		float fFork = vHi.y - 0.45f;
+		float fZ = vLo.z + 0.25f;
+		if (nSeat == 0)      vLocal = Vec3(0.35f, fFork, fZ);
+		else if (nSeat == 1) vLocal = Vec3(-0.35f, fFork, fZ);
+		else                 vLocal = Vec3((vLo.x + vHi.x) * 0.5f, vLo.y + 0.1f, vDriver.z - 0.1f);
+	}
+	else if (!bBoat && bBox)
 	{
 		float fRear = vLo.y + 0.6f;
 		float fZ = vDriver.z + 0.15f;

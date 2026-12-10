@@ -657,8 +657,20 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 		else
 		{
 			Vec3 vFree;
-			pMe->SetPos(vTo + Vec3(0, 0, 0.3f));
-			if (FindFreeSpot(pTarget, pMe, 90.0f, 1.7f, vFree) >= 0 || FindFreeSpot(pTarget, pMe, -90.0f, 1.7f, vFree) >= 0)
+			// Never into a vehicle's body when no place is free (b130: players
+			// put 1 m from Rebellion's Buggy7 shoved it down into the water):
+			// clear of its box, a side for each player.
+			Vec3 vPut = vTo;
+			if (bVehicle)
+			{
+				Vec3 vLo, vHi;
+				pTarget->GetBBox(vLo, vHi);
+				float fR = 0.5f * sqrtf((vHi.x - vLo.x) * (vHi.x - vLo.x) + (vHi.y - vLo.y) * (vHi.y - vLo.y)) + 0.8f;
+				float a = DEG2RAD(pTarget->GetAngles().z) + gf_PI * 0.5f * (float)nSlot;
+				vPut = Vec3(0.5f * (vLo.x + vHi.x) + cry_cosf(a) * fR, 0.5f * (vLo.y + vHi.y) + cry_sinf(a) * fR, vTo.z + 0.5f);
+			}
+			pMe->SetPos(vPut + Vec3(0, 0, 0.3f));
+			if (FindFreeSpot(pTarget, pMe, 90.0f, bVehicle ? 2.6f : 1.7f, vFree) >= 0 || FindFreeSpot(pTarget, pMe, -90.0f, bVehicle ? 2.6f : 1.7f, vFree) >= 0)
 				pMe->SetPos(vFree);
 			szHow = "beside it";
 			if (bVehicle)
@@ -944,6 +956,28 @@ void CCoopManager::CheckSpawnPlaces()
 			m_bIgnoreBadZones = false;
 			if (n >= 0)
 				n += 1000;
+		}
+		// Still nothing (Dam start, b130: P4 in a wall, P2/P3 took the places
+		// beside player 1): any free place, in front of player 1 too, or
+		// beside another teammate who already stands clear.
+		if (n < 0 && !pIn)
+		{
+			n = FindFreeSpot(pP1, pMe, 180.0f, 1.4f, vTo);
+			if (n >= 0)
+				n += 2000;
+			for (int j = 1; j < COOP_MAX_PLAYERS && n < 0; j++)
+			{
+				if (j == i || !m_players[j].bActive)
+					continue;
+				IEntity *pMate = GetEntity(m_players[j].id);
+				if (!pMate || (pMate->GetPos() - pP1->GetPos()).GetLength() > 6.0f)
+					continue;
+				n = FindFreeSpot(pMate, pMe, 90.0f, 1.3f, vTo);
+				if (n < 0)
+					n = FindFreeSpot(pMate, pMe, -90.0f, 1.3f, vTo);
+				if (n >= 0)
+					n += 3000 + j * 100;
+			}
 		}
 		m_bSpotAvoid = false;
 		if (n >= 0 && (vTo - vPos).GetLength() < 0.3f)

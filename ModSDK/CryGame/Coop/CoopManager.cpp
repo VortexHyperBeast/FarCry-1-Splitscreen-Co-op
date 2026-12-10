@@ -1054,6 +1054,10 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	static const SStartSpots s_starts[] = {
 		// Volcano: pillar rows around player 1; open floor 7 m ahead (b111)
 		{ "volcano", 714.5f, 1420.0f, 3.0f, { { 707.6f, 1420.5f, 51.1f }, { 706.4f, 1419.8f, 51.1f }, { 706.4f, 1421.2f, 51.1f } } },
+		// Pier start on the cliff: 807.6 1129.3 (P3's old place) is at the edge
+		// and they fell after a load (b130); the two clean places seen there and
+		// the middle between them, behind player 1.
+		{ "pier", 805.2f, 1131.3f, 1.5f, { { 806.86f, 1129.91f, 128.79f }, { 803.11f, 1128.87f, 128.98f }, { 804.99f, 1129.39f, 129.2f } } },
 		{ 0, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } }
 	};
 	{
