@@ -4129,8 +4129,24 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		return;
 	float fAspect = (s_viewport.w > 0 && s_viewport.h > 0) ? (float)s_viewport.w / (float)s_viewport.h : 4.0f / 3.0f;
 	static const float s_col[COOP_MAX_PLAYERS][3] = { { 0.35f, 0.65f, 1.0f }, { 1.0f, 0.55f, 0.2f }, { 0.4f, 1.0f, 0.4f }, { 1.0f, 0.9f, 0.3f } };
+	// The font places text with the whole screen's size but draws it into the
+	// view (as UIHud's CoopFitText): positions scaled to land in the view
+	// (b136: labels at twice the marker's place).
+	float kx = 1.0f, ky = 1.0f;
+	{
+		int sw = 0, sh = 0;
+		GetScreenSize(pSystem->GetIRenderer(), sw, sh);
+		if (sw > 0 && sh > 0 && s_viewport.w > 0 && s_viewport.h > 0)
+		{
+			kx = (float)s_viewport.w / (float)sw;
+			ky = (float)s_viewport.h / (float)sh;
+		}
+	}
 	bool bOldSize = s_bSizeOverride;
-	s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
+	s_bSizeOverride = false;
+	CPlayer *pSelf = GetPlayer(idSelf);
+	IEntity *pMyVeh = (pSelf && pSelf->m_pVehicle) ? pSelf->m_pVehicle->GetEntity() : 0;
+	EntityId idMyRide = m_players[nSlot].idRide;
 	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
 	{
 		SCoopPlayer &m = m_players[j];
@@ -4145,8 +4161,17 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 			continue;
 		Vec3 vHead = pMate->GetEntity()->GetPos() + Vec3(0, 0, bDown ? 0.8f : 2.15f);
 		float fDist = (vHead - cam.GetPos()).len();
-		if (!bDown && fDist < 3.0f)
+		if (!bDown && fDist < 5.0f)
 			continue;
+		// nobody in the same vehicle (riders a metre away in the boat, b136)
+		if (!bDown)
+		{
+			IEntity *pTheirVeh = pMate->m_pVehicle ? pMate->m_pVehicle->GetEntity() : 0;
+			EntityId idTheirRide = m.idRide;
+			EntityId idA = pMyVeh ? pMyVeh->GetId() : idMyRide, idB = pTheirVeh ? pTheirVeh->GetId() : idTheirRide;
+			if (idA && idA == idB)
+				continue;
+		}
 		Vec3 v = vm * vHead;
 		float x, y;
 		bool bOff = false;
@@ -4159,8 +4184,9 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		else
 		{
 			// behind the camera: on the side they are on, low in the view
-			x = v.x >= 0 ? 800.0f : 0.0f;
-			y = 450.0f;
+			// (straight behind: bottom centre)
+			x = fabsf(v.x) < 0.5f ? 400.0f : (v.x >= 0 ? 800.0f : 0.0f);
+			y = fabsf(v.x) < 0.5f ? 560.0f : 450.0f;
 			bOff = true;
 		}
 		if (bOff && !bDown)
@@ -4170,7 +4196,7 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		if (y < 24) y = 24;
 		if (y > 560) y = 560;
 		float r = bDown ? 1.0f : s_col[j][0], g = bDown ? 0.2f : s_col[j][1], b = bDown ? 0.15f : s_col[j][2];
-		float a = bDown ? (0.65f + 0.35f * cry_sinf(Now() * 6.0f)) : (fDist < 8.0f ? 0.35f + 0.08f * (fDist - 3.0f) : 0.75f);
+		float a = bDown ? (0.65f + 0.35f * cry_sinf(Now() * 6.0f)) : (fDist < 10.0f ? 0.35f + 0.08f * (fDist - 5.0f) : 0.75f);
 		// a small diamond-ish block over the head, the text above it
 		MenuRect(x - 3, y - 3, 6, 6, r, g, b, a);
 		char sz[48];
@@ -4181,7 +4207,11 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		else
 			_snprintf(sz, sizeof(sz), "P%d", j + 1);
 		sz[sizeof(sz) - 1] = 0;
-		MenuText(x - 60, y - 20, 120, 14, sz, bDown ? 12.0f : 10.0f, r, g, b, a, 1);
+		// (a zero-size box centres the text on its point; the point scaled to
+		// the font's whole-screen placing)
+		float ty = (x < 30 || x > 770) && bDown ? y + 16 : y - 13;
+		float tx = x < 70 ? 70 : (x > 730 ? 730 : x);
+		MenuText(tx * kx, ty * ky, 0, 0, sz, bDown ? 12.0f : 10.0f, r, g, b, a, 1);
 	}
 	s_bSizeOverride = bOldSize;
 }

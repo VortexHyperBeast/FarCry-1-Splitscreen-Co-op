@@ -185,6 +185,11 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 		if (vLocal.x > -0.1f)
 			vLocal.x = -0.1f;
 	}
+	// The patrol boat (box about 2.8 m wide): the right-side rider at the box
+	// edge hung their legs over the side (b136, Pier Boat4 at +1.23): in by
+	// 0.4 m, on the deck.
+	else if (bBoat && vLocal.x > 0 && bBox && (vHi.x - vLo.x) > 2.4f)
+		vLocal.x -= 0.4f;
 	ICVar *pExact = (nSeat >= 0 && nSeat < 3) ? coop_seat[nSeat] : 0;
 	if (pExact && pExact->GetString() && pExact->GetString()[0])
 	{

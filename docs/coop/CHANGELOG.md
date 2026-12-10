@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.06 (test build)
+- Several players in one vehicle's game seats (Humvee, truck passengers): each
+  sees from their own seat. The vehicle has one camera, placed at the eye of
+  whoever got in last, so every passenger's view was the same.
+- Patrol boat: the right-side rider sits 0.4 m further in (legs hung over the
+  side on Pier's Boat4).
+- Rebellion / Pier gliders: our copies stay where they were put until someone
+  flies them (an unused copy slid off the cliff, so the last player had none).
+- Teammate markers: the text sits on its marker in every view (it was drawn at
+  twice the place), no marker for teammates within 5 m or in the same vehicle,
+  and a downed teammate straight behind shows at the bottom of the view.
+
 ## v1.05 (test build)
 - Boat riders on the left side sat over the water (Vortex, build 135; the Ally's
   top-down shots: the sitting pose draws the body about 0.5 m left of the seat

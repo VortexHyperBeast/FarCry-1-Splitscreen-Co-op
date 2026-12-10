@@ -26,6 +26,9 @@
 #include <ISound.h>
 #include <IAgent.h>
 #include "Game.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 void CPlayer::ProcessVehicleMovements(CXEntityProcessingCmd &ProcessingCmd)
@@ -246,8 +249,26 @@ void	CPlayer::UpdateBoatCamera()
 			// check if we are the driver or the passenger
 			// and set the camera position accordingly
 			if (m_stats.inVehicleState==PVS_DRIVER || m_stats.inVehicleState==PVS_PASSENGER)
+			{
 				//vPos = m_pVehicle->GetCamPos();
 				vEyePos = m_pVehicle->GetCamPos();
+#ifdef FC_LOCAL_COOP
+				// The vehicle has one camera, set to the eye of whoever got in last:
+				// with several co-op players in it every view showed the same seat
+				// (b136: Humvee / truck passengers). Each player sees from their own
+				// seat's eye helper.
+				if (g_pCoop && g_pCoop->IsCoopSession() && !m_sVehicleEyeHelper.empty())
+				{
+					Vec3 vLocal(0, 0, 0), vWorld;
+					m_pVehicle->GetEntity()->GetHelperPosition(m_sVehicleEyeHelper.c_str(), vLocal, true);
+					if (!IsEquivalent(vLocal, Vec3(0, 0, 0)))
+					{
+						m_pVehicle->GetEntity()->GetHelperPosition(m_sVehicleEyeHelper.c_str(), vWorld, false);
+						vEyePos = vWorld;
+					}
+				}
+#endif
+			}
 			else											
 			{	
 				// this is gunner at mounted weapon
