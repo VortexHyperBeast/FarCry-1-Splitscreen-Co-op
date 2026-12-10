@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.98
+- Far-apart players: animated things (the players, enemies, animals) near players
+  2-4 and the four players themselves are updated every frame. The engine only
+  animates a character drawn in its last few render frames; each split view (and
+  water reflections) uses up render frames, so anyone seen in one other view only
+  counted as unseen whenever player 1 looked elsewhere: invisible bodies, "3 fps"
+  animation, wrong shadows. Things move back to the game's own setting once no
+  player 2-4 is within 100 m.
+- Boat riders: seats in the order players get on: the first rider beside the
+  driver, the next ones in front of the driver and in front of the first rider
+  (they sat behind the driver, over the water at the stern).
+
 ## v0.97
 - Aim mode and scopes per player: player 1's aim moved every player's gun of the
   same type to the aim position (the aim position sat on the shared weapon), and

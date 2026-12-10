@@ -14,6 +14,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include <map>
 #include "Game.h"
 #include "XClient.h"
 #include "XPlayer.h"
@@ -708,8 +709,21 @@ void CCoopManager::KeepPartnersAwake()
 	if (!nAt || fNow < m_fWakeAt)
 		return;
 	m_fWakeAt = fNow + 0.5f;
-	const float kR2 = 80.0f * 80.0f;
-	int nNear = 0;
+	const float kR2 = 80.0f * 80.0f, kFar2 = 100.0f * 100.0f;
+	// Animated things (players, enemies, animals) near players 2-4 are updated
+	// every frame. The engine animates a character only if it was drawn in the
+	// last few render frames; every split view starts its own render frame, and
+	// extra passes (water reflections) add more, so a player or enemy seen only in
+	// another player's view counted as unseen whenever player 1 looked elsewhere:
+	// frozen or "3 fps" animation, wrong shadows, bodies vanishing (build 128).
+	static std::map<EntityId, int> s_forced;   // entity -> its own update level
+	static int s_nForcedLevel = -1;
+	if (s_nForcedLevel != m_nLevelCounter)
+	{
+		s_nForcedLevel = m_nLevelCounter;
+		s_forced.clear();
+	}
+	int nNear = 0, nForced = 0;
 	IEntityItPtr pIt = pES->GetEntityIterator();
 	IEntity *pE;
 	while ((pE = pIt->Next()) != 0)
@@ -717,20 +731,46 @@ void CCoopManager::KeepPartnersAwake()
 		if (pE->IsGarbage())
 			continue;
 		Vec3 v = pE->GetPos();
+		float fBest = 1e20f;
 		for (int n = 0; n < nAt; n++)
-			if ((v - vAt[n]).len2() < kR2)
+		{
+			float d = (v - vAt[n]).len2();
+			if (d < fBest)
+				fBest = d;
+		}
+		if (fBest < kR2)
+		{
+			pE->SetSleep(false);
+			nNear++;
+		}
+		bool bPlayer = GetSlotOfEntity(pE->GetId()) >= 0;
+		bool bAnimated = pE->GetCharInterface() && pE->GetCharInterface()->GetCharacter(0);
+		std::map<EntityId, int>::iterator it = s_forced.find(pE->GetId());
+		if (bAnimated && (bPlayer || fBest < kR2))
+		{
+			if (it == s_forced.end())
 			{
-				pE->SetSleep(false);
-				nNear++;
-				break;
+				EEntityUpdateVisLevel e = pE->GetUpdateVisLevel();
+				if (e != eUT_Never && e != eUT_PhysicsPostStep && e != eUT_Unconditional)
+				{
+					s_forced[pE->GetId()] = (int)e;
+					pE->SetUpdateVisLevel(eUT_Unconditional);
+				}
 			}
+		}
+		else if (it != s_forced.end() && !bPlayer && fBest > kFar2)
+		{
+			pE->SetUpdateVisLevel((EEntityUpdateVisLevel)it->second);
+			s_forced.erase(it);
+		}
 	}
+	nForced = (int)s_forced.size();
 	// logged at each start, then once a minute (the set follows the players)
 	if (m_nWakeLogGen != m_nSpawnGen || fNow >= m_fWakeLogAt)
 	{
 		m_nWakeLogGen = m_nSpawnGen;
 		m_fWakeLogAt = fNow + 60.0f;
-		CoopTrack("kept awake near players 2-4: %d things within 80 m (twice a second)", nNear);
+		CoopTrack("kept awake near players 2-4: %d things within 80 m (twice a second); %d animated ones updated every frame", nNear, nForced);
 	}
 }
 

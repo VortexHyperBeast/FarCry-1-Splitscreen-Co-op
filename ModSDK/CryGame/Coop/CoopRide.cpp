@@ -116,11 +116,9 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	Vec3 vLo(0, 0, 0), vHi(0, 0, 0);
 	pVehicle->GetLocalBBox(vLo, vHi);
 	bool bBox = (vHi.x - vLo.x) > 1.0f && (vHi.y - vLo.y) > 1.5f;
-	// Riders sit up on the boat's edge (its side tubes), facing the front, each
-	// player always in the same seat, all level with or behind the driver so the
-	// driver's view ahead stays clear: seat 1 = player 2, beside the driver on
-	// the other side; seat 2 = player 3, behind the driver on their side; seat
-	// 3 = player 4, behind player 2. The edges come from the boat's size.
+	// Riders sit up on the boat's edge (its side tubes), facing the front:
+	// seat 1 beside the driver on the other side; seat 2 in front of the driver
+	// on their side; seat 3 in front of seat 1. The edges come from the boat's size.
 	// coop_seat_edge / coop_seat_height / coop_seat_back tune all seats, and
 	// coop_seat1..3 "x y z" (vehicle space) put one seat exactly.
 	float fInset = coop_seat_edge ? coop_seat_edge->GetFVal() : 0.15f;
@@ -157,12 +155,10 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	else switch (nSeat)
 	{
 	case 0:  vLocal = Vec3(fOther, vDriver.y, vDriver.z + fUp); break;
-	case 1:  vLocal = Vec3(fOwn, vDriver.y - fFront * fBack, vDriver.z + fUp); break;
-	default:
-		// Behind the gap between the driver and player 2, a little lower:
-		// looking forward between their heads, not into player 2's back.
-		vLocal = Vec3((vDriver.x + fOther) * 0.5f, vDriver.y - fFront * fBack, vDriver.z + fUp);   // level with the others (lower, the water reached them: swimming)
-		break;
+	// In front of the driver and of the first rider (behind them the riders hung
+	// over the water at the stern and looked into the heads in front).
+	case 1:  vLocal = Vec3(fOwn, vDriver.y + fFront * fBack, vDriver.z + fUp); break;
+	default: vLocal = Vec3(fOther, vDriver.y + fFront * fBack, vDriver.z + fUp); break;
 	}
 	ICVar *pExact = (nSeat >= 0 && nSeat < 3) ? coop_seat[nSeat] : 0;
 	if (pExact && pExact->GetString() && pExact->GetString()[0])
@@ -321,9 +317,21 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	}
 	IEntity *pEnt = pPlayer->GetEntity();
 
-	// Each player has their own seat, whatever order they get in: player 2 seat
-	// 1, player 3 seat 2, player 4 seat 3.
-	int nSeat = nSlot - 1;
+	// Seats in the order players get on (Vortex, build 128): the first rider
+	// beside the driver, the next ones in front of the driver and of the first
+	// rider. Each keeps that seat while riding.
+	int nSeat = 0;
+	for (bool bTaken = true; bTaken && nSeat < 3; )
+	{
+		bTaken = false;
+		for (int j = 1; j < COOP_MAX_PLAYERS; j++)
+			if (j != nSlot && m_players[j].bActive && m_players[j].idRide == pVehicle->GetId() && m_players[j].nRideSeat == nSeat)
+				bTaken = true;
+		if (bTaken)
+			nSeat++;
+	}
+	if (nSeat > 2)
+		nSeat = nSlot - 1;
 
 	// Hands free while riding (as the game's passengers); the weapon comes back on leaving.
 	int nWeapon = pPlayer->GetSelectedWeaponId();
