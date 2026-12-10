@@ -334,7 +334,7 @@ const char *CoopDefaultSkin(int nSlot)
 CCoopManager::CCoopManager(CXGame *pGame)
 : m_pGame(pGame), m_bRenderingViews(false), m_bHookInstalled(false), m_fLastSpawnCheck(0), m_fNoticeTime(0), m_nFrame(0), m_nLevelCounter(0),
   m_bMenuOpen(false), m_nMenuOpenFrame(0), m_nMenuCloseFrame(-1), m_nMenuCount(1), m_bBodiesForced(false), m_nMenuLevel(0), m_bEffectsOff(false), m_bHiddenForCutscene(false), m_fNextWindowCheck(0), m_fNextMenuButtonCheck(0), m_bMenuButtonLogged(false), m_nMenuLayout(0), m_nMenuEnemy(0), m_fCursorX(400), m_fCursorY(300),
-  m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuFriendly(1), m_bClaimPads(false), m_nMenuSave(0),
+  m_nDragPad(-1), m_fDragDX(0), m_fDragDY(0), m_nMenuDifficulty(1), m_nMenuAutoBalance(0), m_nMenuFriendly(1), m_nMenuCheats(0), m_bClaimPads(false), m_nMenuSave(0),
   m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_fRestartAt(0), m_nNoticeSlot(-1), m_fNextHookCheck(0), m_bModulesLogged(false), m_fNextTriggerScan(0), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int h = 0; h < COOP_MAX_PLAYERS; h++)
@@ -408,7 +408,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -467,6 +467,7 @@ void CCoopManager::Init()
 	coop_find          = pConsole->CreateVariable("coop_find", "", 0, "Test: lists entities whose name or class contains this text (with positions) in coop_tracker.log; cleared after");
 	coop_god           = pConsole->CreateVariable("coop_god", "0", 0, "Test: 1 = co-op players take no damage (a level's own mission-failed kill still works)");
 	coop_split_unfocused = pConsole->CreateVariable("coop_split_unfocused", "0", VF_DUMPTODISK, "1 = keep drawing the split views while the game window is not in front (0: one full view then, safer on alt-tab)");
+	coop_test_cheats   = pConsole->CreateVariable("coop_test_cheats", "0", VF_DUMPTODISK, "Test: 1 = god mode, infinite ammo and 10x damage for co-op players (co-op game page, or F6 in a game)");
 	coop_test_ammo     = pConsole->CreateVariable("coop_test_ammo", "0", 0, "Test: 1 = co-op players' clips and spare ammo stay full");
 	coop_test_damage   = pConsole->CreateVariable("coop_test_damage", "1", 0, "Test: co-op players' hits on enemies do this many times the damage (10 = ten times)");
 	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "1", VF_DUMPTODISK, "1 (default): co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
@@ -562,7 +563,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_ammo", "coop_test_damage", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -585,6 +586,44 @@ static std::vector<string> s_passLines;
 void CCoopManager::SaveCoopSettings()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	// The file was edited since the game last read or wrote it (the co-op screen
+	// was open, which does not read it): its test switches are kept, not
+	// written over with the old values (build 125: coop_god etc. "did nothing").
+	time_t tNow = CoopSettingsFileTime();
+	if (tNow && tNow != s_tSettingsWritten)
+	{
+		FILE *fr = fopen(s_szSettingsFile, "rt");
+		if (fr)
+		{
+			static const char *s_keep[] = { "coop_god", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_split_unfocused", 0 };
+			char szL[256];
+			while (fgets(szL, sizeof(szL), fr))
+			{
+				char *pEq = strchr(szL, '=');
+				if (!pEq)
+					continue;
+				*pEq = 0;
+				char *pName = szL;
+				if (strncmp(pName, "cvar.", 5) == 0)
+					pName += 5;
+				for (size_t e = strlen(pName); e && (pName[e - 1] == ' ' || pName[e - 1] == '\t'); e--)
+					pName[e - 1] = 0;
+				char *pVal = pEq + 1;
+				while (*pVal == ' ' || *pVal == '\t') pVal++;
+				for (size_t e = strlen(pVal); e && (pVal[e - 1] == '\n' || pVal[e - 1] == '\r' || pVal[e - 1] == ' '); e--)
+					pVal[e - 1] = 0;
+				for (int k = 0; s_keep[k]; k++)
+					if (stricmp(pName, s_keep[k]) == 0)
+					{
+						ICVar *pK = pConsole->GetCVar(s_keep[k]);
+						if (pK)
+							pK->Set(pVal);
+						CoopTrack("settings file edited while the co-op screen was open: %s=%s kept", s_keep[k], pVal);
+					}
+			}
+			fclose(fr);
+		}
+	}
 	FILE *f = fopen(s_szSettingsFile, "wt");
 	if (!f)
 		return;
@@ -2234,12 +2273,15 @@ void CCoopManager::UpdateDamageHook()
 		}
 		szSlots += coop_hit_fix && coop_hit_fix->GetIVal() ? "}; g_CoopHitFix = 1;" : "}; g_CoopHitFix = 0;";
 		szSlots += coop_friendly_fire && coop_friendly_fire->GetIVal() ? " g_CoopFriendlyFire = 1;" : " g_CoopFriendlyFire = 0;";
-		szSlots += coop_god && coop_god->GetIVal() ? " g_CoopGod = 1;" : " g_CoopGod = 0;";
+		bool bCheats = coop_test_cheats && coop_test_cheats->GetIVal();
+		szSlots += (bCheats || (coop_god && coop_god->GetIVal())) ? " g_CoopGod = 1;" : " g_CoopGod = 0;";
 		{
 			char szT[64];
 			float fMul = coop_test_damage ? coop_test_damage->GetFVal() : 1.0f;
+			if (bCheats && fMul < 10.0f)
+				fMul = 10.0f;
 			_snprintf(szT, sizeof(szT), " g_CoopDmgMul = %.2f; g_CoopTestAmmo = %d;", fMul > 0.0f ? fMul : 1.0f,
-				coop_test_ammo ? coop_test_ammo->GetIVal() : 0);
+				(bCheats || (coop_test_ammo && coop_test_ammo->GetIVal())) ? 1 : 0);
 			szT[sizeof(szT) - 1] = 0;
 			szSlots += szT;
 		}

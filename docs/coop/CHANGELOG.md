@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.96
+- Test cheats without editing files: "TEST CHEATS: ON/OFF" on the co-op game page,
+  and F6 during a co-op game, turn on god mode, infinite ammo and 10x damage for
+  all co-op players together (coop_test_cheats; a notice shows it at each level
+  start and when F6 is pressed; the tracker's level-start line lists them).
+- Settings file edited while the co-op screen was open: its test lines (coop_god,
+  coop_test_*) are kept; closing the screen wrote the old values over them, which
+  is likely why the build 125 test switches did nothing.
+
 ## v0.95
 - Gliders and vehicles: bodies are drawn per view like on foot. A glider pilot no
   longer sees their own face in first person, and their body no longer vanishes

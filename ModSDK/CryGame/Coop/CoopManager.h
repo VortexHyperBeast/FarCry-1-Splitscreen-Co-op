@@ -380,6 +380,7 @@ private:
 	int          m_nMenuEnemy;
 	int          m_nMenuDifficulty;                // 0 easy .. 4 realistic, as the campaign
 	bool         m_bClaimPads;                     // co-op screen: controllers join by pressing A, in order
+	int          m_nMenuCheats;                    // coop_test_cheats on the co-op game page
 	int          m_nMenuFriendly;                  // coop_friendly_fire on the co-op game page
 	int          m_nMenuAutoBalance;               // ai_autobalance
 	int          m_menuSkin[COOP_MAX_PLAYERS];     // index in the skin list
@@ -429,6 +430,7 @@ private:
 	ICVar *coop_find;              // test: entities whose name or class has this text, written to the tracker
 	ICVar *coop_god;               // test: co-op players take no damage
 	ICVar *coop_split_unfocused;   // 1 = keep the split views while the game window is not in front
+	ICVar *coop_test_cheats;       // test: god mode + infinite ammo + 10x damage (menu, F6)
 	ICVar *coop_test_ammo;         // test: co-op players never run out of ammo
 	ICVar *coop_test_damage;       // test: damage multiplier for co-op players' hits on others
 	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)

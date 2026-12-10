@@ -82,6 +82,7 @@ enum
 	MENU_BTN_GAME_BACK,       // co-op game page: back to the players
 	MENU_BTN_GAME_CLOSE,      // co-op game page: save the players and close
 	MENU_BTN_CLAIM,           // players page: controllers join in the order their A is pressed
+	MENU_BTN_CHEATS,          // co-op game page: test cheats on/off
 	MENU_BTN_COUNT
 };
 
@@ -113,6 +114,7 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_GAME, 230, 552, 160, 34 },           // back
 	{ PAGE_GAME, 410, 552, 160, 34 },           // save players and close
 	{ PAGE_PLAYERS, 16, 552, 146, 34 },         // controllers join by pressing A
+	{ PAGE_GAME, kOptX, 228, kOptW, 30 },       // test cheats
 };
 
 // Players settings: one box per player.
@@ -327,6 +329,16 @@ void CCoopManager::PreUpdate()
 	IInput *pInput = pSystem->GetIInput();
 	if (pInput && !pConsole->IsOpened() && pInput->KeyPressed(XKEY_F2))
 		bOpen = true;
+	// F6 in a co-op game: test cheats (god mode, infinite ammo, 10x damage) on/off
+	if (pInput && !pConsole->IsOpened() && pInput->KeyPressed(XKEY_F6) && coop_test_cheats && IsGameRunning())
+	{
+		int nOn = coop_test_cheats->GetIVal() ? 0 : 1;
+		coop_test_cheats->Set(nOn);
+		SaveCoopSettings();
+		_snprintf(m_szNotice, sizeof(m_szNotice), "TEST CHEATS %s (god mode, infinite ammo, 10x damage)", nOn ? "ON" : "OFF");
+		m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+		CoopTrack("F6: test cheats %s", nOn ? "ON" : "OFF");
+	}
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 	{
 		const SCoopPadState &pad = m_input.GetPad(k);
@@ -384,6 +396,7 @@ void CCoopManager::OpenMenu()
 	m_nMenuLayout = coop_layout->GetIVal() ? 1 : 0;
 	m_nMenuEnemy = CLAMP(coop_enemy_health->GetIVal(), 0, 2);
 	m_nMenuFriendly = coop_friendly_fire && coop_friendly_fire->GetIVal() ? 1 : 0;
+	m_nMenuCheats = coop_test_cheats && coop_test_cheats->GetIVal() ? 1 : 0;
 	m_nDragPad = -1;
 	m_fCursorX = 400;
 	m_fCursorY = 300;
@@ -415,6 +428,7 @@ void CCoopManager::CloseMenu(bool bApply)
 	coop_difficulty->Set(m_nMenuDifficulty);
 	coop_autobalance->Set(m_nMenuAutoBalance);
 	if (coop_friendly_fire) coop_friendly_fire->Set(m_nMenuFriendly);
+	if (coop_test_cheats) coop_test_cheats->Set(m_nMenuCheats);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		if (coop_model[i] && m_menuSkin[i] >= 0)
@@ -1002,6 +1016,7 @@ void CCoopManager::MenuPressButton(int nButton)
 	case MENU_BTN_AUTOBALANCE: m_nMenuAutoBalance = !m_nMenuAutoBalance; break;
 	case MENU_BTN_ENEMY:      m_nMenuEnemy = (m_nMenuEnemy + 1) % 3; break;
 	case MENU_BTN_FRIENDLY:   m_nMenuFriendly = !m_nMenuFriendly; break;
+	case MENU_BTN_CHEATS:     m_nMenuCheats = !m_nMenuCheats; break;
 	case MENU_BTN_SAVE_PREV:
 		if (!m_saves.empty())
 			m_nMenuSave = (m_nMenuSave + (int)m_saves.size() - 1) % (int)m_saves.size();
@@ -1059,6 +1074,7 @@ void CCoopManager::MenuPressButton(int nButton)
 		m_nMenuLayout = 0;
 		m_nMenuEnemy = 0;
 		m_nMenuFriendly = 1;
+		m_nMenuCheats = 0;
 		break;
 	}
 }
@@ -1661,6 +1677,9 @@ void CCoopManager::DrawMenu()
 			break;
 		case MENU_BTN_FRIENDLY:
 			_snprintf(szLabel, sizeof(szLabel), "FRIENDLY FIRE: %s", m_nMenuFriendly ? "ON" : "OFF");
+			break;
+		case MENU_BTN_CHEATS:
+			_snprintf(szLabel, sizeof(szLabel), "TEST CHEATS: %s", m_nMenuCheats ? "ON" : "OFF");
 			break;
 		case MENU_BTN_LEVEL_PREV: strcpy(szLabel, "<"); break;
 		case MENU_BTN_LEVEL:
