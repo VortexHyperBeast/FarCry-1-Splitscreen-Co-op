@@ -379,6 +379,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fReviveProgress = 0;
 		p.nReviver = p.nHelperNear = -1;
 		p.nLastWeapon = -1;
+		p.nFootWeapon = -1;
 		p.bBackCombo = false;
 		p.fNextTeleport = 0;
 		p.fWeaponRefreshAt = 0;
@@ -1934,6 +1935,10 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	p.bBinoc = p.bHeat = false;
 	if (pPlayer->GetSelectedWeaponId() >= 0)
 		p.nLastWeapon = pPlayer->GetSelectedWeaponId();
+	// in a vehicle the selected weapon is none or the vehicle's gun: the one
+	// they last held on foot comes back on the revive (b134: weapon -1)
+	if (pPlayer->m_pVehicle || p.idRide)
+		p.nLastWeapon = p.nFootWeapon >= 0 ? p.nFootWeapon : p.nLastWeapon;
 	pPlayer->m_stats.health = 1;
 	pPlayer->m_stats.aiming = false;
 	p.bSlideStopped = false;
@@ -2984,6 +2989,8 @@ void CCoopManager::LogModules()
 void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 {
 	SCoopPlayer &p = m_players[nSlot];
+	if (!p.bDowned && pPlayer->IsAlive() && !pPlayer->m_pVehicle && !p.idRide && pPlayer->GetSelectedWeaponId() >= 0)
+		p.nFootWeapon = pPlayer->GetSelectedWeaponId();
 	if (!p.bDowned && p.fStandUntil > 0)
 	{
 		// Revived but there was no room or the new body was not ready: stand up

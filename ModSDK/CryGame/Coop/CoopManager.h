@@ -61,6 +61,7 @@ struct SCoopPlayer
 	int         nReviver;        // slot holding USE on this downed player now (-1 = nobody)
 	int         nHelperNear;     // slot standing close enough to revive (-1 = nobody)
 	int         nLastWeapon;     // weapon held before going down (-1 = none)
+	int         nFootWeapon;     // last weapon held on foot (a vehicle's gun never counts)
 	float       fStandUntil;     // after a revive: keep trying to stand up until this time (0 = done)
 	bool        bBledOut;        // down too long: out until the checkpoint restart, no revive
 	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)

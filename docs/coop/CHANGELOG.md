@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.04 (test build)
+- Revive after going down in a vehicle: the weapon last held on foot comes back
+  (the vehicle's seat had none selected, or its mounted gun: weapon -1 until a
+  weapon switch).
+
 ## v1.03 (test build)
 - Downed on a slope: a limp body that slides away (Pier cliff: 67 m down, out of
   reach) is put back where the player went down and held still; a revive far
