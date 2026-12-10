@@ -107,6 +107,51 @@ function Coop_TestAmmo()
 	end
 end
 
+-- Player 1's screen layers (sniper scope, binoculars, heat vision...) are drawn by
+-- the one shared HUD, so they showed in every view. The views of players 2-4
+-- (g_CoopHudSlot, set per view by CoopManager) skip them; their own zoom and
+-- goggles are drawn per view by the C++ side.
+function Coop_VLDraw(self)
+	if (g_CoopOn == 1 and g_CoopHudSlot and g_CoopHudSlot > 1) then return; end
+	if (Coop_VLDrawOrig) then return Coop_VLDrawOrig(self); end
+end
+function Coop_PatchVLayers()
+	if (ClientStuff and type(ClientStuff.vlayers) == "table" and type(ClientStuff.vlayers.DrawOverlay) == "function"
+		and ClientStuff.vlayers.DrawOverlay ~= Coop_VLDraw) then
+		Coop_VLDrawOrig = ClientStuff.vlayers.DrawOverlay;
+		ClientStuff.vlayers.DrawOverlay = Coop_VLDraw;
+		Coop_Log("screen layers (scope, binoculars) of player 1 drawn in player 1's view only");
+	end
+end
+
+-- First-person weapon left hidden after a vehicle or glider (build 127: player
+-- 1's arms and gun stayed invisible after leaving the glider while scoped).
+-- A second after getting out, a player whose weapon is still hidden, with no
+-- scope or binoculars up, gets it shown again (logged).
+if (not g_CoopFpOut) then g_CoopFpOut = {}; end
+function Coop_FpWatch()
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return; end
+	local now = _time; if (type(now) ~= "number") then return; end
+	for id, slot in g_CoopSlots do
+		local e = System:GetEntity(id);
+		if (e and type(e.cnt) == "table") then
+			if (e.theVehicle) then
+				g_CoopFpOut[id] = -1;
+			elseif (g_CoopFpOut[id] == -1) then
+				g_CoopFpOut[id] = now + 1;
+			elseif (g_CoopFpOut[id] and g_CoopFpOut[id] > 0 and now >= g_CoopFpOut[id]) then
+				g_CoopFpOut[id] = nil;
+				local layers = nil;
+				if (slot == 1 and ClientStuff and ClientStuff.vlayers and (ClientStuff.vlayers:IsActive("WeaponScope") or ClientStuff.vlayers:IsActive("Binoculars"))) then layers = 1; end
+				if (e.cnt.drawfpweapon ~= 1 and not layers and e.cnt.health and e.cnt.health > 0) then
+					e.cnt.drawfpweapon = 1;
+					Coop_Log("P"..slot.." got out of a vehicle with the first-person weapon hidden: shown again");
+				end
+			end
+		end
+	end
+end
+
 function Coop_Slot(e)
 	if (g_CoopOn == 1 and type(e) == "table" and e.id and g_CoopSlots) then
 		return g_CoopSlots[e.id];
@@ -832,6 +877,7 @@ end
 
 -- Once a second in a co-op game (CCoopManager::UpdateLevelScripts).
 function Coop_LevelTick()
+	Coop_PatchVLayers();
 	Coop_PatchVC();
 	Coop_PatchAI();
 	for name, v in Coop_TriggerClasses do Coop_PatchClass(name); end

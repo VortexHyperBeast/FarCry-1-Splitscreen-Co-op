@@ -57,6 +57,7 @@ m_rWeaponSystem(rWeaponSystem)
 	{
 		m_coopPosOfs[i].Set(0,0,0);
 		m_coopAngOfs[i].Set(0,0,0);
+		m_coopFpvPos[i].Set(0,0,0);
 		m_coopLastUpdate[i] = 0;
 	}
 #endif
@@ -414,6 +415,20 @@ void CWeaponClass::ScriptOnEvent(int eventID, IScriptObject *pParameters, bool *
 void CWeaponClass::SetFirstPersonWeaponPos( const Vec3 &pos,const Vec3 &angles )
 {
 	// Move weapon for first person view.
+#ifdef FC_LOCAL_COOP
+	// The aim-mode script moves "the" weapon for its _localplayer, but the weapon
+	// class is shared: player 1 aiming pulled everyone's gun to the aim position.
+	if (g_pCoop && g_pCoop->IsSplitActive())
+	{
+		int nSlot = g_pCoop->GetSlotOfEntity(g_pCoop->GetActivePlayerId());
+		if (nSlot >= 0 && nSlot < COOP_SLOTS)
+		{
+			m_coopFpvPos[nSlot] = pos;
+			if (nSlot > 0)
+				return;
+		}
+	}
+#endif
 	m_fpvPos = pos;
 	m_fpvAngles = angles;
 }
@@ -445,8 +460,10 @@ void CWeaponClass::MoveToFirstPersonPos(IEntity *pIEntity)
 		posOfs = m_coopPosOfs[nSlot];
 		angOfs = m_coopAngOfs[nSlot];
 	}
-#endif
+	Vec3 pos = (nSlot >= 0 ? m_coopFpvPos[nSlot] : m_fpvPos) + posOfs;
+#else
 	Vec3 pos = m_fpvPos+posOfs;
+#endif
 
 	Matrix44 m=Matrix34::CreateRotationXYZ( Deg2Rad(pIEntity->GetCamera()->GetAngles()), pIEntity->GetCamera()->GetPos() );	//set rotation and translation in one function call
 	m	=	GetTransposed44(m); //TODO: remove this after E3 and use Matrix34 instead of Matrix44

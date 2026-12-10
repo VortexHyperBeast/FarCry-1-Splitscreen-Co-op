@@ -1,5 +1,19 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.97
+- Aim mode and scopes per player: player 1's aim moved every player's gun of the
+  same type to the aim position (the aim position sat on the shared weapon), and
+  player 1's sniper scope / binoculars overlay showed in every view. Both are now
+  player 1's only.
+- First-person arms and gun shown or hidden per view by each player's own setting
+  (another player's scope or glider hid them in other views too); a player who
+  gets out of a vehicle or glider with the gun still hidden gets it back after a
+  second (logged).
+- F7 in a co-op game: SNAPSHOT of every player's state (position, health, stance,
+  weapon, ammo, first person and weapon drawn, aim/zoom/binoculars, vehicle,
+  ride, mounted gun, pad, player 1's screen layers) into coop_tracker.log, with a
+  notice on screen. Press it when you see a bug, then send coop_tracker.log.
+
 ## v0.96
 - Test cheats without editing files: "TEST CHEATS: ON/OFF" on the co-op game page,
   and F6 during a co-op game, turn on god mode, infinite ammo and 10x damage for

@@ -329,6 +329,9 @@ void CCoopManager::PreUpdate()
 	IInput *pInput = pSystem->GetIInput();
 	if (pInput && !pConsole->IsOpened() && pInput->KeyPressed(XKEY_F2))
 		bOpen = true;
+	// F7 in a co-op game: snapshot of every player's state into coop_tracker.log
+	if (pInput && !pConsole->IsOpened() && pInput->KeyPressed(XKEY_F7) && IsGameRunning())
+		TrackerSnapshot("F7 pressed");
 	// F6 in a co-op game: test cheats (god mode, infinite ammo, 10x damage) on/off
 	if (pInput && !pConsole->IsOpened() && pInput->KeyPressed(XKEY_F6) && coop_test_cheats && IsGameRunning())
 	{

@@ -3136,6 +3136,53 @@ bool CCoopManager::CanRenderSplit()
 	return bOk;
 }
 
+// F7: one block in coop_tracker.log with every player's state, for bug reports
+// ("SNAPSHOT 3 ... press F7 when you see the bug, then send coop_tracker.log").
+void CCoopManager::TrackerSnapshot(const char *szWhy)
+{
+	static int s_nSnap = 0;
+	s_nSnap++;
+	CoopTrack("===== SNAPSHOT %d (%s): level %s, split %s, %d players, cheats %s =====", s_nSnap, szWhy,
+		m_pGame->GetLevelName() ? m_pGame->GetLevelName() : "?", IsSplitActive() ? "on" : "off", GetPlayerCount(),
+		(coop_test_cheats && coop_test_cheats->GetIVal()) ? "ON" : "OFF");
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (!p.bActive)
+			continue;
+		EntityId id = (i == 0) ? GetP1Id() : p.id;
+		CPlayer *pP = GetPlayer(id);
+		IEntity *pE = pP ? pP->GetEntity() : 0;
+		if (!pE)
+		{
+			CoopTrack("  P%d: no body (entity %d)", i + 1, (int)id);
+			continue;
+		}
+		Vec3 v = pE->GetPos(), a = pE->GetAngles();
+		ICryCharInstance *pFP = pE->GetCharInterface() ? pE->GetCharInterface()->GetCharacter(1) : 0;
+		ICryCharInstance *pBody = pE->GetCharInterface() ? pE->GetCharInterface()->GetCharacter(0) : 0;
+		IEntity *pVeh = pP->m_pVehicle ? pP->m_pVehicle->GetEntity() : 0;
+		IEntity *pRide = p.idRide ? GetEntity(p.idRide) : 0;
+		CoopTrack("  P%d '%s' at %.1f %.1f %.1f facing %.0f pitch %.0f | health %d armor %d stamina %.0f | stance %s%s%s | %s",
+			i + 1, pE->GetName(), v.x, v.y, v.z, a.z, a.x, pP->m_stats.health, pP->m_stats.armor, pP->m_stats.stamina,
+			pP->m_stats.prone ? "prone" : (pP->m_stats.crouch ? "crouch" : "stand"), pP->m_bSwimming ? " swimming" : "",
+			p.bDowned ? " DOWNED" : "", pP->IsAlive() ? "alive" : "DEAD");
+		CoopTrack("  P%d weapon %d clip %d ammo %d | first person %d, fp weapon shown %d (char %s), body %s | aim %d zoom %.2f binoc %d heat %d",
+			i + 1, pP->GetSelectedWeaponId(), pP->m_stats.ammo_in_clip, pP->m_stats.ammo, pP->m_bFirstPerson ? 1 : 0,
+			pP->m_stats.drawfpweapon ? 1 : 0, pFP ? ((pFP->GetFlags() & CS_FLAG_DRAW_MODEL) ? "drawn" : "hidden") : "none",
+			pBody ? ((pBody->GetFlags() & CS_FLAG_DRAW_MODEL) ? "drawn" : "hidden") : "none",
+			p.bAiming ? 1 : 0, p.fZoom, p.bBinoc ? 1 : 0, p.bHeat ? 1 : 0);
+		CoopTrack("  P%d vehicle %s (seat state %d) riding %s mounted gun %s pad %d",
+			i + 1, pVeh ? pVeh->GetName() : "-", (int)pP->m_stats.inVehicleState, pRide ? pRide->GetName() : "-",
+			pP->m_pMountedWeapon ? pP->m_pMountedWeapon->GetName() : "-", p.nPad);
+	}
+	RunScript("if (Game.CoopTrack and ClientStuff and ClientStuff.vlayers) then local s = \"\";"
+		" for i, n in {\"WeaponScope\", \"Binoculars\", \"HeatVision\", \"NightVision\", \"SmokeBlur\"} do if (ClientStuff.vlayers:IsActive(n)) then s = s..\" \"..n; end; end;"
+		" if (s == \"\") then s = \" none\"; end; Game:CoopTrack(\"  P1 screen layers:\"..s); end;");
+	_snprintf(m_szNotice, sizeof(m_szNotice), "SNAPSHOT %d saved to coop_tracker.log", s_nSnap);
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+}
+
 // 2 players: top and bottom (or side by side). 3 players: P1 on top, 2 and 3 below. 4 players: quarters.
 void CCoopManager::GetViewRect(int nView, int nViews, SCoopRect &rc)
 {
@@ -3336,6 +3383,12 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 					CryLogAlways("[Coop] P%d first-person weapon set to their own copy", nSlot + 1);
 			}
 		}
+		// Each view's first-person weapon shown or hidden by its own player's
+		// setting: the draw flag sits on the character, and another player's
+		// scope, glider or vehicle (or a shared character) hid it in this view too
+		// (build 127: P1 sniping hid P2's gun, P1's arms gone after the glider).
+		if (pP && pCI && pCI->GetCharacter(1) && pP->m_bFirstPerson && !pP->m_pVehicle && !pP->m_pMountedWeapon && pP->GetSelectedWeaponId() >= 0)
+			pEnt->DrawCharacter(1, pP->m_stats.drawfpweapon ? CS_FLAG_DRAW_NEAR : 0);
 	}
 
 	// A new frame id for each extra view, so the engine draws everything again.

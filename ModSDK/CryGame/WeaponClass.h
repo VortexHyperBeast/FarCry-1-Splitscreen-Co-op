@@ -294,6 +294,7 @@ private:
 	std::vector<SAnimKeyEvent> m_vAnimKeyEvents;
 	Vec3								m_coopPosOfs[COOP_SLOTS];		//!< weapon sway per local player
 	Vec3								m_coopAngOfs[COOP_SLOTS];
+	Vec3								m_coopFpvPos[COOP_SLOTS];		//!< aim-mode weapon position per local player (WeaponScope script)
 	float								m_coopLastUpdate[COOP_SLOTS];	//!< script update time per local player
 	int									CoopSlotOf(IEntity *pEntity) const;
 	struct SCoopFlash { ULONG_PTR nHandle; IEntity *pShooterEnt; EntityId idShooter; ULONG_PTR nTPHandle; };

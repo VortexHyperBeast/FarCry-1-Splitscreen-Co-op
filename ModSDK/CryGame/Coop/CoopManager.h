@@ -109,7 +109,8 @@ public:
 
 	// Rendering. Render() replaces ISystem::Render() and the HUD update for the frame.
 	bool IsSplitActive();
-	bool CanRenderSplit();   // the game window has the focus and is not minimized
+	bool CanRenderSplit();
+	void TrackerSnapshot(const char *szWhy);   // F7: every player's state into coop_tracker.log   // the game window has the focus and is not minimized
 	void Render(bool bRenderFrame, bool bUpdateHud);
 
 	// Who counts as "my player".

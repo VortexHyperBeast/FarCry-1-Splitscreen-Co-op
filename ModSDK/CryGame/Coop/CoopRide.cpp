@@ -740,9 +740,11 @@ void CCoopManager::HudStateIn(int nSlot)
 		s_nHudWeapon[nSlot] = nWeapon;
 	}
 
-	string szCode = "if (Hud and g_CoopHudState) then local s = g_CoopHudState[";
 	char szN[8];
 	_snprintf(szN, sizeof(szN), "%d", nSlot + 1);
+	// whose view the HUD is drawing (player 1's screen layers only in view 1)
+	string szCode = string("g_CoopHudSlot = ") + szN + "; ";
+	szCode += "if (Hud and g_CoopHudState) then local s = g_CoopHudState[";
 	szCode += szN;
 	szCode += "]; if (s) then ";
 	for (int k = 0; s_hudKeys[k]; k++)
@@ -792,7 +794,7 @@ void CCoopManager::HudStateIn(int nSlot)
 
 void CCoopManager::HudStateOut(int nSlot)
 {
-	string szCode = "if (Hud) then if (not g_CoopHudState) then g_CoopHudState = {}; end; g_CoopHudState[";
+	string szCode = "g_CoopHudSlot = nil; if (Hud) then if (not g_CoopHudState) then g_CoopHudState = {}; end; g_CoopHudState[";
 	char szN[8];
 	_snprintf(szN, sizeof(szN), "%d", nSlot + 1);
 	szCode += szN;
