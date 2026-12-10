@@ -1,0 +1,1 @@
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\XPlayer.cpp(6187,27): error C2248: 'CCoopManager::IsCoopOn': cannot access private member declared in class 'CCoopManager' [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
