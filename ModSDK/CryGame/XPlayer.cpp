@@ -1488,6 +1488,11 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 
 	// use button has been removed		
 	m_stats.melee_attack=false;
+#ifdef FC_LOCAL_COOP
+	// next to a downed teammate USE revives only (no vehicle, door or pickup)
+	if (cmd.CheckAction(ACTION_USE) && g_pCoop && g_pCoop->IsCoopSession() && g_pCoop->ReviveTargetNear(g_pCoop->GetSlotOfEntity(m_pEntity->GetId())))
+		cmd.RemoveAction(ACTION_USE);
+#endif
 	if(cmd.CheckAction(ACTION_USE))
 	{
 		bool bUsed=false;

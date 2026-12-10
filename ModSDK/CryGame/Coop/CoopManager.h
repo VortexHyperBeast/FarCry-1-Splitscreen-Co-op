@@ -64,6 +64,7 @@ struct SCoopPlayer
 	float       fStandUntil;     // after a revive: keep trying to stand up until this time (0 = done)
 	bool        bBledOut;        // down too long: out until the checkpoint restart, no revive
 	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)
+	bool        bSlideStopped;   // the limp body slid away and was put back (logged once)
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
 	float       fNextTeleport;   // BACK tap teleports to player 1 again from this time
@@ -126,6 +127,7 @@ public:
 	bool IsRenderingViews() const { return m_bRenderingViews; }
 	int  GetPlayerCount() const;
 	int  GetSlotOfEntity(EntityId id) const;
+	bool ReviveTargetNear(int nSlot);   // a downed teammate in revive range: USE revives only
 	const SCoopPlayer &GetSlot(int n) const { return m_players[n]; }
 
 	// Damage and difficulty.

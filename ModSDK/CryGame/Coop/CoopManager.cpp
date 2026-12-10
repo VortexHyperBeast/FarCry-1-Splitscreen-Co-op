@@ -1690,6 +1690,13 @@ void CCoopManager::UpdateAfterClient()
 		}
 		p.nZoomEvent = -1;
 		bool bUsePress = p.cmd.CheckAction(ACTION_USE);
+		// Next to a downed teammate USE revives only (no vehicle seat, door or
+		// pickup on the same press, b133).
+		if (bUsePress && !p.bDowned && ReviveTargetNear(i))
+		{
+			p.cmd.RemoveAction(ACTION_USE);
+			bUsePress = false;
+		}
 		// For the level scripts: a rider gets no "push the boat" or "drive" text.
 		{
 			IScriptObject *pSORide = pPlayer->GetEntity()->GetScriptObject();
@@ -1929,6 +1936,21 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 		p.nLastWeapon = pPlayer->GetSelectedWeaponId();
 	pPlayer->m_stats.health = 1;
 	pPlayer->m_stats.aiming = false;
+	p.bSlideStopped = false;
+	// Down in a game seat (driver, gunner, passenger): out of the vehicle first,
+	// beside it, then down as anywhere else (player 1 stayed at the wheel, b133).
+	if (pPlayer->m_pVehicle && pPlayer->m_pVehicle->GetEntity())
+	{
+		IEntity *pVeh = pPlayer->m_pVehicle->GetEntity();
+		char szLeave[96];
+		_snprintf(szLeave, sizeof(szLeave), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)pPlayer->GetEntity()->GetId());
+		RunScript(szLeave);
+		Vec3 vOut;
+		if (!pPlayer->m_pVehicle && (FindFreeSpot(pVeh, pPlayer->GetEntity(), 90.0f, 2.2f, vOut) >= 0 || FindFreeSpot(pVeh, pPlayer->GetEntity(), -90.0f, 2.2f, vOut) >= 0))
+			pPlayer->GetEntity()->SetPos(vOut);
+		p.vDownPos = pPlayer->GetEntity()->GetPos();
+		CoopTrack("P%d went down in %s: %s", nSlot + 1, pVeh->GetName(), pPlayer->m_pVehicle ? "could not get out (stays seated)" : "out of the vehicle, beside it");
+	}
 	p.bRagdoll = bBodyDone || (coop_down_ragdoll->GetIVal() != 0 && !pPlayer->m_pVehicle);
 	// Weapon away (the body drops it from its hands).
 	if (pPlayer->GetSelectedWeaponId() >= 0 && !pPlayer->m_pVehicle)
@@ -1981,6 +2003,9 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 		// Stand up where the body lies (a little above, so not in the ground),
 		// with the living physics, stance sizes and animations of a new player.
 		Vec3 vPos = pEnt->GetPos() + Vec3(0, 0, 0.25f);
+		// (a body that still ended up far from where they went down: up there)
+		if ((pEnt->GetPos() - p.vDownPos).GetLength() > 2.5f)
+			vPos = p.vDownPos + Vec3(0, 0, 0.25f);
 		Vec3 vAng = pEnt->GetAngles();
 		pEnt->SetPos(vPos);
 		pEnt->SetAngles(Vec3(0, 0, vAng.z));
@@ -2983,6 +3008,37 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		return;
 	}
 	pPlayer->m_stats.health = 1;
+	// A limp body on a slope slid away (Pier cliff, b133: 67 m down, out of
+	// reach): put back where they went down and held still.
+	if (p.bRagdoll && !p.bBledOut)
+	{
+		IEntity *pBody = pPlayer->GetEntity();
+		IPhysicalEntity *pPhys = pBody->GetPhysics();
+		Vec3 d = pBody->GetPos() - p.vDownPos;
+		bool bSlid = d.z < -1.2f || d.x * d.x + d.y * d.y > 1.5f * 1.5f;
+		if (pPhys && (bSlid || Now() - p.fDownedTime > 1.5f))
+		{
+			if (bSlid)
+			{
+				pe_params_pos pp;
+				pp.pos = vectorf(p.vDownPos + Vec3(0, 0, 0.3f));
+				pPhys->SetParams(&pp);
+				pBody->SetPos(p.vDownPos + Vec3(0, 0, 0.3f));
+				if (!p.bSlideStopped)
+					CoopTrack("P%d limp body slid %.1f m away (%.1f m down): put back where they went down and held still", nSlot + 1, sqrtf(d.x * d.x + d.y * d.y), -d.z);
+				p.bSlideStopped = true;
+			}
+			if (bSlid || p.bSlideStopped)
+			{
+				// held still: no velocity, asleep (a settled body is left alone)
+				pe_action_reset ar;
+				pPhys->Action(&ar);
+				pe_action_awake aw;
+				aw.bAwake = 0;
+				pPhys->Action(&aw);
+			}
+		}
+	}
 	// The look of a downed player only turns their camera: keep it in range.
 	{
 		CXEntityProcessingCmd *pCmd = (nSlot == 0) ? (m_pGame->m_pClient ? &m_pGame->m_pClient->m_PlayerProcessingCmd : 0) : &p.cmd;
@@ -3015,6 +3071,30 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		if (coop_death_restart->GetIVal())
 			RestartAfterDeath(nSlot);
 	}
+}
+
+bool CCoopManager::ReviveTargetNear(int nSlot)
+{
+	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS || !m_players[nSlot].bActive || m_players[nSlot].bDowned)
+		return false;
+	IEntity *pMe = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	if (!pMe)
+		return false;
+	Vec3 vR = pMe->GetPos();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &d = m_players[i];
+		if (i == nSlot || !d.bActive || !d.bDowned || d.bBledOut)
+			continue;
+		IEntity *pD = GetEntity(i == 0 ? GetP1Id() : d.id);
+		if (!pD)
+			continue;
+		Vec3 vA = vR - pD->GetPos(), vB = vR - d.vDownPos;
+		if ((vA.x*vA.x + vA.y*vA.y <= kReviveRange * kReviveRange && fabsf(vA.z) < 1.5f) ||
+			(vB.x*vB.x + vB.y*vB.y <= kReviveRange * kReviveRange && fabsf(vB.z) < 1.5f))
+			return true;
+	}
+	return false;
 }
 
 void CCoopManager::UpdateRevive(float fFrameTime)

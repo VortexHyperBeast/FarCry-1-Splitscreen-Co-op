@@ -466,9 +466,12 @@ void CCoopManager::UpdateWarp()
 		{
 			if (s_nSeenLevel >= 0 && m_nLevelCounter != s_nSeenLevel)
 				CoopTrack("new level, load or game seen (level count %d, spawns %d): the settings file is read again in 6 s", m_nLevelCounter, m_nSpawnGen);
+			// (read again once per level or load: players 2-4 spawning after the
+			// intro changed the spawn count and read it a second time, b133)
+			if (m_nLevelCounter != s_nSeenLevel)
+				s_fRereadAt = Now() + 6.0f;
 			s_nSeenLevel = m_nLevelCounter;
 			s_nSeenGen = m_nSpawnGen;
-			s_fRereadAt = Now() + 6.0f;
 			static int s_nStartLevel = -1;
 			static float s_fStartAt = 0;
 			// (the spawn count changes again as players 2-4 spawn: one line a start;
