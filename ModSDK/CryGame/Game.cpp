@@ -1008,7 +1008,7 @@ bool CXGame::Update()
 	// system rendering
 #ifdef FC_LOCAL_COOP
 	// Splitscreen: one view per local player, each with its own HUD.
-	bool bCoopSplit = m_pCoop && m_pCoop->IsSplitActive();
+	bool bCoopSplit = m_pCoop && m_pCoop->IsSplitActive() && m_pCoop->CanRenderSplit();
 #else
 	const bool bCoopSplit = false;
 #endif

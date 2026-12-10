@@ -1,5 +1,15 @@
 # Far Cry splitscreen co-op: changelog
 
+## v0.95
+- Gliders and vehicles: bodies are drawn per view like on foot. A glider pilot no
+  longer sees their own face in first person, and their body no longer vanishes
+  from third person and the other views after a switch to first person (players
+  in vehicles were left to the game's one shared body setting).
+- Alt-tab: while the game window is not in front (or minimized), one full view is
+  drawn instead of the split views (build 122 crashed in the renderer on an
+  alt-tab: the renderer resets its device at a frame start, and every split view
+  starts a frame). coop_split_unfocused=1 keeps the split views.
+
 ## v0.94
 - Stamina per player: players 2-4 now use up stamina when they sprint (each
   frame's use was undone by the game's network catch-up step, meant for remote

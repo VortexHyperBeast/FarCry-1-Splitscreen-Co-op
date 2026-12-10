@@ -408,7 +408,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -466,6 +466,7 @@ void CCoopManager::Init()
 	coop_why           = pConsole->CreateVariable("coop_why", "", 0, "Test: any text: why each player can or cannot get into the vehicles within 6 m, in coop_tracker.log; cleared after");
 	coop_find          = pConsole->CreateVariable("coop_find", "", 0, "Test: lists entities whose name or class contains this text (with positions) in coop_tracker.log; cleared after");
 	coop_god           = pConsole->CreateVariable("coop_god", "0", 0, "Test: 1 = co-op players take no damage (a level's own mission-failed kill still works)");
+	coop_split_unfocused = pConsole->CreateVariable("coop_split_unfocused", "0", VF_DUMPTODISK, "1 = keep drawing the split views while the game window is not in front (0: one full view then, safer on alt-tab)");
 	coop_test_ammo     = pConsole->CreateVariable("coop_test_ammo", "0", 0, "Test: 1 = co-op players' clips and spare ammo stay full");
 	coop_test_damage   = pConsole->CreateVariable("coop_test_damage", "1", 0, "Test: co-op players' hits on enemies do this many times the damage (10 = ten times)");
 	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "1", VF_DUMPTODISK, "1 (default): co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
@@ -561,7 +562,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_test_ammo", "coop_test_damage", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_ammo", "coop_test_damage", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -3076,6 +3077,23 @@ bool CCoopManager::IsSplitActive()
 	return nViews > 1;
 }
 
+// Alt-tab: the renderer may lose and reset its device at any frame start, and
+// each extra view starts a frame. Build 122 crashed in the renderer on an
+// alt-tab, so while the game window is not in front only one full view is drawn.
+bool CCoopManager::CanRenderSplit()
+{
+	IRenderer *pR = m_pGame->GetSystem()->GetIRenderer();
+	HWND hW = pR ? (HWND)pR->GetHWND() : 0;
+	bool bOk = hW && !IsIconic(hW) && (GetForegroundWindow() == hW || (coop_split_unfocused && coop_split_unfocused->GetIVal()));
+	static bool s_bWasOk = true;
+	if (bOk != s_bWasOk)
+	{
+		s_bWasOk = bOk;
+		CoopTrack("game window %s: %s", bOk ? "in front again" : "not in front (alt-tab)", bOk ? "split views back" : "one full view until it is back");
+	}
+	return bOk;
+}
+
 // 2 players: top and bottom (or side by side). 3 players: P1 on top, 2 and 3 below. 4 players: quarters.
 void CCoopManager::GetViewRect(int nView, int nViews, SCoopRect &rc)
 {
@@ -3462,7 +3480,10 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	{
 		savedBody[v] = -1;
 		CPlayer *pPlayer = GetPlayer(m_players[slots[v]].id);
-		ICryCharInstance *pChar = (pPlayer && !pPlayer->m_pVehicle) ? pPlayer->GetEntity()->GetCharInterface()->GetCharacter(0) : 0;
+		// (vehicles and gliders too: left to the game's one shared setting, a
+		// glider pilot saw their own face in first person, and their body
+		// vanished from every view once anyone switched to first person)
+		ICryCharInstance *pChar = pPlayer ? pPlayer->GetEntity()->GetCharInterface()->GetCharacter(0) : 0;
 		if (pChar)
 			savedBody[v] = (pChar->GetFlags() & CS_FLAG_DRAW_MODEL) ? 1 : 0;
 	}
@@ -3491,7 +3512,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			if (savedBody[w] < 0)
 				continue;
 			CPlayer *pPlayer = GetPlayer(m_players[slots[w]].id);
-			bool bShow = (w == v) ? (!pPlayer->m_bFirstPerson && savedBody[w] == 1) : !pPlayer->m_stats.bModelHidden;
+			bool bShow = (w == v) ? (!pPlayer->m_bFirstPerson && (savedBody[w] == 1 || pPlayer->m_pVehicle) && !pPlayer->m_stats.bModelHidden) : !pPlayer->m_stats.bModelHidden;
 			pPlayer->GetEntity()->DrawCharacter(0, bShow ? ETY_DRAW_NORMAL : ETY_DRAW_NONE);
 		}
 		SCoopRect rc;
