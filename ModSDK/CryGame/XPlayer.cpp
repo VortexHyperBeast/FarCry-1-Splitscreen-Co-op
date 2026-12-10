@@ -6184,7 +6184,7 @@ bool CPlayer::IsVisible() const
 		// once a view), so "drawn in the last 3 frames" missed anyone seen in one
 		// view only: enemies counted as unseen kept a stale body turn (shooting
 		// with their back to player 1, or sideways).
-		if (g_pCoop && g_pCoop->IsCoopOn())
+		if (g_pCoop && g_pCoop->IsCoopSession())
 			nWindow = 3 * max(1, g_pCoop->GetPlayerCount()) + 1;
 #endif
 		if (abs(nCurrRenderFrame-m_pEntity->GetDrawFrame(0)) < nWindow)
