@@ -207,6 +207,7 @@ private:
 	void ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem);
 	void UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime);
 	void DrawGadgets(int nSlot, EntityId idSelf);
+	void DrawMates(int nSlot, EntityId idSelf);   // teammate markers (name, distance, downed) in a view
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
 	void RemovePlayerEntity(int nSlot);
 	void CheckPlayers();
@@ -412,6 +413,7 @@ private:
 	ICVar *coop_look_speed;        // right stick, degrees per second
 	ICVar *coop_invert_y;
 	ICVar *coop_fov_fix;           // 1 = native picture in split views
+	ICVar *coop_markers;           // teammate markers over heads: 1 on, 0 off
 	ICVar *coop_heat_style;        // heat goggles in split views: 1 = game shaders, 0 = outlines
 	ICVar *coop_fov_max;           // widest horizontal angle for wide views, degrees
 	ICVar *coop_hud;               // 1 = game HUD in every view, 0 = simple HUD for players 2-4

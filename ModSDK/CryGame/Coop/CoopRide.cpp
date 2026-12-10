@@ -175,6 +175,16 @@ Vec3 CCoopManager::RideSeatPos(IEntity *pVehicle, int nSeat)
 	case 1:  vLocal = Vec3(fOwn, vDriver.y + fFront * fBack, vDriver.z + fUp); break;
 	default: vLocal = Vec3(fOther, vDriver.y + fFront * fBack, vDriver.z + fUp); break;
 	}
+	// The boat riders' sitting pose draws the body about half a metre towards
+	// the boat's -x side of the seat point (b135/b136 Ally top-down shots: at
+	// -0.80 the rider sat over the water, at -0.25 on the left tube, like the
+	// +x riders at +0.73 on the right one): seats on that side move in.
+	if (bBoat && vLocal.x < 0)
+	{
+		vLocal.x += 0.55f;
+		if (vLocal.x > -0.1f)
+			vLocal.x = -0.1f;
+	}
 	ICVar *pExact = (nSeat >= 0 && nSeat < 3) ? coop_seat[nSeat] : 0;
 	if (pExact && pExact->GetString() && pExact->GetString()[0])
 	{

@@ -409,6 +409,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bBProne = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
+	coop_markers = 0;
 	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
@@ -468,6 +469,7 @@ void CCoopManager::Init()
 	coop_find          = pConsole->CreateVariable("coop_find", "", 0, "Test: lists entities whose name or class contains this text (with positions) in coop_tracker.log; cleared after");
 	coop_god           = pConsole->CreateVariable("coop_god", "0", 0, "Test: 1 = co-op players take no damage (a level's own mission-failed kill still works)");
 	coop_split_unfocused = pConsole->CreateVariable("coop_split_unfocused", "0", VF_DUMPTODISK, "1 = keep drawing the split views while the game window is not in front (0: one full view then, safer on alt-tab)");
+	coop_markers       = pConsole->CreateVariable("coop_markers", "1", VF_DUMPTODISK, "Teammate markers in each view: name, distance, DOWN with the way to them (0 = off)");
 	coop_test_cheats   = pConsole->CreateVariable("coop_test_cheats", "0", VF_DUMPTODISK, "Test: 1 = god mode, infinite ammo and 10x damage for co-op players (co-op game page, or F6 in a game)");
 	coop_test_ammo     = pConsole->CreateVariable("coop_test_ammo", "0", 0, "Test: 1 = co-op players' clips and spare ammo stay full");
 	coop_test_damage   = pConsole->CreateVariable("coop_test_damage", "1", 0, "Test: co-op players' hits on enemies do this many times the damage (10 = ten times)");
@@ -564,7 +566,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -3589,6 +3591,8 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		pRenderer->SetViewport(rc.x, rc.y, rc.w, rc.h);
 		if (GetPlayerCount() > 1)
 			DrawGadgets(nSlot, id);
+		if (GetPlayerCount() > 1 && !m_players[nSlot].bBinoc && !IsCutscene())
+			DrawMates(nSlot, id);
 		if (nSlot == 0 || coop_hud->GetIVal())
 		{
 			if (m_pGame->m_pCurrentUI && m_pGame->m_pClient->m_bDisplayHud)
@@ -4106,6 +4110,80 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 			}
 		}
 	}
+}
+
+// Teammate markers (as co-op games show their team's nav points): a small
+// tag over each teammate's head in their colour with their number and the
+// distance, faded when close; a downed teammate's tag is red with DOWN and
+// stays on the view's edge, pointing the way, when they are out of sight.
+void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
+{
+	if (!coop_markers || !coop_markers->GetIVal())
+		return;
+	ISystem *pSystem = m_pGame->GetSystem();
+	const CCamera &cam = pSystem->GetViewCamera();
+	Matrix34 vm = cam.GetVMatrix();
+	Vec3 edge = cam.GetEdgeP();
+	float fHalfX = cam.GetViewSurfaceX() * 0.5f, fHalfZ = cam.GetViewSurfaceZ() * 0.5f;
+	if (!(fHalfX > 0) || !(fHalfZ > 0) || !(edge.y > 0))
+		return;
+	float fAspect = (s_viewport.w > 0 && s_viewport.h > 0) ? (float)s_viewport.w / (float)s_viewport.h : 4.0f / 3.0f;
+	static const float s_col[COOP_MAX_PLAYERS][3] = { { 0.35f, 0.65f, 1.0f }, { 1.0f, 0.55f, 0.2f }, { 0.4f, 1.0f, 0.4f }, { 1.0f, 0.9f, 0.3f } };
+	bool bOldSize = s_bSizeOverride;
+	s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+	{
+		SCoopPlayer &m = m_players[j];
+		if (j == nSlot || !m.bActive)
+			continue;
+		EntityId idMate = (j == 0) ? GetP1Id() : m.id;
+		CPlayer *pMate = GetPlayer(idMate);
+		if (!pMate || idMate == idSelf || pMate->GetEntity()->IsHidden())
+			continue;
+		bool bDown = m.bDowned && !m.bBledOut;
+		if (!pMate->IsAlive() && !bDown)
+			continue;
+		Vec3 vHead = pMate->GetEntity()->GetPos() + Vec3(0, 0, bDown ? 0.8f : 2.15f);
+		float fDist = (vHead - cam.GetPos()).len();
+		if (!bDown && fDist < 3.0f)
+			continue;
+		Vec3 v = vm * vHead;
+		float x, y;
+		bool bOff = false;
+		if (v.y > 0.2f)
+		{
+			x = 400.0f + (v.x / v.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
+			y = 300.0f - (v.z / v.y) * edge.y / fHalfZ * 300.0f;
+			bOff = x < 20 || x > 780 || y < 20 || y > 580;
+		}
+		else
+		{
+			// behind the camera: on the side they are on, low in the view
+			x = v.x >= 0 ? 800.0f : 0.0f;
+			y = 450.0f;
+			bOff = true;
+		}
+		if (bOff && !bDown)
+			continue;   // only a downed teammate is shown off screen
+		if (x < 24) x = 24;
+		if (x > 776) x = 776;
+		if (y < 24) y = 24;
+		if (y > 560) y = 560;
+		float r = bDown ? 1.0f : s_col[j][0], g = bDown ? 0.2f : s_col[j][1], b = bDown ? 0.15f : s_col[j][2];
+		float a = bDown ? (0.65f + 0.35f * cry_sinf(Now() * 6.0f)) : (fDist < 8.0f ? 0.35f + 0.08f * (fDist - 3.0f) : 0.75f);
+		// a small diamond-ish block over the head, the text above it
+		MenuRect(x - 3, y - 3, 6, 6, r, g, b, a);
+		char sz[48];
+		if (bDown)
+			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm", j + 1, fDist);
+		else if (fDist >= 10.0f)
+			_snprintf(sz, sizeof(sz), "P%d %.0fm", j + 1, fDist);
+		else
+			_snprintf(sz, sizeof(sz), "P%d", j + 1);
+		sz[sizeof(sz) - 1] = 0;
+		MenuText(x - 60, y - 20, 120, 14, sz, bDown ? 12.0f : 10.0f, r, g, b, a, 1);
+	}
+	s_bSizeOverride = bOldSize;
 }
 
 // White fade over the view of a player blinded by a flashbang: full white for

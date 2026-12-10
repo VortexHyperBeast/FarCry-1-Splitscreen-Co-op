@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.05 (test build)
+- Boat riders on the left side sat over the water (Vortex, build 135; the Ally's
+  top-down shots: the sitting pose draws the body about 0.5 m left of the seat
+  point). Left-side seats move 0.55 m in; at -0.25 the rider sits on the tube.
+- Teammate markers in each view (as Halo's co-op nav points): P2 / P3 ... over
+  each teammate in their colour with the distance from 10 m, faded up close; a
+  downed teammate shows a pulsing red "P2 DOWN 23m" that stays on the view's edge
+  when they are out of sight. Setting coop_markers (1 on, 0 off).
+
 ## v1.04 (test build)
 - Revive after going down in a vehicle: the weapon last held on foot comes back
   (the vehicle's seat had none selected, or its mounted gun: weapon -1 until a
