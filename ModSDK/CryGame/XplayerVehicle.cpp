@@ -266,6 +266,19 @@ void	CPlayer::UpdateBoatCamera()
 						m_pVehicle->GetEntity()->GetHelperPosition(m_sVehicleEyeHelper.c_str(), vWorld, false);
 						vEyePos = vWorld;
 					}
+					else if (m_sVehicleEyeHelper.size() > 8)
+					{
+						// no eye helper for this seat (the truck's passengers, b137:
+						// a passenger saw from the driver's place): above the seat's
+						// own helper, at seated eye height
+						string szSeat = m_sVehicleEyeHelper.substr(0, m_sVehicleEyeHelper.size() - 8);   // without "_eye_pos"
+						m_pVehicle->GetEntity()->GetHelperPosition(szSeat.c_str(), vLocal, true);
+						if (!IsEquivalent(vLocal, Vec3(0, 0, 0)))
+						{
+							m_pVehicle->GetEntity()->GetHelperPosition(szSeat.c_str(), vWorld, false);
+							vEyePos = vWorld + Vec3(0, 0, 0.75f);
+						}
+					}
 				}
 #endif
 			}

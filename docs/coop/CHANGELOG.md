@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.07 (test build)
+- Truck (Bigtrack) passengers: a seat with no eye point of its own is seen from
+  above its seat (a passenger saw from the driver's place), and players get free
+  seats whose sitting pose is not taken yet (two riders on the right bench sat in
+  one spot: those seats share one pose).
+- Glider copies held in place no longer go to sleep: a sleeping glider gets no
+  contact, so player 1's USE on Rebellion's last copy did nothing.
+
 ## v1.06 (test build)
 - Several players in one vehicle's game seats (Humvee, truck passengers): each
   sees from their own seat. The vehicle has one camera, placed at the eye of

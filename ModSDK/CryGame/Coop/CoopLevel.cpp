@@ -152,17 +152,16 @@ void CCoopManager::UpdateGliders()
 			s_parked.erase(pk++);
 			continue;
 		}
-		if ((pC->GetPos() - pk->second).Length() > 0.4f)
+		if ((pC->GetPos() - pk->second).Length() > 0.2f)
 		{
 			pC->SetPos(pk->second);
+			// (velocity cleared but not put to sleep: a sleeping glider gets no
+			// contact, so player 1's USE never reached it, b137)
 			IPhysicalEntity *pPh = pC->GetPhysics();
 			if (pPh)
 			{
 				pe_action_reset ar;
 				pPh->Action(&ar);
-				pe_action_awake aw;
-				aw.bAwake = 0;
-				pPh->Action(&aw);
 			}
 			static float s_fHoldLog = -100.0f;
 			if (Now() - s_fHoldLog > 10.0f)

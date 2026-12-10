@@ -547,6 +547,29 @@ function Coop_VC_UpdateServerCommonT(self, dt)
 	return r;
 end
 
+function Coop_VC_GetAvailablePosition(self, player)
+	local t = Coop_VC_OrigGAP(self, player);
+	if (type(t) ~= "table" or type(self.passengersTT) ~= "table" or (not t.sit_anim) or (not self.passengerLimit)) then return t; end
+	local isPass = nil;
+	local used = {};
+	for idx = 1, self.passengerLimit do
+		local q = self.passengersTT[idx];
+		if (type(q) == "table") then
+			if (q == t) then isPass = 1; end
+			if (q.entity and q.sit_anim) then used[q.sit_anim] = 1; end
+		end
+	end
+	if ((not isPass) or (not used[t.sit_anim])) then return t; end
+	for idx = 1, self.passengerLimit do
+		local q = self.passengersTT[idx];
+		if (type(q) == "table" and (not q.entity) and q.sit_anim and (not used[q.sit_anim]) and VC:IsTableAvailable(q)) then
+			Coop_Log("vehicle "..tostring(self:GetName()).." : passenger seat "..idx.." ("..q.sit_anim..") instead of one whose pose is taken");
+			return q;
+		end
+	end
+	return t;
+end
+
 function Coop_PatchVC()
 	if (type(VC) ~= "table" or VC.CoopPatched) then return; end
 	VC.CoopPatched = 1;
@@ -565,6 +588,13 @@ function Coop_PatchVC()
 		end
 	end
 	if (type(VC.OnContactClientDead) == "function") then VC.OnContactClientDead = Coop_MakeAs(VC.OnContactClientDead, 2); end
+	-- Passenger seats that share one sitting animation put the bodies in one
+	-- place (the truck's right-side bench, b137: two riders in one spot): a
+	-- player gets a free seat whose animation nobody in it uses yet, if any.
+	if (type(VC.GetAvailablePosition) == "function") then
+		Coop_VC_OrigGAP = VC.GetAvailablePosition;
+		VC.GetAvailablePosition = Coop_VC_GetAvailablePosition;
+	end
 	if (type(VC.UpdateServerCommonT) == "function") then
 		Coop_VC_Orig_USCT = VC.UpdateServerCommonT;
 		VC.UpdateServerCommonT = Coop_VC_UpdateServerCommonT;
