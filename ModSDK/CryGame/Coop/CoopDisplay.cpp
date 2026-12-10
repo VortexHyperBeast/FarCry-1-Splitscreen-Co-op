@@ -404,8 +404,26 @@ void CCoopManager::UpdateWarp()
 			szCode[sizeof(szCode) - 1] = 0;
 			RunScript(szCode);
 		}
+		else if (!pSp && strnicmp(szEv, "down:", 5) == 0)
+		{
+			// Tester: player N goes down (revive test without enemies), through the
+			// game's own damage path, god mode set aside for this one hit.
+			int n = atoi(szEv + 5) - 1;
+			EntityId id = (n == 0) ? GetP1Id() : ((n > 0 && n < COOP_MAX_PLAYERS && m_players[n].bActive) ? m_players[n].id : 0);
+			if (n < 0 || n >= COOP_MAX_PLAYERS || !id)
+				CoopTrack("event '%s': no player %d", szEv, n + 1);
+			else
+			{
+				char szCode[320];
+				_snprintf(szCode, sizeof(szCode), "local p = System:GetEntity(%d); if (p and p.cnt and GameRules and GameRules.ApplyDamage) then"
+					" local g = g_CoopGod; g_CoopGod = 0; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopGod = g; end", (int)id);
+				szCode[sizeof(szCode) - 1] = 0;
+				RunScript(szCode);
+				CoopTrack("event '%s': player %d downed for a test", szEv, n + 1);
+			}
+		}
 		else if (!pSp)
-			CoopTrack("event '%s': give \"EntityName EventName\" or levelend[:Level]", szEv);
+			CoopTrack("event '%s': give \"EntityName EventName\", levelend[:Level] or down:N", szEv);
 		else
 		{
 			*pSp = 0;
@@ -446,7 +464,7 @@ void CCoopManager::UpdateWarp()
 		// (a new game of the same level: a new player 1 body)
 		if (m_nLevelCounter != s_nSeenLevel || m_nSpawnGen != s_nSeenGen)
 		{
-			if (s_nSeenLevel >= 0)
+			if (s_nSeenLevel >= 0 && m_nLevelCounter != s_nSeenLevel)
 				CoopTrack("new level, load or game seen (level count %d, spawns %d): the settings file is read again in 6 s", m_nLevelCounter, m_nSpawnGen);
 			s_nSeenLevel = m_nLevelCounter;
 			s_nSeenGen = m_nSpawnGen;
@@ -456,14 +474,17 @@ void CCoopManager::UpdateWarp()
 			// (the spawn count changes again as players 2-4 spawn: one line a start;
 			// real time, the game clock restarts at each level or load)
 			float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
-			if (m_nLevelCounter != s_nStartLevel || fReal < s_fStartAt || fReal > s_fStartAt + 3.0f)
+			// Once per level or load (every start or load counts a level): players
+			// 2-4 can spawn after the intro, 15 s later (b132 logged it twice).
+			bool bNewStart = m_nLevelCounter != s_nStartLevel || fReal < s_fStartAt;
+			if (bNewStart)
 			CoopTrack("level start: %d players, friendly fire %s, enemy health x%.2f, test cheats %s (god %s, ammo %s, damage x%s, as in effect)", GetPlayerCount(),
 				(coop_friendly_fire && coop_friendly_fire->GetIVal()) ? "ON" : "OFF", GetEnemyHealthScale(),
 				(coop_test_cheats && coop_test_cheats->GetIVal()) ? "ON" : "OFF",
 				(coop_test_cheats && coop_test_cheats->GetIVal()) || (coop_god && coop_god->GetIVal()) ? "1" : "0",
 				(coop_test_cheats && coop_test_cheats->GetIVal()) || (coop_test_ammo && coop_test_ammo->GetIVal()) ? "1" : "0",
 				(coop_test_cheats && coop_test_cheats->GetIVal() && (!coop_test_damage || coop_test_damage->GetFVal() < 10.0f)) ? "10" : (coop_test_damage ? coop_test_damage->GetString() : "1"));
-			if (coop_test_cheats && coop_test_cheats->GetIVal())
+			if (bNewStart && coop_test_cheats && coop_test_cheats->GetIVal())
 			{
 				_snprintf(m_szNotice, sizeof(m_szNotice), "TEST CHEATS ON (god mode, infinite ammo, 10x damage) - F6 or the co-op game page turns them off");
 				m_fNoticeTime = Now(); m_nNoticeSlot = -1;
@@ -631,7 +652,7 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 	if (pTarget)
 	{
 		char szCode[160];
-		_snprintf(szCode, sizeof(szCode), "g_CoopDoorOk = 0; g_CoopIsVehicle = 0; if (Coop_DoorSpot) then g_CoopDoorOk = Coop_DoorSpot(%d, %d); end", (int)pTarget->GetId(), nDoor);
+		_snprintf(szCode, sizeof(szCode), "g_CoopDoorOk = 0; g_CoopIsVehicle = 0; g_CoopUnusable = 0; if (Coop_DoorSpot) then g_CoopDoorOk = Coop_DoorSpot(%d, %d); end", (int)pTarget->GetId(), nDoor);
 		RunScript(szCode);
 		int nOk = 0, nIsVehicle = 0;
 		float dx = 0, dy = 0, dz = 0;
@@ -673,7 +694,8 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 			pMe->SetPos(vPut + Vec3(0, 0, 0.3f));
 			if (FindFreeSpot(pTarget, pMe, 90.0f, bVehicle ? 2.6f : 1.7f, vFree) >= 0 || FindFreeSpot(pTarget, pMe, -90.0f, bVehicle ? 2.6f : 1.7f, vFree) >= 0)
 				pMe->SetPos(vFree);
-			szHow = "beside it";
+			int nUnusable = 0;
+			szHow = (bVehicle && CoopGetNumber(pSS, "g_CoopUnusable", nUnusable) && nUnusable) ? "beside it (the level made it unusable: bUsable 0, not drivable in single player either)" : "beside it";
 			if (bVehicle)
 				m_pWarpVehicle = pTarget;
 		}

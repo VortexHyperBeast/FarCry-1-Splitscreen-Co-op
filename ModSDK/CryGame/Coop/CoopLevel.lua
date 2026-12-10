@@ -1132,6 +1132,9 @@ function Coop_DoorSpot(vid, n)
 	local v = System:GetEntity(vid);
 	if (type(v) ~= "table" or type(v.driverT) ~= "table" or (not v.GetHelperPos)) then return 0; end
 	g_CoopIsVehicle = 1;
+	-- a vehicle the level made unusable (Factory/Swamp forklifts, bUsable 0:
+	-- nobody can drive it, in single player too): beside it, never inside its frame
+	if (type(v.Properties) == "table" and v.Properties.bUsable == 0) then g_CoopUnusable = 1; return 0; end
 	local seats = { v.driverT };
 	if (type(v.gunnerT) == "table" and v.gunnerT ~= v.driverT) then tinsert(seats, v.gunnerT); end
 	if (type(v.passengersTT) == "table") then

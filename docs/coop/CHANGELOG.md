@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.02 (test build)
+- Tester warp to a vehicle the level made unusable (Factory Forklift_Inside, Swamp
+  Forklift01: bUsable 0, nobody drives them in single player either): players
+  are put beside it, never inside its frame, and the tracker says why.
+- Level start: the "level start" / "new level" lines once per level or load
+  (players 2-4 spawning after an intro logged them again; only logging).
+- Tester event coop_event=down:N downs player N through the game's own damage
+  path (revive test without enemies; god mode set aside for that hit).
+
 ## v1.01 (test build)
 - Forklift: the back rider sits at the driver's seat height also when nobody
   drives (on Factory and Swamp they sat low, the camera inside the forklift).
