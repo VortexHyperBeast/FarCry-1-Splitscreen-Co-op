@@ -260,11 +260,13 @@ void	CPlayer::UpdateBoatCamera()
 				if (g_pCoop && g_pCoop->IsCoopSession() && !m_sVehicleEyeHelper.empty())
 				{
 					Vec3 vLocal(0, 0, 0), vWorld;
+					const char *szSrc = "the vehicle's camera";
 					m_pVehicle->GetEntity()->GetHelperPosition(m_sVehicleEyeHelper.c_str(), vLocal, true);
 					if (!IsEquivalent(vLocal, Vec3(0, 0, 0)))
 					{
 						m_pVehicle->GetEntity()->GetHelperPosition(m_sVehicleEyeHelper.c_str(), vWorld, false);
 						vEyePos = vWorld;
+						szSrc = "its eye point";
 					}
 					else if (m_sVehicleEyeHelper.size() > 8)
 					{
@@ -277,7 +279,19 @@ void	CPlayer::UpdateBoatCamera()
 						{
 							m_pVehicle->GetEntity()->GetHelperPosition(szSeat.c_str(), vWorld, false);
 							vEyePos = vWorld + Vec3(0, 0, 0.75f);
+							szSrc = "above its seat point (no eye point)";
 						}
+					}
+					// logged once per seat taken
+					int nSlot = g_pCoop->GetSlotOfEntity(m_pEntity->GetId());
+					static string s_szLast[4];
+					string szKey = string(m_pVehicle->GetEntity()->GetName()) + "/" + m_sVehicleEyeHelper;
+					if (nSlot >= 0 && nSlot < 4 && s_szLast[nSlot] != szKey)
+					{
+						s_szLast[nSlot] = szKey;
+						Vec3 vL = vEyePos - m_pVehicle->GetEntity()->GetPos();
+						CoopTrack("P%d view in %s seat '%s': from %s, %.2f %.2f %.2f from the vehicle's centre", nSlot + 1,
+							m_pVehicle->GetEntity()->GetName(), m_sVehicleEyeHelper.c_str(), szSrc, vL.x, vL.y, vL.z);
 					}
 				}
 #endif

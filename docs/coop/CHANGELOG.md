@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.08 (test build)
+- Glider copies are also held upright: on Rebellion's slope a held copy tipped
+  over (28-37 degrees) and the game refused it as a "flipped" vehicle.
+- Vehicle seats: when every free seat's sitting pose is already used by a
+  player, a co-op player rides along on the vehicle instead of taking a game
+  seat inside another player's body.
+- Tracker: each game seat taken (helper, pose) and where each player's view in a
+  vehicle comes from.
+
 ## v1.07 (test build)
 - Truck (Bigtrack) passengers: a seat with no eye point of its own is seen from
   above its seat (a passenger saw from the driver's place), and players get free

@@ -98,6 +98,8 @@ void CCoopManager::UpdateLevelScripts()
 // put beside it once per level (a checkpoint brings back the ones it saved,
 // and those count).
 //////////////////////////////////////////////////////////////////////
+struct SParked { Vec3 vPos, vAng; };   // a glider copy: where and how it was put
+
 void CCoopManager::UpdateGliders()
 {
 	if (!m_pGame->m_pServer)
@@ -110,7 +112,7 @@ void CCoopManager::UpdateGliders()
 	// one at a time on the take-off spot itself, each once the one before left.
 	struct SGliderQueue { EntityId idOrig; string szOrig; Vec3 vHome, vAng; int nNext, nLast; };
 	static std::vector<SGliderQueue> s_queue;
-	static std::map<EntityId, Vec3> s_parked;   // our copies, where they were put
+	static std::map<EntityId, SParked> s_parked;   // our copies, where and how they were put
 	static int s_nLevel = -1;
 	// (a new game of the same level keeps the level count and can reuse entity
 	// ids: the spawn count tells it apart)
@@ -135,7 +137,7 @@ void CCoopManager::UpdateGliders()
 	// Our copies stay where they were put until someone flies them (b136: an
 	// unused copy slid off Rebellion's cliff on its own, so the last player
 	// had none): an empty copy that moved is put back and held still.
-	for (std::map<EntityId, Vec3>::iterator pk = s_parked.begin(); pk != s_parked.end(); )
+	for (std::map<EntityId, SParked>::iterator pk = s_parked.begin(); pk != s_parked.end(); )
 	{
 		IEntity *pC = pES->GetEntity(pk->first);
 		bool bFlown = false;
@@ -152,9 +154,17 @@ void CCoopManager::UpdateGliders()
 			s_parked.erase(pk++);
 			continue;
 		}
-		if ((pC->GetPos() - pk->second).Length() > 0.2f)
+		// (turned too: on the slope a held copy tipped over, 28-37 degrees, and
+		// the game refuses a "flipped" vehicle, b138)
+		Vec3 dA = pC->GetAngles() - pk->second.vAng;
+		for (int c = 0; c < 3; c++) { while (dA[c] > 180.0f) dA[c] -= 360.0f; while (dA[c] < -180.0f) dA[c] += 360.0f; }
+		if ((pC->GetPos() - pk->second.vPos).Length() > 0.2f || fabsf(dA.x) > 5.0f || fabsf(dA.y) > 5.0f)
 		{
-			pC->SetPos(pk->second);
+			pC->SetPos(pk->second.vPos);
+			pC->SetAngles(pk->second.vAng);
+			IScriptObject *pSOg = pC->GetScriptObject();
+			if (pSOg)
+				pSOg->SetValue("flipTime", 0);
 			// (velocity cleared but not put to sleep: a sleeping glider gets no
 			// contact, so player 1's USE never reached it, b137)
 			IPhysicalEntity *pPh = pC->GetPhysics();
@@ -167,7 +177,7 @@ void CCoopManager::UpdateGliders()
 			if (Now() - s_fHoldLog > 10.0f)
 			{
 				s_fHoldLog = Now();
-				CoopTrack("glider %s: moved by itself with nobody on it, put back at %.1f %.1f %.1f", pC->GetName(), pk->second.x, pk->second.y, pk->second.z);
+				CoopTrack("glider %s: moved by itself with nobody on it, put back at %.1f %.1f %.1f", pC->GetName(), pk->second.vPos.x, pk->second.vPos.y, pk->second.vPos.z);
 			}
 		}
 		++pk;
@@ -292,7 +302,7 @@ void CCoopManager::UpdateGliders()
 			ed.angles = vAng;
 			IEntity *pNew = m_pGame->m_pServer->m_pISystem->SpawnEntity(ed);
 			if (pNew)
-				s_parked[pNew->GetId()] = pNew->GetPos();
+				{ SParked sp; sp.vPos = pNew->GetPos(); sp.vAng = pNew->GetAngles(); s_parked[pNew->GetId()] = sp; }
 			CoopTrack("glider %s: added %s for another player at %.1f %.1f %.1f (%s%s)", pG->GetName(), szName,
 				ed.pos.x, ed.pos.y, ed.pos.z, pNew ? "ok" : "FAILED", bGround ? "" : ", no ground found beside it");
 		}
@@ -327,7 +337,7 @@ void CCoopManager::UpdateGliders()
 		ed.angles = q.vAng;
 		IEntity *pNew = m_pGame->m_pServer->m_pISystem->SpawnEntity(ed);
 		if (pNew)
-			s_parked[pNew->GetId()] = pNew->GetPos();
+			{ SParked sp; sp.vPos = pNew->GetPos(); sp.vAng = pNew->GetAngles(); s_parked[pNew->GetId()] = sp; }
 		CoopTrack("glider %s: next copy %s on its take-off spot (%s)", q.szOrig.c_str(), szName, pNew ? "ok" : "FAILED");
 	}
 }

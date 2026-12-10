@@ -563,10 +563,12 @@ function Coop_VC_GetAvailablePosition(self, player)
 	for idx = 1, self.passengerLimit do
 		local q = self.passengersTT[idx];
 		if (type(q) == "table" and (not q.entity) and q.sit_anim and (not used[q.sit_anim]) and VC:IsTableAvailable(q)) then
-			Coop_Log("vehicle "..tostring(self:GetName()).." : passenger seat "..idx.." ("..q.sit_anim..") instead of one whose pose is taken");
 			return q;
 		end
 	end
+	-- every free seat's pose is taken: no game seat (they would sit inside
+	-- another player); a co-op player rides along on the vehicle instead
+	if (Coop_Slot(player) and Coop_Slot(player) > 1) then return nil; end
 	return t;
 end
 
@@ -574,6 +576,21 @@ function Coop_PatchVC()
 	if (type(VC) ~= "table" or VC.CoopPatched) then return; end
 	VC.CoopPatched = 1;
 	if (type(VC.AddUserT) == "function") then VC.AddUserT = Coop_MakeAs(VC.AddUserT, -2); end
+	-- which seat each player gets (helper, sitting pose) in the tracker
+	if (type(VC.AddUserT) == "function") then
+		Coop_VC_OrigAddUserT = VC.AddUserT;
+		VC.AddUserT = function(self, tbl)
+			if (type(tbl) == "table" and type(tbl.entity) == "table" and type(self) == "table" and self.GetName) then
+				local idx = "?";
+				if (type(self.passengersTT) == "table") then
+					for i = 1, getn(self.passengersTT) do if (self.passengersTT[i] == tbl) then idx = i; end end
+				end
+				if (tbl == self.driverT) then idx = "driver"; elseif (tbl == self.gunnerT) then idx = "gunner"; end
+				Coop_Log("seat: "..tostring(tbl.entity:GetName()).." takes "..tostring(self:GetName()).." seat "..idx.." (helper "..tostring(tbl.helper)..", pose "..tostring(tbl.sit_anim)..")");
+			end
+			return Coop_VC_OrigAddUserT(self, tbl);
+		end
+	end
 	if (type(VC.ReleaseUser) == "function") then VC.ReleaseUser = Coop_MakeAs(VC.ReleaseUser, -2); end
 	if (type(VC.InitLeaving) == "function") then VC.InitLeaving = Coop_MakeAs(VC.InitLeaving, -2); end
 	if (type(VC.AllowedToDrive) == "function") then VC.AllowedToDrive = Coop_MakeAs(VC.AllowedToDrive, 2); end
