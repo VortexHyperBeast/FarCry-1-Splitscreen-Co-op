@@ -1063,7 +1063,7 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		// Archive start: P4's own place 2.5 m right had a pillar across half the
 		// view (b142, no collision); b143: the left side past P3 has a wall, so P4
 		// stands behind player 1, clear of the pillar (x 646).
-		{ "archive", 644.25f, 1034.0f, 1.5f, { { 644.25f, 1032.70f, 131.2f }, { 644.25f, 1035.30f, 131.2f }, { 646.10f, 1032.00f, 131.2f } } },
+		{ "archive", 644.25f, 1034.0f, 1.5f, { { 644.25f, 1032.70f, 131.2f }, { 644.25f, 1035.30f, 131.2f }, { 645.40f, 1033.25f, 131.2f } } },
 		{ "pier", 805.2f, 1131.3f, 1.5f, { { 806.86f, 1129.91f, 128.79f }, { 803.11f, 1128.87f, 128.98f }, { 804.99f, 1129.39f, 129.2f } } },
 		{ 0, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } }
 	};
@@ -2598,7 +2598,7 @@ static const SCoopBadZone s_badZones[] = {
 	{ "volcano", 709.0f, 720.0f, 1405.0f, 1432.0f, 45.0f, 60.0f },
 	// Archive start: a pillar with no collision filled a quarter of the view
 	// at 645.1 1032.0 (b143).
-	{ "archive", 644.6f, 645.6f, 1031.3f, 1032.5f, 125.0f, 140.0f },
+	{ "archive", 644.6f, 646.8f, 1031.3f, 1032.5f, 125.0f, 140.0f },
 	{ 0, 0, 0, 0, 0, 0, 0 }
 };
 

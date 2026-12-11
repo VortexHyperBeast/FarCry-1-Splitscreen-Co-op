@@ -1007,21 +1007,42 @@ void CCoopManager::CheckSpawnPlaces()
 		}
 		m_bSpotAvoid = false;
 		// Only "in player 1's view" and the one free place is well ahead or
-		// further off: staying beside player 1 is better (b142 Rebellion: P4
-		// went 7 m ahead of the others).
-		// (not when they stand right in front of player 1: in Control's pipe
-		// that blocks player 1's view, there well ahead is better)
-		bool bInFront = false;
+		// further off: staying beside player 1 is better (b142/b144 Rebellion
+		// and Control: P4 went 7 m ahead of the others). Right in front of
+		// player 1's crosshair (Control's pipe), a short step sideways first.
+		if (n >= 500 && szWhy && strcmp(szWhy, "player 1's view") == 0)
 		{
-			float a = DEG2RAD(pP1->GetAngles().z) - gf_PI * 0.5f;
-			Vec3 vFwd(cry_cosf(a), cry_sinf(a), 0), d = vPos - pP1->GetPos();
+			float a = DEG2RAD(pP1->GetAngles().z);
+			Vec3 vFwd(cry_sinf(a), -cry_cosf(a), 0), vSide(cry_cosf(a), cry_sinf(a), 0);
+			Vec3 d = vPos - pP1->GetPos();
 			d.z = 0;
-			float fLen = d.GetLength();
-			bInFront = fLen > 0.1f && (d * vFwd) > fLen * 0.7f;
-		}
-		if (n >= 500 && !bInFront && szWhy && strcmp(szWhy, "player 1's view") == 0)
-		{
-			CoopTrack("P%d in player 1's view after the spawn: the only other free place is %.1f m off, stays beside them", i + 1, (vTo - vPos).GetLength());
+			float fLat = d * vSide;
+			IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+			static const float s_side[4] = { 0.8f, -0.8f, 1.1f, -1.1f };
+			bool bStepped = false;
+			for (int s = 0; s < 4 && !bStepped && fabsf(fLat) < 0.6f; s++)
+			{
+				// keep the side they already lean to first
+				float fStep = (fLat < 0) ? -s_side[s] : s_side[s];
+				Vec3 v = vPos + vSide * fStep;
+				float fDist, fDeg;
+				ray_hit gh;
+				if (BodyBlockedAt(v, pMe, pP1) || InBadZone(v) || EyeBlocked(v, DEG2RAD(pMe->GetAngles().z), pMe, pP1, &fDist, &fDeg))
+					continue;
+				// the step itself must be clear, and floor under it
+				if (pW && pW->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 1.0f)), vectorf(vSide * fStep),
+					ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &gh, 1, pMe->GetPhysics(), pP1->GetPhysics()) > 0)
+					continue;
+				if (!pW || pW->RayWorldIntersection(vectorf(v + Vec3(0, 0, 1.0f)), vectorf(Vec3(0, 0, -1.6f)),
+					ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &gh, 1, pMe->GetPhysics(), pP1->GetPhysics()) <= 0)
+					continue;
+				v.z = gh.pt.z;
+				pMe->SetPos(v);
+				CoopTrack("P%d right in front of player 1 after the spawn: stepped %.1f m sideways to %.2f %.2f", i + 1, fStep, v.x, v.y);
+				bStepped = true;
+			}
+			if (!bStepped)
+				CoopTrack("P%d in player 1's view after the spawn: the only other free place is %.1f m off, stays beside them", i + 1, (vTo - vPos).GetLength());
 			continue;
 		}
 		if (n >= 0 && (vTo - vPos).GetLength() < 0.3f)

@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.14 (test build)
+- Level start: a partner whose only fault is standing in player 1's view never
+  jumps 7 m ahead any more (b144 Rebellion and Control). Right in front of player
+  1's crosshair they take a short step sideways (0.8-1.1 m) if it is clear,
+  otherwise they stay where they spawned.
+- Archive start: P4 now stands behind player 1 on the left (645.4 1033.25); the
+  wall strip at x 646 is a known bad spot.
+
 ## v1.13 (test build)
 - Archive start: P4 stands behind player 1 at x 646 (the left side has a wall,
   the right a pillar with no collision, now a known bad spot).
