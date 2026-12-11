@@ -1009,7 +1009,17 @@ void CCoopManager::CheckSpawnPlaces()
 		// Only "in player 1's view" and the one free place is well ahead or
 		// further off: staying beside player 1 is better (b142 Rebellion: P4
 		// went 7 m ahead of the others).
-		if (n >= 500 && szWhy && strcmp(szWhy, "player 1's view") == 0)
+		// (not when they stand right in front of player 1: in Control's pipe
+		// that blocks player 1's view, there well ahead is better)
+		bool bInFront = false;
+		{
+			float a = DEG2RAD(pP1->GetAngles().z) - gf_PI * 0.5f;
+			Vec3 vFwd(cry_cosf(a), cry_sinf(a), 0), d = vPos - pP1->GetPos();
+			d.z = 0;
+			float fLen = d.GetLength();
+			bInFront = fLen > 0.1f && (d * vFwd) > fLen * 0.7f;
+		}
+		if (n >= 500 && !bInFront && szWhy && strcmp(szWhy, "player 1's view") == 0)
 		{
 			CoopTrack("P%d in player 1's view after the spawn: the only other free place is %.1f m off, stays beside them", i + 1, (vTo - vPos).GetLength());
 			continue;

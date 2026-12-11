@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.13 (test build)
+- Archive start: P4 stands behind player 1 at x 646 (the left side has a wall,
+  the right a pillar with no collision, now a known bad spot).
+- Level start: a partner right in front of player 1 (Control's pipe) still goes
+  well ahead; only one beside player 1 stays there.
+
 ## v1.12 (test build)
 - Level start: a player whose only fault is standing in player 1's view stays
   beside player 1 when the only other free place is well ahead (Rebellion: P4
