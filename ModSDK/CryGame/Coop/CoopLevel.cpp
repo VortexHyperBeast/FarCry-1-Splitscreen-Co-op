@@ -88,7 +88,7 @@ void CCoopManager::UpdateLevelScripts()
 	if (fNow >= s_fNextItems || fNow < s_fNextItems - 5.0f)
 	{
 		s_fNextItems = fNow + 0.25f;
-		RunScript("if (Coop_SyncItems) then Coop_SyncItems(); end; if (Coop_TestAmmo) then Coop_TestAmmo(); end; if (Coop_FpWatch) then Coop_FpWatch(); end");
+		RunScript("if (Coop_SyncItems) then Coop_SyncItems(); end; if (Coop_TestAmmo) then Coop_TestAmmo(); end; if (Coop_FpWatch) then Coop_FpWatch(); end; if (Coop_ChargeWatch) then Coop_ChargeWatch(); end");
 	}
 }
 

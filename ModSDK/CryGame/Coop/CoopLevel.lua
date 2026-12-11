@@ -148,6 +148,45 @@ end
 -- 1's arms and gun stayed invisible after leaving the glider while scoped).
 -- A second after getting out, a player whose weapon is still hidden, with no
 -- scope or binoculars up, gets it shown again (logged).
+-- Planted charge watch (b146/b147 Catacombs: a charge a partner planted never
+-- counted down, cause not seen in the logs). While a charge is armed and its
+-- countdown has not moved for 1.5 s, the co-op code runs its countdown step
+-- (the game's own armed OnTimer; if that fails, the same steps here).
+if (not g_CoopCharges) then g_CoopCharges = {}; end
+function Coop_ChargeWatch()
+	local now = _time; if (type(now) ~= "number") then return; end
+	for id, w in g_CoopCharges do
+		local e = System:GetEntity(id);
+		local st = nil;
+		if (e and e.GetState) then st = e:GetState(); end
+		if (st ~= "armed" or (e.Properties.countdown or 0) < 0) then
+			if (st == "detonated" and not w.done) then w.done = 1; end
+			g_CoopCharges[id] = nil;
+		elseif (now < w.at - 10) then
+			w.at = now + 1.5;   -- (time restarted)
+		elseif (e.countdown_step ~= w.step) then
+			w.step = e.countdown_step; w.at = now + 1.5;
+		elseif (now >= w.at) then
+			local before = e.countdown_step;
+			local f = nil;
+			if (type(e.Server) == "table" and type(e.Server.armed) == "table") then f = e.Server.armed.OnTimer; end
+			if (type(f) == "function") then call(f, {e}, "x"); end
+			if (e:GetState() == "armed" and e.countdown_step == before) then
+				if (e.countdown_step <= 0) then
+					e:GotoState("detonated");
+					e:Event_Explode();
+				else
+					e.countdown_step = e.countdown_step - 1;
+				end
+				Coop_Log("charge "..e:GetName().." countdown stalled: stepped by co-op code ("..tostring(e.countdown_step)..")");
+			elseif (e:GetState() == "armed") then
+				Coop_Log("charge "..e:GetName().." countdown stalled: game step run by co-op code ("..tostring(e.countdown_step)..")");
+			end
+			w.step = e.countdown_step; w.at = now + 1.0;
+		end
+	end
+end
+
 if (not g_CoopFpOut) then g_CoopFpOut = {}; end
 function Coop_FpWatch()
 	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return; end
@@ -510,6 +549,7 @@ function Coop_PatchClass(name)
 					if (type(e) == "table" and e.GetName) then who = e:GetName(); end
 				end
 				Coop_Log("charge placed at "..self:GetName().." by "..who..", countdown "..tostring(self.Properties.countdown).." s, active "..tostring(self.bActive));
+				if (type(_time) == "number") then g_CoopCharges[self.id] = { step = -99, at = _time + 1.5 }; end
 				return Coop_Explo_Placed(self, sender);
 			end
 		end

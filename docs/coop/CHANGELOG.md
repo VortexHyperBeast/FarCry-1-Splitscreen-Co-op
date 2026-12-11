@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.17 (test build)
+- Planted charges: a charge whose countdown does not move for 1.5 s (b147
+  Catacombs: planted by player 2, never exploded) is counted down by the co-op
+  code (the game's own countdown step, or the same steps if that fails) and
+  explodes. Tracker: "countdown stalled: ...".
+
 ## v1.16 (test build)
 - Planted charges (Catacombs): the tracker says who placed a charge, its
   countdown and when it explodes. A partner's countdown text ("N seconds
