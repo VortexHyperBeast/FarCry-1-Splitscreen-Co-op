@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.15 (test build)
+- Level starts where everyone is unarmed (Dam, captured): the first gun any
+  player picks up is copied to the others (one M3 at the start, the next guns
+  125 m away).
+- Volcano start: player 1 joins the others on the open floor by the door
+  instead of standing 7 m back among the pillars.
+
 ## v1.14 (test build)
 - Level start: a partner whose only fault is standing in player 1's view never
   jumps 7 m ahead any more (b144 Rebellion and Control). Right in front of player

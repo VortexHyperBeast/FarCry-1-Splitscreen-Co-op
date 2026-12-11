@@ -1056,7 +1056,7 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	struct SStartSpots { const char *szLevel; float x, y, r; float p[3][3]; };
 	static const SStartSpots s_starts[] = {
 		// Volcano: pillar rows around player 1; open floor 7 m ahead (b111)
-		{ "volcano", 714.5f, 1420.0f, 3.0f, { { 707.6f, 1420.5f, 51.1f }, { 706.4f, 1419.8f, 51.1f }, { 706.4f, 1421.2f, 51.1f } } },
+		{ "volcano", 714.5f, 1420.0f, 3.0f, { { 707.6f, 1419.2f, 51.1f }, { 707.6f, 1421.8f, 51.1f }, { 707.6f, 1418.0f, 51.1f } } },
 		// Pier start on the cliff: 807.6 1129.3 (P3's old place) is at the edge
 		// and they fell after a load (b130); the two clean places seen there and
 		// the middle between them, behind player 1.
@@ -1078,6 +1078,14 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 				const float *q = s_starts[k].p[nSlot - 1];
 				vFree = Vec3(q[0], q[1], q[2] + 0.1f);
 				nSpot = 900;
+				// Volcano: player 1 joins the others on the open floor (b145: the
+				// group stood 7 m apart, player 1 among the pillars)
+				IEntity *pP1e = GetEntity(GetP1Id());
+				if (nSlot == 1 && pP1e && strcmp(s_starts[k].szLevel, "volcano") == 0 && (pP1e->GetPos() - Vec3(714.5f, 1420.0f, pP1e->GetPos().z)).GetLength() < 1.5f)
+				{
+					pP1e->SetPos(Vec3(707.6f, 1420.5f, 51.2f));
+					CoopTrack("Volcano start: player 1 moved to the open floor with the others (707.6 1420.5)");
+				}
 			}
 	}
 	if (nSpot < 0)
@@ -1194,6 +1202,19 @@ void CCoopManager::CheckPlayers()
 				{
 					nBest = n;
 					pBest = pi;
+				}
+			}
+			// Everyone unarmed (Dam start, captured): keep watching until one of
+			// them picks up a gun, then the others get a copy (b145: one M3 at
+			// the start, the next guns 125 m away).
+			if (!pBest)
+			{
+				s_fArmAt = fReal + 1.0f;
+				static int s_nLogged = -1;
+				if (s_nLogged != m_nLevelCounter)
+				{
+					s_nLogged = m_nLevelCounter;
+					CoopTrack("level start: nobody has a weapon, the first gun picked up is shared with the others");
 				}
 			}
 			for (int i = 0; i < COOP_MAX_PLAYERS && pBest; i++)
