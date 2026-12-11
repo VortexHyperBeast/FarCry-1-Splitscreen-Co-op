@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.12 (test build)
+- Level start: a player whose only fault is standing in player 1's view stays
+  beside player 1 when the only other free place is well ahead (Rebellion: P4
+  went 7 m ahead of the others).
+- Archive start: fixed places for players 2-4 (a pillar covered half of P4's
+  view).
+
 ## v1.11 (test build)
 - Tracker: a weapon pickup that a player 2-4 touches but does not take says why
   (already has that weapon and the ammo is full, slots full, in a vehicle, or

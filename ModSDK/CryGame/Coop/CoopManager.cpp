@@ -1060,6 +1060,9 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		// Pier start on the cliff: 807.6 1129.3 (P3's old place) is at the edge
 		// and they fell after a load (b130); the two clean places seen there and
 		// the middle between them, behind player 1.
+		// Archive start: P4's own place 2.5 m right had a pillar across half the
+		// view (b142, no collision): the free left side, past P3.
+		{ "archive", 644.25f, 1034.0f, 1.5f, { { 644.25f, 1032.70f, 131.2f }, { 644.25f, 1035.30f, 131.2f }, { 644.25f, 1036.60f, 131.2f } } },
 		{ "pier", 805.2f, 1131.3f, 1.5f, { { 806.86f, 1129.91f, 128.79f }, { 803.11f, 1128.87f, 128.98f }, { 804.99f, 1129.39f, 129.2f } } },
 		{ 0, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } }
 	};

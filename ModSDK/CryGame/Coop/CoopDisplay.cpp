@@ -1006,6 +1006,14 @@ void CCoopManager::CheckSpawnPlaces()
 			}
 		}
 		m_bSpotAvoid = false;
+		// Only "in player 1's view" and the one free place is well ahead or
+		// further off: staying beside player 1 is better (b142 Rebellion: P4
+		// went 7 m ahead of the others).
+		if (n >= 500 && szWhy && strcmp(szWhy, "player 1's view") == 0)
+		{
+			CoopTrack("P%d in player 1's view after the spawn: the only other free place is %.1f m off, stays beside them", i + 1, (vTo - vPos).GetLength());
+			continue;
+		}
 		if (n >= 0 && (vTo - vPos).GetLength() < 0.3f)
 		{
 			CoopTrack("P%d was in %s after the spawn: the only free place is where they stand, stays", i + 1, szWhy);
