@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.16 (test build)
+- Planted charges (Catacombs): the tracker says who placed a charge, its
+  countdown and when it explodes. A partner's countdown text ("N seconds
+  left") shows in player 1's view instead of nowhere (partners have no
+  server slot for the message).
+
 ## v1.15 (test build)
 - Level starts where everyone is unarmed (Dam, captured): the first gun any
   player picks up is copied to the others (one M3 at the start, the next guns

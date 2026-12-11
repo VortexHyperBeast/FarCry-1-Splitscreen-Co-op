@@ -497,6 +497,39 @@ function Coop_PatchClass(name)
 			end
 		end
 		what = "players 2-4 feel their hits (shake, hit direction)";
+	elseif (name == "PlaceableExplo") then
+		-- planted charges: tracker lines (placed by whom, countdown, explosion),
+		-- and the countdown text for a partner who has no server slot of their
+		-- own goes to player 1's slot instead of nowhere
+		if (type(c.Event_ExplosivePlaced) == "function") then
+			Coop_Explo_Placed = c.Event_ExplosivePlaced;
+			c.Event_ExplosivePlaced = function(self, sender)
+				local who = "?";
+				if (self.target) then
+					local e = System:GetEntity(self.target);
+					if (type(e) == "table" and e.GetName) then who = e:GetName(); end
+				end
+				Coop_Log("charge placed at "..self:GetName().." by "..who..", countdown "..tostring(self.Properties.countdown).." s, active "..tostring(self.bActive));
+				return Coop_Explo_Placed(self, sender);
+			end
+		end
+		if (type(c.Event_Explode) == "function") then
+			Coop_Explo_Explode = c.Event_Explode;
+			c.Event_Explode = function(self, sender)
+				Coop_Log("charge "..self:GetName().." exploded");
+				return Coop_Explo_Explode(self, sender);
+			end
+		end
+		if (type(c.PrintMessage) == "function") then
+			Coop_Explo_Print = c.PrintMessage;
+			c.PrintMessage = function(self, id, msg)
+				if (g_CoopOn == 1 and id and id ~= 0 and _localplayer and id ~= _localplayer.id and not Server:GetServerSlotByEntityId(id)) then
+					id = 0;
+				end
+				return Coop_Explo_Print(self, id, msg);
+			end
+		end
+		what = "planted charges: tracker lines, partner countdown text";
 	elseif (name == "FlyingFox" and type(c.Client) == "table") then
 		-- zip line: players 2-4 get the prompt (it sent enemies a "use the wire" signal)
 		for k, st in c.Client do
