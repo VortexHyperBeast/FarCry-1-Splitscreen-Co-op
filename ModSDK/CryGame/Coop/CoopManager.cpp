@@ -1162,6 +1162,56 @@ void CCoopManager::CheckPlayers()
 	if (m_fRestartAt > 0 || !CanSpawnNow())
 		return;
 
+	// A player who arrives in a new level with no weapons while a teammate has
+	// some (the first gun was picked up by a partner on Training, so player 1
+	// started Carrier unarmed): the teammate's weapons, once a few seconds in.
+	{
+		static int s_nArmLevel = -1;
+		static float s_fArmAt = 0;
+		float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+		if (s_nArmLevel != m_nLevelCounter)
+		{
+			s_nArmLevel = m_nLevelCounter;
+			s_fArmAt = fReal + 4.0f;
+		}
+		if (s_fArmAt > 0 && fReal >= s_fArmAt && GetPlayerCount() > 1)
+		{
+			s_fArmAt = 0;
+			CPlayer *pBest = 0;
+			int nBest = 0;
+			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			{
+				CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? idP1 : m_players[i].id) : 0;
+				int n = 0;
+				for (int w = 0; pi && w < PLAYER_MAX_WEAPONS; w++)
+					if (pi->m_vWeaponSlots[w])
+						n++;
+				if (n > nBest)
+				{
+					nBest = n;
+					pBest = pi;
+				}
+			}
+			for (int i = 0; i < COOP_MAX_PLAYERS && pBest; i++)
+			{
+				CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? idP1 : m_players[i].id) : 0;
+				if (!pi || pi == pBest || !pi->IsAlive() || m_players[i].bDowned || pi->m_pVehicle || m_players[i].idRide)
+					continue;
+				int n = 0;
+				for (int w = 0; w < PLAYER_MAX_WEAPONS; w++)
+					if (pi->m_vWeaponSlots[w])
+						n++;
+				if (n == 0)
+				{
+					CopyLoadout(pBest, pi);
+					if (i > 0)
+						m_players[i].fWeaponRefreshAt = Now() + 0.2f;   // taken out as them
+					CoopTrack("P%d started the level with no weapons: given a teammate's (%d weapons), now weapon %d", i + 1, nBest, pi->GetSelectedWeaponId());
+				}
+			}
+		}
+	}
+
 	float fNow = Now();
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 	{

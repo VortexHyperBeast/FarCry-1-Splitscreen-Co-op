@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.10 (test build)
+- A player who starts a level with no weapons while a teammate has some gets
+  the teammate's weapons a few seconds in (a partner picked up Training's first
+  gun, so player 1 started Carrier unarmed).
+
 ## v1.09 (test build)
 - Truck: the co-op seat picker (USE next to a vehicle a teammate drives) also
   skips seats whose sitting pose is in use (P3 and P4 both got the right-hand
