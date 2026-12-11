@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.11 (test build)
+- Tracker: a weapon pickup that a player 2-4 touches but does not take says why
+  (already has that weapon and the ammo is full, slots full, in a vehicle, or
+  the game refused the interaction).
+
 ## v1.10 (test build)
 - A player who starts a level with no weapons while a teammate has some gets
   the teammate's weapons a few seconds in (a partner picked up Training's first

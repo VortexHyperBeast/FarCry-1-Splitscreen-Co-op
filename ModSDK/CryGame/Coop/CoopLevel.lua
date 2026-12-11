@@ -49,6 +49,26 @@ function Coop_PickupAttempt(self, collider, entering)
 		local who = tostring(collider.GetName and collider:GetName());
 		if (s) then who = "P"..s; end
 		Game:CoopTrack(who.." picked up "..tostring(self:GetName()));
+	elseif (Game.CoopTrack and s and self.weapon and self.GetState and self:GetState() ~= "Picked" and type(collider) == "table" and collider.cnt) then
+		-- a weapon left lying: why (once every 5 s per pickup)
+		if ((not self.coop_whyAt) or _time > self.coop_whyAt + 5 or _time < self.coop_whyAt) then
+			self.coop_whyAt = _time;
+			local why = "only its ammo (full)";
+			local ws = nil; if (collider.cnt.GetWeaponsSlots) then ws = collider.cnt:GetWeaponsSlots(); end
+			local n = 0;
+			if (type(ws) == "table") then
+				for i, val in ws do
+					if (val ~= 0) then
+						n = n + 1;
+						if (type(val) == "table" and val.name == self.weapon) then why = "already has "..self.weapon..", only its ammo"; end
+					end
+				end
+			end
+			if (n >= 4) then why = "weapon slots full (4)"; end
+			if (collider.theVehicle) then why = "in a vehicle"; end
+			if (GameRules and GameRules.IsInteractionPossible and GameRules:IsInteractionPossible(collider, self) == nil) then why = "the game says no interaction"; end
+			Game:CoopTrack("P"..s.." at "..tostring(self:GetName()).." ("..tostring(self.weapon).."): not taken, "..why);
+		end
 	end
 	return r;
 end
