@@ -1064,8 +1064,9 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		// view (b142, no collision); b143: the left side past P3 has a wall, so P4
 		// stands behind player 1, clear of the pillar (x 646).
 		// River: start in a 3 m tunnel, x 282.1 is its left wall with no
-		// collision (b149: P4 at 280.9 looked into the wall); behind player 1
-		{ "river", 283.4f, 422.0f, 1.5f, { { 282.6f, 420.9f, 66.4f }, { 284.2f, 420.9f, 66.4f }, { 283.4f, 419.7f, 66.4f } } },
+		// collision (b149: P4 at 280.9 looked into the wall); P2/P3 behind player 1,
+		// P4 beside them (b150: 283.4 419.7 had a wall 1.05 m from the camera)
+		{ "river", 283.4f, 422.0f, 1.5f, { { 282.6f, 420.9f, 66.4f }, { 284.2f, 420.9f, 66.4f }, { 284.85f, 422.0f, 66.4f } } },
 		{ "archive", 644.25f, 1034.0f, 1.5f, { { 644.25f, 1032.70f, 131.2f }, { 644.25f, 1035.30f, 131.2f }, { 645.40f, 1033.25f, 131.2f } } },
 		{ "pier", 805.2f, 1131.3f, 1.5f, { { 806.86f, 1129.91f, 128.79f }, { 803.11f, 1128.87f, 128.98f }, { 804.99f, 1129.39f, 129.2f } } },
 		{ 0, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } }

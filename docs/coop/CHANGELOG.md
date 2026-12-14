@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.20 (test build)
+- Planted charges: the countdown shows as a HUD message ("Explosive: N seconds
+  left"); the game's own text call showed nothing (b150).
+- River start: P4 beside player 1 (the place behind had a wall 1.05 m from the
+  camera and the spawn check moved them there anyway).
+
 ## v1.19 (test build)
 - River start: players 2-4 stand behind player 1 inside the tunnel (P4 started
   inside the tunnel's left wall); the wall strip is a known bad spot.

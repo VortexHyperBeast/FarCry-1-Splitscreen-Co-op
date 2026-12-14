@@ -177,7 +177,11 @@ function Coop_ChargeWatch()
 					e:Event_Explode();
 				else
 					-- the "N seconds left" text and tick the game's step would have shown
-					if (type(e.PrintMessage) == "function") then call(e.PrintMessage, {e, 0, e.countdown_step.." @secondsleft"}, "x"); end
+					-- (the game's slot:SendText showed nothing in b150: the HUD message list)
+					if (Hud and type(Hud.AddMessage) == "function") then
+						call(Hud.AddMessage, {Hud, "Explosive: "..e.countdown_step.." seconds left"}, "x");
+						Coop_Log("charge "..e:GetName()..": HUD text "..e.countdown_step.." seconds left");
+					end
 					if (e.timing_sound and type(e.PlaySound) == "function") then call(e.PlaySound, {e, e.timing_sound}, "x"); end
 					e.countdown_step = e.countdown_step - 1;
 				end
