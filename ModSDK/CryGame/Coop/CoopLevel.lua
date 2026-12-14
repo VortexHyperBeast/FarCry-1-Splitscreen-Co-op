@@ -176,6 +176,9 @@ function Coop_ChargeWatch()
 					e:GotoState("detonated");
 					e:Event_Explode();
 				else
+					-- the "N seconds left" text and tick the game's step would have shown
+					if (type(e.PrintMessage) == "function") then call(e.PrintMessage, {e, 0, e.countdown_step.." @secondsleft"}, "x"); end
+					if (e.timing_sound and type(e.PlaySound) == "function") then call(e.PlaySound, {e, e.timing_sound}, "x"); end
 					e.countdown_step = e.countdown_step - 1;
 				end
 				Coop_Log("charge "..e:GetName().." countdown stalled: stepped by co-op code ("..tostring(e.countdown_step)..")");

@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.19 (test build)
+- River start: players 2-4 stand behind player 1 inside the tunnel (P4 started
+  inside the tunnel's left wall); the wall strip is a known bad spot.
+- Planted charges: when the co-op code runs a stalled countdown it also shows
+  the "N seconds left" text (player 1's view) and plays the tick.
+
 ## v1.18 (test build)
 - Co-op game page: ENEMY HEALTH shows the value in effect for 3-4 players too
   (the setting is for 2 players, +25% per extra player: "200% (250% FOR 4)").
