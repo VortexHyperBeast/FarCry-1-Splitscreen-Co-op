@@ -165,7 +165,7 @@ function Coop_ChargeWatch()
 		elseif (now < w.at - 10) then
 			w.at = now + 1.5;   -- (time restarted)
 		elseif (e.countdown_step ~= w.step) then
-			w.step = e.countdown_step; w.at = now + 1.5;
+			w.step = e.countdown_step; w.at = now + 1.1;
 		elseif (now >= w.at) then
 			local before = e.countdown_step;
 			local f = nil;
@@ -179,7 +179,7 @@ function Coop_ChargeWatch()
 					-- the "N seconds left" text and tick the game's step would have shown
 					-- (the game's slot:SendText showed nothing in b150: the HUD message list)
 					if (Hud and type(Hud.AddMessage) == "function") then
-						call(Hud.AddMessage, {Hud, "Explosive: "..e.countdown_step.." seconds left"}, "x");
+						local unit = " s"; call(Hud.AddMessage, {Hud, "Charge: "..e.countdown_step..unit}, "x");
 						Coop_Log("charge "..e:GetName()..": HUD text "..e.countdown_step.." seconds left");
 					end
 					if (e.timing_sound and type(e.PlaySound) == "function") then call(e.PlaySound, {e, e.timing_sound}, "x"); end
@@ -556,7 +556,7 @@ function Coop_PatchClass(name)
 					if (type(e) == "table" and e.GetName) then who = e:GetName(); end
 				end
 				Coop_Log("charge placed at "..self:GetName().." by "..who..", countdown "..tostring(self.Properties.countdown).." s, active "..tostring(self.bActive));
-				if (type(_time) == "number") then g_CoopCharges[self.id] = { step = -99, at = _time + 1.5 }; end
+				if (type(_time) == "number") then g_CoopCharges[self.id] = { step = -99, at = _time + 1.1 }; end
 				return Coop_Explo_Placed(self, sender);
 			end
 		end

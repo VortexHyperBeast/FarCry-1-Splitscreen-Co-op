@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.21 (test build)
+- Charge countdown text shortened to "Charge: N s" (the long text ran under the
+  PDA icon, "1 seconds") and the first step comes about 1 s after planting.
+
 ## v1.20 (test build)
 - Planted charges: the countdown shows as a HUD message ("Explosive: N seconds
   left"); the game's own text call showed nothing (b150).
