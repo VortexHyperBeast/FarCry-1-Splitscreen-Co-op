@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.18 (test build)
+- Co-op game page: ENEMY HEALTH shows the value in effect for 3-4 players too
+  (the setting is for 2 players, +25% per extra player: "200% (250% FOR 4)").
+
 ## v1.17 (test build)
 - Planted charges: a charge whose countdown does not move for 1.5 s (b147
   Catacombs: planted by player 2, never exploded) is counted down by the co-op

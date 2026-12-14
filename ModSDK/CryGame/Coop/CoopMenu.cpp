@@ -1676,7 +1676,15 @@ void CCoopManager::DrawMenu()
 			_snprintf(szLabel, sizeof(szLabel), "AI AUTO-BALANCE: %s", m_nMenuAutoBalance ? "ON" : "OFF");
 			break;
 		case MENU_BTN_ENEMY:
-			_snprintf(szLabel, sizeof(szLabel), "ENEMY HEALTH %s", m_nMenuEnemy == 0 ? "100%" : (m_nMenuEnemy == 1 ? "150%" : "200%"));
+		{
+			// the base is for 2 players, +25% for each extra player (b147: the
+			// menu said 200%, the level logged x2.50 with 4 players)
+			int nBase = m_nMenuEnemy == 0 ? 100 : (m_nMenuEnemy == 1 ? 150 : 200);
+			if (m_nMenuCount > 2)
+				_snprintf(szLabel, sizeof(szLabel), "ENEMY HEALTH %d%% (%d%% FOR %d)", nBase, nBase + 25 * (m_nMenuCount - 2), m_nMenuCount);
+			else
+				_snprintf(szLabel, sizeof(szLabel), "ENEMY HEALTH %d%%", nBase);
+		}
 			break;
 		case MENU_BTN_FRIENDLY:
 			_snprintf(szLabel, sizeof(szLabel), "FRIENDLY FIRE: %s", m_nMenuFriendly ? "ON" : "OFF");
