@@ -23,7 +23,7 @@ Local splitscreen co-op for the whole Far Cry (2004) single-player campaign, for
 [*]Start Far Cry and click SPLITSCREEN CO-OP in the main menu (or press F2).
 [/list]
 To uninstall, put your backup of CryGame.dll back.
-Made for Far Cry 1.4 (Steam/GOG). Full controls are in INSTALL.txt in the zip.
+Made for Far Cry patch 1.4 (tested on the Steam version). Full controls are in INSTALL.txt in the zip.
 
 [size=4][b]Support the mod[/b][/size]
 This mod is and stays free. If you enjoy it and want to support further work, you can buy me a coffee on Ko-fi:
