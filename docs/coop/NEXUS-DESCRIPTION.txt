@@ -1,0 +1,34 @@
+[size=5][b]Far Cry Splitscreen Co-op (2-4 players)[/b][/size]
+
+Local splitscreen co-op for the whole Far Cry (2004) single-player campaign, for 2 to 4 players on one PC, with Xbox controllers and keyboard and mouse.
+
+[size=4][b]Features[/b][/size]
+[list]
+[*]2, 3 or 4 players: top/bottom or side by side for 2, quarters for 4
+[*]The full campaign in co-op, every level from Training to Volcano, with its own co-op saves (your single-player saves are untouched)
+[*]Players & inputs screen: drag a controller onto a player, pick a skin per player, look speed / invert / rumble per player
+[*]Drop in with START, leave by holding BACK
+[*]Down instead of dead: revive teammates by holding USE; checkpoint restart only when everyone is down
+[*]Vehicles for everyone: every seat in boats, jeeps, trucks and forklifts, plus paragliders for all players
+[*]Teammate markers with distance, and a DOWN marker at the edge of your view
+[*]Per-player HUD, weapons, aim, scopes, binoculars and heat goggles
+[*]Co-op difficulty: enemy health scaling, friendly fire on/off
+[*]Borderless window option
+[/list]
+
+[size=4][b]Install[/b][/size]
+[list=1]
+[*]Back up Bin32\CryGame.dll in your Far Cry folder.
+[*]Copy Bin32\CryGame.dll and the Textures folder from the zip into your Far Cry folder.
+[*]Start Far Cry and click SPLITSCREEN CO-OP in the main menu (or press F2).
+[/list]
+To uninstall, put your backup of CryGame.dll back.
+Made for Far Cry 1.4 (Steam/GOG). Full controls are in INSTALL.txt in the zip.
+
+[size=4][b]Support the mod[/b][/size]
+This mod is and stays free. If you enjoy it and want to support further work, you can buy me a coffee on Ko-fi:
+[url=https://ko-fi.com/vortexhyperbeast]https://ko-fi.com/vortexhyperbeast[/url]
+
+[size=4][b]Credits[/b][/size]
+Made by VortexHyperBeast. Built on the official Far Cry Mod SDK 1.4 by Crytek.
+Source: [url=https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op]GitHub[/url]
