@@ -1,34 +1,141 @@
-[size=5][b]Far Cry Splitscreen Co-op (2-4 players)[/b][/size]
+[center][size=6][b]FAR CRY 1 – 4 PLAYER SPLITSCREEN CAMPAIGN CO-OP[/b][/size]
+[size=4]Experience Far Cry like never before – bring up to three friends along for the entire campaign![/size][/center]
 
-Local splitscreen co-op for the whole Far Cry (2004) single-player campaign, for 2 to 4 players on one PC, with Xbox controllers and keyboard and mouse.
+Ever wondered what Far Cry would be like if you could play its campaign in local splitscreen co-op? Now you can!
 
-[size=4][b]Features[/b][/size]
+This mod brings 2-4 player local splitscreen co-op to the original Far Cry (2004), allowing you and up to three friends to experience Jack Carver's adventure together on one PC.
+
+The project has been developed with the goal of making co-op feel as natural as possible, with individual player views, controller support, dedicated co-op menus, player spawning, reviving and much more.
+
+This is a custom-built co-op experience, not simply multiple game windows running side by side.
+
+[size=5][b]FEATURES[/b][/size]
+
+[size=4][b]🎮 2-4 PLAYER SPLITSCREEN CO-OP[/b][/size]
 [list]
-[*]2, 3 or 4 players: top/bottom or side by side for 2, quarters for 4
-[*]The full campaign in co-op, every level from Training to Volcano, with its own co-op saves (your single-player saves are untouched)
-[*]Players & inputs screen: drag a controller onto a player, pick a skin per player, look speed / invert / rumble per player
-[*]Drop in with START, leave by holding BACK
-[*]Down instead of dead: revive teammates by holding USE; checkpoint restart only when everyone is down
-[*]Vehicles for everyone: every seat in boats, jeeps, trucks and forklifts, plus paragliders for all players
-[*]Teammate markers with distance, and a DOWN marker at the edge of your view
-[*]Per-player HUD, weapons, aim, scopes, binoculars and heat goggles
-[*]Co-op difficulty: enemy health scaling, friendly fire on/off
-[*]Borderless window option
+[*]Play with up to four players locally.
+[*]Individual camera views for every player: top/bottom or side by side for 2 players, quarters for 4.
+[*]Every player has their own HUD, health, stamina, weapons, aiming, scopes, binoculars and heat goggles.
+[*]The whole single-player campaign playable together, with its own co-op saves (your single-player saves are not touched).
+[*]Controller support with drop-in joining (START) and leaving (hold BACK).
+[*]Borderless window option.
 [/list]
 
-[size=4][b]Install[/b][/size]
+[size=4][b]🖥 DEDICATED SPLITSCREEN CO-OP MENU[/b][/size]
+[list]
+[*]A dedicated Splitscreen Co-op button directly below Singleplayer in the main menu, and in the pause menu.
+[*]Custom players & inputs screen: drag a controller onto any player slot.
+[*]A character skin per player, plus look speed, invert look and rumble per player.
+[*]Co-op game page: difficulty, AI auto-balance, enemy health, friendly fire, level select, new game and co-op saves.
+[*]Your player configuration is saved between sessions.
+[/list]
+
+[size=4][b]🎮 CONTROLLER SUPPORT[/b][/size]
+[list]
+[*]Connect multiple controllers (Xbox controllers recommended).
+[*]Join by pressing A on your controller.
+[*]Players are assigned according to the order in which they join.
+[*]Keyboard and mouse always belong to player 1.
+[/list]
+
+[size=4][b]❤ CO-OP GAMEPLAY[/b][/size]
+[list]
+[*]Friendly fire ON/OFF setting.
+[*]Downed instead of dead: teammates revive you by holding USE next to you.
+[*]Bleed-out timer, and a checkpoint restart only when everyone is down.
+[*]Enemies fight all four players, not only player 1.
+[*]Enemy health scaling for co-op (100%, 150% or 200%, plus 25% for each player over two).
+[*]Halo-style teammate markers with name and distance, and a DOWN marker at the edge of your view when a teammate needs help.
+[*]Shared mission items: keycards, objects and explosives picked up by one player work for the whole team.
+[*]Any player can pick up weapons and items, use doors, switches and mounted guns, and trigger mission events.
+[*]A player who starts a level unarmed gets a teammate's weapons, and the first gun picked up is shared when everyone starts unarmed.
+[*]Teleport to player 1 (BACK) or to the nearest teammate (T on the keyboard) if you get stuck.
+[/list]
+
+[size=4][b]🚤 VEHICLES, BOATS AND GLIDERS[/b][/size]
+[list]
+[*]Every seat in every vehicle checked for co-op: boats, jeeps, buggies, trucks and forklifts.
+[*]Extra seats for co-op players in vehicles that only have a driver and a gunner seat.
+[*]Players can remain seated while the driver exits and re-enters.
+[*]Every player gets their own camera from their own seat, and can look around without the whole character rotating.
+[*]Paragliders for all four players where the level has one.
+[*]Partners can push beached boats back into the water.
+[/list]
+
+[size=4][b]🌴 CAMPAIGN AND LEVEL SUPPORT[/b][/size]
+[list]
+[*]Built for the full campaign, from Training to Volcano.
+[*]Custom player spawning at every level start, clear of walls, pillars and each other.
+[*]Level endings, doors, triggers and escort sections work for any player, not only player 1.
+[*]Checkpoint loading through the co-op pause menu.
+[*]Ongoing testing and improvements across campaign levels.
+[/list]
+
+[size=5][b]INSTALLATION[/b][/size]
+
+[b]Requirements:[/b]
+[list]
+[*]Original Far Cry (Steam version).
+[*]Far Cry version 1.4.
+[*]Windows PC.
+[/list]
+
+[b]NO MOD SDK REQUIRED![/b]
+You do NOT need to download or install the Far Cry Mod SDK to play this mod. The official Mod SDK 1.4 was used during development, but it is not a player-side installation requirement.
+
+[b]IMPORTANT:[/b] Back up your original game files before installing the mod, especially:
+[code]Bin32\CryGame.dll[/code]
+You can also use Steam's Verify Integrity of Game Files option to restore the original files if you want to uninstall the mod.
+
+[b]INSTALLATION – DRAG AND DROP[/b]
 [list=1]
-[*]Back up Bin32\CryGame.dll in your Far Cry folder.
-[*]Copy Bin32\CryGame.dll and the Textures folder from the zip into your Far Cry folder.
-[*]Start Far Cry and click SPLITSCREEN CO-OP in the main menu (or press F2).
+[*]Download the mod archive from the Files section.
+[*]Locate your Far Cry installation folder. For Steam: open your Steam Library, right-click Far Cry and select Manage → Browse local files. The default location is [i]Steam\steamapps\common\Far Cry[/i].
+[*]Extract the downloaded mod archive.
+[*]Drag and drop the contents of the mod folder (Bin32 and Textures) directly into your Far Cry installation directory.
+[*]Allow Windows to overwrite files when prompted.
+[*]Launch Far Cry through Steam and click SPLITSCREEN CO-OP in the main menu (or press F2).
 [/list]
-To uninstall, put your backup of CryGame.dll back.
-Made for Far Cry patch 1.4 (tested on the Steam version). Full controls are in INSTALL.txt in the zip.
+Installation is drag and drop. No SDK installation or complicated setup is necessary. The full controls list is in INSTALL.txt inside the archive.
 
-[size=4][b]Support the mod[/b][/size]
-This mod is and stays free. If you enjoy it and want to support further work, you can buy me a coffee on Ko-fi:
+[size=5][b]TESTING AND DEVELOPMENT[/b][/size]
+The mod has undergone extensive development and testing, including testing on the ASUS ROG Ally with four controllers.
+
+Testing has covered:
+[list]
+[*]A full four-player playthrough of all campaign levels, with level endings triggered by players 2-4.
+[*]Four-player splitscreen and campaign level loading.
+[*]Controller assignment and drop-in joining.
+[*]Player spawning at every level start.
+[*]Every vehicle seat, boats and paragliders, checked with outside screenshots.
+[*]Downing, reviving, bleed-out and checkpoint restarts.
+[*]Friendly fire, enemy health scaling and pickups.
+[*]Checkpoints, co-op menus and settings.
+[/list]
+No crashes have been found in the latest test builds.
+
+Development and testing are ongoing. Some campaign areas and gameplay situations may still have bugs or unfinished behaviour, and a few level endings that depend on story events have not yet been checked in a full co-op playthrough. Feedback, screenshots and log files are greatly appreciated!
+
+[b]Helpful when reporting a bug:[/b] press F7 in game at the moment something goes wrong; it writes a snapshot of every player into coop_tracker.log in your Far Cry folder. Please send coop_tracker.log and log.txt with your report.
+
+[size=5][b]CREDITS AND ACKNOWLEDGEMENTS[/b][/size]
+[b]Mod Creator & Developer:[/b] VortexHyperBeast
+
+This project was created and developed by me, VortexHyperBeast, with assistance from:
+[list]
+[*]Claude AI – Development assistance, programming support, troubleshooting and code analysis.
+[*]ChatGPT – Development assistance, debugging, research and problem-solving.
+[*]Crytek – Original Far Cry and the official Far Cry Mod SDK 1.4.
+[/list]
+The design, direction, feature choices and development of this project are led by me.
+This is a personal project made to bring a new way to experience one of my favourite classic games.
+
+[size=5][b]SUPPORT AND FEEDBACK[/b][/size]
+Found a bug? Having trouble installing the mod? Have suggestions for new features?
+Please leave a comment with as much information as possible. Screenshots, crash logs and detailed bug reports are especially helpful.
+
+This mod is and will stay free. If you enjoy it and want to support further development, you can buy me a coffee on Ko-fi:
 [url=https://ko-fi.com/vortexhyperbeast]https://ko-fi.com/vortexhyperbeast[/url]
 
-[size=4][b]Credits[/b][/size]
-Made by VortexHyperBeast. Built on the official Far Cry Mod SDK 1.4 by Crytek.
-Source: [url=https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op]GitHub[/url]
+I hope you enjoy playing Far Cry with friends!
+– VortexHyperBeast
