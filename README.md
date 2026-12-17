@@ -1,10 +1,8 @@
 <div align="center">
 
-<img src="docs/images/boat-4p.jpg" alt="Four players riding a boat toward the island, one view each" width="100%">
+<img src="docs/images/poster.jpg" alt="Far Cry Splitscreen Co-op Mod: four players on a jungle island" width="100%">
 
-# FAR CRY
-
-## SPLIT-SCREEN CO-OP / 2 to 4 Players
+<img src="docs/images/header-night.jpg" alt="Four players at night overlooking a lit enemy facility" width="100%">
 
 **Up to four players. One PC. The whole Far Cry campaign, together.**
 
@@ -43,6 +41,14 @@ It is a real co-op mode built into the game, not several game windows side by si
 <img src="docs/images/pier-4p.jpg" alt="Four-player split-screen at the start of the Pier level, each view showing teammates" width="100%">
 
 <em>Four players, four views, one island.</em>
+
+</div>
+
+<div align="center">
+
+<img src="docs/images/boat-4p.jpg" alt="Four players riding a boat toward the island, one view each" width="100%">
+
+<em>Everyone gets their own seat and their own view.</em>
 
 </div>
 
