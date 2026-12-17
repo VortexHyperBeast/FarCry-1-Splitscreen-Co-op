@@ -16,7 +16,7 @@ An unofficial local co-op modification for the original **Far Cry (2004)**, vers
 ![Players](https://img.shields.io/badge/players-2%20to%204%20local-purple)
 ![Status](https://img.shields.io/badge/status-Stable-brightgreen)
 
-[**Download v1.21**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest/download/FarCry-Splitscreen-Coop-v1.21.zip) · [**All releases**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases) · [**Changelog**](docs/coop/CHANGELOG.md) · [**Report a bug**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/issues) · [**Support on Ko-fi**](https://ko-fi.com/vortexhyperbeast)
+[**Download v1.21**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest/download/FarCry-Splitscreen-Coop-build152.zip) · [**All releases**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases) · [**Changelog**](docs/coop/CHANGELOG.md) · [**Report a bug**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/issues) · [**Support on Ko-fi**](https://ko-fi.com/vortexhyperbeast)
 
 </div>
 
@@ -176,7 +176,7 @@ You do **not** need the Far Cry Mod SDK to play. It was used to build the mod on
 
 ### Install
 
-1. Download [**FarCry-Splitscreen-Coop-v1.21.zip**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest/download/FarCry-Splitscreen-Coop-v1.21.zip) from the [latest release](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest).
+1. Download [**FarCry-Splitscreen-Coop-build152.zip**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest/download/FarCry-Splitscreen-Coop-build152.zip) from the [latest release](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest).
 2. Find your Far Cry folder: in Steam, right-click **Far Cry → Manage → Browse local files**. The default is `C:\Program Files (x86)\Steam\steamapps\common\FarCry`.
 3. **Back up `Bin32\CryGame.dll`** in that folder.
 4. Extract the zip and copy its `Bin32` and `Textures` folders into the Far Cry folder. Let Windows replace the files.
