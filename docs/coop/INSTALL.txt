@@ -67,7 +67,7 @@ CONTROLLER
                                               B (hold)           lie down until let go
   X               reload                      Y                  next weapon
   D-pad up        flashlight                  D-pad down         change grenade
-  D-pad left/right  lean                      START              tap: use / join (new pad)
+  D-pad left/right  binoculars / heat goggles                     START              tap: use / join (new pad)
                                               START (hold)       pause menu (P1 only)
   BACK (tap)      teleport to player 1 (P2-4, rides along if P1 is in a vehicle)
                                               BACK + START       players & inputs screen

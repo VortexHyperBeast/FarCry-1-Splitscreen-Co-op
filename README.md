@@ -1,0 +1,294 @@
+<div align="center">
+
+<img src="docs/images/boat-4p.jpg" alt="Four players riding the opening boat together in Far Cry split-screen co-op" width="100%">
+
+# FAR CRY
+
+## SPLIT-SCREEN CO-OP / 2 to 4 Players
+
+**Up to four players. One PC. The whole Far Cry campaign, together.**
+
+An unofficial local co-op modification for the original **Far Cry (2004)**, version 1.4.
+
+[![Latest release](https://img.shields.io/github/v/release/VortexHyperBeast/FarCry-1-Splitscreen-Co-op?display_name=release&label=latest%20release)](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest)
+![Platform](https://img.shields.io/badge/platform-Windows-blue)
+![Game](https://img.shields.io/badge/Far%20Cry-1.4%20(Steam)-orange)
+![Players](https://img.shields.io/badge/players-2%20to%204%20local-purple)
+![Status](https://img.shields.io/badge/status-Stable-brightgreen)
+
+[**Download v1.21**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest/download/FarCry-Splitscreen-Coop-v1.21.zip) · [**All releases**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases) · [**Changelog**](docs/coop/CHANGELOG.md) · [**Report a bug**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/issues) · [**Support on Ko-fi**](https://ko-fi.com/vortexhyperbeast)
+
+</div>
+
+---
+
+## The idea
+
+Ever wondered what Far Cry would be like with your friends beside you? This mod adds **two-, three- and four-player local split-screen co-op** to the original Far Cry campaign.
+
+Everyone plays in the same game world, and each player gets their own view of it:
+
+- **Split-screen for 2, 3 or 4 players**, each with their own camera, HUD, health, stamina, weapons, aiming, scopes, binoculars and heat goggles.
+- **One controller per player**, with keyboard and mouse for player 1.
+- **Every player is visible in the world**, with their own character skin.
+- **Drop in and drop out**: a free controller presses START to join, and players 2 to 4 hold BACK to leave.
+- **The whole campaign**, from Training to Volcano, with co-op saves kept apart from your single-player saves.
+
+It is a real co-op mode built into the game, not several game windows side by side. It is local co-op on one PC; there is no online co-op.
+
+## Split-screen showcase
+
+<div align="center">
+
+<img src="docs/images/pier-4p.jpg" alt="Four-player split-screen at the start of the Pier level, each view showing teammates" width="100%">
+
+<em>Four players, four views, one island.</em>
+
+</div>
+
+<div align="center">
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/gliders-4p.jpg" alt="All four players flying paragliders in Rebellion" width="100%"></td>
+<td width="50%"><img src="docs/images/humvee-4p.jpg" alt="Four players in and around a Humvee in Training" width="100%"></td>
+</tr>
+<tr>
+<td align="center"><em>A paraglider for every player.</em></td>
+<td align="center"><em>The whole team in one vehicle.</em></td>
+</tr>
+</table>
+
+</div>
+
+### Screen layouts
+
+| Players | Layout |
+| --- | --- |
+| 2 | Top and bottom, or side by side |
+| 3 | Player 1 on the top half; players 2 and 3 share the bottom half |
+| 4 | Four quarters |
+
+## Project status
+
+<table>
+<tr><td><strong>Official release</strong></td><td><a href="https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest">v1.21</a></td></tr>
+<tr><td><strong>Players supported</strong></td><td>2, 3 or 4 local players</td></tr>
+<tr><td><strong>Game version</strong></td><td>Far Cry 1.4 (Steam, 1.4.0.1405)</td></tr>
+<tr><td><strong>Platform</strong></td><td>Windows</td></tr>
+</table>
+
+All 18 campaign levels have been played with four players, and no crashes were found in the latest test builds. A few level endings that depend on story events still need a full human playthrough (see [Known issues](#known-issues)).
+
+---
+
+## Co-op features
+
+### Splitscreen Co-op menu
+
+- A **SPLITSCREEN CO-OP** button sits right below **SINGLEPLAYER** in the main menu, and in the pause menu. You can also press **F2**, or hold **BACK** and press **START** on any controller.
+- **Players and inputs screen:** choose 1 to 4 players and the 2-player split, then drag a **PAD** onto a player's part of the monitor. Press any button on a controller to see which PAD it is.
+- **A character skin per player**, picked with left and right on that player's controller.
+- **Player settings:** look speed, invert look and rumble, saved per player.
+- **Co-op game page:** difficulty, AI auto-balance, enemy health, friendly fire, level select, new co-op game and co-op saves.
+- The player setup and pad assignment are remembered for the next session.
+
+Single player stays the game's own: **SINGLEPLAYER** is plain single player with its own saves, and co-op games are started and loaded only from the co-op screen.
+
+### Downed and revive
+
+<div align="center">
+
+<img src="docs/images/revive.jpg" alt="A downed player with the red bleed-out ring while a teammate gets the revive prompt" width="100%">
+
+<em>Down, not out: a teammate holds USE to bring you back.</em>
+
+</div>
+
+- While a teammate is still up, a lethal hit **downs** a player instead of killing them.
+- A downed player falls limp, can only look around, takes no more damage and can't shoot or move.
+- Stand next to them and hold **USE** (RB on a controller, F on the keyboard). A bar shows the progress in both views.
+- A revived player stands up with their weapon and all controls back.
+- A red ring shows the **25-second bleed-out**. A bleed-out, or the whole team going down, sends everyone back to the last checkpoint.
+
+### Teammate markers
+
+<div align="center">
+
+<img src="docs/images/markers-down.jpg" alt="Teammate markers with a DOWN marker pointing to a downed player" width="100%">
+
+</div>
+
+- Each view shows every teammate's player number and distance.
+- A downed teammate gets a **DOWN** marker, kept at the edge of your view when they are behind you, so you can always find them.
+- `coop_markers 0` in the console turns the markers off.
+
+### Vehicles, boats and gliders
+
+- Every seat in every drivable vehicle was checked with four players: boats, jeeps, buggies, Humvees and trucks.
+- Extra rider seats for co-op players in vehicles that only have a driver and a gunner seat.
+- Press **USE** next to a vehicle to get in and **USE** again to get out. Tap **BACK** to join player 1's vehicle.
+- Riders keep their own camera and can look around; their weapon comes back when they get out.
+- Riders stay seated while the driver gets out and back in.
+- When a level or checkpoint starts with player 1 in a vehicle (such as the opening boat), the others start in it too.
+- A **paraglider for every player** where the level has one, and partners can push beached boats back into the water.
+
+### Saves and checkpoints
+
+- Co-op saves are kept apart in `profiles/player/<profile>/savegames_coop`; **your single-player saves are never touched**.
+- Load a co-op save from the co-op game page, or a checkpoint from the co-op pause menu.
+- Players 2 to 4 keep their loadout when a checkpoint is loaded.
+
+### Difficulty scaling
+
+The game's own difficulty and AI auto-balance work as in the campaign. On top of that, the co-op **enemy health** setting makes enemies tougher for a bigger team:
+
+| Enemy health | 2 players | 3 players | 4 players |
+| --- | ---: | ---: | ---: |
+| Normal | 100% | 125% | 150% |
+| 150% | 150% | 175% | 200% |
+| 200% | 200% | 225% | 250% |
+
+The co-op game page shows the value in effect, for example **200% (250% FOR 4)**.
+
+### Playing together
+
+- Enemies fight all four players, not only player 1.
+- **Shared mission items:** keycards, objects and explosives picked up by one player work for the whole team.
+- Any player can pick up weapons and items, use doors, switches and mounted guns, plant charges, and trigger mission events and level endings.
+- Partners spawn next to a living teammate with a copy of their weapons, clear of walls and pillars at every level start.
+- A player who starts a level unarmed gets a teammate's weapons, and when everyone starts unarmed the first gun anyone picks up is shared.
+- **Friendly fire** on or off.
+- Stuck? Tap **BACK** to teleport to player 1, or press **T** on the keyboard to go to the nearest teammate.
+- Borderless window mode for a clean split on one monitor.
+
+---
+
+## Installation
+
+### Requirements
+
+- **Far Cry (2004), version 1.4** — the Steam version (1.4.0.1405) is what the mod is built and tested for.
+- Windows PC.
+- One Xbox-compatible controller for each player (player 1 can use keyboard and mouse together with a controller).
+
+You do **not** need the Far Cry Mod SDK to play. It was used to build the mod only.
+
+### Install
+
+1. Download [**FarCry-Splitscreen-Coop-v1.21.zip**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest/download/FarCry-Splitscreen-Coop-v1.21.zip) from the [latest release](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest).
+2. Find your Far Cry folder: in Steam, right-click **Far Cry → Manage → Browse local files**. The default is `C:\Program Files (x86)\Steam\steamapps\common\FarCry`.
+3. **Back up `Bin32\CryGame.dll`** in that folder.
+4. Extract the zip and copy its `Bin32` and `Textures` folders into the Far Cry folder. Let Windows replace the files.
+5. Connect your controllers, start Far Cry through Steam and click **SPLITSCREEN CO-OP** in the main menu (or press **F2**).
+
+For a clean split on one monitor, set **Options → Video → DISPLAY MODE** to **BORDERLESS** and click Apply.
+
+The zip contains only the mod's own files: the co-op `CryGame.dll` (with its `.pdb` for crash reports), the menu background, `INSTALL.txt` and the Mod SDK licence. It contains no Far Cry game data.
+
+### Uninstall
+
+Put your backed-up `Bin32\CryGame.dll` back, or use Steam's **Properties → Installed Files → Verify integrity of game files**. You can also delete `Textures\Coop`.
+
+---
+
+## Controls
+
+### Controller (every player)
+
+| Button | Action | Button | Action |
+| --- | --- | --- | --- |
+| Left stick | Move (light push walks) | Left stick click | Sprint |
+| Right stick | Look | Right stick click | Fire mode |
+| RT | Fire | LT (hold) | Aim / zoom |
+| LB | Throw grenade | RB (hold) | Use / revive |
+| A | Jump | B (tap) | Crouch / stand up |
+| X | Reload | B (hold) | Lie down until released |
+| Y | Next weapon | D-pad down | Change grenade |
+| D-pad up | Flashlight | D-pad left / right | Binoculars / heat goggles |
+| START (tap) | Use; a free controller joins | START (hold) | Pause menu (player 1) |
+| BACK (tap) | Teleport to player 1 (players 2–4) | BACK (hold 2 s) | Leave the game (players 2–4) |
+| BACK + START | Open the Splitscreen Co-op screen | | |
+
+### Keyboard and mouse (player 1)
+
+The game's normal controls, plus:
+
+| Key | Action |
+| --- | --- |
+| F2 | Open the Splitscreen Co-op screen |
+| T | Teleport next to the nearest teammate |
+| F7 | Write a snapshot of every player to `coop_tracker.log` (for bug reports) |
+
+### Console (open with `~`)
+
+| Command | What it does |
+| --- | --- |
+| `coop_menu 1` | Open the Splitscreen Co-op screen |
+| `coop_layout 1` | 2 players side by side instead of top and bottom |
+| `coop_markers 0` | Hide the teammate markers |
+| `coop_friendly_fire 0` | Turn friendly fire off |
+| `coop_borderless 0` | Normal window frame in windowed mode |
+| `coop_split_effects 1` | Keep motion blur and glare in split-screen (can ghost) |
+| `coop_fov_max 105` | Widest view angle for wide split views |
+| `coop_enable 0` | Plain single player, no split-screen |
+
+The full list is in `INSTALL.txt` inside the zip.
+
+---
+
+## Known issues
+
+- **Story-driven level endings:** all 18 levels have been played with four players, and partners have triggered most level endings, but the endings of Carrier, Pier, Boat, Swamp, Steam and River and the Factory escort on foot still need a full human co-op playthrough. If a level does not end, please report it.
+- **Planted charges (Catacombs):** the game's own countdown can stall in co-op; the mod counts it down itself, so the charge still explodes, but the countdown shows as a short "Charge: N s" message.
+- **Catacombs:** a large mutant can reach the team close to the charge area early on.
+- **Archive:** a thin red banner can show at the edge of player 2's view.
+- **Forklifts** in Factory and Swamp can't be driven; they aren't drivable in the original game either.
+- **Keyboard and mouse** always belong to player 1.
+- **Performance:** drawing three or four views is much heavier than single player; it depends on your PC and graphics settings.
+
+## Bug reports
+
+Please include:
+
+- The mod version (v1.21) and the number of players.
+- The level and what each player was doing.
+- Press **F7** right when something goes wrong, then send **`coop_tracker.log`** and **`log.txt`** from your Far Cry folder.
+- Screenshots help a lot.
+
+[**Open an issue on GitHub**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/issues)
+
+---
+
+## Source code and building
+
+The mod is one replacement game DLL, `CryGame.dll`, built from the official **CryENGINE MOD SDK 1.4** sources in [`ModSDK/`](ModSDK). The engine DLLs of the retail game are not changed.
+
+- Co-op code: [`ModSDK/CryGame/Coop`](ModSDK/CryGame/Coop); hooks in the game code are marked `FC_LOCAL_COOP`.
+- Build: [`CMakeLists.txt`](CMakeLists.txt) (Visual Studio, Win32) and the GitHub Actions workflow in [`.github/workflows/coop-build.yml`](.github/workflows/coop-build.yml).
+- Notes: [changelog](docs/coop/CHANGELOG.md), [campaign notes](docs/coop/CAMPAIGN.md).
+
+```bash
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DFC_LOCAL_COOP=ON
+cmake --build build --config Release --target CryGame
+```
+
+Never commit Far Cry game files (levels, scripts, textures, sounds or the retail DLLs) to this repository.
+
+---
+
+## Credits and legal notice
+
+**Mod creator and developer:** VortexHyperBeast — design, direction, testing and feature choices.
+
+With development help from Claude (Anthropic) and ChatGPT (OpenAI): programming, debugging and research.
+
+**Crytek** for Far Cry and the official CryENGINE MOD SDK 1.4.
+
+If you enjoy the mod, you can support further development on [Ko-fi](https://ko-fi.com/vortexhyperbeast). The mod is and will stay free.
+
+### Licence
+
+The mod is built with the **CryENGINE MOD SDK 1.4** and is distributed under its [Limited License Agreement](ModSDK/EULA.txt): free of charge, for non-commercial use, electronic distribution only, and only for use with a licensed full version of Far Cry. The EULA is included in every release zip as `MOD-SDK-EULA.txt`.
+
+This is a free, unofficial fan modification. It is not made, endorsed or supported by Crytek or Ubisoft. *Far Cry* is a trademark of Ubisoft Entertainment; CryENGINE is a trademark of Crytek. The mod does not include any Far Cry game data; you need your own copy of the game.
