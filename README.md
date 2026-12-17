@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/boat-4p.jpg" alt="Four players riding the opening boat together in Far Cry split-screen co-op" width="100%">
+<img src="docs/images/boat-4p.jpg" alt="Four players riding a boat toward the island, one view each" width="100%">
 
 # FAR CRY
 
@@ -51,11 +51,11 @@ It is a real co-op mode built into the game, not several game windows side by si
 <table>
 <tr>
 <td width="50%"><img src="docs/images/gliders-4p.jpg" alt="All four players flying paragliders in Rebellion" width="100%"></td>
-<td width="50%"><img src="docs/images/humvee-4p.jpg" alt="Four players in and around a Humvee in Training" width="100%"></td>
+<td width="50%"><img src="docs/images/boat-outside.jpg" alt="Outside view of the boat with all four players aboard" width="100%"></td>
 </tr>
 <tr>
 <td align="center"><em>A paraglider for every player.</em></td>
-<td align="center"><em>The whole team in one vehicle.</em></td>
+<td align="center"><em>The whole team in one boat.</em></td>
 </tr>
 </table>
 
