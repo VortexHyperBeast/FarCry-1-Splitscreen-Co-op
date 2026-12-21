@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <map>
+#include <algorithm>
 #include "XClient.h"
 #include "XServer.h"
 #include "XPlayer.h"
@@ -338,7 +339,10 @@ CCoopManager::CCoopManager(CXGame *pGame)
   m_bCoopSession(false), m_nPendingSession(-1), m_bLocalSwapped(false), m_idRealP1(INVALID_WID), m_bHudLabel(false), m_bHudLabelShown(false), m_fRestartAt(0), m_nNoticeSlot(-1), m_fNextHookCheck(0), m_bModulesLogged(false), m_fNextTriggerScan(0), m_idHudLabelOwner(INVALID_WID), m_nEndGameRecheck(0), m_fBackStaticTop(-1), m_nEndGameFrame(0), m_bBorderlessOn(false), m_nMenuPage(0), m_bCountListOpen(false), m_fSkinAngle(0), m_nDisplayMode(0), m_bVideoScreenActive(false), coop_difficulty(0), coop_autobalance(0)
 {
 	for (int h = 0; h < COOP_MAX_PLAYERS; h++)
+	{
 		m_nSaveHealth[h] = -1;
+		m_fTagScanAt[h] = 0;
+	}
 	m_vP1LastPos = Vec3(0, 0, 0);
 	m_bSpotNoFront = false;
 	m_bSpotOnlyPreferred = false;
@@ -1340,6 +1344,7 @@ void CCoopManager::OnLevelUnloaded()
 	RunScript("g_CoopInvReset = 1; g_CoopFlash1 = 0; g_CoopFlash2 = 0; g_CoopFlash3 = 0; g_CoopFlash4 = 0;");
 	m_useTriggers.clear();
 	m_fNextTriggerScan = 0;
+	m_binocTags.clear();
 	m_szDownable = "";
 	RunScript("g_CoopDownable = {};");
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -4130,6 +4135,121 @@ void CCoopManager::UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime)
 	}
 }
 
+//////////////////////////////////////////////////////////////////////
+// Binocular tags. The game's binoculars mark the enemies the player looks at
+// on the radar (the Awareness Scope). In a co-op game the binoculars are the
+// mod's own, per view, so the marking is done here: an enemy near the middle
+// of a binocular view, in sight, is tagged for the whole team until it dies.
+//////////////////////////////////////////////////////////////////////
+bool CCoopManager::IsTaggableEnemy(IEntity *pE)
+{
+	if (!pE || pE->IsGarbage() || pE->IsHidden() || !pE->GetContainer())
+		return false;
+	if (GetSlotOfEntity(pE->GetId()) >= 0 || pE->GetId() == GetP1Id())
+		return false;
+	CPlayer *pP = 0;
+	pE->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pP);
+	if (!pP || !pP->IsAlive())
+		return false;
+	IAIObject *pAI = pE->GetAI();
+	if (!pAI || pAI->GetType() != AIOBJECT_PUPPET)
+		return false;
+	IPuppet *pPuppet = 0;
+	if (pAI->CanBeConvertedTo(AIOBJECT_PUPPET, (void **)&pPuppet) && pPuppet)
+	{
+		// Val and other friends are "special" or don't react to the player.
+		AgentParameters ap = pPuppet->GetPuppetParameters();
+		if (ap.m_bSpecial || !ap.m_bPerceivePlayer)
+			return false;
+	}
+	return true;
+}
+
+bool CCoopManager::IsBinocTagAlert(EntityId id)
+{
+	IEntity *pE = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(id);
+	IAIObject *pAI = pE ? pE->GetAI() : 0;
+	IPipeUser *pPipe = 0;
+	if (!pAI || !pAI->CanBeConvertedTo(AIOBJECT_PIPEUSER, (void **)&pPipe) || !pPipe)
+		return false;
+	IAIObject *pT = pPipe->GetAttentionTarget();
+	return pT && pT->GetType() == AIOBJECT_PLAYER;
+}
+
+void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
+{
+	ISystem *pSystem = m_pGame->GetSystem();
+	IEntitySystem *pES = pSystem->GetIEntitySystem();
+	float fNow = Now();
+
+	// Tags of dead or removed enemies go.
+	for (int t = (int)m_binocTags.size() - 1; t >= 0; t--)
+	{
+		IEntity *pE = pES->GetEntity(m_binocTags[t]);
+		CPlayer *pP = 0;
+		if (pE && pE->GetContainer())
+			pE->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pP);
+		if (!pE || pE->IsGarbage() || !pP || !pP->IsAlive())
+			m_binocTags.erase(m_binocTags.begin() + t);
+	}
+
+	// Ten looks a second are enough (each costs a ray per enemy in the middle).
+	if (fNow < m_fTagScanAt[nSlot] && m_fTagScanAt[nSlot] - fNow < 1.0f)
+		return;
+	m_fTagScanAt[nSlot] = fNow + 0.1f;
+
+	const CCamera &cam = pSystem->GetViewCamera();
+	Matrix34 vm = cam.GetVMatrix();
+	Vec3 edge = cam.GetEdgeP();
+	float fHalfZ = cam.GetViewSurfaceZ() * 0.5f;
+	if (!(fHalfZ > 0) || !(edge.y > 0))
+		return;
+	float fAspect = (s_viewport.w > 0 && s_viewport.h > 0) ? (float)s_viewport.w / (float)s_viewport.h : 4.0f / 3.0f;
+	Vec3 vCam = cam.GetPos();
+	IPhysicalWorld *pWorld = pSystem->GetIPhysicalWorld();
+	IEntity *pSelf = pES->GetEntity(idSelf);
+	IPhysicalEntity *pSkipSelf = pSelf ? pSelf->GetPhysics() : 0;
+	const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->GetId() == idSelf)
+			continue;
+		if (std::find(m_binocTags.begin(), m_binocTags.end(), pE->GetId()) != m_binocTags.end())
+			continue;
+		Vec3 vPos = pE->GetPos();
+		if ((vPos - vCam).len2() > 400.0f * 400.0f)
+			continue;
+		if (!IsTaggableEnemy(pE))
+			continue;
+		// The chest on the view (800 x 600): near the middle of the binoculars
+		// (the game's mask leaves a wide oval; its inner part counts).
+		Vec3 vChest = vm * (vPos + Vec3(0, 0, 1.2f));
+		if (vChest.y < 1.0f)
+			continue;
+		float x = 400.0f + (vChest.x / vChest.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
+		float y = 300.0f - (vChest.z / vChest.y) * edge.y / fHalfZ * 300.0f;
+		if (fabsf(x - 400.0f) > 260.0f || fabsf(y - 300.0f) > 190.0f)
+			continue;
+		// In sight: a ray from the eye to the head or the chest is not blocked.
+		bool bSeen = !pWorld;
+		for (int k = 0; k < 2 && !bSeen; k++)
+		{
+			Vec3 vTo = vPos + Vec3(0, 0, k ? 1.2f : 1.6f);
+			ray_hit hit;
+			if (!pWorld->RayWorldIntersection(vectorf(vCam), vectorf(vTo - vCam), kMask, rwi_stop_at_pierceable, &hit, 1, pSkipSelf, pE->GetPhysics()))
+				bSeen = true;
+		}
+		if (!bSeen)
+			continue;
+		m_binocTags.push_back(pE->GetId());
+		CoopTrack("P%d binoculars tagged %s (id %d) at %.0f m: on every player's radar (%d tagged)",
+			nSlot + 1, pE->GetName(), (int)pE->GetId(), (vPos - vCam).Length(), (int)m_binocTags.size());
+	}
+}
+
 // Drawn in the player's view (the viewport is theirs), under the HUD.
 void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 {
@@ -4137,6 +4257,8 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 	if (!p.bBinoc && !p.bHeat)
 		return;
 	ISystem *pSystem = m_pGame->GetSystem();
+	if (p.bBinoc)
+		ScanBinocTags(nSlot, idSelf);
 	if (p.bHeat)
 	{
 		bool bShaders = coop_heat_style->GetIVal() == 1;

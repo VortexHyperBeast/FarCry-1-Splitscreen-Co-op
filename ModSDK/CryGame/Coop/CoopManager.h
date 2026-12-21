@@ -183,6 +183,12 @@ public:
 
 	CCoopInput &GetInput() { return m_input; }
 
+	// Binocular tags (as the game's binoculars mark enemies on the radar): an
+	// enemy any player looks at through binoculars stays on every player's radar
+	// while it lives. GameRadar draws the ones the game's own list leaves out.
+	const std::vector<EntityId> &GetBinocTags() const { return m_binocTags; }
+	bool IsBinocTagAlert(EntityId id);   // the tagged enemy is after a player (red icon)
+
 	// Viewport hook state (used by the renderer hook).
 	static bool      s_bViewportOverride;
 	static SCoopRect s_viewport;
@@ -207,6 +213,10 @@ private:
 	void ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem);
 	void UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime);
 	void DrawGadgets(int nSlot, EntityId idSelf);
+	void ScanBinocTags(int nSlot, EntityId idSelf);   // in the player's view, binoculars up
+	bool IsTaggableEnemy(IEntity *pE);
+	std::vector<EntityId> m_binocTags;
+	float m_fTagScanAt[COOP_MAX_PLAYERS];
 	void DrawMates(int nSlot, EntityId idSelf);   // teammate markers (name, distance, downed) in a view
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
 	void RemovePlayerEntity(int nSlot);

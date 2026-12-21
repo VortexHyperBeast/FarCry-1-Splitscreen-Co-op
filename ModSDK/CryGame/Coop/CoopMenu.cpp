@@ -1641,6 +1641,36 @@ void CCoopManager::DrawMenu()
 			MenuText(x, y, w, h, szName, h > 30 ? 13 : 11, 1, 1, 1, bConnected ? 1.0f : 0.6f, 1);
 		}
 
+		// Every controller moving player 1 means the game gets them as mouse and
+		// keyboard: Steam Input is on for Far Cry and hides the controllers from
+		// the mod. Said under the monitor, in red when fewer controllers answer
+		// than players are chosen.
+		{
+			int nPadsOn = 0;
+			for (int k = 0; k < COOP_MAX_PADS; k++)
+				if (m_input.GetPad(k).connected)
+					nPadsOn++;
+			bool bSteam = CCoopInput::SteamOverlayLoaded();
+			bool bShort = nPadsOn < m_nMenuCount;
+			static int s_nLoggedPads = -1;
+			if (s_nLoggedPads != nPadsOn)
+			{
+				s_nLoggedPads = nPadsOn;
+				CoopTrack("players screen: %d controller(s) answer through XInput, %d player(s) chosen, Steam overlay %s",
+					nPadsOn, m_nMenuCount, bSteam ? "loaded" : "not loaded");
+			}
+			if (bShort || bSteam)
+			{
+				char szHint[200];
+				if (bShort)
+					_snprintf(szHint, sizeof(szHint), "%d controller%s found. All pads moving player 1? Steam > Far Cry > Properties > Controller > Disable Steam Input",
+						nPadsOn, nPadsOn == 1 ? "" : "s");
+				else
+					_snprintf(szHint, sizeof(szHint), "All pads moving player 1? Steam > Far Cry > Properties > Controller > Disable Steam Input");
+				szHint[sizeof(szHint) - 1] = 0;
+				MenuText(kMonX, kMonY + kMonH + 1, kMonW, 14, szHint, 10, 1, bShort ? 0.35f : 0.85f, bShort ? 0.3f : 0.6f, bShort ? 1.0f : 0.75f, 1);
+			}
+		}
 	}
 
 	// Buttons.

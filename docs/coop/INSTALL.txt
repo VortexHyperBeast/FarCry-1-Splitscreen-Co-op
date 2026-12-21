@@ -8,6 +8,12 @@ INSTALL
 3. Start Far Cry and load a single-player level or checkpoint.
 To undo, put your backup back.
 
+EVERY CONTROLLER MOVES PLAYER 1?
+Steam Input is turning the controllers into mouse and keyboard, which hides them
+from the mod. In Steam: right-click Far Cry > Properties > Controller > Disable
+Steam Input, then restart the game. The co-op screen shows under the monitor how
+many controllers it finds.
+
 SPLITSCREEN CO-OP SCREEN
 - Click SPLITSCREEN CO-OP in the main menu (below SINGLEPLAYER), or press F2, or
   hold BACK and press START on any controller. Works in the main menu and in a

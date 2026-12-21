@@ -26,7 +26,7 @@ Ever wondered what Far Cry would be like with your friends beside you? This mod 
 
 Everyone plays in the same game world, and each player gets their own view of it:
 
-- **Split-screen for 2, 3 or 4 players**, each with their own camera, HUD, health, stamina, weapons, aiming, scopes, binoculars and heat goggles.
+- **Split-screen for 2, 3 or 4 players**, each with their own camera, HUD, health, stamina, weapons, aiming, scopes, binoculars (enemies you spot are tagged on every player's radar) and heat goggles.
 - **One controller per player**, with keyboard and mouse for player 1.
 - **Every player is visible in the world**, with their own character skin.
 - **Drop in and drop out**: a free controller presses START to join, and players 2 to 4 hold BACK to leave.
@@ -190,6 +190,8 @@ You do **not** need the Far Cry Mod SDK to play. It was used to build the mod on
 
 For a clean split on one monitor, set **Options → Video → DISPLAY MODE** to **BORDERLESS** and click Apply.
 
+**Every controller moves player 1?** Steam Input is turning the controllers into mouse and keyboard, so the mod can't see them. In Steam, right-click **Far Cry → Properties → Controller** and choose **Disable Steam Input**, then restart the game. The co-op screen shows how many controllers it finds under the monitor.
+
 The zip contains only the mod's own files: the co-op `CryGame.dll` (with its `.pdb` for crash reports), the menu background, `INSTALL.txt` and the Mod SDK licence. It contains no Far Cry game data.
 
 ### Uninstall
@@ -251,6 +253,7 @@ The full list is in `INSTALL.txt` inside the zip.
 - **Archive:** a thin red banner can show at the edge of player 2's view.
 - **Forklifts** in Factory and Swamp can't be driven; they aren't drivable in the original game either.
 - **Keyboard and mouse** always belong to player 1.
+- **Steam Input** must be off for Far Cry, or every controller drives player 1 (see Install).
 - **Performance:** drawing three or four views is much heavier than single player; it depends on your PC and graphics settings.
 
 ## Bug reports

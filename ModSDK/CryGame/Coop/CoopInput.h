@@ -55,6 +55,7 @@ public:
 	const SCoopPadState &GetPad(int nPad) const { return m_pads[nPad]; }
 	bool IsAvailable() const { return m_pfnGetState != 0; }
 	void SetRumble(int nPad, float fLow, float fHigh);
+	static bool SteamOverlayLoaded();   // Steam runs the game (Steam Input may hide the controllers)
 
 private:
 	typedef unsigned long (__stdcall *PFN_XInputGetState)(unsigned long, void *);

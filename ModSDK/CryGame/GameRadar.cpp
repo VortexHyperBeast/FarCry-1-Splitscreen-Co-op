@@ -297,6 +297,11 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   _SmartScriptObject pColor(m_pScriptSystem, true);
   (*pEntities)->BeginIteration();
 
+#ifdef FC_LOCAL_COOP
+  // enemies the game's own list shows (binocular tags it leaves out are drawn after it)
+  int aShownIds[256];
+  int nShownIds = 0;
+#endif
   // compute average distance to player, for dinamyc radar scale adjustment   
   float fAvgDist=0.0f;
   int  iTotalEntities=1;
@@ -438,6 +443,10 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
     {
       continue;
     }
+#ifdef FC_LOCAL_COOP
+    if (nShownIds < 256)
+      aShownIds[nShownIds++] = nId;
+#endif
 
     Matrix33 IconMatrix;
     float fAngleZ=PlayerZAngle-pEntity->GetAngles(true).z;
@@ -526,6 +535,66 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   }
 
   (*pEntities)->EndIteration();
+
+#ifdef FC_LOCAL_COOP
+  // Co-op binocular tags (CCoopManager::ScanBinocTags): every player's radar
+  // shows the enemies any player marked, as the game shows its own marks:
+  // a dot turned with the enemy, green while it has not found the team, red
+  // once it is after a player; an arrow on the edge when out of range.
+  if (g_pCoop)
+  {
+    const std::vector<EntityId> &tags = g_pCoop->GetBinocTags();
+    for (size_t t = 0; t < tags.size(); t++)
+    {
+      int nTagId = (int)tags[t];
+      bool bShown = false;
+      for (int k = 0; k < nShownIds && !bShown; k++)
+        bShown = (aShownIds[k] == nTagId);
+      if (bShown)
+        continue;
+      IEntity *pEntity = m_pEntitySystem->GetEntity(tags[t]);
+      if (!pEntity)
+        continue;
+      bool bAlert = g_pCoop->IsBinocTagAlert(tags[t]);
+      float r = bAlert ? 1.0f : 0.2f, g = bAlert ? 0.15f : 1.0f, b = 0.15f, a = 1.0f;
+      Vec3d Pos = mtxTransform*pEntity->GetPos();
+      Pos.x = -Pos.x;
+      float fAngleZ = PlayerZAngle - pEntity->GetAngles(true).z;
+      Vec3d pEntityPos = pEntity->GetPos();
+      float fCurrDist = cry_sqrtf((pPlayerPos.x-pEntityPos.x)*(pPlayerPos.x-pEntityPos.x)+(pPlayerPos.y-pEntityPos.y)*(pPlayerPos.y-pEntityPos.y));
+      if (fCurrDist < 0.01f)
+        continue;
+      const float fInSize = 10.0f, fOutSize = 5.0f;
+      if (fCurrDist > fRange)
+      {
+        fCurrDist = 1.0f/fCurrDist;
+        float fPosX = Pos.x, fPosY = Pos.y;
+        float fLen = cry_sqrtf(fPosX*fPosX + fPosY*fPosY);
+        if (fLen)
+        {
+          fPosX /= fLen;
+          fPosY /= fLen;
+        }
+        float fOutRangeAngle = (fPosX < 0.0f) ? RAD2DEG(cry_acosf(fPosY)) : 360.0f - RAD2DEG(cry_acosf(fPosY));
+        m_pRenderer->Draw2dImage(fMapCenter.x+Pos.x*fCurrDist*0.98f-fOutSize*0.5f, fMapCenter.y+Pos.y*fCurrDist*0.98f-fOutSize*0.5f,
+          fOutSize, fOutSize, iEnemyOutRangeIconID, 0, 0, 1, 1, fOutRangeAngle, r*fFadeAmount, g*fFadeAmount, b*fFadeAmount, a);
+      }
+      else
+      {
+        fCurrDist /= 15.0f;
+        if (fCurrDist < 1.2f)
+          fCurrDist = 1.2f;
+        fCurrDist = 1.0f/fCurrDist;
+        if (fabsf(pPlayerPos.z-pEntityPos.z) > fRange*0.15f)
+        {
+          r *= 0.5f; g *= 0.5f; b *= 0.5f;
+        }
+        m_pRenderer->Draw2dImage(fMapCenter.x+(Pos.x*0.98f/fRange)-fInSize*0.5f*fCurrDist, fMapCenter.y+(Pos.y*0.98f/fRange)-fInSize*0.5f*fCurrDist,
+          fInSize*fCurrDist, fInSize*fCurrDist, iEnemyInRangeIconID, 0, 0, 1, 1, fAngleZ+180.0f, r*fFadeAmount, g*fFadeAmount, b*fFadeAmount, a);
+      }
+    }
+  }
+#endif
 
   // reset states 
   m_pRenderer->SetState(GS_NODEPTHTEST);  

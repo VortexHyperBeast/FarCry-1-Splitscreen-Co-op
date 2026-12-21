@@ -153,6 +153,11 @@ void CCoopInput::Update()
 	}
 }
 
+bool CCoopInput::SteamOverlayLoaded()
+{
+	return GetModuleHandleA("gameoverlayrenderer.dll") != 0;
+}
+
 void CCoopInput::SetRumble(int nPad, float fLow, float fHigh)
 {
 	if (!m_pfnSetState || nPad < 0 || nPad >= COOP_MAX_PADS || !m_pads[nPad].connected)
