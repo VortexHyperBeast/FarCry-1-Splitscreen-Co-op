@@ -35,7 +35,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 
 ## Current state (2026-12-21)
 - v1.21 = coop-run152: released, Ally-tested on all 18 levels, no crashes b140-b152.
-- v1.22 = coop-run153 (work branch): binocular tags on every player's radar (`CCoopManager::ScanBinocTags`, drawn in GameRadar.cpp), players screen shows controller count + Steam Input hint. UNTESTED in game.
+- v1.22 = coop-run155 (work branch): binocular tags on every player's radar (`CCoopManager::ScanBinocTags`, drawn in GameRadar.cpp), players screen shows controller count + Steam Input hint. UNTESTED in game.
 
 ## TODO (needs Vortex playing by hand)
 - Real level ends: Carrier, Pier, Boat (Gunship0), Swamp (Valerie at 599 1041), Steam (ProximityTrigger33 never enabled), River (after Val cutscene).
