@@ -1,0 +1,51 @@
+# Far Cry 1 splitscreen co-op (2-4P local)
+
+Read this first every session; update it (state, TODOs, bugs) when things change. Doc-only commits use `[skip ci]`.
+
+## Token rules (Vortex)
+- Sonnet for routine work (builds, tests, docs, small fixes); Opus only for hard problems (engine reverse-engineering, tricky crashes).
+- Few, small screenshots, only as proof. From logs read only error lines (`grep -i error`, `[Coop]` lines you need).
+- Short threads; fresh thread for new work; don't reread big files or history already summarized here.
+- Batch fixes into one build per test round. Keep status messages short.
+
+## Where the code is
+- All co-op code: `ModSDK/CryGame/Coop/` (CoopManager, CoopLevel, CoopRide, CoopMenu, CoopInput, CoopDisplay, CoopTracker) plus `#ifdef FC_LOCAL_COOP` hooks in `ModSDK/CryGame/*.cpp|h`. Only CryGame.dll is built; never edit engine code unless proven necessary.
+- Lua game-script patches: `ModSDK/CryGame/Coop/CoopLevel.lua`. After editing it run `python3 tools/coop_lua_to_inl.py` (regenerates `CoopLevelLua.inl`, which is what gets compiled). Lua 4: no `local function`; `entity:GetPos()` returns a shared table, copy it.
+- Docs: `docs/coop/CHANGELOG.md` (add an entry per version), `CAMPAIGN.md` (per-level notes), `TEST-CHECKLIST.md`, `VERSION` (bump per release).
+
+## Do not search the leaked engine tree
+Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`, `Ubisoft.com/`, `STLPORT/`, ...) is the full CryEngine 1 source, about 90% of the repo's text, and is NOT built. Root `CryGame/` is not the built one. `.ignore` hides these from rg/Grep/Glob. Don't search or read them unless a question about engine behaviour truly needs it, and then search one named folder (e.g. `rg pattern RenderDll/`). Its headers don't match the retail 1.4 DLLs: never include them.
+
+## Build and release
+- CI only (`.github/workflows/coop-build.yml`, Windows, CMake Win32, MSVC). No local build here. Every push to `claude/**` builds unless the message has `[skip ci]`; `[release]` in the message publishes pre-release `coop-runN`.
+- Results: branch `build-results`, `runs/<N>/status.txt` and `errors.txt` (read with `gh api`, no need to open Actions logs).
+- If a push builds nothing for ~30 min: `gh api -X POST repos/{owner}/{repo}/actions/workflows/coop-build.yml/dispatches -f ref=<branch> -f inputs[version]=X`.
+- Work branch: `claude/project-thread-57nmmk` (newest code, v1.22). `main` = public README + released code (v1.21). Full releases are published by Vortex by hand (release REST calls are refused for sessions; write notes to `/mnt/project-files/release/`).
+
+## Testing (on Vortex's PC, game folder `C:\Program Files (x86)\Steam\steamapps\common\FarCry`)
+- Logs to ask for: `coop_tracker.log` + `log.txt` (F7 = state snapshot into the tracker). Settings: `coop_settings.cfg`.
+- Cheats: F6 or TEST CHEATS button (god + ammo + 10x damage).
+- Tester cvars: `coop_warp` ("x y z" | name | class:C[:n]), `coop_warp_player "N target"`, `coop_event` ("Name Event", `down:N`, `levelend[:Level]`), `coop_find TEXT`, `coop_why`, `coop_markers 0`.
+- Never start single-player on Vortex's PC (protects saves). A fix counts only with an outside screenshot.
+
+## Conventions
+- Think through full state transitions (down/revive, enter/exit vehicle, checkpoint load, level change) before shipping; do the obvious expected behaviour without being told.
+- Per-player state lives in `SCoopPlayer` / per-slot fields; never assume `_localplayer` is the only player.
+- Engine gotchas: `IScriptSystem::GetGlobalValue(int/float)` is broken while Lua runs, use `CoopGetNumber`; `Now()` restarts per level; `IsCoopOn` is private, use `IsCoopSession`.
+
+## Current state (2026-12-21)
+- v1.21 = coop-run152: released, Ally-tested on all 18 levels, no crashes b140-b152.
+- v1.22 = coop-run153 (work branch): binocular tags on every player's radar (`CCoopManager::ScanBinocTags`, drawn in GameRadar.cpp), players screen shows controller count + Steam Input hint. UNTESTED in game.
+
+## TODO (needs Vortex playing by hand)
+- Real level ends: Carrier, Pier, Boat (Gunship0), Swamp (Valerie at 599 1041), Steam (ProximityTrigger33 never enabled), River (after Val cutscene).
+- Factory Valerie escort on foot; a full human playthrough.
+- Test v1.22: binocular tags, controller count line.
+- Ideas waiting on Vortex's yes: 2 monitors (borderless window, left/right split); online co-op ("not yet").
+
+## Known bugs
+- All pads drive P1 when Steam Input is on (v1.21 report). Likely fix: Steam > Far Cry > Properties > Controller > Disable Steam Input. Unconfirmed: need `coop_tracker.log` line "players screen: N controller(s)".
+- Planted charge countdown stalls in-game; the co-op fallback (Coop_ChargeWatch) steps it. Root cause unknown.
+- Mutant_Big attacks P4 near the Catacombs charge (level placement).
+- Cosmetic: Archive P2 red banner on view edge; Volcano start row faces pillars.
+- Vanilla, not bugs: Factory/Swamp forklifts not drivable, sniper slow walk, exploding vehicle kills riders, enemy health +25% per extra player by design.
