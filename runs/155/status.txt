@@ -1,0 +1,7 @@
+run=155
+sha=a10088190201fa475ed94ce8552971ed63a9d084
+ref=claude/project-thread-57nmmk
+outcome=success
+error_lines=0
+release=success
+package=success
