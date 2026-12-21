@@ -187,6 +187,7 @@ public:
 	// enemy any player looks at through binoculars stays on every player's radar
 	// while it lives. GameRadar draws the ones the game's own list leaves out.
 	const std::vector<EntityId> &GetBinocTags() const { return m_binocTags; }
+	void PruneBinocTags();               // dead or removed enemies leave the tag list
 	bool IsBinocTagAlert(EntityId id);   // the tagged enemy is after a player (red icon)
 
 	// Viewport hook state (used by the renderer hook).

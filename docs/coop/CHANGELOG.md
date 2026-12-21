@@ -7,6 +7,8 @@
   within 400 m, is tagged for the whole team: it shows on every player's radar
   until it dies (green, red once it is after a player). Tracker: "binoculars
   tagged ...".
+- A tagged enemy that dies now leaves every radar at once, even if nobody is
+  using binoculars.
 - Every controller moving player 1: the game was getting the controllers as
   mouse and keyboard from Steam Input, which hides them from the mod (no code
   change since the last working build). The players screen now says under the

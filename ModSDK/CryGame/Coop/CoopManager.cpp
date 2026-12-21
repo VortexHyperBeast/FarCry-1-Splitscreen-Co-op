@@ -4176,13 +4176,10 @@ bool CCoopManager::IsBinocTagAlert(EntityId id)
 	return pT && pT->GetType() == AIOBJECT_PLAYER;
 }
 
-void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
+// Tags of dead or removed enemies go (also called by every radar draw).
+void CCoopManager::PruneBinocTags()
 {
-	ISystem *pSystem = m_pGame->GetSystem();
-	IEntitySystem *pES = pSystem->GetIEntitySystem();
-	float fNow = Now();
-
-	// Tags of dead or removed enemies go.
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
 	for (int t = (int)m_binocTags.size() - 1; t >= 0; t--)
 	{
 		IEntity *pE = pES->GetEntity(m_binocTags[t]);
@@ -4192,6 +4189,15 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		if (!pE || pE->IsGarbage() || !pP || !pP->IsAlive())
 			m_binocTags.erase(m_binocTags.begin() + t);
 	}
+}
+
+void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
+{
+	ISystem *pSystem = m_pGame->GetSystem();
+	IEntitySystem *pES = pSystem->GetIEntitySystem();
+	float fNow = Now();
+
+	PruneBinocTags();
 
 	// Ten looks a second are enough (each costs a ray per enemy in the middle).
 	if (fNow < m_fTagScanAt[nSlot] && m_fTagScanAt[nSlot] - fNow < 1.0f)

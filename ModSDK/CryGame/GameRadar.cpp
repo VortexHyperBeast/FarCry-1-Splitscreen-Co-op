@@ -543,6 +543,7 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   // once it is after a player; an arrow on the edge when out of range.
   if (g_pCoop)
   {
+    g_pCoop->PruneBinocTags();
     const std::vector<EntityId> &tags = g_pCoop->GetBinocTags();
     for (size_t t = 0; t < tags.size(); t++)
     {
