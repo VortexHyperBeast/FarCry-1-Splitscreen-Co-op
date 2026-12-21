@@ -1,0 +1,33 @@
+# Search tools (ripgrep, Claude Code's Grep/Glob) skip these by default.
+# They are the full CryEngine 1 source tree, not part of the co-op build.
+# Search them on purpose by naming the folder, e.g. rg pattern RenderDll/
+/AMD64_ProjectFiles_VS2005/
+/BinkSDK/
+/Cry3DEngine/
+/CryAISystem/
+/CryAnimation/
+/CryCommon/
+/CryEntitySystem/
+/CryFont/
+/CryGame/
+/CryInput/
+/CryMovie/
+/CryNetwork/
+/CryPhysics/
+/CryScriptSystem/
+/CrySoundSystem/
+/CrySystem/
+/Editor/
+/FARCRY/
+/FarCry_WinSV/
+/PunkBuster/
+/RenderDll/
+/ResourceCompiler/
+/ResourceCompilerImage/
+/ResourceCompilerPC/
+/STLPORT/
+/Ubisoft.com/
+/Win32APIWrapper/
+/Game01.sln
+/MSSCCPRJ.SCC
+/README.txt
