@@ -25,6 +25,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 ## Testing (on Vortex's PC, game folder `C:\Program Files (x86)\Steam\steamapps\common\FarCry`)
 - Logs to ask for: `coop_tracker.log` + `log.txt` (F7 = state snapshot into the tracker). Settings: `coop_settings.cfg`.
 - Cheats: F6 or TEST CHEATS button (god + ammo + 10x damage).
+- Freeze enemies for tests (e.g. tagging): `cvar.ai_systemupdate=0` and `cvar.ai_ignoreplayer=1` in coop_settings.cfg.
 - Tester cvars: `coop_warp` ("x y z" | name | class:C[:n]), `coop_warp_player "N target"`, `coop_event` ("Name Event", `down:N`, `levelend[:Level]`), `coop_find TEXT`, `coop_why`, `coop_markers 0`.
 - Never start single-player on Vortex's PC (protects saves). A fix counts only with an outside screenshot.
 
@@ -35,12 +36,12 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 
 ## Current state (2026-12-21)
 - v1.21 = coop-run152: released, Ally-tested on all 18 levels, no crashes b140-b152.
-- v1.22 = coop-run155 (work branch): binocular tags on every player's radar (`CCoopManager::ScanBinocTags`, drawn in GameRadar.cpp), players screen shows controller count + Steam Input hint. UNTESTED in game.
+- v1.22 = coop-run155 (work branch): binocular tags on every player's radar (`CCoopManager::ScanBinocTags`, `PruneBinocTags`, drawn in GameRadar.cpp), players screen shows controller count + Steam Input hint. Ally-tested with 4 players: tag per view, shared radar, red on alert, removed on death (even with no binoculars up), binoculars close when downed. Still untested: the controller count line with real pads.
 
 ## TODO (needs Vortex playing by hand)
 - Real level ends: Carrier, Pier, Boat (Gunship0), Swamp (Valerie at 599 1041), Steam (ProximityTrigger33 never enabled), River (after Val cutscene).
 - Factory Valerie escort on foot; a full human playthrough.
-- Test v1.22: binocular tags, controller count line.
+- Test v1.22: controller count line with real pads (binocular tags are tested).
 - Ideas waiting on Vortex's yes: 2 monitors (borderless window, left/right split); online co-op ("not yet").
 
 ## Known bugs
