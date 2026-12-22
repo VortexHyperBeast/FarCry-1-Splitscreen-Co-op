@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.28 (not built as a release yet)
+- Reviving from a vehicle: a player who went down in a boat or car is put beside
+  it, and USE took the others out of it, just about out of reach, so the revive
+  ended at once (Fort Zodiac on the beach, b191). From any seat USE now revives
+  within 7 m, without getting out, and a revive that has started allows 2 m more.
+  Tracker: "P2 stopped reviving P1 at n%: button let go / out of reach".
 - After a co-op campaign's credits the main menu starts on SPLITSCREEN CO-OP
   (it started on Singleplayer, where A would have led the team).
 

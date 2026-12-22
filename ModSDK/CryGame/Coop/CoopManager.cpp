@@ -5025,13 +5025,30 @@ bool CCoopManager::OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface)
 // Close enough to revive: next to the body, or where they went down. In deep
 // water nobody can stand there and a boat drifts on: from a boat or swimming,
 // 9 m is enough (Fort, b186: down 3 to 6 m from the Zodiac, out of reach).
-bool CCoopManager::InReviveReach(const Vec3 &vR, IEntity *pDowned, const SCoopPlayer &d)
+// From a seat 7 m: who goes down in a vehicle is put beside it, and USE took the
+// others out instead, at a place just about out of reach (Fort beach, b191).
+// A revive that has started gets 2 m more, so a small move does not end it.
+bool CCoopManager::InReviveReach(int nBy, IEntity *pDowned, const SCoopPlayer &d, bool bBusy)
 {
+	CPlayer *pBy = GetPlayer(nBy == 0 ? GetP1Id() : m_players[nBy].id);
+	if (!pBy)
+		return false;
+	Vec3 vR = pBy->GetEntity()->GetPos();
 	float fRange = kReviveRange, fZTol = 1.5f, fSurface = 0;
+	if (pBy->m_pVehicle || m_players[nBy].idRide)
+	{
+		fRange = 7.0f;
+		fZTol = 3.5f;
+	}
 	if (OverWater(d.vDownPos, pDowned, fSurface))
 	{
 		fRange = 9.0f;
 		fZTol = 5.0f;
+	}
+	if (bBusy)
+	{
+		fRange += 2.0f;
+		fZTol += 0.5f;
 	}
 	Vec3 vA = vR - pDowned->GetPos(), vB = vR - d.vDownPos;
 	return (vA.x*vA.x + vA.y*vA.y <= fRange * fRange && fabsf(vA.z) < fZTol) ||
@@ -5045,7 +5062,6 @@ bool CCoopManager::ReviveTargetNear(int nSlot)
 	IEntity *pMe = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
 	if (!pMe)
 		return false;
-	Vec3 vR = pMe->GetPos();
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &d = m_players[i];
@@ -5054,7 +5070,7 @@ bool CCoopManager::ReviveTargetNear(int nSlot)
 		IEntity *pD = GetEntity(i == 0 ? GetP1Id() : d.id);
 		if (!pD)
 			continue;
-		if (InReviveReach(vR, pD, d))
+		if (InReviveReach(nSlot, pD, d, d.nReviver == nSlot))
 			return true;
 	}
 	return false;
@@ -5075,6 +5091,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			continue;
 
 		bool bReviving = false;
+		const int nWas = d.nReviver;
 		d.nReviver = d.nHelperNear = -1;
 		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
 		{
@@ -5085,7 +5102,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			if (!pRescuer || !pRescuer->IsAlive())
 				continue;
 			// Next to the body, or where they went down.
-			if (!InReviveReach(pRescuer->GetEntity()->GetPos(), pDowned->GetEntity(), d))
+			if (!InReviveReach(j, pDowned->GetEntity(), d, nWas == j))
 				continue;
 			if (d.nHelperNear < 0)
 				d.nHelperNear = j;
@@ -5133,7 +5150,15 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			}
 		}
 		else
+		{
+			if (nWas >= 0)
+			{
+				IEntity *pWas = GetEntity(nWas == 0 ? GetP1Id() : m_players[nWas].id);
+				CoopTrack("P%d stopped reviving P%d at %d%%: %s, %.1f m away", nWas + 1, i + 1, (int)(d.fReviveProgress * 100),
+					d.nHelperNear == nWas ? "button let go" : "out of reach or down", pWas ? (pWas->GetPos() - pDowned->GetEntity()->GetPos()).Length() : -1.0f);
+			}
 			d.fReviveProgress = max(0.0f, d.fReviveProgress - fFrameTime * 0.5f);
+		}
 	}
 }
 

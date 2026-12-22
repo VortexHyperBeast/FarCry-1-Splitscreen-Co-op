@@ -332,7 +332,7 @@ private:
 	void BoardAfterRevive(int nSlot, EntityId idBoat);
 	void UpdateTeamPlaces();       // the delayed part of the two above
 	bool OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface);
-	bool InReviveReach(const Vec3 &vR, IEntity *pDowned, const SCoopPlayer &d);
+	bool InReviveReach(int nBy, IEntity *pDowned, const SCoopPlayer &d, bool bBusy);   // bBusy: nBy is reviving them already
 	void CutsceneSkip();           // hold A in a cutscene (the game: space bar)
 	void VideoSkip();              // the same in a story video and the credits
 	bool IsVideoUp(bool *pCredits = 0) const;   // a story video or the credits fill the screen
