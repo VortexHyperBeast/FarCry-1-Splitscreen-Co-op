@@ -117,6 +117,7 @@ private:
 	float m_fSimSticks[COOP_MAX_PADS][4];
 	bool  m_bSimUsed[COOP_MAX_PADS];
 	bool  m_bFake;
+	bool  m_bFileAny;   // coop_fakepads.txt lists at least one pad
 	float m_fFileAt;
 	bool  m_bFilePad[COOP_MAX_PADS];
 	unsigned int m_nFileButtons[COOP_MAX_PADS];

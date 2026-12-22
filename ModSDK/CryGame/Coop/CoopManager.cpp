@@ -1566,7 +1566,7 @@ static bool s_fetchWasTagged[COOP_MAX_PLAYERS];     // ... and it was tagged alr
 static int s_placedW[COOP_MAX_PLAYERS];            // weapon id of the pickup the last place put in front of each player
 static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
-enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST };
+enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED };
 static int s_stPass, s_stFail, s_stSkip;
 static EntityId s_stTagged = 0;
 static int s_stBefore[COOP_MAX_PLAYERS], s_stPickBefore[COOP_MAX_PLAYERS];
@@ -1965,13 +1965,14 @@ void CCoopManager::TestFill(int nPlayer)
 		return;
 	}
 	static const char *s_w[] = { "Machete", "Falcon", "MP5", "Shotgun", "AG36", "M4", "SniperRifle", "OICW", "Rocket", 0 };
-	for (int i = 0; s_w[i] && pP->CountAvaliableWeapons() < PLAYER_MAX_WEAPONS; i++)
+	// The game lets a player carry 4 weapons; the 5th needs one dropped (more would be an impossible inventory).
+	for (int i = 0; s_w[i] && pP->CountAvaliableWeapons() < 4; i++)
 	{
 		int nId = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(s_w[i]);
 		if (nId >= 0)
 			pP->MakeWeaponAvailable(nId, true);
 	}
-	CoopTrack("fill: player %d has %d of %d weapon slots filled", nPlayer, pP->CountAvaliableWeapons(), (int)PLAYER_MAX_WEAPONS);
+	CoopTrack("fill: player %d carries %d weapon(s) (the limit is 4)", nPlayer, pP->CountAvaliableWeapons());
 }
 
 // A weapon pickup the player does not have yet, moved 1.2 m in front of them.
@@ -2079,9 +2080,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
-	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0)
+	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint or pickup)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup or controls)");
 		return;
 	}
 	bool bTag = strcmp(s_stMode, "tag") == 0, bDrop = strcmp(s_stMode, "drop") == 0;
@@ -2107,7 +2108,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	for (int n = 1; n <= COOP_MAX_PLAYERS; n++)
 	{
 		EntityId id = (n == 1) ? GetP1Id() : (m_players[n - 1].bActive ? m_players[n - 1].id : 0);
-		if (!id || !GetPlayer(id))
+		if ((!id || !GetPlayer(id)) && strcmp(s_stMode, "controls") != 0)
 		{
 			SelfAddStep(7, n, CHK_MSG, 0, 0.05f, bTag ? "tag" : "drop");   // "player not in the game" -> SKIPPED
 			continue;
@@ -2116,9 +2117,22 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		{
 			SelfAddStep(5, n, 0, 0, 0.35f);                              // gives the binoculars (set-up)
 			SelfAddStep(3, n, 0, 0, 1.0f);                               // fetch an untagged enemy and look at it
+			SelfAddStep(2, n, 0, 0, 0.6f, "");                           // aim at the nearest enemy again (it may have moved)
 			SelfAddStep(6, n, COOP_ACT_BINOCULARS, 0.15f, 0.4f + 1.6f);  // the player's own binoculars button
 			SelfAddStep(7, n, CHK_TAG, 0, 0.3f);
 			SelfAddStep(7, n, CHK_LOWER, 0, 1.0f);
+		}
+		else if (strcmp(s_stMode, "controls") == 0)
+		{
+			// the controls page of player n, driven by that player's pad: FIRE = X, then START
+			SelfAddStep(1, n, 0, 0, 0.8f);                                // open the page
+			SelfAddStep(7, n, CHK_CTL_PRE, 0, 0.1f);
+			SelfAddStep(0, n, COOP_PAD_A, 0.1f, 0.5f);                    // listen for a button (row: fire)
+			SelfAddStep(0, n, COOP_PAD_X, 0.1f, 0.5f);                    // the new button
+			SelfAddStep(7, n, CHK_CTL_APPLIED, 0, 0.1f);
+			SelfAddStep(0, n, COOP_PAD_START, 0.1f, 0.6f);                // done
+			SelfAddStep(7, n, CHK_CTL_LEFT, 0, 0.1f);
+			SelfAddStep(7, n, CHK_CTL_SAVED, 0, 0.6f);                    // the screen closed the usual way, the file read
 		}
 		else if (strcmp(s_stMode, "hint") == 0)
 		{
@@ -2375,6 +2389,12 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 				continue;
 			}
 			Vec3 vBehind = f.pt + f.dir * 2.5f;
+			{
+				// The spot stands on or above the ground (a hit low on a slope would put it inside the terrain).
+				float fGround = pSystem->GetI3DEngine()->GetTerrainElevation(vBehind.x, vBehind.y);
+				if (vBehind.z < fGround + 1.2f)
+					vBehind.z = fGround + 1.2f;
+			}
 			char szW[96];
 			bool bClear = CoopSightClear(pWorld, vEye, vBehind, pMe->GetEntity()->GetPhysics(), 0, szW, sizeof(szW));
 			SelfResult("sight", 0, bClear == cases[c].bWantClear ? 0 : 1, "%s '%s' (%.1f m wide) at %.0f m: the tag's sight test to a spot behind it says %s%s%s%s",
@@ -2394,10 +2414,10 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		if (m_players[n].nPad < 0 || !m_input.GetPad(m_players[n].nPad).connected)
 			SelfResult("hint", nPlayer, 2, "this player has no connected pad (the text only changes for pad players)");
 		else if (szRaw.empty())
-			SelfResult("hint", nPlayer, 1, "no use text on this view with the pickup in front (slots %d of %d)", pMe->CountAvaliableWeapons(), (int)PLAYER_MAX_WEAPONS);
-		else if (szRaw.find("DROPWEAPON") == string::npos)
+			SelfResult("hint", nPlayer, 1, "no use text on this view with the pickup in front (%d weapons carried, the limit is 4)", pMe->CountAvaliableWeapons());
+		else if (!CoopContainsNoCase(szRaw.c_str(), "DropWeapon"))
 			SelfResult("hint", nPlayer, 2, "the use text is not the drop hint: '%s'", szRaw.c_str());
-		else if (szShown.find("Hold ") == 0 && szShown.find(szBtn) != string::npos && szShown.find("DROPWEAPON") == string::npos)
+		else if (szShown.find("Hold ") == 0 && szShown.find(szBtn) != string::npos && szShown.find("@PressDropWeapon") == string::npos && !CoopContainsNoCase(szShown.c_str(), "DropWeapon"))
 			SelfResult("hint", nPlayer, 0, "game text '%s' is shown as '%s'", szRaw.c_str(), szShown.c_str());
 		else
 			SelfResult("hint", nPlayer, 1, "game text '%s' is shown as '%s' (expected Hold %s)", szRaw.c_str(), szShown.c_str(), szBtn.c_str());
@@ -2414,7 +2434,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
 			if (pMe->m_vWeaponSlots[i] == s_placedW[n])
 				bHas = true;
-		SelfResult("swap for another weapon", nPlayer, bHas ? 0 : 1, "holding the weapon button with the new pickup in front: new weapon %d %s (%d of %d slots)", s_placedW[n], bHas ? "taken" : "NOT taken", pMe->CountAvaliableWeapons(), (int)PLAYER_MAX_WEAPONS);
+		SelfResult("swap for another weapon", nPlayer, bHas ? 0 : 1, "holding the weapon button with the new pickup in front: new weapon %d %s (%d weapons carried, limit 4)", s_placedW[n], bHas ? "taken" : "NOT taken", pMe->CountAvaliableWeapons());
 		break;
 	}
 	case CHK_PICK_PRE:
@@ -2470,6 +2490,49 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			SelfResult("pickup", nPlayer, 1, "after the drop no pickup of weapon %d lay within 8 m", s_stBefore[n]);
 		else
 			SelfResult("pickup", nPlayer, bHas ? 0 : 1, "dropped weapon %d %s after walking onto its pickup", s_stBefore[n], bHas ? "is back in the slots" : "was NOT picked up again");
+		break;
+	}
+	case CHK_CTL_PRE:
+		s_stBindsP1 = (n >= 0 && coop_binds[n]) ? coop_binds[n]->GetString() : "";
+		if (!OnControlsPage())
+			SelfResult("controls", nPlayer, 1, "the controls page did not open for this player");
+		break;
+	case CHK_CTL_APPLIED:
+	{
+		if (!OnControlsPage())
+		{
+			SelfResult("controls", nPlayer, 2, "the controls page is not open");
+			break;
+		}
+		bool bNow = n >= 0 && coop_binds[n] && s_stBindsP1 != coop_binds[n]->GetString();
+		bool bFire = PadBind(n, COOP_ACT_FIRE) == COOP_PAD_X;
+		SelfResult("controls", nPlayer, (bNow && bFire) ? 0 : 1, "A then X: FIRE %s, buttons %s at once (coop_p%d_binds %s)", bFire ? "= X" : "NOT = X", bNow ? "applied" : "NOT applied", nPlayer, bNow ? "changed" : "unchanged");
+		break;
+	}
+	case CHK_CTL_LEFT:
+		SelfResult("controls", nPlayer, (!OnControlsPage() && IsMenuOpen()) ? 0 : 1, "START on the page %s", !OnControlsPage() ? (IsMenuOpen() ? "went back to the settings page" : "closed the whole screen") : "did nothing");
+		break;
+	case CHK_CTL_SAVED:
+	{
+		if (IsMenuOpen())
+			CloseMenu(false);   // the way a player leaves (ESC / B at the top): without "apply"
+		FILE *f = fopen(s_szSettingsFile, "rt");
+		bool bInFile = false;
+		char szWant[200];
+		_snprintf(szWant, sizeof(szWant), "coop_p%d_binds=%s", nPlayer, n >= 0 && coop_binds[n] ? coop_binds[n]->GetString() : "?");
+		if (f)
+		{
+			char szL[400];
+			while (fgets(szL, sizeof(szL), f))
+				if (strstr(szL, szWant) && !s_stBindsP1.empty() && s_stBindsP1 != (n >= 0 && coop_binds[n] ? coop_binds[n]->GetString() : ""))
+					bInFile = true;
+			fclose(f);
+		}
+		SelfResult("controls", nPlayer, bInFile ? 0 : 1, "after the screen was closed, coop_settings.cfg %s the changed buttons of this player", bInFile ? "holds" : "does NOT hold");
+		// back to what it was
+		if (n >= 0 && coop_binds[n] && !s_stBindsP1.empty())
+			coop_binds[n]->Set(s_stBindsP1.c_str());
+		SaveCoopSettings();
 		break;
 	}
 	case CHK_SUMMARY:
@@ -2530,7 +2593,7 @@ void CCoopManager::HandleConsoleCommands()
 		float fErr = fabsf(fEY) + fabsf(fEP);
 		if (fErr > s_lkPrevErr[k] + 0.5f)
 		{
-			if (++s_lkBad[k] >= 3)
+			if (++s_lkBad[k] >= 8)
 			{
 				CoopTrack("look: player %d correction stopped: the error grows (%.1f -> %.1f deg)", k + 1, s_lkPrevErr[k], fErr);
 				s_lkId[k] = 0;
@@ -2544,8 +2607,8 @@ void CCoopManager::HandleConsoleCommands()
 		if (!pC)
 			continue;
 		Vec3 vA = pC->GetDeltaAngles();
-		vA.x += fEP * 0.5f;
-		vA.z += fEY * 0.5f;
+		vA.x += fEP * 0.35f;
+		vA.z += fEY * 0.35f;
 		pC->SetDeltaAngles(vA);
 	}
 	{
@@ -2822,6 +2885,11 @@ void CCoopManager::PadHintText(int nSlot, const char *szIn, string &szOut)
 	int nType = PadTypeOf(nSlot);
 	string szDrop = string("Hold ") + CoopButtonName(PadBind(nSlot, COOP_ACT_WEAPON), nType);
 	string szUse = CoopButtonName(PadBind(nSlot, COOP_ACT_USE), nType);
+	// The game's text is localisation tokens ("@PressDropWeapon @RL @AndPickUp @M4"), translated when
+	// drawn: the first token becomes the player's own words, the weapon tokens stay.
+	size_t nTok = szOut.find("@PressDropWeapon");
+	if (nTok != string::npos)
+		szOut.replace(nTok, 16, szDrop + " to drop the");
 	size_t n = szOut.find("DROPWEAPON");
 	if (n != string::npos)
 	{

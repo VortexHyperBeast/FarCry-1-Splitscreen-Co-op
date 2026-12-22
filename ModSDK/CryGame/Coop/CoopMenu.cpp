@@ -528,6 +528,7 @@ void CCoopManager::OpenControlsPage(int nSlot)
 
 void CCoopManager::CloseMenu(bool bApply)
 {
+	MenuApplyBinds();
 	if (!m_bMenuOpen)
 		return;
 	m_bMenuOpen = false;
@@ -1180,6 +1181,7 @@ void CCoopManager::MenuPressButton(int nButton)
 			m_ctlListen[i] = false;
 		break;
 	case MENU_BTN_CTL_BACK:
+		MenuApplyBinds();
 		m_nMenuPage = PAGE_SETTINGS;
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 			m_ctlListen[i] = false;
@@ -1355,7 +1357,7 @@ void CCoopManager::UpdateMenu()
 		const SCoopPadState &pad = m_input.GetPad(k);
 		if (!pad.connected || m_nMenuPage == PAGE_CONTROLS)
 			continue;
-		if (pad.Pressed(COOP_PAD_START))
+		if (pad.Pressed(COOP_PAD_START) && s_nCtlLeaveFrame != m_nFrame)
 		{
 			if (m_nMenuPage != PAGE_GAME)
 			{
@@ -1365,7 +1367,7 @@ void CCoopManager::UpdateMenu()
 			CloseMenu(true);
 			return;
 		}
-		if (pad.Pressed(COOP_PAD_B))
+		if (pad.Pressed(COOP_PAD_B) && s_nCtlLeaveFrame != m_nFrame)
 		{
 			if (m_nMenuPage != 0)
 			{
@@ -2112,6 +2114,27 @@ static void MenuLineFn(CCoopManager *pMgr, void (CCoopManager::*pfnRect)(float, 
 		(pMgr->*pfnRect)(x0 + dx * i / n - 0.6f, y0 + dy * i / n - 0.6f, 1.3f, 1.3f, c[0], c[1], c[2], a);
 }
 
+bool CCoopManager::OnControlsPage() const { return m_bMenuOpen && m_nMenuPage == PAGE_CONTROLS; }
+
+static int s_nCtlLeaveFrame = -1;   // the frame a pad left the controls page (its press is not used twice)
+
+void CCoopManager::MenuApplyBinds()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		char szBinds[160];
+		CoopFormatBinds(m_menuBinds[i], szBinds, sizeof(szBinds));
+		if (coop_binds[i] && strcmp(coop_binds[i]->GetString(), szBinds) != 0)
+		{
+			coop_binds[i]->Set(szBinds);
+			CoopTrack("controls: player %d buttons applied (%s)", i + 1, szBinds);
+		}
+		int nType = m_menuPadTypeAuto[i] ? -1 : m_menuPadType[i];
+		if (coop_padtype[i] && coop_padtype[i]->GetIVal() != nType)
+			coop_padtype[i]->Set(nType);
+	}
+}
+
 void CCoopManager::MenuBindButton(int nSlot, int nAction, unsigned int nButton)
 {
 	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS || nAction < 0 || nAction >= COOP_ACT_COUNT)
@@ -2179,12 +2202,16 @@ void CCoopManager::MenuControlsUpdate()
 			m_menuPadType[i] = (m_menuPadType[i] + COOP_PADTYPE_COUNT - 1) % COOP_PADTYPE_COUNT, m_menuPadTypeAuto[i] = false, m_ctlSlot = i;
 		if (pad.Pressed(COOP_PAD_RB))
 			m_menuPadType[i] = (m_menuPadType[i] + 1) % COOP_PADTYPE_COUNT, m_menuPadTypeAuto[i] = false, m_ctlSlot = i;
-		if (pad.Pressed(COOP_PAD_B))
+		if (pad.Pressed(COOP_PAD_B) || pad.Pressed(COOP_PAD_START))
 		{
+			// B or START: done, back to the settings page (the buttons are already applied)
+			s_nCtlLeaveFrame = m_nFrame;
+			MenuApplyBinds();
 			MenuPressButton(MENU_BTN_CTL_BACK);
 			return;
 		}
 	}
+	MenuApplyBinds();
 }
 
 // Mouse on the controls page: player tabs, action rows, the picture's buttons.

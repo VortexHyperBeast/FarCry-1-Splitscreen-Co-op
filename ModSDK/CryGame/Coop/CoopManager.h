@@ -330,6 +330,8 @@ private:
 	int  MenuTexture(const string &szName);   // texture id, 0 = not found
 	void DrawPicture(float x, float y, float w, float h, int nTex, const char *szMissing);
 	void MenuChangeSetting(int nSlot, int nSet, int nDir);
+	bool OnControlsPage() const;
+	void MenuApplyBinds();   // a change on the controls page is applied (and saved with the settings) at once
 	void MenuBindButton(int nSlot, int nAction, unsigned int nButton);   // swaps with the action that had it
 	void MenuControlsUpdate();           // controls page: controllers
 	bool MenuControlsClick();            // controls page: mouse, true = used the click

@@ -166,7 +166,7 @@ const char *CoopButtonName(unsigned int b, int t)
 }
 
 CCoopInput::CCoopInput()
-: m_hDll(0), m_pfnGetState(0), m_pfnSetState(0), m_bFake(false), m_fFileAt(0)
+: m_hDll(0), m_pfnGetState(0), m_pfnSetState(0), m_bFake(false), m_bFileAny(false), m_fFileAt(0)
 {
 	memset(m_bFilePad, 0, sizeof(m_bFilePad));
 	memset(m_nFileButtons, 0, sizeof(m_nFileButtons));
@@ -240,6 +240,7 @@ unsigned long CCoopInput::FakeRead(int nPad, void *pState)
 	{
 		m_fFileAt = fNow + 0.1f;
 		memset(m_bFilePad, 0, sizeof(m_bFilePad));
+		m_bFileAny = false;
 		FILE *f = fopen("coop_fakepads.txt", "r");
 		if (f)
 		{
@@ -253,6 +254,7 @@ unsigned long CCoopInput::FakeRead(int nPad, void *pState)
 				if (k >= 2 && n >= 1 && n <= COOP_MAX_PADS)
 				{
 					m_bFilePad[n - 1] = true;
+					m_bFileAny = true;
 					m_nFileButtons[n - 1] = b;
 					for (int j = 0; j < 6; j++)
 						m_fFileAxes[n - 1][j] = a[j];
@@ -262,7 +264,8 @@ unsigned long CCoopInput::FakeRead(int nPad, void *pState)
 		}
 	}
 	bool bSimOn = m_bSimUsed[nPad] && fNow < m_fSimUntil[nPad];
-	if (!m_bSimUsed[nPad] && !m_bFilePad[nPad])
+	// no list in the file: all four idle pads are plugged in; with a list only those in it (and sim-used ones)
+	if (!m_bSimUsed[nPad] && !m_bFilePad[nPad] && m_bFileAny)
 		return 1;   // ERROR_DEVICE_NOT_CONNECTED
 	unsigned int b = (m_bFilePad[nPad] ? m_nFileButtons[nPad] : 0) | (bSimOn ? m_nSimButtons[nPad] : 0);
 	float ax[6];
