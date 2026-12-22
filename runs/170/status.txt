@@ -1,0 +1,7 @@
+run=170
+sha=4016ee7148391ba3f58a5050f0357d56c3337368
+ref=claude/project-thread-4lhhws
+outcome=failure
+error_lines=2
+release=skipped
+package=skipped
