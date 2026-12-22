@@ -94,6 +94,12 @@ public:
 	// A pad used this way stays "connected" (no input) for the rest of the run.
 	// pSticks: lx, ly, rx, ry (or none).
 	void Simulate(int nPad, unsigned int nButtons, float fSeconds, const float *pSticks = 0);
+	// Test tool (cvar coop_fakepad 1): the controllers are read from a stand-in for XInput
+	// instead of the DLL: the buttons and sticks of Simulate() and of the optional file
+	// coop_fakepads.txt ("N hexButtons lx ly rx ry lt rt" per line, pad N = 1..4) arrive as
+	// raw XInput states, so the whole reading path (dead zones, triggers, edges, connect) runs.
+	void SetFake(bool bOn) { m_bFake = bOn; }
+	bool IsFake() const { return m_bFake; }
 	static bool SteamOverlayLoaded();   // Steam runs the game (Steam Input may hide the controllers)
 
 private:
@@ -110,6 +116,12 @@ private:
 	float m_fSimUntil[COOP_MAX_PADS];   // seconds (GetTickCount time), 0 = none
 	float m_fSimSticks[COOP_MAX_PADS][4];
 	bool  m_bSimUsed[COOP_MAX_PADS];
+	bool  m_bFake;
+	float m_fFileAt;
+	bool  m_bFilePad[COOP_MAX_PADS];
+	unsigned int m_nFileButtons[COOP_MAX_PADS];
+	float m_fFileAxes[COOP_MAX_PADS][6];   // lx ly rx ry lt rt
+	unsigned long FakeRead(int nPad, void *pState);
 };
 
 #endif // FC_LOCAL_COOP

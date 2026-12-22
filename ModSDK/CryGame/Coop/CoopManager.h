@@ -228,6 +228,8 @@ private:
 	const char *TagRejectReason(IEntity *pE);   // 0 = taggable, "" = not an enemy, else why not
 	std::vector<EntityId> m_binocTags;
 	std::vector<EntityId> m_gameRadarSeen;
+	bool  m_bGameBinoc;      // one player: the game's own binoculars are up
+	float m_fGameBinocAt;
 	float m_fTagScanAt[COOP_MAX_PLAYERS];
 	void DrawMates(int nSlot, EntityId idSelf);   // teammate markers (name, distance, downed) in a view
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
@@ -407,6 +409,10 @@ private:
 	int          m_ctlRow[COOP_MAX_PLAYERS];       // controls page: selected action per player
 	bool         m_ctlListen[COOP_MAX_PLAYERS];    // controls page: waiting for the new button
 	unsigned int PadBind(int nSlot, int nAction) const;
+	void TestGive(int nPlayer, const char *szWeapon);
+	void TestFill(int nPlayer);
+	void TestPlace(int nPlayer);
+	string m_szShownRaw[COOP_MAX_PLAYERS], m_szShown[COOP_MAX_PLAYERS];   // the use text of each view: as the game set it / as shown
 	void StartSelfTest(const char *szMode);   // coop_selftest=tag|drop|binds (see CLAUDE.md)
 	void SelfTestCheck(int nCheck, int nPlayer);
 	int PadTypeOf(int nSlot);   // 0 Xbox, 1 PlayStation, 2 Switch (own choice, else detected)

@@ -166,8 +166,11 @@ const char *CoopButtonName(unsigned int b, int t)
 }
 
 CCoopInput::CCoopInput()
-: m_hDll(0), m_pfnGetState(0), m_pfnSetState(0)
+: m_hDll(0), m_pfnGetState(0), m_pfnSetState(0), m_bFake(false), m_fFileAt(0)
 {
+	memset(m_bFilePad, 0, sizeof(m_bFilePad));
+	memset(m_nFileButtons, 0, sizeof(m_nFileButtons));
+	memset(m_fFileAxes, 0, sizeof(m_fFileAxes));
 	memset(m_pads, 0, sizeof(m_pads));
 	for (int i = 0; i < COOP_MAX_PADS; i++)
 	{
@@ -227,6 +230,60 @@ bool CCoopInput::Init()
 	return m_pfnGetState != 0;
 }
 
+// Stand-in for XInputGetState (test tool, see SetFake): returns 0 when the pad is "plugged in".
+unsigned long CCoopInput::FakeRead(int nPad, void *pState)
+{
+	SXState *st = (SXState *)pState;
+	memset(st, 0, sizeof(*st));
+	float fNow = GetTickCount() * 0.001f;
+	if (fNow >= m_fFileAt)
+	{
+		m_fFileAt = fNow + 0.1f;
+		memset(m_bFilePad, 0, sizeof(m_bFilePad));
+		FILE *f = fopen("coop_fakepads.txt", "r");
+		if (f)
+		{
+			char sz[200];
+			while (fgets(sz, sizeof(sz), f))
+			{
+				int n = 0;
+				unsigned int b = 0;
+				float a[6] = { 0, 0, 0, 0, 0, 0 };
+				int k = sscanf(sz, "%d %x %f %f %f %f %f %f", &n, &b, &a[0], &a[1], &a[2], &a[3], &a[4], &a[5]);
+				if (k >= 2 && n >= 1 && n <= COOP_MAX_PADS)
+				{
+					m_bFilePad[n - 1] = true;
+					m_nFileButtons[n - 1] = b;
+					for (int j = 0; j < 6; j++)
+						m_fFileAxes[n - 1][j] = a[j];
+				}
+			}
+			fclose(f);
+		}
+	}
+	bool bSimOn = m_bSimUsed[nPad] && fNow < m_fSimUntil[nPad];
+	if (!m_bSimUsed[nPad] && !m_bFilePad[nPad])
+		return 1;   // ERROR_DEVICE_NOT_CONNECTED
+	unsigned int b = (m_bFilePad[nPad] ? m_nFileButtons[nPad] : 0) | (bSimOn ? m_nSimButtons[nPad] : 0);
+	float ax[6];
+	for (int j = 0; j < 6; j++)
+		ax[j] = m_bFilePad[nPad] ? m_fFileAxes[nPad][j] : 0.0f;
+	if (bSimOn)
+	{
+		for (int j = 0; j < 4; j++)
+			if (m_fSimSticks[nPad][j] != 0.0f)
+				ax[j] = m_fSimSticks[nPad][j];
+	}
+	st->Gamepad.wButtons = (unsigned short)(b & 0xFFFF);
+	st->Gamepad.bLeftTrigger = (unsigned char)(((b & COOP_PAD_LT) ? 255.0f : ax[4] * 255.0f));
+	st->Gamepad.bRightTrigger = (unsigned char)(((b & COOP_PAD_RT) ? 255.0f : ax[5] * 255.0f));
+	st->Gamepad.sThumbLX = (short)(ax[0] * 32767.0f);
+	st->Gamepad.sThumbLY = (short)(ax[1] * 32767.0f);
+	st->Gamepad.sThumbRX = (short)(ax[2] * 32767.0f);
+	st->Gamepad.sThumbRY = (short)(ax[3] * 32767.0f);
+	return 0;
+}
+
 void CCoopInput::Update()
 {
 	float fNow = GetTickCount() * 0.001f;
@@ -238,10 +295,11 @@ void CCoopInput::Update()
 
 		// A simulated press (test tool) keeps the pad "connected" for a moment
 		// after it ends, so the release is seen like a real one.
-		bool bSim = m_bSimUsed[i];
+		bool bFake = m_bFake;
+		bool bSim = !bFake && m_bSimUsed[i];
 		bool bSimOn = bSim && fNow < m_fSimUntil[i];
 		unsigned int nSim = bSimOn ? m_nSimButtons[i] : 0;
-		if (!m_pfnGetState && !bSim)
+		if (!m_pfnGetState && !bSim && !bFake)
 			continue;
 
 		// Polling an empty port is slow, so check those once a second.
@@ -253,7 +311,7 @@ void CCoopInput::Update()
 
 		SXState st;
 		memset(&st, 0, sizeof(st));
-		bool bRead = m_pfnGetState && m_pfnGetState(i, &st) == 0;
+		bool bRead = bFake ? (FakeRead(i, &st) == 0) : (m_pfnGetState && m_pfnGetState(i, &st) == 0);
 		if (!bRead && bSim)
 			memset(&st, 0, sizeof(st));   // no real pad: the simulated one answers
 		else if (!bRead)
@@ -268,7 +326,7 @@ void CCoopInput::Update()
 				m_nMissed[i]++;
 				CoopTrack("controller %d (XInput slot %d) did not answer (%d times so far)", i + 1, i + 1, m_nMissed[i]);
 			}
-			m_fNextPoll[i] = fNow + ((bWas || m_nMissed[i] > 0) ? 0.05f : 1.0f);
+			m_fNextPoll[i] = fNow + ((bWas || m_nMissed[i] > 0 || bFake) ? 0.05f : 1.0f);
 			continue;
 		}
 
