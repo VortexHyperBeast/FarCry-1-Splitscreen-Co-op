@@ -112,7 +112,7 @@ typedef struct
 } tWeaponPersistentData;
 
 //////////////////////////////////////////////////////////////////////////
-typedef struct  
+typedef struct tPlayerPersistentData
 {
 	bool								m_bDataSaved;
 	int									m_nHealth,m_nArmor;

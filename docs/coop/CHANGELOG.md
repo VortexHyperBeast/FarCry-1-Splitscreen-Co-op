@@ -1,5 +1,32 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.25 (test build)
+- Next level: every player keeps their own weapons, ammo and armor (players 2-4
+  got a copy of player 1's). A level ended by player 2-4 saved that player's
+  weapons as player 1's; fixed. Downed players are stood up first, and a weapon
+  put away while riding or down is the one in hand again. Factory -> Dam still
+  takes the weapons away, as in single player.
+- What a level does when players 2-4 set something off (messages, moves for a
+  cutscene, mission finished) now runs for player 1, as in single player; the
+  partner was moved instead of player 1.
+- Cutscenes: a cutscene set off by a partner hides and shows player 1 again
+  (it hid the partner and could leave them without physics); nobody takes
+  damage meanwhile; downed players are back up afterwards; if it moved player 1
+  the team is brought along (before only for 25 m and more); hold A on any
+  player's controller for 0.8 s to skip it (space bar in the game).
+- Leaving the map (Archive, Boat, Catacombs): a player on foot who wanders out
+  comes back to the closest teammate instead of sending everybody to the
+  checkpoint. With no teammate inside, or in a vehicle, as in single player.
+- The levels blow up leftover boats and spare the one player 1 drives: any boat
+  with a player in it is spared now.
+- Triggers: a player who left while a trigger was switched off counted as inside
+  for good. Pier, Steam and Carrier ends: a player already standing in the end
+  trigger when it is switched on ends the level (they had to walk out and in).
+- Catacombs charge: the reason the game's own countdown step fails is written
+  to coop_tracker.log.
+- Tester: `coop_event "Name Event@2"` fires an event as player 2; `levelend`
+  saves the weapons as a real level end does.
+
 ## v1.24 (test build)
 - The game's own menus work with a controller, also before a co-op game
   starts (main menu, pause, options, load/save, dialogs): left stick moves a

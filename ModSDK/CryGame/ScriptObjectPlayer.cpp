@@ -1860,23 +1860,17 @@ int CScriptObjectPlayer::InitStaminaTable(IFunctionHandler *pH)
 }
 
 //////////////////////////////////////////////////////////////////////////
-int CScriptObjectPlayer::SavePlayerElements(IFunctionHandler *pH)
+// (free functions: a co-op game saves and loads every local player, see CoopStory.cpp)
+void SavePlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem)
 {
-	// let's not do this when we play in StatisticsMode
-	ICVar *g_LevelStated = GetISystem()->GetIConsole()->GetCVar("g_LevelStated");
-	if (g_LevelStated && g_LevelStated->GetFVal() == 1.0f)
-		return pH->EndFunction();	
-
-	tPlayerPersistentData *pData=&m_pPlayer->GetGame()->m_tPlayerPersistentData;	
-
 	// we don't want to save vehicle's weapons
-	if( m_pPlayer->m_pVehicle )
-		m_pPlayer->m_pVehicle->ReleaseWeaponUser( true );
+	if( pPlayer->m_pVehicle )
+		pPlayer->m_pVehicle->ReleaseWeaponUser( true );
 
 	//////////////////////////////////////////////////////////////////////////	
 	// store health and armor
-	pData->m_nHealth=m_pPlayer->m_stats.health;
-	pData->m_nArmor=m_pPlayer->m_stats.armor;
+	pData->m_nHealth=pPlayer->m_stats.health;
+	pData->m_nArmor=pPlayer->m_stats.armor;
 
 	//////////////////////////////////////////////////////////////////////////	
 	// store health and armor
@@ -1884,11 +1878,11 @@ int CScriptObjectPlayer::SavePlayerElements(IFunctionHandler *pH)
 	// weapons held by the player
 	// current weapon
 	// possibily current weapon's fire mode
-	pData->m_nSelectedWeaponID = m_pPlayer->GetSelectedWeaponId();
+	pData->m_nSelectedWeaponID = pPlayer->GetSelectedWeaponId();
 	if (pData->m_nSelectedWeaponID != -1)
 	{
-		pData->m_nAmmo = m_pPlayer->m_stats.ammo;
-		pData->m_nAmmoInClip = m_pPlayer->m_stats.ammo_in_clip;
+		pData->m_nAmmo = pPlayer->m_stats.ammo;
+		pData->m_nAmmoInClip = pPlayer->m_stats.ammo_in_clip;
 	}
 	else
 	{
@@ -1896,27 +1890,27 @@ int CScriptObjectPlayer::SavePlayerElements(IFunctionHandler *pH)
 		pData->m_nAmmoInClip = 0;
 	}
 
-	m_pPlayer->DeselectWeapon();
+	pPlayer->DeselectWeapon();
 
-	_SmartScriptObject weaponstate(m_pScriptSystem,true);
+	_SmartScriptObject weaponstate(pScriptSystem,true);
 
-	if (m_pPlayer->GetEntity()->GetScriptObject()->GetValue("WeaponState", weaponstate))
+	if (pPlayer->GetEntity()->GetScriptObject()->GetValue("WeaponState", weaponstate))
 	{
 		// make sure the cached ammo values are written back to the respective stores
-		m_pScriptSystem->BeginCall("BasicPlayer", "SyncCachedAmmoValues");
-		m_pScriptSystem->PushFuncParam(m_pPlayer->GetEntity()->GetScriptObject());
-		m_pScriptSystem->EndCall();
+		pScriptSystem->BeginCall("BasicPlayer", "SyncCachedAmmoValues");
+		pScriptSystem->PushFuncParam(pPlayer->GetEntity()->GetScriptObject());
+		pScriptSystem->EndCall();
 
 		pData->m_mapWeapons.clear();
 		CPlayer::PlayerWeaponsItor itor;
-		for(itor = m_pPlayer->m_mapPlayerWeapons.begin(); itor!=m_pPlayer->m_mapPlayerWeapons.end(); ++itor)
+		for(itor = pPlayer->m_mapPlayerWeapons.begin(); itor!=pPlayer->m_mapPlayerWeapons.end(); ++itor)
 		{
 			WeaponInfo &wi = itor->second;
 			if(wi.owns)
 			{
 				int weaponid = itor->first;
-				_SmartScriptObject curWeaponState(m_pScriptSystem,true);
-				_SmartScriptObject ammoInClip(m_pScriptSystem,true);
+				_SmartScriptObject curWeaponState(pScriptSystem,true);
+				_SmartScriptObject ammoInClip(pScriptSystem,true);
 				tWeaponPersistentData weaponData;
 				if (weaponstate->GetAt(weaponid, curWeaponState) && curWeaponState->GetValue("AmmoInClip", ammoInClip))
 				{
@@ -1935,13 +1929,13 @@ int CScriptObjectPlayer::SavePlayerElements(IFunctionHandler *pH)
 				pData->m_mapWeapons[weaponid] = weaponData;
 			}
 		}
-		memcpy(pData->m_vWeaponSlots, m_pPlayer->m_vWeaponSlots, sizeof(m_pPlayer->m_vWeaponSlots));
+		memcpy(pData->m_vWeaponSlots, pPlayer->m_vWeaponSlots, sizeof(pPlayer->m_vWeaponSlots));
 
 		// ammo for each weapon
 		// grenades
-		_SmartScriptObject ammo(m_pScriptSystem,true);
+		_SmartScriptObject ammo(pScriptSystem,true);
 		pData->m_mapAmmo.clear();
-		if (m_pPlayer->GetEntity()->GetScriptObject()->GetValue("Ammo", ammo))
+		if (pPlayer->GetEntity()->GetScriptObject()->GetValue("Ammo", ammo))
 		{
 			ammo->BeginIteration();
 			while(ammo->MoveNext())
@@ -1959,14 +1953,14 @@ int CScriptObjectPlayer::SavePlayerElements(IFunctionHandler *pH)
 
 	// items
 	pData->m_lItems.clear();
-	if (m_pPlayer->HasBinoculars())
+	if (pPlayer->HasBinoculars())
 		pData->m_lItems.push_back("Binoculars");
 
-	if (m_pPlayer->HasFlashLight())
+	if (pPlayer->HasFlashLight())
 		pData->m_lItems.push_back("FlashLight");
 
-	_SmartScriptObject items(m_pScriptSystem,true);
-	if (m_pPlayer->GetEntity()->GetScriptObject()->GetValue("items", items))
+	_SmartScriptObject items(pScriptSystem,true);
+	if (pPlayer->GetEntity()->GetScriptObject()->GetValue("items", items))
 	{
 		items->BeginIteration();
 		while(items->MoveNext())
@@ -1986,45 +1980,60 @@ int CScriptObjectPlayer::SavePlayerElements(IFunctionHandler *pH)
 	// true.
 	pData->m_bDataSaved=true; 
 	
+}
+
+//////////////////////////////////////////////////////////////////////////
+int CScriptObjectPlayer::SavePlayerElements(IFunctionHandler *pH)
+{
+	// let's not do this when we play in StatisticsMode
+	ICVar *g_LevelStated = GetISystem()->GetIConsole()->GetCVar("g_LevelStated");
+	if (g_LevelStated && g_LevelStated->GetFVal() == 1.0f)
+		return pH->EndFunction();	
+
+	tPlayerPersistentData *pData=&m_pPlayer->GetGame()->m_tPlayerPersistentData;	
+
+#ifdef FC_LOCAL_COOP
+	// Co-op: whoever set off the end of the level, player 1's things are saved
+	// as player 1's, and each partner's own are kept for them.
+	if (g_pCoop && g_pCoop->SaveAllPlayers(pData))
+		return pH->EndFunction();
+#endif
+	SavePlayerElementsOf(m_pPlayer, pData, m_pScriptSystem);
+
 	return pH->EndFunction();	
 }
 
 //////////////////////////////////////////////////////////////////////////
 // used for transition between levels
-int CScriptObjectPlayer::LoadPlayerElements(IFunctionHandler *pH)
+void LoadPlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem)
 {
-	tPlayerPersistentData *pData=&m_pPlayer->GetGame()->m_tPlayerPersistentData;	
-
-	if (!pData->m_bDataSaved)
-		return pH->EndFunction(); // nothing to restore
-
 	// data have been restored, must be triggered again
 	// to make new data persistent
 	pData->m_bDataSaved=false;
 
 	//////////////////////////////////////////////////////////////////////////	
 	// restore health and armor
-	//m_pPlayer->m_stats.health=pData->m_nHealth;
-	m_pPlayer->m_stats.health=255;
-	m_pPlayer->m_stats.armor=pData->m_nArmor;
+	//pPlayer->m_stats.health=pData->m_nHealth;
+	pPlayer->m_stats.health=255;
+	pPlayer->m_stats.armor=pData->m_nArmor;
 
 	//////////////////////////////////////////////////////////////////////////	
 	// restore weapons and ammo
 	// [...] MarcoK
-	m_pPlayer->DeselectWeapon();
-	m_pPlayer->InitWeapons();
+	pPlayer->DeselectWeapon();
+	pPlayer->InitWeapons();
 
 	// ammo and grenades
 	// ammo for each weapon
 	// grenades
 	std::map<string, int>::iterator j;
 
-	_SmartScriptObject ammo(m_pScriptSystem,true);
+	_SmartScriptObject ammo(pScriptSystem,true);
 
-	m_pPlayer->GetEntity()->GetScriptObject()->SetValue("DontInitWeapons", true);
+	pPlayer->GetEntity()->GetScriptObject()->SetValue("DontInitWeapons", true);
 
 	// set all used ammos to 0
-	if (m_pPlayer->GetEntity()->GetScriptObject()->GetValue("Ammo", ammo))
+	if (pPlayer->GetEntity()->GetScriptObject()->GetValue("Ammo", ammo))
 	{
 		ammo->Clear();
 		ammo->BeginSetGetChain();
@@ -2035,31 +2044,31 @@ int CScriptObjectPlayer::LoadPlayerElements(IFunctionHandler *pH)
 		ammo->EndSetGetChain();
 	}
 
-	m_pPlayer->RemoveAllWeapons();
+	pPlayer->RemoveAllWeapons();
 	std::map<int, tWeaponPersistentData>::iterator i;
 	for (i = pData->m_mapWeapons.begin(); i != pData->m_mapWeapons.end(); ++i)
 	{
 			int weaponid = i->first;
 			tWeaponPersistentData &weaponData = i->second;
-			m_pPlayer->MakeWeaponAvailable(weaponid, true);
-			m_pPlayer->m_mapPlayerWeapons[weaponid].iFireMode = weaponData.m_nFireMode;
+			pPlayer->MakeWeaponAvailable(weaponid, true);
+			pPlayer->m_mapPlayerWeapons[weaponid].iFireMode = weaponData.m_nFireMode;
 
-			CWeaponClass *pWC = m_pPlayer->GetGame()->GetWeaponSystemEx()->GetWeaponClassByID(weaponid);
+			CWeaponClass *pWC = pPlayer->GetGame()->GetWeaponSystemEx()->GetWeaponClassByID(weaponid);
 			if (pWC)
 			{
-				m_pScriptSystem->BeginCall("BasicPlayer", "ScriptInitWeapon");
-				m_pScriptSystem->PushFuncParam(m_pPlayer->GetEntity()->GetScriptObject());
-				m_pScriptSystem->PushFuncParam(pWC->GetName().c_str());
-				m_pScriptSystem->EndCall();
+				pScriptSystem->BeginCall("BasicPlayer", "ScriptInitWeapon");
+				pScriptSystem->PushFuncParam(pPlayer->GetEntity()->GetScriptObject());
+				pScriptSystem->PushFuncParam(pWC->GetName().c_str());
+				pScriptSystem->EndCall();
 
 				// should have the correct weapon state at this point
-				_SmartScriptObject weaponState(m_pScriptSystem,true);
-				_SmartScriptObject curWeaponState(m_pScriptSystem,true);
-				if (m_pPlayer->GetEntity()->GetScriptObject()->GetValue("WeaponState", weaponState) && weaponState->GetAt(weaponid, curWeaponState))
+				_SmartScriptObject weaponState(pScriptSystem,true);
+				_SmartScriptObject curWeaponState(pScriptSystem,true);
+				if (pPlayer->GetEntity()->GetScriptObject()->GetValue("WeaponState", weaponState) && weaponState->GetAt(weaponid, curWeaponState))
 				{
 					// time to poke in the correct ammo in clip values
 					std::vector<int>::iterator curFireMode;
-					_SmartScriptObject ammoInClip(m_pScriptSystem,true);
+					_SmartScriptObject ammoInClip(pScriptSystem,true);
 
 					if (curWeaponState->GetValue("AmmoInClip", ammoInClip))
 					{
@@ -2073,10 +2082,10 @@ int CScriptObjectPlayer::LoadPlayerElements(IFunctionHandler *pH)
 				}
 			}
 	}
-	memcpy(m_pPlayer->m_vWeaponSlots, pData->m_vWeaponSlots, sizeof(pData->m_vWeaponSlots));
+	memcpy(pPlayer->m_vWeaponSlots, pData->m_vWeaponSlots, sizeof(pData->m_vWeaponSlots));
 
 	// set all used ammos to correct values
-	if (m_pPlayer->GetEntity()->GetScriptObject()->GetValue("Ammo", ammo))
+	if (pPlayer->GetEntity()->GetScriptObject()->GetValue("Ammo", ammo))
 	{
 		ammo->Clear();
 		ammo->BeginSetGetChain();
@@ -2091,17 +2100,17 @@ int CScriptObjectPlayer::LoadPlayerElements(IFunctionHandler *pH)
 
 	// items
 	std::list<string>::iterator k;
-	_SmartScriptObject items(m_pScriptSystem,true);
-	if (m_pPlayer->GetEntity()->GetScriptObject()->GetValue("items", items))
+	_SmartScriptObject items(pScriptSystem,true);
+	if (pPlayer->GetEntity()->GetScriptObject()->GetValue("items", items))
 	{
 		for (k = pData->m_lItems.begin(); k != pData->m_lItems.end(); ++k)
 		{
 			if ((*k) == "Binoculars")
 			{
-				m_pPlayer->GiveBinoculars(true);
+				pPlayer->GiveBinoculars(true);
 			}else	if ((*k) == "FlashLight")
 			{
-				m_pPlayer->GiveFlashLight(true);
+				pPlayer->GiveFlashLight(true);
 			}else
 			{
 				items->SetValue((*k).c_str(), 1);
@@ -2109,18 +2118,33 @@ int CScriptObjectPlayer::LoadPlayerElements(IFunctionHandler *pH)
 		}
 	}
 
-	m_pScriptSystem->BeginCall("BasicPlayer", "InitAllWeapons");
-	m_pScriptSystem->PushFuncParam(m_pPlayer->GetEntity()->GetScriptObject());
-	m_pScriptSystem->PushFuncParam((int)1);
-	m_pScriptSystem->EndCall();
+	pScriptSystem->BeginCall("BasicPlayer", "InitAllWeapons");
+	pScriptSystem->PushFuncParam(pPlayer->GetEntity()->GetScriptObject());
+	pScriptSystem->PushFuncParam((int)1);
+	pScriptSystem->EndCall();
 
 	// select the right weapon
 	if (pData->m_nSelectedWeaponID!=-1)
 	{
-		m_pPlayer->SelectWeapon(pData->m_nSelectedWeaponID);
-		m_pPlayer->m_stats.ammo = pData->m_nAmmo;
-		m_pPlayer->m_stats.ammo_in_clip = pData->m_nAmmoInClip;
+		pPlayer->SelectWeapon(pData->m_nSelectedWeaponID);
+		if (pData->m_nAmmo >= 0)	// (-1: a weapon that was put away when saved, its ammo is in the tables)
+		{
+			pPlayer->m_stats.ammo = pData->m_nAmmo;
+			pPlayer->m_stats.ammo_in_clip = pData->m_nAmmoInClip;
+		}
 	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+// used for transition between levels
+int CScriptObjectPlayer::LoadPlayerElements(IFunctionHandler *pH)
+{
+	tPlayerPersistentData *pData=&m_pPlayer->GetGame()->m_tPlayerPersistentData;	
+
+	if (!pData->m_bDataSaved)
+		return pH->EndFunction(); // nothing to restore
+
+	LoadPlayerElementsOf(m_pPlayer, pData, m_pScriptSystem);
 
 	return pH->EndFunction();	
 }

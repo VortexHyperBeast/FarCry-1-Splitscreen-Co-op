@@ -1076,6 +1076,8 @@ void CCoopManager::CheckSpawnPlaces()
 void CCoopManager::UpdateCutscene()
 {
 	bool bCut = IsCoopOn() && IsCutscene();
+	if (bCut)
+		CutsceneSkip();
 	if (bCut == m_bHiddenForCutscene)
 		return;
 	m_bHiddenForCutscene = bCut;
@@ -1087,6 +1089,7 @@ void CCoopManager::UpdateCutscene()
 		if (pEnt)
 			pEnt->Hide(bCut);
 	}
+	OnCutscene(bCut);
 	CryLogAlways("[Coop] cutscene %s: players 2-4 %s", bCut ? "started" : "ended", bCut ? "hidden" : "shown");
 	// A cutscene can leave an NPC or a vehicle where a player is (Swamp: Val
 	// inside player 2; Factory: the forklift): checked again just after.

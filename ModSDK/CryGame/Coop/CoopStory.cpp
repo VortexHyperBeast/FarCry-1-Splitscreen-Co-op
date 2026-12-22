@@ -1,0 +1,251 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry splitscreen co-op: the campaign's story parts for a team.
+//
+// - The end of a level: each player takes their own weapons, ammo and armor
+//   to the next one (players 2-4 used to get a copy of player 1's).
+// - Cutscenes: no damage, downed players stand up again, the team is brought
+//   together when the cutscene moved player 1, any controller can skip it.
+// - "Outside the map": a player who leaves the level comes back to the team
+//   (the Lua side decides, Coop_OutsideMap in CoopLevel.lua).
+//////////////////////////////////////////////////////////////////////
+#include "stdafx.h"
+
+#ifdef FC_LOCAL_COOP
+
+#include "CoopManager.h"
+#include "Game.h"
+#include "GameShared.h"
+#include "XServer.h"
+#include "XPlayer.h"
+#include "XVehicle.h"
+#include <IEntitySystem.h>
+#include <IScriptSystem.h>
+#include <IMovieSystem.h>
+
+// ScriptObjectPlayer.cpp: what the game saves and loads for its one player.
+void SavePlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem);
+void LoadPlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem);
+
+struct SCarried
+{
+	tPlayerPersistentData data;
+	int nLevel;   // m_nLevelCounter of the level they were saved in
+	SCarried() : nLevel(-1) { data.m_bDataSaved = false; }
+};
+static SCarried s_carried[COOP_MAX_PLAYERS];   // players 2-4 (player 1's is the game's own)
+
+IEntity *CCoopManager::GetP1Entity() const
+{
+	return IsCoopOn() ? GetEntity(GetP1Id()) : 0;
+}
+
+bool CCoopManager::SaveAllPlayers(tPlayerPersistentData *pP1Data)
+{
+	if (!IsCoopOn() || !pP1Data || !GetPlayer(GetP1Id()))
+		return false;
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		tPlayerPersistentData &d = i == 0 ? *pP1Data : s_carried[i].data;
+		if (i > 0)
+			d.m_bDataSaved = false;
+		if (i > 0 && !p.bActive)
+			continue;
+		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : p.id);
+		if (!pPlayer || (i > 0 && !pPlayer->IsAlive()))
+			continue;
+		// Nobody arrives in the next level the way they lay here.
+		if (p.bDowned && pPlayer->IsAlive())
+			ReviveSlot(i, pPlayer, "end of the level");
+		SavePlayerElementsOf(pPlayer, &d, pSS);
+		// Weapon put away (riding along, just revived): the one they had before.
+		if (d.m_nSelectedWeaponID == -1)
+		{
+			int nWant[3] = { p.idRide ? p.nRideWeapon : -1, p.nFootWeapon, p.nLastWeapon };
+			for (int k = 0; k < 3 && d.m_nSelectedWeaponID == -1; k++)
+				if (nWant[k] > 0 && d.m_mapWeapons.find(nWant[k]) != d.m_mapWeapons.end())
+				{
+					d.m_nSelectedWeaponID = nWant[k];
+					d.m_nAmmo = d.m_nAmmoInClip = -1;   // (its ammo is in the tables)
+				}
+		}
+		if (i > 0)
+			s_carried[i].nLevel = m_nLevelCounter;
+		CoopTrack("end of the level: P%d takes %d weapon(s) along, in hand %d, armor %d", i + 1, (int)d.m_mapWeapons.size(), d.m_nSelectedWeaponID, d.m_nArmor);
+	}
+	return true;
+}
+
+void CCoopManager::ClearCarried()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		s_carried[i].data.m_bDataSaved = false;
+}
+
+bool CCoopManager::LoadCarried(int nSlot, CPlayer *pNew)
+{
+	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !pNew)
+		return false;
+	SCarried &c = s_carried[nSlot];
+	if (!c.data.m_bDataSaved || c.nLevel == m_nLevelCounter)
+		return false;   // nothing saved, or the level it was saved in is still running
+	// Only for the level right after; with no weapons a copy of a teammate's is better.
+	if (c.nLevel + 1 != m_nLevelCounter || c.data.m_mapWeapons.empty())
+	{
+		CoopTrack("P%d: weapons saved in level %d not used in level %d (%d weapons)", nSlot + 1, c.nLevel, m_nLevelCounter, (int)c.data.m_mapWeapons.size());
+		c.data.m_bDataSaved = false;
+		return false;
+	}
+	LoadPlayerElementsOf(pNew, &c.data, m_pGame->GetSystem()->GetIScriptSystem());
+	if (pNew->GetSelectedWeaponId() < 0)
+		pNew->SelectFirstWeapon();
+	CoopTrack("P%d starts the level with their own %d weapon(s) from the last one, in hand %d, armor %d", nSlot + 1,
+		(int)c.data.m_mapWeapons.size(), pNew->GetSelectedWeaponId(), pNew->m_stats.armor);
+	return true;
+}
+
+static Vec3 s_vCutP1Pos;            // player 1 when the cutscene started
+static int s_nCutLevel = -1;        // and the level (-1: not known)
+
+void CCoopManager::OnCutscene(bool bStart)
+{
+	CPlayer *pP1 = GetPlayer(GetP1Id());
+	IEntity *pP1Ent = pP1 ? pP1->GetEntity() : 0;
+	if (bStart)
+	{
+		s_nCutLevel = pP1Ent ? m_nLevelCounter : -1;
+		if (pP1Ent)
+			s_vCutP1Pos = pP1Ent->GetPos();
+		if (pP1Ent)
+			UpdateDamageHook();   // nobody is hurt while it plays
+		return;
+	}
+	// What was held to skip it does not fire or jump.
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		m_nPadSwallow[k] |= m_input.GetPad(k).buttons;
+	if (!pP1Ent || !IsCoopOn() || s_nCutLevel != m_nLevelCounter)
+		return;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
+		if (!pPlayer || !pPlayer->IsAlive())
+			continue;
+		if (p.bDowned && !p.bBledOut)
+			ReviveSlot(i, pPlayer, "after the cutscene");
+		pPlayer->m_stats.stamina = 100;   // (the game does this for its player)
+	}
+	Vec3 vP1 = pP1Ent->GetPos();
+	float fMoved = (vP1 - s_vCutP1Pos).Length();
+	if (fMoved < 6.0f || !pP1->IsAlive() || pP1->m_pVehicle)
+		return;
+	int nMoved = 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
+		if (!pMe || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle)
+			continue;
+		if ((pMe->GetEntity()->GetPos() - vP1).Length() < 8.0f)
+			continue;
+		Vec3 vTo;
+		PlaceNextTo(pMe, pP1Ent, vTo);
+		nMoved++;
+	}
+	CoopTrack("the cutscene moved player 1 by %.0f m: %d teammate(s) brought along", fMoved, nMoved);
+}
+
+// The game skips a cutscene with the space bar: A held on any player's
+// controller does the same.
+void CCoopManager::CutsceneSkip()
+{
+	static float s_fHeld = 0;
+	static bool s_bDone = false;
+	bool bHeld = false;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		if (p.bActive && p.nPad >= 0 && m_input.GetPad(p.nPad).connected && m_input.GetPad(p.nPad).Held(COOP_PAD_A))
+			bHeld = true;
+	}
+	// (A already held when it started does not count: let go first)
+	if (!m_bHiddenForCutscene)
+		s_bDone = bHeld;
+	if (!bHeld || m_pGame->m_bMenuOverlay)
+	{
+		s_fHeld = 0;
+		s_bDone = false;
+		return;
+	}
+	if (s_bDone)
+		return;
+	s_fHeld += m_pGame->GetSystem()->GetITimer()->GetFrameTime();
+	if (s_fHeld < 0.8f)
+		return;
+	s_fHeld = 0;
+	s_bDone = true;
+	IMovieSystem *pMovie = m_pGame->GetSystem()->GetIMovieSystem();
+	if (pMovie)
+	{
+		CoopTrack("cutscene skipped (A held)");
+		pMovie->StopAllCutScenes();
+	}
+}
+
+void CCoopManager::UpdateStory()
+{
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	int nAny = 0;
+	if (!pSS || !CoopGetNumber(pSS, "g_CoopPullBack", nAny) || !nAny)
+		return;
+	RunScript("g_CoopPullBack = 0;");
+	bool bOut[COOP_MAX_PLAYERS];
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		char szVar[32];
+		_snprintf(szVar, sizeof(szVar), "g_CoopPullBack%d", i + 1);
+		int n = 0;
+		bOut[i] = CoopGetNumber(pSS, szVar, n) && n != 0;
+		if (bOut[i])
+			pSS->SetGlobalValue(szVar, 0);
+	}
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pMe = (bOut[i] && m_players[i].bActive) ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		if (!pMe || !pMe->IsAlive())
+			continue;
+		// The closest teammate who is up and inside.
+		IEntity *pTo = 0;
+		int nTo = -1;
+		float fBest = 1e9f;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		{
+			CPlayer *pj = (j != i && !bOut[j] && m_players[j].bActive && !m_players[j].bDowned) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (!pj || !pj->IsAlive())
+				continue;
+			float f = (pj->GetEntity()->GetPos() - pMe->GetEntity()->GetPos()).Length();
+			if (f < fBest)
+			{
+				fBest = f;
+				pTo = pj->GetEntity();
+				nTo = j;
+			}
+		}
+		if (!pTo)
+		{
+			// Nobody left inside after all: what the level does in single player.
+			RunScript("if (_localplayer) then _localplayer.timetodie = 1; _localplayer:SetTimer(100); end");
+			return;
+		}
+		Vec3 vTo;
+		PlaceNextTo(pMe, pTo, vTo);
+		if (i == 0)
+			m_nP1PosLevel = -1;   // the others stay where they are
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left the area: back to player %d", i + 1, nTo + 1);
+		m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+		CoopTrack("P%d was outside the map: put next to P%d at %.1f %.1f %.1f", i + 1, nTo + 1, vTo.x, vTo.y, vTo.z);
+	}
+}
+
+#endif // FC_LOCAL_COOP

@@ -1398,7 +1398,10 @@ void CCoopManager::CheckPlayers()
 		{
 			pNew->m_bFirstPerson = true;
 			// A body brought back by a checkpoint has its own saved weapons and ammo.
-			if (!bBroughtBack || (pNew->GetSelectedWeaponId() < 0 && pNew->m_vWeaponSlots[0] == 0))
+			// In a new level: their own weapons from the one before.
+			if (!bBroughtBack && LoadCarried(i, pNew))
+				;
+			else if (!bBroughtBack || (pNew->GetSelectedWeaponId() < 0 && pNew->m_vWeaponSlots[0] == 0))
 				CopyLoadout(pNearPlayer, pNew);
 		}
 		// Their first-person weapon is set up as them a moment later (switching
@@ -3453,6 +3456,7 @@ void CCoopManager::UpdateAfterClient()
 		return;
 	UpdateDamageHook();
 	UpdateLevelScripts();
+	UpdateStory();
 	TrackPlayers();
 
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
@@ -4133,8 +4137,9 @@ void CCoopManager::UpdateDamageHook()
 			CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
 			if (!pPlayer || !pPlayer->IsAlive())
 				continue;
-			if (p.bDowned)
+			if (p.bDowned || m_bHiddenForCutscene)
 			{
+				// In a cutscene: no damage, nobody can do anything about it.
 				// Down: no more damage (the bleed-out time is the danger).
 				char sz[32];
 				_snprintf(sz, sizeof(sz), "[%d]=0,", (int)pPlayer->GetEntity()->GetId());

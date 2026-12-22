@@ -2501,6 +2501,7 @@ void CCoopManager::OnStartOrLoad(bool bStartLevel)
 	bool bCoop = m_nPendingSession == 1;
 	m_nPendingSession = -1;
 	m_bCoopSession = bCoop;
+	ClearCarried();   // a new game: nothing from the game before
 	if (!bCoop)
 	{
 		// Single player: partners go.

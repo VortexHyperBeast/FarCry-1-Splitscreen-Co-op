@@ -20,13 +20,13 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - CI only (`.github/workflows/coop-build.yml`, Windows, CMake Win32, MSVC). No local build here. Every push to `claude/**` builds unless the message has `[skip ci]`; `[release]` in the message publishes pre-release `coop-runN`.
 - Results: branch `build-results`, `runs/<N>/status.txt` and `errors.txt` (read with `gh api`, no need to open Actions logs).
 - If a push builds nothing for ~30 min: `gh api -X POST repos/{owner}/{repo}/actions/workflows/coop-build.yml/dispatches -f ref=<branch> -f inputs[version]=X`.
-- Work branch: `claude/project-thread-cuena7` (newest code, v1.23). `main` = public README + released code (v1.21). Full releases are published by Vortex by hand (release REST calls are refused for sessions; write notes to `/mnt/project-files/release/`).
+- Work branch: `claude/project-thread-f4n0mx` (newest code, v1.25; v1.24 = `claude/controller-menus`). `main` = public README + released code (v1.21). Full releases are published by Vortex by hand (release REST calls are refused for sessions; write notes to `/mnt/project-files/release/`).
 
 ## Testing (on Vortex's PC, game folder `C:\Program Files (x86)\Steam\steamapps\common\FarCry`)
 - Logs to ask for: `coop_tracker.log` + `log.txt` (F7 = state snapshot into the tracker). Settings: `coop_settings.cfg`.
 - Cheats: F6 or TEST CHEATS button (god + ammo + 10x damage).
 - Freeze enemies for tests (e.g. tagging): `cvar.ai_systemupdate=0` and `cvar.ai_ignoreplayer=1` in coop_settings.cfg.
-- Tester cvars: `coop_warp` ("x y z" | name | class:C[:n]), `coop_warp_player "N target"`, `coop_event` ("Name Event", `down:N`, `levelend[:Level]`), `coop_find TEXT`, `coop_why`, `coop_markers 0`.
+- Tester cvars: `coop_warp` ("x y z" | name | class:C[:n]), `coop_warp_player "N target"`, `coop_event` ("Name Event", `down:N`, `levelend[:Level]`, `Name Event@2` = as player 2), `coop_find TEXT`, `coop_why`, `coop_markers 0`.
 - Tester without a real pad (v1.23): lines in coop_settings.cfg, `cvar.NAME=VALUE`; each line runs ONCE (to repeat the same line add a changing tag, e.g. ` #2`); several lines saved together all run, in order. One queue, steps split by `;`, each starts 0.25 s after the previous one ended:
   - `cvar.coop_pad_sim=N BUTTON[+BUTTON][+LS=x,y][+RS=x,y] SECONDS` holds buttons (A B X Y LB RB LT RT L3 R3 UP DOWN LEFT RIGHT START BACK) and/or pushes sticks on player N's pad, through the normal input path. A pad used this way counts as connected for the rest of the run. `1 Y 0.8` = hold Y (drop), `1 Y 0.1` = tap, `1 RS=0.8,0 0.5` = turn right.
   - `cvar.coop_ctl_open=N` (or step `open N`): the co-op screen on the CONTROLS page for player N (adds the player and pad N if needed). Remap: `open 2; 2 DOWN 0.1; 2 A 0.1; 2 X 0.1`.
@@ -56,8 +56,10 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - v1.24 = coop-run178 (branch claude/controller-menus, from v1.23): game menus with a pad. `CCoopManager::PadMenuTick` (CoopMenu.cpp, called from CUISystem::Update hook): left stick = mouse cursor, D-pad snaps to nearest button, A = left click (held), B = synthetic ESC, right stick = wheel, START in a running game = "Switch". `m_nPadSwallow` hides buttons pressed in a menu from BuildPadCmd until released. Log lines "pad menu:". Self-test `cvar.coop_selftest=menu` (with `cvar.coop_fakepad=1`): stick, D-pad pad 1 and 2, A on *option*/*quit* buttons only, B back, held-A leak check in a running game's pause menu; PASS/FAIL lines "SELFTEST menu". b182 Ally: menus, B (clicks No/Cancel/Back/Return/MainMenu, ESC does nothing in these menus), red radar OK. Branch = v1.23 (cuena7 head) + menus; merged 2026-12-22.
 - One-player tagging (after build 183): the game's own tracker (MoTrackLayer.lua + `Game:GetEntitiesScreenSpace`) tags a moving enemy at once but a still one only after 1 s of unbroken sight of its head bone. With one player `BeforeSoloHud` now also runs `ScanBinocTags` while the game's binoculars are up and sets `bShowOnRadar`. The tag self-test takes old tags off first and works with one player incl. the kill check.
 
+- v1.25 (branch claude/project-thread-f4n0mx, from build 184; campaign pass): CoopStory.cpp (own weapons per player across levels `SaveAllPlayers`/`LoadCarried`, `OnCutscene`, `CutsceneSkip`, outside-map pull back) and CoopLevel.lua (`Coop_AsP1`: level events run as player 1; `Coop_OutsideMap`; `Coop_EndTriggers`). UNTESTED in game until the changelog/this line says so.
+
 ## TODO (needs Vortex playing by hand)
-- Real level ends: Carrier, Pier, Boat (Gunship0), Swamp (Valerie at 599 1041), Steam (ProximityTrigger33 never enabled), River (after Val cutscene).
+- Real level ends: Carrier, Pier, Boat (Gunship0), Swamp (Valerie at 599 1041), Steam (chain: ProximityTrigger31 Enter -> sequence spawn_papers enables ProximityTrigger33 -> plans cutscene enables ProximityTrigger20 at 1616 792 55), River (after Val cutscene).
 - Factory Valerie escort on foot; a full human playthrough.
 - Test v1.22: controller count line with real pads (binocular tags are tested).
 - Test v1.23 with real controllers: hold-Y swap, controls page remap (see TEST-CHECKLIST 14-15).

@@ -130,3 +130,13 @@ Final level, mutants, Krieger.
   start places on the open floor ahead (v0.85, confirmed build 113).
 - Valerie dying at Krieger fails the mission (normal level logic); hits on her there
   were enemy explosions (build 113). Mutants and Krieger hit all four (build 110).
+
+## How the levels end (from the mission scripts and cutscene data, v1.25)
+- Carrier: Zodiac0 driver in -> Message_TheEnd -> Area_Finish switched on -> enter it.
+- Pier: last guard of the group dead -> endmission_trigger switched on -> enter, 5 s.
+- Steam: ProximityTrigger31 -> sequence spawn_papers switches on ProximityTrigger33
+  (1617.7 753.4 51.1) -> plans cutscene -> ProximityTrigger20 (1616.2 792.0 54.9).
+- Boat: Gunship0 dead, 25 s later the end cutscene -> AreaTrigger19.
+- Swamp: Valerie in ProximityTrigger15 and a player in ProximityTrigger11.
+- River: jack_stands_on_crowe / val_search_crowe cutscene -> river.bik -> Swamp.
+- Factory: AreaTrigger3 -> factory1.bik -> Dam (weapons are taken away on purpose).

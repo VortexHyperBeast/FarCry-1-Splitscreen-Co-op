@@ -158,10 +158,16 @@ void CXGame::SetViewMode(bool bThirdPerson)
 void CXGame::HideLocalPlayer( bool hide,bool bEditor )
 {
 	m_bHideLocalPlayer = hide;
-	if (GetMyPlayer())
+	IEntity *pMyPlayer = GetMyPlayer();
+#ifdef FC_LOCAL_COOP
+	// a cutscene set off in a partner's turn still hides (and later shows) player 1
+	if (g_pCoop && g_pCoop->GetP1Entity())
+		pMyPlayer = g_pCoop->GetP1Entity();
+#endif
+	if (pMyPlayer)
 	{
 		CPlayer *pPlayer;
-		if (GetMyPlayer()->GetContainer()->QueryContainerInterface(CIT_IPLAYER,(void**)&pPlayer))
+		if (pMyPlayer->GetContainer()->QueryContainerInterface(CIT_IPLAYER,(void**)&pPlayer))
 		{
 			// [Marco K] weapons are now drawn through the player Entity
 			if(pPlayer->GetSelectedWeapon()){

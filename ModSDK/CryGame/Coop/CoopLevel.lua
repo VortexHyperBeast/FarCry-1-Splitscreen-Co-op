@@ -273,6 +273,10 @@ function Coop_LevelEnd(arg)
 		end
 	end
 	Coop_Log("level end (tester): '"..lv.."' -> StartLevelFade "..msg);
+	-- (as Mission:Event_MissionFinished does; Factory's end takes the weapons away)
+	if (lv ~= "factory" and type(_localplayer) == "table" and _localplayer.cnt and _localplayer.cnt.SavePlayerElements) then
+		_localplayer.cnt:SavePlayerElements();
+	end
 	Game:SendMessage("StartLevelFade "..msg);
 end
 
@@ -330,6 +334,12 @@ end
 -- countdown has not moved for 1.5 s, the co-op code runs its countdown step
 -- (the game's own armed OnTimer; if that fails, the same steps here).
 if (not g_CoopCharges) then g_CoopCharges = {}; end
+function Coop_ChargeError(msg)
+	if (Coop_ChargeErrorSaid ~= msg) then
+		Coop_ChargeErrorSaid = msg;
+		Coop_Log("charge: the game's own countdown step fails: "..tostring(msg));
+	end
+end
 function Coop_ChargeWatch()
 	local now = _time; if (type(now) ~= "number") then return; end
 	for id, w in g_CoopCharges do
@@ -347,7 +357,7 @@ function Coop_ChargeWatch()
 			local before = e.countdown_step;
 			local f = nil;
 			if (type(e.Server) == "table" and type(e.Server.armed) == "table") then f = e.Server.armed.OnTimer; end
-			if (type(f) == "function") then call(f, {e}, "x"); end
+			if (type(f) == "function") then call(f, {e}, "x", Coop_ChargeError); end
 			if (e:GetState() == "armed" and e.countdown_step == before) then
 				if (e.countdown_step <= 0) then
 					e:GotoState("detonated");
@@ -417,6 +427,7 @@ function Coop_CallAs(e, f, args)
 	local sam = nil;
 	if (type(Input) == "table") then
 		sam = Input.SetActionMap;
+		if (sam ~= Coop_NoActionMap) then Coop_RealSAM = sam; end
 		Input.SetActionMap = Coop_NoActionMap;
 	end
 	-- music follows player 1: a partner in a vehicle does not switch the theme
@@ -425,6 +436,7 @@ function Coop_CallAs(e, f, args)
 	if (type(Sound) == "table") then
 		smt = Sound.SetMusicTheme;
 		smr = Sound.ResetMusicThemeOverride;
+		if (smt ~= Coop_NoActionMap) then Coop_RealSMT = smt; Coop_RealSMR = smr; end
 		Sound.SetMusicTheme = Coop_NoActionMap;
 		Sound.ResetMusicThemeOverride = Coop_NoActionMap;
 	end
@@ -459,6 +471,133 @@ function Coop_CallAs(e, f, args)
 		g_CoopLabelTime = _time;
 	end
 	return r1, r2, r3;
+end
+
+-- What the level itself does when players 2-4 set something off (its events,
+-- messages, cutscenes, "mission finished") runs as player 1, as in single
+-- player: the level scripts use _localplayer for the team's one player. Moving
+-- the player for a cutscene moved the partner, and a level ended by a partner
+-- saved the partner's weapons as player 1's.
+function Coop_P1()
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return nil; end
+	for id, slot in g_CoopSlots do
+		if (slot == 1) then
+			local e = System:GetEntity(id);
+			if (type(e) == "table") then return e; end
+		end
+	end
+	return nil;
+end
+
+function Coop_AsP1(f, args)
+	local lp = _localplayer;
+	local p1 = nil;
+	if (g_CoopOn == 1 and type(lp) == "table" and Coop_Slot(lp) and Coop_Slot(lp) ~= 1) then p1 = Coop_P1(); end
+	if (not p1) then return call(f, args); end
+	local sam = nil; local smt = nil; local smr = nil;
+	if (type(Input) == "table" and Input.SetActionMap == Coop_NoActionMap and Coop_RealSAM) then
+		sam = 1; Input.SetActionMap = Coop_RealSAM;
+	end
+	if (type(Sound) == "table" and Sound.SetMusicTheme == Coop_NoActionMap and Coop_RealSMT) then
+		smt = 1; Sound.SetMusicTheme = Coop_RealSMT; Sound.ResetMusicThemeOverride = Coop_RealSMR;
+	end
+	_localplayer = p1;
+	local r1 = call(f, args, "x");
+	_localplayer = lp;
+	if (sam) then Input.SetActionMap = Coop_NoActionMap; end
+	if (smt) then Sound.SetMusicTheme = Coop_NoActionMap; Sound.ResetMusicThemeOverride = Coop_NoActionMap; end
+	return r1;
+end
+
+function Coop_Broadcast(sender, ev)
+	if (g_CoopOn ~= 1) then return Coop_BroadcastOrig(sender, ev); end
+	return Coop_AsP1(Coop_BroadcastOrig, {sender, ev; n = 2});
+end
+
+-- "Outside the map" (a kill area at the edge of the level): in single player
+-- the player dies there and the checkpoint loads. In co-op one player wandering
+-- off sent the whole team back: while a teammate is up inside the map, those
+-- outside are put next to that teammate (CCoopManager::UpdateStory).
+function Coop_OutsideMap(sender)
+	if (g_CoopOn ~= 1 or type(sender) ~= "table") then return Coop_OutsideMapOrig(sender); end
+	local enter = nil;
+	if (type(sender.Events) == "table" and type(sender.Events.Enter) == "table") then
+		for i, t in sender.Events.Enter do
+			if (type(t) == "table" and t[1] == 0 and t[2] == "OutsideMap") then enter = 1; end
+		end
+	end
+	local out = 0;
+	local up = nil;
+	local list = "";
+	if (enter and type(sender.CoopIn) == "table") then
+		for id, slot in g_CoopSlots do
+			local p = System:GetEntity(id);
+			if (type(p) == "table" and p.cnt and p.cnt.health and p.cnt.health > 0) then
+				if (sender.CoopIn[id]) then
+					if (p.theVehicle or p.coop_riding == 1) then enter = nil; end
+					out = out + 1;
+					list = list.." g_CoopPullBack"..slot.." = 1;";
+				elseif (not (g_CoopDownable and g_CoopDownable[id] == 0)) then
+					up = slot;
+				end
+			end
+		end
+	end
+	if (enter and up and out > 0) then
+		Coop_Log("outside the map: "..out.." player(s) put back next to player "..up);
+		dostring("g_CoopPullBack = 1;"..list);
+		return;
+	end
+	Coop_Log("outside the map: no teammate inside on foot, back to the checkpoint");
+	return Coop_OutsideMapOrig(sender);
+end
+
+function Coop_PatchMission()
+	if (type(BroadcastEvent) == "function" and BroadcastEvent ~= Coop_Broadcast) then
+		Coop_BroadcastOrig = BroadcastEvent;
+		BroadcastEvent = Coop_Broadcast;
+	end
+	if (type(Mission) == "table" and type(Mission.Event_OutsideMap) == "function" and Mission.Event_OutsideMap ~= Coop_OutsideMap) then
+		Coop_OutsideMapOrig = Mission.Event_OutsideMap;
+		Mission.Event_OutsideMap = Coop_OutsideMap;
+	end
+end
+
+-- Triggers that end a level and only start to work once something is done. The
+-- game notices a player walking in, not one already standing there: easy to
+-- miss with one player, likely with four.
+Coop_EndTriggers = { endmission_trigger = 1, ProximityTrigger20 = 1, Area_Finish = 1 };
+
+function Coop_InsideTrigger(self)
+	if (type(g_CoopSlots) ~= "table") then return nil; end
+	local d = self.Properties;
+	if (type(d) == "table" and d.DimX and d.DimY and d.DimZ) then
+		local q = self:GetPos();
+		local x = q.x; local y = q.y; local z = q.z;
+		for id, slot in g_CoopSlots do
+			local p = System:GetEntity(id);
+			if (type(p) == "table" and p.cnt and p.cnt.health and p.cnt.health > 0) then
+				local m = p:GetPos();
+				if (abs(m.x - x) < d.DimX / 2 + 0.3 and abs(m.y - y) < d.DimY / 2 + 0.3 and m.z < z + d.DimZ / 2 and m.z + 1.8 > z - d.DimZ / 2) then return p; end
+			end
+		end
+		return nil;
+	end
+	return Coop_OtherInside(self, nil);
+end
+
+function Coop_MakeEnable(f, c)
+	return function(self, sender)
+		%f(self, sender);
+		if (g_CoopOn ~= 1 or not self.GetName) then return; end
+		local nm = tostring(self:GetName());
+		if (not Coop_EndTriggers[nm]) then return; end
+		local p = Coop_InsideTrigger(self);
+		Coop_Log("trigger "..nm.." now works"..((p and ", player "..tostring(Coop_Slot(p)).." is already in it") or ""));
+		if (p and self.GetState and self:GetState() == "Empty" and type(%c.Empty) == "table" and %c.Empty.OnEnterArea) then
+			%c.Empty.OnEnterArea(self, p, 0);
+		end
+	end
 end
 
 -- A wrapper of f that runs it as the co-op player in argument number who
@@ -517,6 +656,12 @@ function Coop_RecordEnter(self, e, a, b)
 	if (g_CoopOn == 1) then Coop_InsideAdd(self, e); end
 end
 
+-- left while the trigger was off or not entered (it has no handler for that):
+-- they counted as inside for good, and the trigger never "left" again
+function Coop_RecordLeave(self, e, a, b)
+	if (type(self.CoopIn) == "table" and type(e) == "table" and e.id) then self.CoopIn[e.id] = nil; end
+end
+
 function Coop_MakeEnter(f)
 	if (type(f) ~= "function" or Coop_IsWrapper[f]) then return f; end
 	local w = function(self, e, a, b)
@@ -562,7 +707,11 @@ function Coop_PatchStates(c)
 			elseif (s.OnLeaveArea) then
 				s.OnEnterArea = Coop_RecordEnter;
 			end
-			if (s.OnLeaveArea) then s.OnLeaveArea = Coop_MakeLeave(s.OnLeaveArea); end
+			if (s.OnLeaveArea) then
+				s.OnLeaveArea = Coop_MakeLeave(s.OnLeaveArea);
+			elseif (s.OnEnterArea) then
+				s.OnLeaveArea = Coop_RecordLeave;
+			end
 			if (s.OnContact) then s.OnContact = Coop_MakeAs(s.OnContact, 2); end
 		end
 	end
@@ -675,10 +824,23 @@ function Coop_PatchClass(name)
 			if (type(st) == "table") then Coop_PatchVehicleDamage(st); end
 		end
 	end
+	-- the levels blow up leftover boats behind the player and spare the one the
+	-- player drives: any boat with a co-op player in it is spared
+	if (type(c.driverT) == "table" and type(c.Event_KillTriger) == "function" and strfind(name, "oat")) then
+		local kill = c.Event_KillTriger;
+		c.Event_KillTriger = function(self, params)
+			if (g_CoopOn == 1 and Coop_VehicleHasPlayer(self)) then
+				Coop_Log("boat "..tostring(self:GetName()).." not blown up by the level: a player is in it");
+				return;
+			end
+			return %kill(self, params);
+		end
+	end
 	if (AIBehaviour) then Coop_PatchAILog(); end
 	if (Coop_TriggerClasses[name]) then
 		Coop_PatchStates(c);
 		if (type(c.Event_Enter) == "function") then c.Event_Enter = Coop_MakeTrigLog(c.Event_Enter); end
+		if (type(c.Event_Enable) == "function") then c.Event_Enable = Coop_MakeEnable(c.Event_Enable, c); end
 		what = "triggers: any player, left only when the last one leaves";
 	end
 	if (type(c.IsValidSource) == "function") then
@@ -1209,6 +1371,7 @@ end
 
 -- Once a second in a co-op game (CCoopManager::UpdateLevelScripts).
 function Coop_LevelTick()
+	Coop_PatchMission();
 	Coop_PatchVLayers();
 	Coop_PatchVC();
 	Coop_PatchAI();
@@ -1540,6 +1703,13 @@ function Coop_FireEvent(name, ev)
 		Game:CoopTrack("event: no entity named '"..tostring(name).."' (coop_find lists names)");
 		return;
 	end
+	-- "Event@2": as player 2 (a trigger they walked into)
+	local as = nil;
+	local at = strfind(ev, "@", 1, 1);
+	if (at) then
+		as = tonumber(strsub(ev, at + 1));
+		ev = strsub(ev, 1, at - 1);
+	end
 	if (strsub(ev, 1, 7) == "signal:") then
 		local sig = strsub(ev, 8);
 		local filt = SIGNALFILTER_SENDER; if (filt == nil) then filt = 0; end
@@ -1578,6 +1748,18 @@ function Coop_FireEvent(name, ev)
 		info = info..", bActive "..tostring(e.bActive)..", isEnabled "..tostring(e.isEnabled);
 		if (type(e.Properties) == "table") then info = info..", Properties.bEnabled "..tostring(e.Properties.bEnabled)..", bActive "..tostring(e.Properties.bActive); end
 		Game:CoopTrack(info.." (also: signal:NAME, move:x y z)");
+		return;
+	end
+	if (as and as > 1 and type(g_CoopSlots) == "table") then
+		for id, slot in g_CoopSlots do
+			local p = System:GetEntity(id);
+			if (slot == as and type(p) == "table") then
+				Coop_CallAs(p, f, {e, p; n = 2});
+				Game:CoopTrack("event: "..name.." "..ev.." fired (as player "..as..")");
+				return;
+			end
+		end
+		Game:CoopTrack("event: no player "..as);
 		return;
 	end
 	f(e, _localplayer);
@@ -1674,6 +1856,7 @@ end
 function Coop_MakeTrigLog(f)
 	return function(self, sender)
 		Coop_LogTrigger(self, sender);
+		if (g_CoopOn == 1) then return Coop_AsP1(%f, {self, sender; n = 2}); end
 		return %f(self, sender);
 	end
 end

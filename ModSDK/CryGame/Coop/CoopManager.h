@@ -132,6 +132,8 @@ public:
 	void OnEntityScriptLoaded(const char *szClass);   // an entity class's script was just loaded
 	void UpdateLevelScripts();                        // once a second in a game
 	void UpdateGliders();                             // a glider for every player where the level has one
+	bool SaveAllPlayers(struct tPlayerPersistentData *pP1Data);   // end of a level: player 1's things as player 1's, partners' own kept (false: not a co-op game)
+	IEntity *GetP1Entity() const;                     // co-op: the real player 1, also in a partner's turn (0: not a co-op game)
 	int  PrepareSave();                               // a checkpoint is being saved: nobody saved as down (returns how many changed)
 	void FinishSave(int nOldHealth);
 	bool IsRenderingViews() const { return m_bRenderingViews; }
@@ -320,6 +322,11 @@ private:
 	void ScanLevels();
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
 	void UpdateCutscene();
+	void OnCutscene(bool bStart);  // the team at the start and end of a cutscene (CoopStory.cpp)
+	void UpdateStory();            // players outside the map: back to the team
+	void CutsceneSkip();           // hold A in a cutscene (the game: space bar)
+	void ClearCarried();
+	bool LoadCarried(int nSlot, CPlayer *pNew);    // a partner's own weapons from the level before
 	void UpdateWarp();
 	IEntity *FindWarpTarget(const char *szWarp, Vec3 &vTo, bool &bFound);
 	bool WarpOne(int nSlot, const char *szWarp, int nDoor);
