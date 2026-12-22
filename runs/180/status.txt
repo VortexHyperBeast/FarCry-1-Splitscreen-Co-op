@@ -1,0 +1,7 @@
+run=180
+sha=f5b0f51593f146e3d51430129229461502e7374c
+ref=claude/controller-menus
+outcome=failure
+error_lines=2
+release=skipped
+package=skipped
