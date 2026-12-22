@@ -18,8 +18,14 @@
   player's own choice (LB/RB or the PAD button) wins. Textures in Textures/Coop
   (`pad_xbox.dds`, `pad_ps.dds`, `pad_switch.dds`, `pad_glow.dds`).
 - Saved per player in coop_settings.cfg: `coop_pN_binds`, `coop_pN_padtype`.
+- Weapon swap: with 4 weapons, stand on a new one and hold the weapon button:
+  the new weapon is taken right away, without stepping off and on, and the
+  dropped one stays down until you have stepped away from it. Same for the
+  keyboard's drop key.
 - Controller players see their own button in pickup and use hints
-  ("Hold Y to drop the ...", "Press X ...") instead of the keyboard key.
+  ("Hold Y: swap Falcon for M4", "Press X ...") instead of the keyboard key.
+  Every player sees the swap hint for as long as they stand at the weapon.
+- Binoculars: any visible part of an enemy counts (chest, head, legs), not only the chest.
 - Binoculars tagging fixes: foliage no longer blocks the sight test (walls,
   crates and terrain still do), "Player N: enemy tagged" / "already tagged" on
   screen, binoculars and goggles are lowered on every level load or checkpoint.

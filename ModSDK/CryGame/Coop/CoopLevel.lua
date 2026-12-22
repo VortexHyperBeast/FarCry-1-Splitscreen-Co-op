@@ -32,6 +32,8 @@ function Coop_PickSlot(srv, id)
 end
 function Coop_PickupAttempt(self, collider, entering)
 	if (Coop_PickupOrig == nil) then return; end
+	-- the weapon a player has just dropped stays down until they stepped away from it
+	if (Coop_IsJustDropped(self, collider)) then return; end
 	local st = nil; if (self.GetState) then st = self:GetState(); end
 	local s = nil; if (type(collider) == "table") then s = Coop_Slot(collider); end
 	local r;
@@ -71,6 +73,171 @@ function Coop_PickupAttempt(self, collider, entering)
 		end
 	end
 	return r;
+end
+
+-- Weapon swap. The game's pickups are updated only while something moves in them
+-- (eUT_Physics), and a dropped weapon can be picked up again after 1 s. Standing
+-- still on a new weapon and dropping one therefore did nothing, or gave the
+-- dropped weapon back. Now the weapon a full player stands at is taken right
+-- after the drop, and the dropped one waits until its owner stepped away.
+g_CoopSwaps = {};     -- player id -> { at, weapon, before (pickup ids), target, tries }
+g_CoopNoPick = {};    -- pickup id -> { p = player id, at }
+g_CoopWpnPickups = {};
+g_CoopWpnPickupsAt = -100;
+Coop_SwapReach = 1.3;
+
+function Coop_IsWeaponPickup(v)
+	return type(v) == "table" and type(v.weapon) == "string" and type(v.Pick) == "function" and v.GetState and v.GetPos;
+end
+
+function Coop_FindWeaponPickups()
+	g_CoopWpnPickups = {};
+	g_CoopWpnPickupsAt = _time;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	for i, v in list do
+		if (Coop_IsWeaponPickup(v)) then g_CoopWpnPickups[v.id] = 1; end
+	end
+end
+
+-- how many weapons a player carries, and their names
+function Coop_Weapons(p)
+	local n = 0;
+	local own = {};
+	if (type(p.cnt) ~= "table" and type(p.cnt) ~= "userdata") then return 0, own; end
+	if (not p.cnt.GetWeaponsSlots) then return 0, own; end
+	local ws = p.cnt:GetWeaponsSlots();
+	if (type(ws) == "table") then
+		for i, val in ws do
+			if (val ~= 0) then
+				n = n + 1;
+				if (type(val) == "table" and val.name) then own[val.name] = 1; end
+			end
+		end
+	end
+	return n, own;
+end
+
+function Coop_Dist(a, b)
+	local q = a:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	q = b:GetPos();
+	return sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y)), abs(q.z - z);
+end
+
+-- the weapon lying at the player's feet that they do not carry
+function Coop_SwapTarget(p, own)
+	local best = nil;
+	local bd = Coop_SwapReach;
+	for id, one in g_CoopWpnPickups do
+		local v = System:GetEntity(id);
+		if (Coop_IsWeaponPickup(v) and v:GetState() == "Active" and (not own[v.weapon])) then
+			local d, dz = Coop_Dist(p, v);
+			if (d < bd and dz < 1.5) then best = v; bd = d; end
+		end
+	end
+	return best;
+end
+
+-- called just before the game drops the weapon in hand
+function Coop_DropBegin(id, slot, weapon)
+	local o = g_CoopSwaps[id];
+	if (o and o.weapon == weapon and _time >= o.at and _time - o.at < 0.3) then return; end
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table") then return; end
+	Coop_FindWeaponPickups();
+	local w = { at = _time, weapon = weapon, slot = slot, before = {}, tries = 0 };
+	for pid, one in g_CoopWpnPickups do w.before[pid] = 1; end
+	local n, own = Coop_Weapons(p);
+	if (n >= 4) then
+		local t = Coop_SwapTarget(p, own);
+		if (t) then w.target = t.id; w.want = t.weapon; g_CoopNoPick[t.id] = nil; end
+	end
+	g_CoopSwaps[id] = w;
+end
+
+function Coop_IsJustDropped(pickup, player)
+	if (type(player) ~= "table" or (not pickup.weapon) or (not player.id)) then return nil; end
+	local b = g_CoopNoPick[pickup.id];
+	if (b) then
+		if (b.p == player.id) then return 1; end
+		return nil;
+	end
+	local w = g_CoopSwaps[player.id];
+	if (w and (not w.dropped) and pickup.weapon == w.weapon and (not w.before[pickup.id])) then
+		w.dropped = pickup.id;
+		g_CoopNoPick[pickup.id] = { p = player.id, at = _time };
+		return 1;
+	end
+	return nil;
+end
+
+-- every 0.25 s
+function Coop_SwapTick()
+	local now = _time;
+	if (type(now) ~= "number") then return; end
+	for id, w in g_CoopSwaps do
+		local p = System:GetEntity(id);
+		if (type(p) ~= "table" or now < w.at or now > w.at + 5) then
+			g_CoopSwaps[id] = nil;
+		else
+			-- which pickup is the dropped weapon
+			if (not w.dropped) then
+				Coop_FindWeaponPickups();
+				for pid, one in g_CoopWpnPickups do
+					local v = System:GetEntity(pid);
+					if ((not w.before[pid]) and (not w.dropped) and Coop_IsWeaponPickup(v) and v.weapon == w.weapon) then
+						local d = Coop_Dist(p, v);
+						if (d < 8) then
+							w.dropped = pid;
+							g_CoopNoPick[pid] = { p = id, at = now };
+						end
+					end
+				end
+			end
+			if (w.target and (not w.done)) then
+				local v = System:GetEntity(w.target);
+				local n, own = Coop_Weapons(p);
+				if (own[w.want]) then
+					w.done = 1;
+					Coop_Log("P"..w.slot.." swap: "..w.weapon.." dropped, "..w.want.." taken");
+				elseif (now > w.at + 3 or (not Coop_IsWeaponPickup(v)) or p.theVehicle) then
+					w.done = 1;
+					Coop_Log("P"..w.slot.." swap: "..w.want.." NOT taken after "..w.tries.." tries ("..n.." weapons carried)");
+				elseif (n < 4 and v:GetState() == "Active" and Coop_Dist(p, v) < 2.5) then
+					w.tries = w.tries + 1;
+					v.hadFullSlots = 1;   -- the game then also puts it in the player's hands
+					BasePickup.AttemptPick(v, p, nil);
+				end
+			end
+		end
+	end
+	for pid, b in g_CoopNoPick do
+		local v = System:GetEntity(pid);
+		local p = System:GetEntity(b.p);
+		if ((not Coop_IsWeaponPickup(v)) or type(p) ~= "table" or now < b.at) then
+			g_CoopNoPick[pid] = nil;
+		elseif (now > b.at + 1.2) then
+			local d, dz = Coop_Dist(p, v);
+			if (d > 1.7 or dz > 2) then g_CoopNoPick[pid] = nil; end
+		end
+	end
+	-- the "drop ... take ..." hint, for as long as the player stands there
+	g_CoopSwapHint1 = ""; g_CoopSwapHint2 = ""; g_CoopSwapHint3 = ""; g_CoopSwapHint4 = "";
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return; end
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.cnt and p.cnt.weapon and (not p.cnt.lock_weapon) and (not p.theVehicle) and (p.cnt.health or 0) > 0) then
+			local n, own = Coop_Weapons(p);
+			if (n >= 4) then
+				if (now > g_CoopWpnPickupsAt + 1 or now < g_CoopWpnPickupsAt) then Coop_FindWeaponPickups(); end
+				local t = Coop_SwapTarget(p, own);
+				if (t) then
+					setglobal("g_CoopSwapHint"..slot, "@PressDropWeapon @"..p.cnt.weapon.name.." @AndPickUp @"..t.weapon);
+				end
+			end
+		end
+	end
 end
 
 -- Level end, tester: coop_event "levelend" (next level in campaign order) or

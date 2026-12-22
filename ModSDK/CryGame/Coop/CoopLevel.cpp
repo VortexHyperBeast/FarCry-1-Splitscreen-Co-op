@@ -59,6 +59,19 @@ void CCoopManager::OnEntityScriptLoaded(const char *szClass)
 	RunScript(szCode);
 }
 
+// The game is about to drop this player's weapon (pad or key).
+void CCoopManager::OnWeaponDropping(EntityId id, const char *szWeapon)
+{
+	int nSlot = (id == GetP1Id()) ? 0 : GetSlotOfEntity(id);
+	if (!IsCoopOn() || nSlot < 0 || !szWeapon)
+		return;
+	CoopLevelLibrary(m_pGame->GetSystem()->GetIScriptSystem());
+	char szCode[192];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_DropBegin) then Coop_DropBegin(%d, %d, \"%s\"); end", (int)id, nSlot + 1, szWeapon);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
+}
+
 void CCoopManager::UpdateLevelScripts()
 {
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
@@ -72,6 +85,29 @@ void CCoopManager::UpdateLevelScripts()
 		CoopLevelLibrary(pSS);
 		pSS->SetGlobalValue("g_CoopOn", s_nOn);
 		pSS->SetGlobalValue("g_CoopInvReset", 1);
+	}
+	// Weapon swaps also with one player left in a co-op game.
+	{
+		static float s_fNextSwap = 0;
+		float fNowS = Now();
+		if (IsCoopOn() && (fNowS >= s_fNextSwap || fNowS < s_fNextSwap - 5.0f))
+		{
+			s_fNextSwap = fNowS + 0.25f;
+			RunScript("if (Coop_SwapTick) then Coop_SwapTick(); end");
+			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			{
+				char szVar[32];
+				_snprintf(szVar, sizeof(szVar), "g_CoopSwapHint%d", i + 1);
+				const char *szHint = 0;
+				if (bOn && pSS->GetGlobalValue(szVar, szHint) && szHint && szHint[0])
+				{
+					m_players[i].szSwapHint = szHint;
+					m_players[i].fSwapHintUntil = fNowS + 0.6f;
+				}
+				else
+					m_players[i].szSwapHint = "";
+			}
+		}
 	}
 	if (!bOn)
 		return;
