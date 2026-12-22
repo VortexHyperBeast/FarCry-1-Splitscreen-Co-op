@@ -1674,6 +1674,9 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 
 // Turns player N's view toward an entity: only the view, so aiming, binoculars,
 // tagging and shooting are the game's own code.
+static int s_lookLogSlot = -1;
+static float s_lookLogAt = 0;
+
 void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 {
 	int nSlot = nPlayer - 1;
@@ -1741,6 +1744,13 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 	float fYaw = RAD2DEG(atan2f(-vTo.x, vTo.y));
 	float fPitch = RAD2DEG(atan2f(vTo.z, sqrtf(vTo.x * vTo.x + vTo.y * vTo.y)));
 	Vec3 vAng(fPitch, 0, fYaw);
+	{
+		Vec3 vOld = (nSlot == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[nSlot].cmd.GetDeltaAngles();
+		Vec3 vEA = pMe->GetAngles();
+		CoopTrack("look: player %d BEFORE cmd angles (pitch %.0f, yaw %.0f), entity angles (%.0f, %.0f, %.0f)", nPlayer, vOld.x, vOld.z, vEA.x, vEA.y, vEA.z);
+	}
+	s_lookLogSlot = nSlot;
+	s_lookLogAt = GetTickCount() * 0.001f + 0.5f;
 	if (nSlot == 0 && m_pGame->m_pClient)
 		m_pGame->m_pClient->m_PlayerProcessingCmd.SetDeltaAngles(vAng);
 	else if (nSlot > 0)
@@ -1770,6 +1780,16 @@ static unsigned int CoopButtonFromName(const char *sz)
 void CCoopManager::HandleConsoleCommands()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	if (s_lookLogSlot >= 0 && GetTickCount() * 0.001f >= s_lookLogAt)
+	{
+		int n = s_lookLogSlot;
+		s_lookLogSlot = -1;
+		EntityId idL = (n == 0) ? GetP1Id() : m_players[n].id;
+		IEntity *pL = idL ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(idL) : 0;
+		Vec3 vC = (n == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[n].cmd.GetDeltaAngles();
+		Vec3 vE = pL ? pL->GetAngles() : Vec3(0, 0, 0);
+		CoopTrack("look: player %d AFTER 0.5 s cmd angles (pitch %.0f, yaw %.0f), entity angles (%.0f, %.0f, %.0f)", n + 1, vC.x, vC.z, vE.x, vE.y, vE.z);
+	}
 	{
 		// Tester lines (see QueueTestSteps): from the settings file, then from the console.
 		for (size_t i = 0; i < s_fileCmds.size(); i++)
@@ -4788,10 +4808,13 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 				x = 400.0f + (vChest.x / vChest.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
 				y = 300.0f - (vChest.z / vChest.y) * edge.y / fHalfZ * 300.0f;
 			}
+			Vec3 vDirTo = vPos - vCam;
+			float fBear = RAD2DEG(atan2f(-vDirTo.x, vDirTo.y));
+			Vec3 vCA = cam.GetAngles();
 			if (vChest.y < 1.0f)
-				_snprintf(szWhy, sizeof(szWhy), "behind the view");
+				_snprintf(szWhy, sizeof(szWhy), "behind the view (camera yaw %.0f, enemy bearing %.0f)", vCA.z, fBear);
 			else if (fabsf(x - 400.0f) > 260.0f || fabsf(y - 300.0f) > 190.0f)
-				_snprintf(szWhy, sizeof(szWhy), "off the middle of the view (%.0f,%.0f of 800x600)", x, y);
+				_snprintf(szWhy, sizeof(szWhy), "off the middle of the view (%.0f,%.0f of 800x600; camera yaw %.0f, enemy bearing %.0f)", x, y, vCA.z, fBear);
 			else
 			{
 				// In sight: a ray from the eye to the head or the chest is not blocked
@@ -4838,10 +4861,26 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 	if (!nNew && fNow >= s_fDiagAt[nSlot])
 	{
 		s_fDiagAt[nSlot] = fNow + 1.0f;
-		if (!nDiag)
-			CoopTrack("P%d binoculars: no untagged enemy within 250 m", nSlot + 1);
+		// only when the reasons change (numbers after the first '(' or digit run are ignored)
+		string szKey;
 		for (int k = 0; k < nDiag; k++)
-			CoopTrack("P%d binoculars: %s", nSlot + 1, diag[k].sz);
+		{
+			for (const char *c = diag[k].sz; *c && *c != '(' ; c++)
+				if (!isdigit((unsigned char)*c))
+					szKey += *c;
+			szKey += '|';
+		}
+		static string s_szKey[COOP_MAX_PLAYERS];
+		if (!nDiag)
+			szKey = "none";
+		if (szKey != s_szKey[nSlot])
+		{
+			s_szKey[nSlot] = szKey;
+			if (!nDiag)
+				CoopTrack("P%d binoculars: no untagged enemy within 250 m", nSlot + 1);
+			for (int k = 0; k < nDiag; k++)
+				CoopTrack("P%d binoculars: %s", nSlot + 1, diag[k].sz);
+		}
 	}
 }
 
