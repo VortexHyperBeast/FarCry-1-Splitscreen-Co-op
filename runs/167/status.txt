@@ -1,0 +1,7 @@
+run=167
+sha=5e10a8c4d265034183154750c9b0d5f76cbced06
+ref=claude/project-thread-4lhhws
+outcome=success
+error_lines=0
+release=success
+package=success
