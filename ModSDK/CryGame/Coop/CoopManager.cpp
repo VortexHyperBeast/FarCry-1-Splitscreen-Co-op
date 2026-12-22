@@ -705,6 +705,7 @@ void CCoopManager::UpgradeCoopSettings()
 static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastEvent, s_szLastSim, s_szLastCtl, s_szLastLook;
 // "cvar." lines other than the one-shot tools: the value before the file set
 // it, put back when the line is removed (ai_ignoreplayer stayed 1).
+static std::vector<string> s_testDone, s_testSeen;   // test lines already run / present in this read of the file
 static std::vector<string> s_fileCmds;   // "name=value" lines read from coop_settings.cfg, queued on the next frame
 static std::map<string, string> s_cvarOrig;
 static std::vector<string> s_cvarSeen;
@@ -729,6 +730,7 @@ void CCoopManager::LoadCoopSettings()
 	s_passLines.clear();
 	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = s_bEventLine = s_bSimLine = s_bCtlLine = s_bLookLine = false;
 	s_cvarSeen.clear();
+	s_testSeen.clear();
 	while (fgets(szLine, sizeof(szLine), f))
 	{
 		char *pEq = strchr(szLine, '=');
@@ -746,6 +748,21 @@ void CCoopManager::LoadCoopSettings()
 		if (strncmp(szLine, "cvar.", 5) == 0 && szLine[5])
 		{
 			ICVar *pAny = pConsole->GetCVar(szLine + 5);
+			// Test steps (coop_pad_sim / coop_ctl_open / coop_look): every line runs once, however
+			// many such lines the file holds; a line that is taken out of the file can be added again.
+			if (stricmp(szLine + 5, "coop_pad_sim") == 0 || stricmp(szLine + 5, "coop_ctl_open") == 0 || stricmp(szLine + 5, "coop_look") == 0)
+			{
+				string szTKey = string(szLine + 5) + "|" + pVal;
+				s_testSeen.push_back(szTKey);
+				s_passLines.push_back(string(szLine) + "=" + pVal);
+				if (std::find(s_testDone.begin(), s_testDone.end(), szTKey) == s_testDone.end())
+				{
+					s_testDone.push_back(szTKey);
+					s_fileCmds.push_back(string(szLine + 5) + "=" + pVal);
+					CoopTrack("settings file: test line %s = %s queued", szLine + 5, pVal);
+				}
+				continue;
+			}
 			// One-shot tester tools run again only when their line changes
 			// (the file is read again whenever it is saved).
 			string *pLast = 0;
@@ -822,6 +839,9 @@ void CCoopManager::LoadCoopSettings()
 		CoopTrack("settings file: the %s line is gone: back to %s", it->first.c_str(), it->second.c_str());
 		s_cvarOrig.erase(it++);
 	}
+	for (int t = (int)s_testDone.size() - 1; t >= 0; t--)
+		if (std::find(s_testSeen.begin(), s_testSeen.end(), s_testDone[t]) == s_testSeen.end())
+			s_testDone.erase(s_testDone.begin() + t);
 	if (!s_bWarpLine) s_szLastWarp = "";
 	if (!s_bFindLine) s_szLastFind = "";
 	if (!s_bWhyLine) s_szLastWhy = "";
@@ -1416,6 +1436,66 @@ void CCoopManager::OnLevelUnloaded()
 //   "open N"  the co-op screen on the controls page for player N
 //   "look N [NAME | class:C | enemy]"  turn player N's view to that entity (default: nearest enemy)
 //   "wait SECONDS";  steps are split by ';';  a trailing "#tag" is ignored (makes a repeated line count as new)
+// Sight test for tagging and for the test aim: is the way clear? Foliage and other
+// small things the eye sees through do not count; terrain and big solid things do.
+static bool CoopSightClear(IPhysicalWorld *pWorld, const Vec3 &vFrom, const Vec3 &vTo, IPhysicalEntity *pSkip1, IPhysicalEntity *pSkip2, char *szWhy, int nWhy)
+{
+	if (szWhy)
+		szWhy[0] = 0;
+	if (!pWorld)
+		return true;
+	const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+	// The ray stops at everything (also foliage), so it is cast again from just
+	// past each small thing it hits, until it reaches the target or a real obstacle.
+	Vec3 vCur = vFrom;
+	float fTotal = (vTo - vFrom).Length();
+	if (!(fTotal > 0.1f))
+		return true;
+	Vec3 vDir = (vTo - vFrom) * (1.0f / fTotal);
+	int nSmall = 0;
+	for (int iter = 0; iter < 8; iter++)
+	{
+		ray_hit hit;
+		if (!pWorld->RayWorldIntersection(vectorf(vCur), vectorf(vTo - vCur), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+			break;
+		Vec3 vHit(hit.pt.x, hit.pt.y, hit.pt.z);
+		float fAlong = (vHit - vFrom).Length();
+		if (hit.bTerrain)
+		{
+			if (szWhy) _snprintf(szWhy, nWhy, "blocked by terrain at %.0f m", fAlong);
+			return false;
+		}
+		float fSize = 0;
+		if (hit.pCollider)
+		{
+			pe_status_pos sp;
+			if (hit.pCollider->GetStatus(&sp))
+			{
+				float dx = sp.BBox[1].x - sp.BBox[0].x, dy = sp.BBox[1].y - sp.BBox[0].y, dz = sp.BBox[1].z - sp.BBox[0].z;
+				fSize = dx > dy ? dx : dy;
+				if (dz > fSize) fSize = dz;
+			}
+		}
+		if (fSize > 7.0f)
+		{
+			if (szWhy) _snprintf(szWhy, nWhy, "blocked by a large object (%.0f m wide) at %.0f m", fSize, fAlong);
+			return false;
+		}
+		nSmall++;
+		vCur = vHit + vDir * 0.3f;
+		if ((vCur - vFrom).Length() >= fTotal)
+			break;
+	}
+	if (nSmall >= 8)
+	{
+		if (szWhy) _snprintf(szWhy, nWhy, "blocked by dense foliage or clutter (8+ things)");
+		return false;
+	}
+	if (szWhy && nSmall)
+		_snprintf(szWhy, nWhy, "seen through %d small thing(s)", nSmall);
+	return true;
+}
+
 static unsigned int CoopButtonFromName(const char *sz);
 struct SSimStep { float fAt; int nKind; int nPlayer; unsigned int nMask; float fSec; float st[4]; char szTarget[64]; };
 static std::vector<SSimStep> s_sim;
@@ -1531,8 +1611,9 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		return;
 	}
 	Vec3 vEye = pMe->GetPos() + Vec3(0, 0, 1.6f);
-	IEntity *pBest = 0;
-	float fBest = 1e12f;
+	IEntity *pBest = 0, *pBestAny = 0;
+	float fBest = 1e12f, fBestAny = 1e12f;
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
 	bool bEnemy = !szTarget || !szTarget[0] || stricmp(szTarget, "enemy") == 0 || stricmp(szTarget, "nearest") == 0;
 	IEntityItPtr pIt = pES->GetEntityIterator();
 	IEntity *pE;
@@ -1550,11 +1631,31 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		if (!bMatch)
 			continue;
 		float d = (pE->GetPos() - vEye).len2();
+		if (bEnemy)
+		{
+			// the nearest enemy in clear sight first; the nearest one at all as a fallback
+			if (d < fBestAny)
+			{
+				fBestAny = d;
+				pBestAny = pE;
+			}
+			if (d >= fBest || d > 300.0f * 300.0f)
+				continue;
+			char szW[96];
+			if (!CoopSightClear(pWorld, vEye, pE->GetPos() + Vec3(0, 0, 1.4f), pMe->GetPhysics(), pE->GetPhysics(), szW, sizeof(szW)))
+				continue;
+		}
 		if (d < fBest)
 		{
 			fBest = d;
 			pBest = pE;
 		}
+	}
+	if (!pBest && pBestAny)
+	{
+		CoopTrack("look: player %d: no enemy in clear sight within 300 m, turning to the nearest one anyway (%s, %.0f m)", nPlayer, pBestAny->GetName(), sqrtf(fBestAny));
+		pBest = pBestAny;
+		fBest = fBestAny;
 	}
 	if (!pBest)
 	{
@@ -4487,28 +4588,36 @@ void CCoopManager::UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime)
 // mod's own, per view, so the marking is done here: an enemy near the middle
 // of a binocular view, in sight, is tagged for the whole team until it dies.
 //////////////////////////////////////////////////////////////////////
-bool CCoopManager::IsTaggableEnemy(IEntity *pE)
+// 0 = an enemy that can be tagged; "" = not an enemy at all (nobody asks why); else why not.
+const char *CCoopManager::TagRejectReason(IEntity *pE)
 {
 	if (!pE || pE->IsGarbage() || pE->IsHidden() || !pE->GetContainer())
-		return false;
+		return "";
 	if (GetSlotOfEntity(pE->GetId()) >= 0 || pE->GetId() == GetP1Id())
-		return false;
+		return "";
 	CPlayer *pP = 0;
 	pE->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pP);
 	if (!pP || !pP->IsAlive())
-		return false;
+		return "";
 	IAIObject *pAI = pE->GetAI();
 	if (!pAI || pAI->GetType() != AIOBJECT_PUPPET)
-		return false;
+		return "";
 	IPuppet *pPuppet = 0;
 	if (pAI->CanBeConvertedTo(AIOBJECT_PUPPET, (void **)&pPuppet) && pPuppet)
 	{
 		// Val and other friends are "special" or don't react to the player.
 		AgentParameters ap = pPuppet->GetPuppetParameters();
-		if (ap.m_bSpecial || !ap.m_bPerceivePlayer)
-			return false;
+		if (ap.m_bSpecial)
+			return "special character (friend or story)";
+		if (!ap.m_bPerceivePlayer)
+			return "does not perceive the player";
 	}
-	return true;
+	return 0;
+}
+
+bool CCoopManager::IsTaggableEnemy(IEntity *pE)
+{
+	return TagRejectReason(pE) == 0;
 }
 
 bool CCoopManager::IsBinocTagAlert(EntityId id)
@@ -4563,6 +4672,13 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 	IPhysicalEntity *pSkipSelf = pSelf ? pSelf->GetPhysics() : 0;
 	const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
 
+	// Why enemies near the middle are NOT tagged (the three nearest), logged about once a second.
+	struct SDiag { float d; char sz[160]; };
+	SDiag diag[3];
+	int nDiag = 0, nNew = 0;
+	static float s_fDiagAt[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+	char szWhy[96];
+
 	IEntityItPtr pIt = pES->GetEntityIterator();
 	IEntity *pE;
 	while ((pE = pIt->Next()) != 0)
@@ -4572,35 +4688,83 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		if (std::find(m_binocTags.begin(), m_binocTags.end(), pE->GetId()) != m_binocTags.end())
 			continue;
 		Vec3 vPos = pE->GetPos();
-		if ((vPos - vCam).len2() > 400.0f * 400.0f)
+		float fDist = (vPos - vCam).Length();
+		if (fDist > 500.0f)
 			continue;
-		if (!IsTaggableEnemy(pE))
-			continue;
-		// The chest on the view (800 x 600): near the middle of the binoculars
-		// (the game's mask leaves a wide oval; its inner part counts).
-		Vec3 vChest = vm * (vPos + Vec3(0, 0, 1.2f));
-		if (vChest.y < 1.0f)
-			continue;
-		float x = 400.0f + (vChest.x / vChest.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
-		float y = 300.0f - (vChest.z / vChest.y) * edge.y / fHalfZ * 300.0f;
-		if (fabsf(x - 400.0f) > 260.0f || fabsf(y - 300.0f) > 190.0f)
-			continue;
-		// In sight: a ray from the eye to the head or the chest is not blocked.
-		bool bSeen = !pWorld;
-		for (int k = 0; k < 2 && !bSeen; k++)
+		const char *szRej = TagRejectReason(pE);
+		if (szRej && !szRej[0])
+			continue;   // not an enemy
+		szWhy[0] = 0;
+		bool bOk = false;
+		if (szRej)
+			_snprintf(szWhy, sizeof(szWhy), "not taggable: %s", szRej);
+		else if (fDist > 400.0f)
+			_snprintf(szWhy, sizeof(szWhy), "too far (limit 400 m)");
+		else
 		{
-			Vec3 vTo = vPos + Vec3(0, 0, k ? 1.2f : 1.6f);
-			ray_hit hit;
-			if (!pWorld->RayWorldIntersection(vectorf(vCam), vectorf(vTo - vCam), kMask, rwi_stop_at_pierceable, &hit, 1, pSkipSelf, pE->GetPhysics()))
-				bSeen = true;
+			// The chest on the view (800 x 600): near the middle of the binoculars
+			// (the game's mask leaves a wide oval; its inner part counts).
+			Vec3 vChest = vm * (vPos + Vec3(0, 0, 1.2f));
+			float x = 0, y = 0;
+			if (vChest.y >= 1.0f)
+			{
+				x = 400.0f + (vChest.x / vChest.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
+				y = 300.0f - (vChest.z / vChest.y) * edge.y / fHalfZ * 300.0f;
+			}
+			if (vChest.y < 1.0f)
+				_snprintf(szWhy, sizeof(szWhy), "behind the view");
+			else if (fabsf(x - 400.0f) > 260.0f || fabsf(y - 300.0f) > 190.0f)
+				_snprintf(szWhy, sizeof(szWhy), "off the middle of the view (%.0f,%.0f of 800x600)", x, y);
+			else
+			{
+				// In sight: a ray from the eye to the head or the chest is not blocked
+				// (foliage and small things do not block it).
+				char szA[96] = "", szB[96] = "";
+				bool bSeen = CoopSightClear(pWorld, vCam, vPos + Vec3(0, 0, 1.6f), pSkipSelf, pE->GetPhysics(), szA, sizeof(szA)) ||
+					CoopSightClear(pWorld, vCam, vPos + Vec3(0, 0, 1.2f), pSkipSelf, pE->GetPhysics(), szB, sizeof(szB));
+				if (bSeen)
+					bOk = true;
+				else
+					_snprintf(szWhy, sizeof(szWhy), "%s", szB[0] ? szB : szA);
+			}
 		}
-		if (!bSeen)
+		szWhy[sizeof(szWhy) - 1] = 0;
+		if (!bOk)
+		{
+			if (fDist < 250.0f)
+			{
+				int k = nDiag;
+				if (nDiag < 3)
+					nDiag++;
+				else if (fDist < diag[2].d)
+					k = 2;
+				else
+					continue;
+				while (k > 0 && diag[k - 1].d > fDist)
+				{
+					diag[k] = diag[k - 1];
+					k--;
+				}
+				diag[k].d = fDist;
+				_snprintf(diag[k].sz, sizeof(diag[k].sz), "%s at %.0f m: %s", pE->GetName(), fDist, szWhy);
+				diag[k].sz[sizeof(diag[k].sz) - 1] = 0;
+			}
 			continue;
+		}
 		m_binocTags.push_back(pE->GetId());
+		nNew++;
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: enemy tagged", nSlot + 1);
 		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CoopTrack("P%d binoculars tagged %s (id %d) at %.0f m: on every player's radar (%d tagged)",
-			nSlot + 1, pE->GetName(), (int)pE->GetId(), (vPos - vCam).Length(), (int)m_binocTags.size());
+			nSlot + 1, pE->GetName(), (int)pE->GetId(), fDist, (int)m_binocTags.size());
+	}
+	if (!nNew && fNow >= s_fDiagAt[nSlot])
+	{
+		s_fDiagAt[nSlot] = fNow + 1.0f;
+		if (!nDiag)
+			CoopTrack("P%d binoculars: no untagged enemy within 250 m", nSlot + 1);
+		for (int k = 0; k < nDiag; k++)
+			CoopTrack("P%d binoculars: %s", nSlot + 1, diag[k].sz);
 	}
 }
 

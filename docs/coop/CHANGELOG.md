@@ -17,6 +17,7 @@
   tell the brand, so it is chosen per player (LB/RB or the PAD button).
 - Saved per player in coop_settings.cfg: `coop_pN_binds`, `coop_pN_padtype`.
 - New controller pictures on the controls page: Xbox and PlayStation (separate textures `pad_xbox.dds`, `pad_ps.dds`, `pad_switch.dds`, `pad_glow.dds` in Textures/Coop; made by tools/coop_pad_art.py), callouts end at the real buttons. The starting picture follows the connected pads (Sony / Nintendo, else Xbox); the player's own choice wins.
+- Binocular tags: foliage and other small things no longer block the sight test (terrain and big objects still do); when the binoculars are up and no enemy is tagged, coop_tracker.log says why for the three nearest (not taggable, too far, off the middle, blocked by what), once a second.
 - An enemy tagged through binoculars shows "Player N: enemy tagged" on screen.
 - Tester variables `coop_look`, `coop_ctl_open` (open the controls page for player N) and `coop_pad_sim` (hold pad buttons without a controller), see CLAUDE.md.
 

@@ -221,6 +221,7 @@ private:
 	void DrawGadgets(int nSlot, EntityId idSelf);
 	void ScanBinocTags(int nSlot, EntityId idSelf);   // in the player's view, binoculars up
 	bool IsTaggableEnemy(IEntity *pE);
+	const char *TagRejectReason(IEntity *pE);   // 0 = taggable, "" = not an enemy, else why not
 	std::vector<EntityId> m_binocTags;
 	float m_fTagScanAt[COOP_MAX_PLAYERS];
 	void DrawMates(int nSlot, EntityId idSelf);   // teammate markers (name, distance, downed) in a view
