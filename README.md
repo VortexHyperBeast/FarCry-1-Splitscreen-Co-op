@@ -26,7 +26,7 @@ Ever wondered what Far Cry would be like with your friends beside you? This mod 
 
 Everyone plays in the same game world, and each player gets their own view of it:
 
-- **Split-screen for 2, 3 or 4 players**, each with their own camera, HUD, health, stamina, weapons, aiming, scopes, binoculars (enemies you spot are tagged on every player's radar) and heat goggles.
+- **Split-screen for 2, 3 or 4 players**, each with their own camera, HUD, health, stamina, weapons, aiming, scopes, binoculars (enemies you spot are tagged in red on every player's radar) and heat goggles.
 - **One controller per player**, with keyboard and mouse for player 1.
 - **Every player is visible in the world**, with their own character skin.
 - **Drop in and drop out**: a free controller presses START to join, and players 2 to 4 hold BACK to leave.

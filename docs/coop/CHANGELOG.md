@@ -6,6 +6,7 @@
   cursor (faster the further you push), D-pad jumps to the next button in that
   direction, A = click (hold = drag), B = ESC / back, right stick = scroll
   wheel, START in a running game closes the pause menu. Any connected pad.
+- Tagged enemies are red on the radar from the start (also the game's own tags with one player), and bigger (16 instead of 10 px, edge arrow 8 instead of 5), so they stand out from the player and teammate dots in a small view.
 - Buttons pressed in a menu are hidden from the game until let go, so closing
   a menu with A does not jump.
 
@@ -42,7 +43,7 @@ Developer tools (not on by default): `coop_pad_sim`, `coop_ctl_open`, `coop_look
   enemies you look at on the radar; the co-op binoculars (one per view) skipped
   that. Now an enemy near the middle of any player's binoculars, in sight and
   within 400 m, is tagged for the whole team: it shows on every player's radar
-  until it dies (green, red once it is after a player). Tracker: "binoculars
+  until it dies (red; before v1.24 green until it was after a player). Tracker: "binoculars
   tagged ...".
 - A tagged enemy that dies now leaves every radar at once, even if nobody is
   using binoculars.

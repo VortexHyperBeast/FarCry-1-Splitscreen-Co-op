@@ -465,8 +465,8 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
       fAngleZ-=360; 
     }
 
-      float fEnemyInRangeSize=10.0f, 
-        fEnemyOutRangeSize=5.0f; 
+      float fEnemyInRangeSize=16.0f,  // co-op: bigger and red, easy to see in a small view
+        fEnemyOutRangeSize=8.0f; 
 
       // compute distance and sum values
       Vec3d pEntityPos=pEntity->GetPos();
@@ -507,7 +507,7 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
         } 
 
         m_pRenderer->Draw2dImage(fMapCenter.x+Pos.x*fCurrDist*0.98f-fEnemyOutRangeSize*0.5f, fMapCenter.y+Pos.y*fCurrDist*0.98f-fEnemyOutRangeSize*0.5f,
-          fEnemyOutRangeSize, fEnemyOutRangeSize, iEnemyOutRangeIconID, 0, 0, 1, 1, fOutRangeAngle, 0, a*fFadeAmount, 0, a);  
+          fEnemyOutRangeSize, fEnemyOutRangeSize, iEnemyOutRangeIconID, 0, 0, 1, 1, fOutRangeAngle, a*fFadeAmount, 0, 0, a);  
       }
       else
       {
@@ -532,6 +532,9 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
             g*=0.5f;
             b*=0.5f; 
           }
+          // tagged enemies are always red
+          r=(fVerticalDist>fRange*0.15f) ? 0.6f : 1.0f; g=b=0.0f;
+
 
           m_pRenderer->Draw2dImage(fMapCenter.x+(Pos.x*0.98f/fRange)-fEnemyInRangeSize*0.5f*fCurrDist, fMapCenter.y+(Pos.y*0.98f/fRange)-fEnemyInRangeSize*0.5f*fCurrDist,
             fEnemyInRangeSize*fCurrDist, fEnemyInRangeSize*fCurrDist, iEnemyInRangeIconID, 0, 0, 1, 1, fAngleZ+180.0f, r*a*fFadeAmount, g*a*fFadeAmount, b*a*fFadeAmount, a);
@@ -561,7 +564,7 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
       if (!pEntity)
         continue;
       bool bAlert = g_pCoop->IsBinocTagAlert(tags[t]);
-      float r = bAlert ? 1.0f : 0.2f, g = bAlert ? 0.15f : 1.0f, b = 0.15f, a = 1.0f;
+      float r = 1.0f, g = 0.0f, b = 0.0f, a = 1.0f;   // red whether or not it is after a player
       Vec3d Pos = mtxTransform*pEntity->GetPos();
       Pos.x = -Pos.x;
       float fAngleZ = PlayerZAngle - pEntity->GetAngles(true).z;
@@ -569,7 +572,7 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
       float fCurrDist = cry_sqrtf((pPlayerPos.x-pEntityPos.x)*(pPlayerPos.x-pEntityPos.x)+(pPlayerPos.y-pEntityPos.y)*(pPlayerPos.y-pEntityPos.y));
       if (fCurrDist < 0.01f)
         continue;
-      const float fInSize = 10.0f, fOutSize = 5.0f;
+      const float fInSize = 16.0f, fOutSize = 8.0f;
       if (fCurrDist > fRange)
       {
         fCurrDist = 1.0f/fCurrDist;
