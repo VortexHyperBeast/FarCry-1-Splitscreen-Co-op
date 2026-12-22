@@ -194,6 +194,7 @@ public:
 	// while it lives. GameRadar draws the ones the game's own list leaves out.
 	const std::vector<EntityId> &GetBinocTags() const { return m_binocTags; }
 	void PruneBinocTags();               // dead or removed enemies leave the tag list
+	void NoteGameRadarEntity(EntityId id);   // solo: the game's own binocular tags (log only)
 	bool IsBinocTagAlert(EntityId id);   // the tagged enemy is after a player (red icon)
 
 	// Viewport hook state (used by the renderer hook).
@@ -224,6 +225,7 @@ private:
 	bool IsTaggableEnemy(IEntity *pE);
 	const char *TagRejectReason(IEntity *pE);   // 0 = taggable, "" = not an enemy, else why not
 	std::vector<EntityId> m_binocTags;
+	std::vector<EntityId> m_gameRadarSeen;
 	float m_fTagScanAt[COOP_MAX_PLAYERS];
 	void DrawMates(int nSlot, EntityId idSelf);   // teammate markers (name, distance, downed) in a view
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);

@@ -1413,6 +1413,7 @@ void CCoopManager::OnLevelUnloaded()
 	m_useTriggers.clear();
 	m_fNextTriggerScan = 0;
 	m_binocTags.clear();
+	m_gameRadarSeen.clear();
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		// nobody starts a level (or a loaded checkpoint) with the binoculars or goggles up
@@ -1587,6 +1588,17 @@ static void QueueTestSteps(const string &szAll)
 			s_fSimEnd = fAt + 0.3f + 0.25f;
 			continue;
 		}
+		if ((strnicmp(p, "nobinoc", 7) == 0 && sscanf(p + 7, "%d", &nPlayer) == 1) || (strnicmp(p, "givebinoc", 9) == 0 && sscanf(p + 9, "%d", &nPlayer) == 1))
+		{
+			if (nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS)
+			{
+				st.nKind = (strnicmp(p, "nobinoc", 7) == 0) ? 4 : 5;
+				st.nPlayer = nPlayer; st.fSec = 0.1f;
+				s_sim.push_back(st);
+				s_fSimEnd = fAt + 0.1f + 0.25f;
+				continue;
+			}
+		}
 		if (strnicmp(p, "fetch", 5) == 0 && sscanf(p + 5, "%d", &nPlayer) == 1 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS)
 		{
 			st.nKind = 3; st.nPlayer = nPlayer; st.fSec = 0.5f;
@@ -1689,6 +1701,8 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 		if (bAny && CoopContainsNoCase(pE->GetEntityClassName(), "mutant"))
 			continue;
 		float d = (pE->GetPos() - vMe).len2();
+		if (std::find(m_binocTags.begin(), m_binocTags.end(), pE->GetId()) != m_binocTags.end())
+			d += 1e9f;   // already tagged: only when no untagged one is left
 		if (d < fBest)
 		{
 			fBest = d;
@@ -1740,7 +1754,7 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 	Vec3 vA = pBest->GetAngles();
 	vA.z = vLook.z + fUsedTurn + 180.0f;   // facing the player
 	pBest->SetAngles(vA);
-	CoopTrack("fetch: %s (class %s) moved %.0f m to %.1f %.1f %.1f, %.0f m from player %d (%.0f degrees from their view)", pBest->GetName(), pBest->GetEntityClassName(), sqrtf(fBest), vPos.x, vPos.y, vPos.z, fUsedDist, nPlayer, fUsedTurn);
+	CoopTrack("fetch: %s (class %s) moved %.0f m%s to %.1f %.1f %.1f, %.0f m from player %d (%.0f degrees from their view)", pBest->GetName(), pBest->GetEntityClassName(), sqrtf(fBest > 1e9f ? fBest - 1e9f : fBest), fBest > 1e9f ? " (already tagged: no untagged one left)" : "", vPos.x, vPos.y, vPos.z, fUsedDist, nPlayer, fUsedTurn);
 	// ... and the view onto it (chest height, as the tagging looks).
 	TestLookAt(nPlayer, pBest->GetName());
 }
@@ -1911,6 +1925,20 @@ void CCoopManager::HandleConsoleCommands()
 				TestLookAt(st.nPlayer, st.szTarget);
 			else if (st.nKind == 3)
 				TestFetchEnemy(st.nPlayer, st.szTarget);
+			else if (st.nKind == 4 || st.nKind == 5)
+			{
+				// takes the binoculars away (or hands them back): the "no binoculars picked up" case
+				int n = st.nPlayer - 1;
+				EntityId idB = (n == 0) ? GetP1Id() : m_players[n].id;
+				CPlayer *pB = idB ? GetPlayer(idB) : 0;
+				if (pB)
+				{
+					pB->m_stats.has_binoculars = (st.nKind == 5);
+					if (st.nKind == 4)
+						m_players[n].bBinoc = false;
+				}
+				CoopTrack("test: player %d %s", st.nPlayer, pB ? (st.nKind == 4 ? "has no binoculars now" : "has binoculars now") : "not found");
+			}
 			else
 			{
 				// The player's pad: the one chosen on the screen while it is open, else the player's own.
@@ -4792,6 +4820,20 @@ bool CCoopManager::IsTaggableEnemy(IEntity *pE)
 	return TagRejectReason(pE) == 0;
 }
 
+// One player: the game's own binoculars tag by putting the enemy on its radar list.
+// Logged once per enemy so the solo case can be checked in the tracker log.
+void CCoopManager::NoteGameRadarEntity(EntityId id)
+{
+	if (GetPlayerCount() >= 2 || std::find(m_gameRadarSeen.begin(), m_gameRadarSeen.end(), id) != m_gameRadarSeen.end())
+		return;
+	IEntity *pE = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(id);
+	if (!pE || !IsTaggableEnemy(pE))
+		return;
+	m_gameRadarSeen.push_back(id);
+	CoopTrack("game binoculars (one player): %s (class %s) is on the radar now, %.0f m", pE->GetName(), pE->GetEntityClassName(),
+		(pE->GetPos() - m_pGame->GetSystem()->GetViewCamera().GetPos()).Length());
+}
+
 bool CCoopManager::IsBinocTagAlert(EntityId id)
 {
 	IEntity *pE = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(id);
@@ -4851,6 +4893,8 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 	int nDiag = 0, nNew = 0;
 	static float s_fDiagAt[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
 	char szWhy[96];
+	bool bAlready = false;
+	char szAlready[64] = "";
 
 	IEntityItPtr pIt = pES->GetEntityIterator();
 	IEntity *pE;
@@ -4859,7 +4903,21 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		if (pE->GetId() == idSelf)
 			continue;
 		if (std::find(m_binocTags.begin(), m_binocTags.end(), pE->GetId()) != m_binocTags.end())
+		{
+			// Already tagged: say so when it is in the middle of this view.
+			Vec3 vT = vm * (pE->GetPos() + Vec3(0, 0, 1.2f));
+			if (vT.y >= 1.0f && vT.y < 400.0f)
+			{
+				float tx = 400.0f + (vT.x / vT.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
+				float ty = 300.0f - (vT.z / vT.y) * edge.y / fHalfZ * 300.0f;
+				if (fabsf(tx - 400.0f) < 160.0f && fabsf(ty - 300.0f) < 120.0f)
+				{
+					bAlready = true;
+					_snprintf(szAlready, sizeof(szAlready), "%s", pE->GetName());
+				}
+			}
 			continue;
+		}
 		Vec3 vPos = pE->GetPos();
 		float fDist = (vPos - vCam).Length();
 		if (fDist > 500.0f)
@@ -4933,6 +4991,17 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CoopTrack("P%d binoculars tagged %s (id %d) at %.0f m: on every player's radar (%d tagged)",
 			nSlot + 1, pE->GetName(), (int)pE->GetId(), fDist, (int)m_binocTags.size());
+	}
+	if (!nNew && bAlready)
+	{
+		static float s_fAlreadyAt[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+		if (fNow >= s_fAlreadyAt[nSlot] || s_fAlreadyAt[nSlot] - fNow > 5.0f)
+		{
+			s_fAlreadyAt[nSlot] = fNow + 2.0f;
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: enemy already tagged", nSlot + 1);
+			m_fNoticeTime = fNow; m_nNoticeSlot = nSlot;
+			CoopTrack("P%d binoculars: %s is already tagged", nSlot + 1, szAlready);
+		}
 	}
 	if (!nNew && fNow >= s_fDiagAt[nSlot])
 	{

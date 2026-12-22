@@ -423,6 +423,10 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
     {
       continue;
     }
+#ifdef FC_LOCAL_COOP
+    if (g_pCoop)
+      g_pCoop->NoteGameRadarEntity((EntityId)nId);
+#endif
 
     Vec3d Pos=mtxTransform*pEntity->GetPos();
     Pos.x=-Pos.x;// invert x due to different mapping
