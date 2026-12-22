@@ -2338,7 +2338,7 @@ void CCoopManager::DrawControlsPage()
 			char szL[32];
 			_snprintf(szL, sizeof(szL), "%s%s", s_gl[k], nAct >= 0 ? s_actionShort[nAct] : "");
 			szL[sizeof(szL) - 1] = 0;
-			float ty = ly - 25 + k * 15;
+			float ty = ly - 10 + k * 15;
 			if (nDpSide)
 				MenuText(kRightEdge + 3, ty - 7, 100, 14, szL, 10, bOn ? gold[0] : 0.85f, bOn ? gold[1] : 0.88f, bOn ? gold[2] : 0.85f, 1, 0);
 			else
