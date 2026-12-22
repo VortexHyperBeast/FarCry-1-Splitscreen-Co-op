@@ -379,6 +379,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		m_menuRumble[i] = 1;
 		CoopDefaultBinds(m_menuBinds[i]);
 		m_menuPadType[i] = 0;
+		m_menuPadTypeAuto[i] = true;
 		m_ctlRow[i] = 0;
 		m_ctlListen[i] = false;
 		p.fWeaponHeld = -1;
@@ -503,7 +504,7 @@ void CCoopManager::Init()
 	pConsole->CreateVariable("coop_join", "-1", 0, "Add player N (2-4) on their saved controller");
 	pConsole->CreateVariable("coop_leave", "-1", 0, "Remove player N (2-4)");
 	pConsole->CreateVariable("coop_status", "0", 0, "Set to 1 to print the co-op players to the console");
-	pConsole->CreateVariable("coop_pad_sim", "", 0, "Test: \"N BUTTON[+BUTTON] SECONDS [#tag]\" holds buttons (A B X Y LB RB LT RT L3 R3 UP DOWN LEFT RIGHT START BACK) on player N's pad, no controller needed. The #tag only makes a repeated line count as new");
+	pConsole->CreateVariable("coop_pad_sim", "", 0, "Test: \"N BUTTON[+BUTTON] SECONDS[; more steps; WAIT SECONDS] [#tag]\" holds buttons (A B X Y LB RB LT RT L3 R3 UP DOWN LEFT RIGHT START BACK) on player N's pad, no controller needed. The #tag only makes a repeated line count as new");
 	pConsole->CreateVariable("coop_ctl_open", "0", 0, "Test: N (1-4) opens the co-op screen on the CONTROLS page for player N (give a new #tag value to repeat, e.g. \"2 #2\")");
 	pConsole->CreateVariable("coop_menu", "0", 0, "Set to 1 to open the players & inputs screen (same as F2)");
 	// Which controller each player uses, set on the players & inputs screen.
@@ -527,7 +528,7 @@ void CCoopManager::Init()
 			_snprintf(szName, sizeof(szName), "coop_p%d_binds", i + 1);
 			coop_binds[i] = pConsole->CreateVariable(szName, szDef, VF_DUMPTODISK, "This player's pad buttons, one hex number per action (set on the controls page of players settings)");
 			_snprintf(szName, sizeof(szName), "coop_p%d_padtype", i + 1);
-			coop_padtype[i] = pConsole->CreateVariable(szName, "0", VF_DUMPTODISK, "Controller picture on the controls page: 0 Xbox, 1 PlayStation, 2 Switch");
+			coop_padtype[i] = pConsole->CreateVariable(szName, "-1", VF_DUMPTODISK, "Controller picture on the controls page: -1 = by the connected pads (Sony / Nintendo, else Xbox), 0 Xbox, 1 PlayStation, 2 Switch");
 		}
 		_snprintf(szName, sizeof(szName), "coop_p%d_model", i + 1);
 		coop_model[i] = pConsole->CreateVariable(szName, CoopDefaultSkin(i), VF_DUMPTODISK, "This player's character model (skin) in co-op games");
@@ -1392,6 +1393,8 @@ void CCoopManager::OnLevelUnloaded()
 // coop_join / coop_leave / coop_status from the console: every frame, also
 // while the game is paused (the console pauses it).
 //////////////////////////////////////////////////////////////////////
+struct SSimStep { float fAt; int nPlayer; unsigned int nMask; float fSec; };
+
 // coop_pad_sim "N BUTTON[+BUTTON] SECONDS [#tag]" (tester tool, see CLAUDE.md).
 static unsigned int CoopButtonFromName(const char *sz)
 {
@@ -1412,41 +1415,74 @@ void CCoopManager::HandleConsoleCommands()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
 	{
+		// coop_pad_sim: steps split by ';', each "N BUTTON[+BUTTON] SECONDS" or "WAIT SECONDS",
+		// run one after the other (0.25 s between them).
+		static std::vector<SSimStep> s_sim;
 		ICVar *pSim = pConsole->GetCVar("coop_pad_sim");
 		if (pSim && pSim->GetString() && pSim->GetString()[0])
 		{
-			char szBuf[128], szBtns[96] = "";
-			strncpy(szBuf, pSim->GetString(), sizeof(szBuf) - 1);
-			szBuf[sizeof(szBuf) - 1] = 0;
+			string szAll = pSim->GetString();
 			pSim->ForceSet("");
-			int nPlayer = 0;
-			float fSec = 0.2f;
-			if (sscanf(szBuf, "%d %95s %f", &nPlayer, szBtns, &fSec) >= 2 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS)
+			float fNowT = GetTickCount() * 0.001f;
+			float fAt = fNowT;
+			s_sim.clear();
+			size_t nPos = 0;
+			while (nPos <= szAll.size())
 			{
-				unsigned int nMask = 0;
-				bool bOk = true;
-				for (char *tok = strtok(szBtns, "+"); tok; tok = strtok(0, "+"))
+				size_t nEnd = szAll.find(';', nPos);
+				if (nEnd == string::npos)
+					nEnd = szAll.size();
+				string szStep = szAll.substr(nPos, nEnd - nPos);
+				nPos = nEnd + 1;
+				char szBtns[96] = "";
+				int nPlayer = 0;
+				float fSec = 0.2f;
+				if (szStep.find_first_not_of(" \t#") == string::npos || szStep[szStep.find_first_not_of(" \t")] == '#')
+					continue;
+				if (strnicmp(szStep.c_str() + szStep.find_first_not_of(" \t"), "wait", 4) == 0)
 				{
-					unsigned int b = CoopButtonFromName(tok);
-					if (b)
-						nMask |= b;
-					else
-						bOk = false;
+					if (sscanf(szStep.c_str() + szStep.find_first_not_of(" \t") + 4, "%f", &fSec) == 1 && fSec > 0)
+						fAt += fSec;
+					continue;
 				}
-				// The player's pad: the one chosen on the screen while it is open, else the player's own.
-				int nPad = m_bMenuOpen ? m_menuPads[nPlayer - 1] : m_players[nPlayer - 1].nPad;
-				if (nPad < 0 || nPad >= COOP_MAX_PADS)
-					nPad = nPlayer - 1;
-				if (bOk && nMask && fSec > 0.0f)
+				if (sscanf(szStep.c_str(), "%d %95s %f", &nPlayer, szBtns, &fSec) >= 2 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS && fSec > 0.0f)
 				{
-					m_input.Simulate(nPad, nMask, fSec);
-					CoopTrack("pad sim: player %d (pad %d) holds %x for %.2f s", nPlayer, nPad + 1, nMask, fSec);
+					unsigned int nMask = 0;
+					bool bOk = true;
+					for (char *tok = strtok(szBtns, "+"); tok; tok = strtok(0, "+"))
+					{
+						unsigned int b = CoopButtonFromName(tok);
+						if (b)
+							nMask |= b;
+						else
+							bOk = false;
+					}
+					if (bOk && nMask)
+					{
+						SSimStep st = { fAt, nPlayer, nMask, fSec };
+						s_sim.push_back(st);
+						fAt += fSec + 0.25f;
+						continue;
+					}
 				}
-				else
-					CoopTrack("pad sim: bad line '%s' (use \"N BUTTON[+BUTTON] SECONDS\")", pSim->GetString());
+				CoopTrack("pad sim: bad step '%s' (use \"N BUTTON[+BUTTON] SECONDS\", steps split by ;)", szStep.c_str());
 			}
-			else
-				CoopTrack("pad sim: bad line (use \"N BUTTON[+BUTTON] SECONDS\")");
+			CoopTrack("pad sim: %d step(s) queued", (int)s_sim.size());
+		}
+		if (!s_sim.empty())
+		{
+			float fNowT = GetTickCount() * 0.001f;
+			while (!s_sim.empty() && fNowT >= s_sim[0].fAt)
+			{
+				SSimStep st = s_sim[0];
+				s_sim.erase(s_sim.begin());
+				// The player's pad: the one chosen on the screen while it is open, else the player's own.
+				int nPad = m_bMenuOpen ? m_menuPads[st.nPlayer - 1] : m_players[st.nPlayer - 1].nPad;
+				if (nPad < 0 || nPad >= COOP_MAX_PADS)
+					nPad = st.nPlayer - 1;
+				m_input.Simulate(nPad, st.nMask, st.fSec);
+				CoopTrack("pad sim: player %d (pad %d) holds %x for %.2f s", st.nPlayer, nPad + 1, st.nMask, st.fSec);
+			}
 		}
 		ICVar *pCtl = pConsole->GetCVar("coop_ctl_open");
 		if (pCtl && pCtl->GetString() && atoi(pCtl->GetString()) > 0)

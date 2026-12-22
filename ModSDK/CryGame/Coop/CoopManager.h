@@ -394,6 +394,7 @@ private:
 	int          m_menuRumble[COOP_MAX_PLAYERS];
 	unsigned int m_menuBinds[COOP_MAX_PLAYERS][COOP_ACT_COUNT];   // controls page: button per action
 	int          m_menuPadType[COOP_MAX_PLAYERS];
+	bool         m_menuPadTypeAuto[COOP_MAX_PLAYERS];   // picture picked by the pad brand, not by the player
 	int          m_ctlSlot;                        // controls page: the player shown (mouse tabs)
 	int          m_ctlRow[COOP_MAX_PLAYERS];       // controls page: selected action per player
 	bool         m_ctlListen[COOP_MAX_PLAYERS];    // controls page: waiting for the new button
