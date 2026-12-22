@@ -23,12 +23,36 @@ end
 -- The co-op player number (1-4) of an entity, nil for anything else.
 -- pickups by players 2-4: they have no server slot, and health.lua calls
 -- Server:GetServerSlotByEntityId(id):GetId() unchecked (the error stopped the
--- pick), so partners get a stub slot while picking; the tracker logs who picked what
-Coop_PickSlotStub = { SendCommand = function(self, cmd) end, GetId = function(self) return -1; end };
+-- pick), so partners get a stub slot while picking; the tracker logs who picked what.
+-- The stub has every method the single-player scripts call on a slot. Up to b198
+-- SendText was missing: a partner's explosives or mission item gave an error half
+-- way (no level event, the item stayed lying), and the stub stayed in place for the
+-- rest of the level, which also stopped the countdown of a charge that partner planted.
+Coop_PickSlotStub = {
+	SendCommand = function(self, cmd) end,
+	SendText = function(self, msg, lifetime)
+		if (msg and Hud and type(Hud.AddMessage) == "function") then Hud:AddMessage(msg, lifetime); end
+	end,
+	GetId = function(self) return -1; end,
+	GetPlayerId = function(self) return Coop_PickSlotFor or 0; end,
+	SetPlayerId = function(self, id) end,
+	SetGameState = function(self, state, time) end,
+	GetName = function(self)
+		local e = nil; if (Coop_PickSlotFor) then e = System:GetEntity(Coop_PickSlotFor); end
+		if (type(e) == "table" and e.GetName) then return e:GetName(); end
+		return "";
+	end,
+};
 function Coop_PickSlot(srv, id)
 	local r = Coop_PickSlotOrig(srv, id);
 	if (r == nil and Coop_PickSlotFor == id) then return Coop_PickSlotStub; end
 	return r;
+end
+function Coop_PickError(msg)
+	if (Coop_PickErrorSaid ~= msg) then
+		Coop_PickErrorSaid = msg;
+		Coop_Log("pickup: the game's own pickup step fails: "..tostring(msg));
+	end
 end
 function Coop_PickupAttempt(self, collider, entering)
 	if (Coop_PickupOrig == nil) then return; end
@@ -41,7 +65,8 @@ function Coop_PickupAttempt(self, collider, entering)
 		Coop_PickSlotOrig = Server.GetServerSlotByEntityId;
 		Coop_PickSlotFor = collider.id;
 		Server.GetServerSlotByEntityId = Coop_PickSlot;
-		r = Coop_PickupOrig(self, collider, entering);
+		-- (an error in the game's script must not leave the stub in place)
+		r = call(Coop_PickupOrig, {self, collider, entering; n = 3}, "x", Coop_PickError);
 		Server.GetServerSlotByEntityId = Coop_PickSlotOrig;
 		Coop_PickSlotFor = nil;
 	else

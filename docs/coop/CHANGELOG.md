@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.32 (test build)
+- Player 2, 3 or 4 picking up explosives or a mission item (Swamp, Catacombs, Treehouse,
+  Boat, Training) now does what it does for player 1: the level goes on, the item is
+  gone and the text is shown. Before, the game's script stopped half way with an error
+  (a function missing in the co-op stand-in): the level event never came.
+- The same error was why the countdown of a charge a teammate planted stood still.
+  The game counts it down by itself now; the co-op fallback stays as a safety net.
+- Tracker: "pickup: the game's own pickup step fails: ..." if a pickup script ever errors.
+
 ## v1.31 (test build)
 - Valerie dying always takes the whole team back to the checkpoint, also when player 1
   is down. With the test cheats on she takes no damage from enemies.
