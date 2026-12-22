@@ -216,6 +216,7 @@ void CCoopManager::PreUpdate()
 		}
 	}
 
+	MenuSelfTestTick();
 	// A button held while a menu is up stays hidden from the game until it is let go.
 	{
 		bool bMenuNow = m_pGame->m_bMenuOverlay || m_bMenuOpen;
@@ -3147,22 +3148,55 @@ void CCoopManager::DrawPicture(float x, float y, float w, float h, int nTex, con
 	MenuOutline(x, y, w, h, 1, 0.9f, 0.75f, 0.35f, 0.7f);
 }
 
-#endif // FC_LOCAL_COOP
-
 
 //////////////////////////////////////////////////////////////////////
 // The game's own menus (main menu, pause, options, load/save, dialogs) with
-// a controller: a cursor moved by the left stick (D-pad jumps to the next
-// button in that direction), A = left click (held = drag), B = ESC,
-// right stick = mouse wheel, START in a running game = close the pause menu.
+// a controller: a cursor moved by the left stick, D-pad jumps to the next
+// button in that direction, A = left click (held = drag), B = ESC,
+// right stick = mouse wheel, START of player 1's pad in a running game =
+// close the pause menu. Any connected pad steers an open menu.
 // Called by CUISystem::Update before it reads the mouse.
 //////////////////////////////////////////////////////////////////////
+
+// What the last presses did; read by the menu self-test (coop_selftest=menu).
+static struct SPadMenuInfo
+{
+	char  szDpad[64];     // widget the last D-pad press landed on
+	int   nDpadSeq;       // counts D-pad presses that landed somewhere
+	int   nDpadPad;       // pad (0-3) of the last D-pad press
+	bool  bDpadClickable; // that widget is clickable (button, checkbox ...)
+	char  szHover[64];    // clickable widget under the cursor now
+	int   nBSeq;          // counts B presses
+	int   nBPad;
+	int   nStickSeq;      // counts stick pushes (a push = stick moves from rest)
+	float fCursorX, fCursorY;
+	bool  bBlockA;        // self-test: A is not passed to the menu
+} s_pm;
+
+static bool PadClassIs(CUIWidget *w, const char *sz)
+{
+	return w->GetClassName() == sz;
+}
+
+// A widget a controller can use: buttons, check boxes, combo and list boxes,
+// and statics the menu script gave a click handler (links such as "Main Menu").
+bool CCoopManager::PadWidgetClickable(CUISystem *pUI, CUIWidget *w)
+{
+	if (PadClassIs(w, "UIButton") || PadClassIs(w, "UICheckBox") || PadClassIs(w, "UIComboBox") || PadClassIs(w, "UIListView"))
+		return (w->GetFlags() & UIFLAG_ENABLED) != 0;
+	if (PadClassIs(w, "UIStatic"))
+	{
+		IScriptObject *pSO = pUI->GetWidgetScriptObject(w);
+		return pSO && pSO->GetValueType("OnMouseClick") == svtFunction;
+	}
+	return false;
+}
+
 bool CCoopManager::PadWidgetCentre(CUISystem *pUI, CUIWidget *w, float &cx, float &cy)
 {
 	if (!w || !w->m_pScreen || !pUI->IsScreenActive(w->m_pScreen))
 		return false;
-	int f = w->GetFlags();
-	if ((f & (UIFLAG_VISIBLE | UIFLAG_ENABLED | UIFLAG_CANHAVEFOCUS)) != (UIFLAG_VISIBLE | UIFLAG_ENABLED | UIFLAG_CANHAVEFOCUS))
+	if (!(w->GetFlags() & UIFLAG_VISIBLE) || !PadWidgetClickable(pUI, w))
 		return false;
 	UIRect r;
 	if (!w->GetRect(&r) || r.fWidth < 4 || r.fHeight < 4)
@@ -3173,7 +3207,7 @@ bool CCoopManager::PadWidgetCentre(CUISystem *pUI, CUIWidget *w, float &cx, floa
 	cy = ay + r.fHeight * 0.5f;
 	if (cx < 0 || cy < 0 || cx > 799 || cy > 599)
 		return false;
-	// Not covered by something else.
+	// Not covered by something else (the widget itself or a part of it is on top).
 	CUIWidget *pHit = pUI->FindWidgetAt(cx, cy);
 	for (CUIWidget *q = pHit; q; q = q->m_pParent)
 		if (q == w)
@@ -3186,12 +3220,14 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 	bDown = bUp = bEsc = false;
 	nWheel = 0;
 	static bool  s_bA = false;
-	static float s_fLast = 0;
+	static float s_fLast = 0, s_fStickLog = 0;
+	static bool  s_bStick = false;
 	if (!pUI || !m_pGame->m_bMenuOverlay || m_bMenuOpen || !m_input.IsAvailable())
 	{
 		if (s_bA)
 			bUp = true;
 		s_bA = false;
+		s_bStick = false;
 		return;
 	}
 	IConsole *pCon = m_pGame->GetSystem()->GetIConsole();
@@ -3205,6 +3241,7 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 	s_fLast = fNow;
 
 	unsigned int nPressed = 0, nHeld = 0;
+	int nDpadPad = -1, nBPad = -1;
 	float sx = 0, sy = 0, wy = 0;
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 	{
@@ -3213,6 +3250,10 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 			continue;
 		nPressed |= pad.pressed;
 		nHeld |= pad.buttons;
+		if (pad.pressed & (COOP_PAD_UP | COOP_PAD_DOWN | COOP_PAD_LEFT | COOP_PAD_RIGHT))
+			nDpadPad = k;
+		if (pad.pressed & COOP_PAD_B)
+			nBPad = k;
 		if (fabsf(pad.lx) + fabsf(pad.ly) > fabsf(sx) + fabsf(sy)) { sx = pad.lx; sy = pad.ly; }
 		if (fabsf(pad.ry) > fabsf(wy)) wy = pad.ry;
 	}
@@ -3229,7 +3270,17 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 		x += sx * fSpeed * dt;
 		y -= sy * fSpeed * dt;
 		bMoved = true;
+		if (!s_bStick || fNow - s_fStickLog > 0.5f)
+		{
+			CoopTrack("pad menu: stick %.2f,%.2f cursor %.0f,%.0f -> %.0f,%.0f", sx, sy, m.x, m.y, CLAMP(x, 0.0f, 799.0f), CLAMP(y, 0.0f, 599.0f));
+			s_fStickLog = fNow;
+		}
+		if (!s_bStick)
+			s_pm.nStickSeq++;
+		s_bStick = true;
 	}
+	else
+		s_bStick = false;
 
 	// D-pad: jump to the nearest button in that direction.
 	int nDx = 0, nDy = 0;
@@ -3264,19 +3315,33 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 				float cx, cy;
 				if (w == pAnchor || !PadWidgetCentre(pUI, w, cx, cy))
 					continue;
-				float along = nDx ? (cx - ax) * nDx : (cy - ay) * nDy;
-				float across = nDx ? fabsf(cy - ay) : fabsf(cx - ax);
-				if (along < 4.0f)
-					continue;
-				float sc = along + 2.0f * across;
+				float sc;
+				if (pAnchor)
+				{
+					float along = nDx ? (cx - ax) * nDx : (cy - ay) * nDy;
+					float across = nDx ? fabsf(cy - ay) : fabsf(cx - ax);
+					if (along < 4.0f)
+						continue;
+					sc = along + 2.0f * across;
+				}
+				else
+				{
+					// Nothing selected yet: the first button from the top left (DOWN, RIGHT)
+					// or from the bottom right (UP, LEFT).
+					sc = (nDx + nDy > 0) ? (cy + cx * 0.05f) : ((599.0f - cy) + (799.0f - cx) * 0.05f);
+				}
 				if (sc < fBest) { fBest = sc; pBest = w; bx = cx; by = cy; }
 			}
-		// Nothing there: with no anchor take the first button of the screen.
 		if (pBest)
 		{
 			x = bx; y = by; bMoved = true;
+			strncpy(s_pm.szDpad, pBest->GetName().c_str(), sizeof(s_pm.szDpad) - 1);
+			s_pm.szDpad[sizeof(s_pm.szDpad) - 1] = 0;
+			s_pm.bDpadClickable = true;
+			s_pm.nDpadPad = nDpadPad;
+			s_pm.nDpadSeq++;
 		}
-		CoopTrack("pad menu: D-pad %d,%d -> %s (%.0f,%.0f)", nDx, nDy, pBest ? pBest->GetName().c_str() : "no button", x, y);
+		CoopTrack("pad menu: pad %d D-pad %d,%d -> %s (%.0f,%.0f)", nDpadPad + 1, nDx, nDy, pBest ? pBest->GetName().c_str() : "no button", x, y);
 	}
 
 	if (bMoved)
@@ -3285,27 +3350,54 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 		y = CLAMP(y, 0.0f, 599.0f);
 		pUI->SetMouseXY(x, y);
 	}
+	s_pm.fCursorX = x;
+	s_pm.fCursorY = y;
+	s_pm.szHover[0] = 0;
+	for (CUIWidget *q = pUI->FindWidgetAt(x, y); q; q = q->m_pParent)
+		if (PadWidgetClickable(pUI, q))
+		{
+			strncpy(s_pm.szHover, q->GetName().c_str(), sizeof(s_pm.szHover) - 1);
+			s_pm.szHover[sizeof(s_pm.szHover) - 1] = 0;
+			break;
+		}
 
 	// A = left mouse button (held while A is held), released = click.
-	bool bA = (nHeld & COOP_PAD_A) != 0;
+	bool bA = (nHeld & COOP_PAD_A) != 0 && !s_pm.bBlockA;
 	if (bA && !(nPressed & COOP_PAD_A) && !s_bA)
 		bA = false;   // A was already down when the menu came up: not a click
 	bDown = bA;
 	if (s_bA && !bA)
 		bUp = true;
-	if ((nPressed & COOP_PAD_A) && !s_bA)
-	{
-		CUIWidget *pHit = pUI->FindWidgetAt(x, y);
-		CoopTrack("pad menu: A on %s", pHit ? pHit->GetName().c_str() : "nothing");
-	}
+	if (bA && !s_bA)
+		CoopTrack("pad menu: A on %s", s_pm.szHover[0] ? s_pm.szHover : "nothing");
 	s_bA = bA;
 
 	if (nPressed & COOP_PAD_B)
 	{
 		bEsc = true;
-		CoopTrack("pad menu: B -> ESC (menu screen focus %s)", pUI->GetFocus() ? pUI->GetFocus()->GetName().c_str() : "none");
+		s_pm.nBSeq++;
+		s_pm.nBPad = nBPad;
+		// A text field with the focus would take ESC itself: hand the focus to a button first.
+		CUIWidget *pFoc = pUI->GetFocus();
+		if (pFoc && PadClassIs(pFoc, "UIEditBox"))
+		{
+			CUIWidgetList *pWL = pUI->GetWidgetList();
+			if (pWL)
+				for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+				{
+					CUIWidget *w = *it;
+					if (w->m_pScreen == pFoc->m_pScreen && PadClassIs(w, "UIButton") && (w->GetFlags() & UIFLAG_CANHAVEFOCUS) && (w->GetFlags() & UIFLAG_VISIBLE))
+					{
+						pUI->SetFocus(w);
+						break;
+					}
+				}
+		}
+		CoopTrack("pad menu: pad %d B -> ESC (focus was %s, now %s)", nBPad + 1, pFoc ? pFoc->GetName().c_str() : "none", pUI->GetFocus() ? pUI->GetFocus()->GetName().c_str() : "none");
 	}
-	if ((nPressed & COOP_PAD_START) && IsGameRunning())
+	// START of player 1's controller closes the pause menu of a running game
+	// (the other players do not open or close it).
+	if (IsGameRunning() && m_players[0].nPad >= 0 && m_input.GetPad(m_players[0].nPad).Pressed(COOP_PAD_START))
 	{
 		CoopTrack("pad menu: START closes the pause menu");
 		m_pGame->SendMessage("Switch");
@@ -3320,5 +3412,240 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 			nWheel = wy > 0 ? 1 : -1;
 		}
 	}
-	
 }
+
+//////////////////////////////////////////////////////////////////////
+// Self-test coop_selftest=menu (in coop_settings.cfg, with cvar.coop_fakepad=1
+// or real pads): runs in whatever menu is up (main menu, or the pause menu of
+// a running game), never starts a game and never presses A on a setting: A is
+// pressed only on a button called *option* (opens the screen, B goes back)
+// and *quit*/*exit* (opens the yes/no dialog, B closes it).
+// Steps, one per 0.6 s: stick, D-pad with pad 1 (first press lands on a
+// button), D-pad with pad 2, walk to Options, A, B with pad 2, walk to Quit,
+// A, B, then (running game only) the A-held leak check.
+//////////////////////////////////////////////////////////////////////
+static struct SMenuTest
+{
+	bool  bOn;
+	int   nStep;
+	float fNext;
+	int   nPass, nFail, nSkip;
+	int   nSeqD, nSeqB, nSeqS;
+	float fX, fY;
+	int   nWalk, nTarget;
+	char  szSig[96];
+	int   nPadA;     // pad used for A / leak check
+	bool  bFoundOpt, bFoundQuit;
+} s_mt;
+
+static void MenuTestResult(int nKind, const char *szFmt, ...)
+{
+	char sz[200];
+	va_list va;
+	va_start(va, szFmt);
+	_vsnprintf(sz, sizeof(sz), szFmt, va);
+	va_end(va);
+	sz[sizeof(sz) - 1] = 0;
+	static const char *k[3] = { "PASS", "FAIL", "SKIPPED" };
+	if (nKind == 0) s_mt.nPass++; else if (nKind == 1) s_mt.nFail++; else s_mt.nSkip++;
+	CoopTrack("SELFTEST menu: %s - %s", k[nKind], sz);
+}
+
+// A short description of what the menu shows: focus screen name and how many
+// clickable widgets are on show.
+static void MenuSignature(CCoopManager *pMgr, CUISystem *pUI, char *szOut, int nSize)
+{
+	CUIScreen *pFS = pUI->GetFocusScreen();
+	int n = 0;
+	CUIWidgetList *pWL = pUI->GetWidgetList();
+	if (pWL)
+		for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+			if ((*it)->m_pScreen && pUI->IsScreenActive((*it)->m_pScreen) && ((*it)->GetFlags() & UIFLAG_VISIBLE) && ((*it)->GetFlags() & UIFLAG_ENABLED) &&
+				((*it)->GetClassName() == "UIButton"))
+				n++;
+	_snprintf(szOut, nSize, "%s/%d", pFS ? pFS->GetName().c_str() : "?", n);
+	szOut[nSize - 1] = 0;
+}
+
+void CCoopManager::MenuSelfTestStart()
+{
+	memset(&s_mt, 0, sizeof(s_mt));
+	s_mt.bOn = true;
+	s_mt.fNext = 0;
+	CoopTrack("SELFTEST menu: started (menu up: %d, game running: %d)", m_pGame->m_bMenuOverlay ? 1 : 0, IsGameRunning() ? 1 : 0);
+}
+
+static bool MenuNameHas(const char *sz, const char *szPart)
+{
+	char a[64], b[32];
+	int i;
+	for (i = 0; sz[i] && i < 63; i++) a[i] = (char)tolower((unsigned char)sz[i]);
+	a[i] = 0;
+	for (i = 0; szPart[i] && i < 31; i++) b[i] = (char)tolower((unsigned char)szPart[i]);
+	b[i] = 0;
+	return strstr(a, b) != 0;
+}
+
+void CCoopManager::MenuSelfTestTick()
+{
+	if (!s_mt.bOn)
+		return;
+	float fNow = RealTime(m_pGame);
+	if (fNow < s_mt.fNext && fNow > s_mt.fNext - 30.0f)
+		return;
+	CUISystem *pUI = m_pGame->GetUISystem();
+	bool bRun = IsGameRunning();
+	if (s_mt.nStep < 10 && (!pUI || !m_pGame->m_bMenuOverlay || m_bMenuOpen))
+	{
+		MenuTestResult(2, "no game menu is up (open the main menu or the pause menu first)");
+		s_mt.nStep = 11;
+	}
+	// Pads: the first two connected (real or simulated) ones.
+	int nP1 = -1, nP2 = -1;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		if (m_input.GetPad(k).connected)
+		{
+			if (nP1 < 0) nP1 = k; else if (nP2 < 0) nP2 = k;
+		}
+	if (nP1 < 0)
+		nP1 = 0;   // Simulate counts the pad as connected
+	if (nP2 < 0)
+		nP2 = (nP1 == 1) ? 0 : 1;
+	char szNow[96];
+	switch (s_mt.nStep)
+	{
+	case 0:   // stick right
+		s_pm.bBlockA = true;
+		s_mt.nSeqS = s_pm.nStickSeq;
+		s_mt.fX = s_pm.fCursorX; s_mt.fY = s_pm.fCursorY;
+		{ float st[4] = { 0.8f, 0, 0, 0 }; m_input.Simulate(nP1, 0, 0.5f, st); }
+		s_mt.nStep = 1; s_mt.fNext = fNow + 0.9f;
+		break;
+	case 1:
+		if (s_pm.nStickSeq > s_mt.nSeqS && s_pm.fCursorX > s_mt.fX + 20.0f)
+			MenuTestResult(0, "stick moved the cursor %.0f px right", s_pm.fCursorX - s_mt.fX);
+		else
+			MenuTestResult(1, "stick did not move the cursor (x %.0f -> %.0f, pushes %d)", s_mt.fX, s_pm.fCursorX, s_pm.nStickSeq - s_mt.nSeqS);
+		s_mt.nSeqD = s_pm.nDpadSeq;
+		m_input.Simulate(nP1, COOP_PAD_DOWN, 0.1f, 0);
+		s_mt.nStep = 2; s_mt.fNext = fNow + 0.6f;
+		break;
+	case 2:
+		if (s_pm.nDpadSeq > s_mt.nSeqD && s_pm.bDpadClickable && s_pm.nDpadPad == nP1)
+			MenuTestResult(0, "pad %d D-pad DOWN landed on button '%s'", nP1 + 1, s_pm.szDpad);
+		else
+			MenuTestResult(1, "pad %d D-pad DOWN did not land on a button", nP1 + 1);
+		s_mt.nSeqD = s_pm.nDpadSeq;
+		m_input.Simulate(nP2, COOP_PAD_DOWN, 0.1f, 0);
+		s_mt.nStep = 3; s_mt.fNext = fNow + 0.6f;
+		break;
+	case 3:
+		if (s_pm.nDpadSeq > s_mt.nSeqD && s_pm.nDpadPad == nP2)
+			MenuTestResult(0, "pad %d steers the open menu (D-pad DOWN -> '%s')", nP2 + 1, s_pm.szDpad);
+		else
+			MenuTestResult(1, "pad %d D-pad did not move the menu", nP2 + 1);
+		s_mt.nWalk = 0; s_mt.nTarget = 0;
+		s_mt.nStep = 4; s_mt.fNext = fNow;
+		break;
+	case 4:   // walk to a button called *option* (target 0) or *quit*/*exit* (target 1)
+	{
+		bool bOpt = (s_mt.nTarget == 0);
+		bool bHit = s_pm.szDpad[0] && (bOpt ? MenuNameHas(s_pm.szDpad, "option") : (MenuNameHas(s_pm.szDpad, "quit") || MenuNameHas(s_pm.szDpad, "exit")));
+		if (bHit && s_pm.szHover[0] && strcmp(s_pm.szHover, s_pm.szDpad) == 0)
+		{
+			MenuSignature(this, pUI, s_mt.szSig, sizeof(s_mt.szSig));
+			s_pm.bBlockA = false;
+			m_input.Simulate(nP1, COOP_PAD_A, 0.15f, 0);
+			s_mt.nStep = 5; s_mt.fNext = fNow + 1.3f;
+			break;
+		}
+		if (s_mt.nWalk >= 24)
+		{
+			MenuTestResult(2, "no button called %s reached with the D-pad (last '%s')", bOpt ? "option" : "quit/exit", s_pm.szDpad);
+			s_mt.nStep = bOpt ? 3 : 10;
+			if (bOpt) { s_mt.nWalk = 0; s_mt.nTarget = 1; s_mt.nStep = 4; }
+			s_mt.fNext = fNow;
+			break;
+		}
+		m_input.Simulate(nP1, s_mt.nWalk < 12 ? COOP_PAD_DOWN : COOP_PAD_UP, 0.1f, 0);
+		s_mt.nWalk++;
+		s_mt.fNext = fNow + 0.4f;
+		break;
+	}
+	case 5:   // after A: the screen changed; then B with the other pad
+		MenuSignature(this, pUI, szNow, sizeof(szNow));
+		if (strcmp(szNow, s_mt.szSig) != 0)
+			MenuTestResult(0, "A on '%s' opened %s ('%s' -> '%s')", s_pm.szDpad, s_mt.nTarget ? "the quit dialog" : "the options", s_mt.szSig, szNow);
+		else
+			MenuTestResult(1, "A on '%s' changed nothing ('%s')", s_pm.szDpad, szNow);
+		s_pm.bBlockA = true;
+		m_input.Simulate(nP2, COOP_PAD_B, 0.1f, 0);
+		s_mt.nStep = 6; s_mt.fNext = fNow + 1.3f;
+		break;
+	case 6:   // after B: back where it was
+		MenuSignature(this, pUI, szNow, sizeof(szNow));
+		if (strcmp(szNow, s_mt.szSig) == 0)
+		{
+			MenuTestResult(0, "B (pad %d) went back from %s ('%s')", nP2 + 1, s_mt.nTarget ? "the quit dialog" : "the options", szNow);
+			if (s_mt.nTarget == 0)
+			{
+				s_mt.nWalk = 0; s_mt.nTarget = 1; s_mt.nStep = 4;
+			}
+			else
+				s_mt.nStep = 10;
+		}
+		else
+		{
+			MenuTestResult(1, "B did not go back from %s (now '%s', was '%s')", s_mt.nTarget ? "the quit dialog" : "the options", szNow, s_mt.szSig);
+			m_input.Simulate(nP2, COOP_PAD_B, 0.1f, 0);   // once more, to leave the screen for the rest
+			s_mt.nStep = 10;
+			s_mt.fNext = fNow + 1.0f;
+			break;
+		}
+		s_mt.fNext = fNow;
+		break;
+	case 10:   // leak check, only with a running game and its pause menu up
+		if (!bRun || !m_pGame->m_bMenuOverlay)
+		{
+			MenuTestResult(2, "held-A leak check needs the pause menu of a running game");
+			s_mt.nStep = 11; s_mt.fNext = fNow;
+			break;
+		}
+		s_mt.nPadA = (m_players[0].nPad >= 0) ? m_players[0].nPad : nP1;
+		s_pm.bBlockA = true;
+		m_input.Simulate(s_mt.nPadA, COOP_PAD_A, 1.6f, 0);
+		s_mt.nStep = 12; s_mt.fNext = fNow + 0.3f;
+		break;
+	case 12:   // START closes the menu while A is still held
+		m_input.Simulate(s_mt.nPadA, COOP_PAD_A | COOP_PAD_START, 0.12f, 0);
+		s_mt.nStep = 13; s_mt.fNext = fNow + 0.15f;
+		break;
+	case 13:
+		m_input.Simulate(s_mt.nPadA, COOP_PAD_A, 1.1f, 0);
+		s_mt.nStep = 14; s_mt.fNext = fNow + 0.6f;
+		break;
+	case 14:   // menu closed, A still down: the game must not see it
+		if (!m_pGame->m_bMenuOverlay && (m_nPadSwallow[s_mt.nPadA] & COOP_PAD_A) && m_input.GetPad(s_mt.nPadA).Held(COOP_PAD_A))
+			MenuTestResult(0, "menu closed with A held: A stays hidden from the game");
+		else
+			MenuTestResult(1, "after closing with A held: menu up %d, hidden %d, A held %d", m_pGame->m_bMenuOverlay ? 1 : 0,
+				(m_nPadSwallow[s_mt.nPadA] & COOP_PAD_A) ? 1 : 0, m_input.GetPad(s_mt.nPadA).Held(COOP_PAD_A) ? 1 : 0);
+		s_mt.nStep = 15; s_mt.fNext = fNow + 1.4f;
+		break;
+	case 15:   // A let go: visible again
+		if (!(m_nPadSwallow[s_mt.nPadA] & COOP_PAD_A))
+			MenuTestResult(0, "A works for the game again once it is let go");
+		else
+			MenuTestResult(1, "A is still hidden from the game after it was let go");
+		s_mt.nStep = 11; s_mt.fNext = fNow;
+		break;
+	case 11:
+	default:
+		s_pm.bBlockA = false;
+		CoopTrack("SELFTEST menu: DONE - %d PASS, %d FAIL, %d SKIPPED", s_mt.nPass, s_mt.nFail, s_mt.nSkip);
+		s_mt.bOn = false;
+		break;
+	}
+}
+
+#endif // FC_LOCAL_COOP
