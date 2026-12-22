@@ -151,6 +151,9 @@ struct SPlayerUpdateContext
 //////////////////////////////////////////////////////////////////////
 /*! Implement the entity container for the player entity
 */
+struct tPlayerPersistentData;
+struct IScriptSystem;
+
 class CPlayer : public CGameObject
 {
 #ifdef FC_LOCAL_COOP
@@ -167,6 +170,8 @@ enum eInVehiclestate
 
 
 	friend class CScriptObjectPlayer;
+	friend void SavePlayerElementsOf(CPlayer *, struct tPlayerPersistentData *, IScriptSystem *);
+	friend void LoadPlayerElementsOf(CPlayer *, struct tPlayerPersistentData *, IScriptSystem *);
 	friend class CXPuppetProxy;
 
 	//////////////////////////////////////////////////////////////////////
