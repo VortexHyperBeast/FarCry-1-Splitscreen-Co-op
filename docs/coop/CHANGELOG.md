@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.28 (not built as a release yet)
+## v1.28 (test build)
 - Reviving from a vehicle: a player who went down in a boat or car is put beside
   it, and USE took the others out of it, just about out of reach, so the revive
   ended at once (Fort Zodiac on the beach, b191). From any seat USE now revives
