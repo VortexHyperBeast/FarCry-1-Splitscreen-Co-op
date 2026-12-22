@@ -1562,7 +1562,7 @@ static EntityId s_fetchId[COOP_MAX_PLAYERS];        // the enemy the last fetch 
 static bool s_fetchWasTagged[COOP_MAX_PLAYERS];     // ... and it was tagged already (no untagged one was left)
 static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
-enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG };
+enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT };
 static int s_stPass, s_stFail, s_stSkip;
 static EntityId s_stTagged = 0;
 static int s_stBefore[COOP_MAX_PLAYERS], s_stPickBefore[COOP_MAX_PLAYERS];
@@ -1872,7 +1872,7 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS)
 	{
 		s_lkId[nSlot] = pBest->GetId();
-		s_lkEnd[nSlot] = GetTickCount() * 0.001f + 1.5f;
+		s_lkEnd[nSlot] = GetTickCount() * 0.001f + 4.0f;
 		s_lkChest[nSlot] = bEnemy ? 1.2f : 0.5f;
 		s_lkZ0[nSlot] = pBest->GetPos().z;
 		s_lkPrevErr[nSlot] = 999.0f;
@@ -1965,12 +1965,18 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
-	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0)
+	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop or binds)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds or sight)");
 		return;
 	}
 	bool bTag = strcmp(s_stMode, "tag") == 0, bDrop = strcmp(s_stMode, "drop") == 0;
+	if (strcmp(s_stMode, "sight") == 0)
+	{
+		SelfAddStep(7, 1, CHK_SIGHT, 0, 0.3f);
+		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
+		return;
+	}
 	if (strcmp(s_stMode, "binds") == 0)
 	{
 		SelfAddStep(7, 1, CHK_BINDS_SET, 0, 0.6f);
@@ -2175,6 +2181,75 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		SelfResult("binds", 1, bP1Same ? 0 : 1, "player 1's 14 buttons %s after player 2 remapped", bP1Same ? "are unchanged" : "CHANGED");
 		SelfResult("binds", 2, bP2Changed ? 0 : 1, "player 2's fire and jump %s", bP2Changed ? "are swapped as set" : "did not change");
 		coop_binds[1]->Set(s_stBindsP2.c_str());   // back as it was
+		break;
+	}
+	case CHK_SIGHT:
+	{
+		// Looks around player 1 for vegetation and for a solid thing; the sight test (the one the tag uses)
+		// is run to a spot 2.5 m behind each. No enemy is moved: the point stands where one would stand.
+		if (!pMe)
+		{
+			SelfResult("sight", 0, 2, "player 1 not found");
+			break;
+		}
+		IPhysicalWorld *pWorld = pSystem->GetIPhysicalWorld();
+		Vec3 vEye = (s_dwLastCamAt[0] && GetTickCount() - s_dwLastCamAt[0] < 2000) ? s_vLastCam[0] : pMe->GetEntity()->GetPos() + Vec3(0, 0, 1.6f);
+		s_pSightGame = m_pGame;
+		const int kMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+		struct SFound { bool b; Vec3 dir; Vec3 pt; float d; float size; char mat[40]; } veg, sol;
+		veg.b = sol.b = false;
+		int nUnknown = 0, nHits = 0;
+		for (int py = 0; py < 24; py++)
+			for (int pi = 0; pi < 4; pi++)
+			{
+				float fYaw = DEG2RAD(py * 15.0f), fPit = DEG2RAD(-2.0f - pi * 5.0f);
+				Vec3 vDir(sinf(fYaw) * cosf(fPit), -cosf(fYaw) * cosf(fPit), sinf(fPit));
+				ray_hit hit;
+				if (!pWorld->RayWorldIntersection(vectorf(vEye), vectorf(vDir * 45.0f), kMask, rwi_stop_at_pierceable, &hit, 1, pMe->GetEntity()->GetPhysics()))
+					continue;
+				if (hit.bTerrain || hit.dist < 3.0f)
+					continue;
+				nHits++;
+				float fSize = 0;
+				if (hit.pCollider)
+				{
+					pe_status_pos sp;
+					if (hit.pCollider->GetStatus(&sp))
+					{
+						float dx = sp.BBox[1].x - sp.BBox[0].x, dy = sp.BBox[1].y - sp.BBox[0].y, dz = sp.BBox[1].z - sp.BBox[0].z;
+						fSize = dx > dy ? dx : dy;
+						if (dz > fSize) fSize = dz;
+					}
+				}
+				char szM[40];
+				bool bKnown = false;
+				bool bVeg = CoopMaterialIsVegetation(hit.surface_idx, szM, sizeof(szM), bKnown);
+				if (!bKnown) { nUnknown++; continue; }
+				SFound *pF = 0;
+				if (bVeg && fSize <= 7.0f && (!veg.b || hit.dist < veg.d)) pF = &veg;
+				else if (!bVeg && fSize > 0.4f && fSize <= 20.0f && (!sol.b || hit.dist < sol.d)) pF = &sol;
+				if (pF)
+				{
+					pF->b = true; pF->dir = vDir; pF->pt = Vec3(hit.pt.x, hit.pt.y, hit.pt.z); pF->d = hit.dist; pF->size = fSize;
+					_snprintf(pF->mat, sizeof(pF->mat), "%s", szM);
+				}
+			}
+		CoopTrack("SELFTEST sight: %d thing(s) hit around player 1, %d with an unreadable material", nHits, nUnknown);
+		struct SCase { SFound *f; const char *name; bool bWantClear; } cases[2] = { { &veg, "vegetation", true }, { &sol, "solid object", false } };
+		for (int c = 0; c < 2; c++)
+		{
+			SFound &f = *cases[c].f;
+			if (!f.b)
+			{
+				SelfResult("sight", 0, 2, "no %s with a readable material within 45 m of player 1 (move next to bushes / a wall and run it again)", cases[c].name);
+				continue;
+			}
+			Vec3 vBehind = f.pt + f.dir * 2.5f;
+			char szW[96];
+			bool bClear = CoopSightClear(pWorld, vEye, vBehind, pMe->GetEntity()->GetPhysics(), 0, szW, sizeof(szW));
+			SelfResult("sight", 0, bClear == cases[c].bWantClear ? 0 : 1, "%s '%s' (%.1f m wide) at %.0f m: the tag's sight test to a spot behind it says %s%s%s%s",
+				cases[c].name, f.mat, f.size, f.d, bClear ? "CLEAR" : "BLOCKED", szW[0] ? " (" : "", szW, szW[0] ? ")" : "");
+		}
 		break;
 	}
 	case CHK_SUMMARY:

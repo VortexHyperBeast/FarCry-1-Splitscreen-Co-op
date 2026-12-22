@@ -1,7 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.23 (test build, UNTESTED in game)
-- Controller players see their own button in pickup/use hints ("Hold Y to drop ...", "Press X ...") instead of the keyboard key. coop_join N takes pad N when no controller is saved. Tester: self-tests (coop_selftest=tag|drop|binds), nobinoc/givebinoc, coop_tag_debug.
+## v1.23 (test build)
 - Hold the weapon button (Y / Triangle) for 0.6 s to drop the weapon in hand
   (`coop_drop_hold` changes the time). A short tap still takes the next weapon,
   now on release, so a hold does not also switch. Only with more than one
@@ -14,13 +13,20 @@
   use swaps with the action that had it. X = default for that action,
   Y = all defaults. START and BACK stay fixed.
 - The picture follows the pad: Xbox, PlayStation (Cross/Circle/Square/Triangle,
-  L1/R1/L2/R2/L3/R3, d-pad and stick swapped) or Switch names. XInput cannot
-  tell the brand, so it is chosen per player (LB/RB or the PAD button).
+  L1/R1/L2/R2/L3/R3) or Switch names. XInput cannot tell the brand, so the
+  start picture follows the connected pads (Sony / Nintendo, else Xbox) and the
+  player's own choice (LB/RB or the PAD button) wins. Textures in Textures/Coop
+  (`pad_xbox.dds`, `pad_ps.dds`, `pad_switch.dds`, `pad_glow.dds`).
 - Saved per player in coop_settings.cfg: `coop_pN_binds`, `coop_pN_padtype`.
-- New controller pictures on the controls page: Xbox and PlayStation (separate textures `pad_xbox.dds`, `pad_ps.dds`, `pad_switch.dds`, `pad_glow.dds` in Textures/Coop; made by tools/coop_pad_art.py), callouts end at the real buttons. The starting picture follows the connected pads (Sony / Nintendo, else Xbox); the player's own choice wins.
-- Binocular tags: foliage and other small things no longer block the sight test (terrain and big objects still do); when the binoculars are up and no enemy is tagged, coop_tracker.log says why for the three nearest (not taggable, too far, off the middle, blocked by what), once a second.
-- An enemy tagged through binoculars shows "Player N: enemy tagged" on screen.
-- Tester variables `coop_look`, `coop_ctl_open` (open the controls page for player N) and `coop_pad_sim` (hold pad buttons without a controller), see CLAUDE.md.
+- Controller players see their own button in pickup and use hints
+  ("Hold Y to drop the ...", "Press X ...") instead of the keyboard key.
+- Binoculars tagging fixes: foliage no longer blocks the sight test (walls,
+  crates and terrain still do), "Player N: enemy tagged" / "already tagged" on
+  screen, binoculars and goggles are lowered on every level load or checkpoint.
+- Drop-in with the console (`coop_join N`) takes controller N when none is saved.
+
+Developer tools (not on by default): `coop_pad_sim`, `coop_ctl_open`, `coop_look`,
+`coop_tag_debug`, `coop_selftest` (tag, drop, binds, sight); see CLAUDE.md.
 
 ## v1.22 (test build)
 - Binoculars tag enemies again in a co-op game. The game's binoculars mark the
