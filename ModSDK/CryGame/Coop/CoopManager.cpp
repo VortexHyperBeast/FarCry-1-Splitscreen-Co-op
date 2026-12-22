@@ -1460,6 +1460,25 @@ static CXGame *s_pSightGame = 0;
 static Vec3 s_vLastCam[COOP_MAX_PLAYERS];      // each view's real camera position (tester aim)
 static DWORD s_dwLastCamAt[COOP_MAX_PLAYERS];
 static Vec3 s_vLastCamAng[COOP_MAX_PLAYERS];
+static CCamera s_camFinal[COOP_MAX_PLAYERS];     // each view's camera as it was rendered (after pitch, fov, zoom, Update)
+static DWORD s_dwCamFinalAt[COOP_MAX_PLAYERS];
+// The camera of the view being drawn: the copy kept by RenderView, else the system's current one.
+static const CCamera &CoopViewCam(ISystem *pSystem, int nSlot)
+{
+	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && s_dwCamFinalAt[nSlot] && GetTickCount() - s_dwCamFinalAt[nSlot] < 300)
+	{
+		static bool s_bLogged[COOP_MAX_PLAYERS] = { false, false, false, false };
+		const CCamera &cs = pSystem->GetViewCamera();
+		if (!s_bLogged[nSlot] && fabsf(cs.GetFov() - s_camFinal[nSlot].GetFov()) > 0.02f)
+		{
+			s_bLogged[nSlot] = true;
+			CoopTrack("camera P%d: the system's view camera at draw time (fov %.1f deg, pitch %.1f) is NOT the rendered one (fov %.1f deg, pitch %.1f); the rendered copy is used",
+				nSlot + 1, RAD2DEG(cs.GetFov()), cs.GetAngles().x, RAD2DEG(s_camFinal[nSlot].GetFov()), s_camFinal[nSlot].GetAngles().x);
+		}
+		return s_camFinal[nSlot];
+	}
+	return pSystem->GetViewCamera();
+}
 static bool CoopContainsNoCase(const char *szHay, const char *szNeedle);
 
 // The hit's material as a short word ("" when unknown): the material table's own "type" or its name.
@@ -1566,11 +1585,15 @@ static bool s_fetchWasTagged[COOP_MAX_PLAYERS];     // ... and it was tagged alr
 static EntityId s_plId = 0;                          // a pickup being placed: out of reach first, then in front of the player
 static Vec3 s_plPos;
 static float s_plAt = 0;
+static EntityId s_plEnt[COOP_MAX_PLAYERS];          // the pickup placed for each player
+static EntityId s_wkId[COOP_MAX_PLAYERS];           // walking onto it
+static float s_wkEnd[COOP_MAX_PLAYERS];
+static bool s_bSwapDone[COOP_MAX_PLAYERS];
 static int s_placedW[COOP_MAX_PLAYERS];            // weapon id of the pickup the last place put in front of each player
 static EntityId s_lastTagId[COOP_MAX_PLAYERS];     // what each player tagged last (0 = nothing since their fetch)
 static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
-enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END };
+enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_SWAPW_POST2 };
 static int s_stPass, s_stFail, s_stSkip;
 static EntityId s_stTagged = 0;
 static int s_stBefore[COOP_MAX_PLAYERS], s_stPickBefore[COOP_MAX_PLAYERS];
@@ -2024,15 +2047,20 @@ void CCoopManager::TestPlace(int nPlayer)
 	}
 	Vec3 vA = (n == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[n].cmd.GetDeltaAngles();
 	float fY = DEG2RAD(vA.z);
-	Vec3 vPos = vMe + Vec3(sinf(fY) * 1.2f, -cosf(fY) * 1.2f, 0.1f);
-	// Out of reach first, then in front of them: a pickup that already lies inside the player's trigger
-	// gives no "entered" event (and no hint), which is what happens when the players stand together.
-	pBest->SetPos(vPos + Vec3(0, 0, 300.0f));
-	s_plId = pBest->GetId();
-	s_plPos = vPos;
-	s_plAt = GetTickCount() * 0.001f + 0.5f;
+	Vec3 vPos = vMe + Vec3(sinf(fY) * 4.0f, -cosf(fY) * 4.0f, 0.0f);
+	{
+		// lying on the ground 4 m ahead (the player walks onto it, as in the game)
+		ray_hit hit;
+		IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+		if (pW && pW->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 3.0f)), vectorf(Vec3(0, 0, -8.0f)), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics()))
+			vPos.z = hit.pt.z + 0.2f;
+		else
+			vPos.z = vMe.z + 0.2f;
+	}
+	pBest->SetPos(vPos);
+	s_plEnt[n] = pBest->GetId();
 	s_placedW[n] = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(szBestW);
-	CoopTrack("place: pickup %s (weapon %s) moved %.0f m to %.1f m in front of player %d", pBest->GetName(), szBestW, sqrtf(fBest), 1.2f, nPlayer);
+	CoopTrack("place: pickup %s (weapon %s) moved %.0f m to lie 4 m in front of player %d", pBest->GetName(), szBestW, sqrtf(fBest), nPlayer);
 }
 
 // ---- Self-tests (coop_selftest=tag|drop|binds in coop_settings.cfg) -------------------------
@@ -2047,6 +2075,18 @@ static void SelfAddStep(int nKind, int nPlayer, unsigned int nMask, float fSec, 
 	st.nKind = nKind; st.nPlayer = nPlayer; st.nMask = nMask; st.fSec = fSec;
 	if (szText)
 		strncpy(st.szTarget, szText, sizeof(st.szTarget) - 1);
+	s_sim.push_back(st);
+	s_fSimEnd = st.fAt + fWait;
+}
+
+static void SelfAddStepStick(int nPlayer, float lx, float ly, float fSec, float fWait)
+{
+	float fNowT = GetTickCount() * 0.001f;
+	SSimStep st;
+	memset(&st, 0, sizeof(st));
+	st.fAt = s_fSimEnd > fNowT ? s_fSimEnd : fNowT;
+	st.nKind = 0; st.nPlayer = nPlayer; st.nMask = 0; st.fSec = fSec;
+	st.st[0] = lx; st.st[1] = ly;
 	s_sim.push_back(st);
 	s_fSimEnd = st.fAt + fWait;
 }
@@ -2169,11 +2209,16 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		}
 		else if (strcmp(s_stMode, "hint") == 0)
 		{
-			SelfAddStep(10, n, 0, 0, 0.3f);                              // fill the weapon slots
-			SelfAddStep(11, n, 0, 0, 2.4f);                              // a new weapon pickup in front of them (arrives after 0.5 s)
+			SelfAddStep(10, n, 0, 0, 0.3f);                              // carry 4 weapons
+			SelfAddStep(11, n, 0, 0, 0.3f);                              // a new weapon lies 4 m ahead
+			SelfAddStep(15, n, 0, 0, 0.8f);                              // look at it
+			SelfAddStep(13, n, 0, 0, 3.6f);                              // walk onto it (left stick), stand there
 			SelfAddStep(7, n, CHK_HINT, 0, 0.1f);
-			SelfAddStep(6, n, COOP_ACT_WEAPON, 0.9f, 0.4f + 1.6f);       // hold: drop one, take the new one
-			SelfAddStep(7, n, CHK_SWAPW_POST, 0, 0.3f);
+			SelfAddStep(6, n, COOP_ACT_WEAPON, 0.9f, 0.4f + 1.6f);       // hold: drop one
+			SelfAddStep(7, n, CHK_SWAPW_POST, 0, 0.2f);                  // taken while standing there?
+			SelfAddStepStick(n, 0, -1.0f, 0.5f, 0.8f);                   // else: step off ...
+			SelfAddStepStick(n, 0, 1.0f, 0.5f, 1.8f);                    // ... and on again
+			SelfAddStep(7, n, CHK_SWAPW_POST2, 0, 0.3f);
 		}
 		else if (strcmp(s_stMode, "pickup") == 0)
 		{
@@ -2475,7 +2520,20 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
 			if (pMe->m_vWeaponSlots[i] == s_placedW[n])
 				bHas = true;
-		SelfResult("swap for another weapon", nPlayer, bHas ? 0 : 1, "holding the weapon button with the new pickup in front: new weapon %d %s (%d weapons carried, limit 4)", s_placedW[n], bHas ? "taken" : "NOT taken", pMe->CountAvaliableWeapons());
+		s_bSwapDone[n] = bHas;
+		if (bHas)
+			SelfResult("swap for another weapon", nPlayer, 0, "the player walked onto the pickup, held the weapon button, and the new weapon %d was taken while standing there (%d weapons carried, limit 4)", s_placedW[n], pMe->CountAvaliableWeapons());
+		break;
+	}
+	case CHK_SWAPW_POST2:
+	{
+		if (!pMe || s_placedW[n] <= 0 || s_bSwapDone[n])
+			break;
+		bool bHas = false;
+		for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
+			if (pMe->m_vWeaponSlots[i] == s_placedW[n])
+				bHas = true;
+		SelfResult("swap for another weapon", nPlayer, bHas ? 0 : 1, "after the drop the new weapon %d %s only after stepping off and on again (%d weapons carried, limit 4)", s_placedW[n], bHas ? "was taken" : "was NOT taken even", pMe->CountAvaliableWeapons());
 		break;
 	}
 	case CHK_PICK_PRE:
@@ -2637,12 +2695,24 @@ void CCoopManager::HandleConsoleCommands()
 			CoopTrack("test: fake XInput %s (controllers come from the stand-in, see coop_fakepads.txt)", bFake ? "ON" : "off");
 		}
 	}
-	if (s_plId && GetTickCount() * 0.001f >= s_plAt)
+	for (int k = 0; k < COOP_MAX_PLAYERS; k++)
 	{
-		IEntity *pPl = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_plId);
-		if (pPl)
-			pPl->SetPos(s_plPos);
-		s_plId = 0;
+		if (!s_wkId[k])
+			continue;
+		EntityId idK = (k == 0) ? GetP1Id() : m_players[k].id;
+		IEntity *pK = idK ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(idK) : 0;
+		IEntity *pT = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_wkId[k]);
+		float fT = GetTickCount() * 0.001f;
+		float fD = (pK && pT) ? sqrtf((pK->GetPos().x - pT->GetPos().x) * (pK->GetPos().x - pT->GetPos().x) + (pK->GetPos().y - pT->GetPos().y) * (pK->GetPos().y - pT->GetPos().y)) : 0.0f;
+		if (!pK || !pT || fD < 0.6f || fT >= s_wkEnd[k])
+		{
+			CoopTrack("walk: player %d %s the pickup (%.1f m left)", k + 1, (pK && pT && fD < 0.6f) ? "reached" : "did not reach", fD);
+			s_wkId[k] = 0;
+			continue;
+		}
+		float st[4] = { 0, 0.6f, 0, 0 };   // left stick forward, a walk
+		int nPad = m_players[k].nPad >= 0 ? m_players[k].nPad : k;
+		m_input.Simulate(nPad, 0, 0.12f, st);
 	}
 	if (s_lookLogSlot >= 0 && GetTickCount() * 0.001f >= s_lookLogAt)
 	{
@@ -2750,6 +2820,17 @@ void CCoopManager::HandleConsoleCommands()
 				TestLookAt(st.nPlayer, st.szTarget);
 			else if (st.nKind == 3)
 				TestFetchEnemy(st.nPlayer, st.szTarget);
+			else if (st.nKind == 15)
+			{
+				IEntity *pT = s_plEnt[st.nPlayer - 1] ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_plEnt[st.nPlayer - 1]) : 0;
+				if (pT)
+					TestLookAt(st.nPlayer, pT->GetName());
+			}
+			else if (st.nKind == 13)
+			{
+				s_wkId[st.nPlayer - 1] = s_plEnt[st.nPlayer - 1];
+				s_wkEnd[st.nPlayer - 1] = GetTickCount() * 0.001f + 4.0f;
+			}
 			else if (st.nKind == 12)
 			{
 				IEntity *pT = s_fetchId[st.nPlayer - 1] ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_fetchId[st.nPlayer - 1]) : 0;
@@ -5178,6 +5259,8 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		pSystem->SetViewCamera(cam);
 		s_vLastCam[nSlot] = cam.GetPos();
 		s_vLastCamAng[nSlot] = cam.GetAngles();
+		s_camFinal[nSlot] = cam;
+		s_dwCamFinalAt[nSlot] = GetTickCount();
 		s_dwLastCamAt[nSlot] = GetTickCount();
 		ReregisterForView(pEnt, cam);
 		// The other players' bodies in this view: placed in the world (sector /
@@ -5796,7 +5879,7 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		return;
 	m_fTagScanAt[nSlot] = fNow + 0.1f;
 
-	const CCamera &cam = pSystem->GetViewCamera();
+	const CCamera &cam = CoopViewCam(pSystem, nSlot);
 	Matrix34 vm = cam.GetVMatrix();
 	Vec3 edge = cam.GetEdgeP();
 	float fHalfZ = cam.GetViewSurfaceZ() * 0.5f;
@@ -5966,7 +6049,7 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 	if (p.bBinoc && pTagDbg && pTagDbg->GetIVal())
 	{
 		// Same maths as the tag test and the teammate markers: a cross where the nearest enemy's chest should be.
-		const CCamera &cam = pSystem->GetViewCamera();
+		const CCamera &cam = CoopViewCam(pSystem, nSlot);
 		Matrix34 vm = cam.GetVMatrix();
 		Vec3 edge = cam.GetEdgeP();
 		float fHalfZ = cam.GetViewSurfaceZ() * 0.5f;
@@ -6012,7 +6095,7 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 		bool bShaders = coop_heat_style->GetIVal() == 1;
 		MenuRect(0, 0, 800, 600, 0.05f, 0.12f, 0.45f, bShaders ? 0.3f : 0.45f);
 		// Warm bodies: people (enemies, Val, teammates) within 80 m.
-		const CCamera &cam = pSystem->GetViewCamera();
+		const CCamera &cam = CoopViewCam(pSystem, nSlot);
 		Matrix34 vm = cam.GetVMatrix();
 		Vec3 edge = cam.GetEdgeP();
 		float fHalfX = cam.GetViewSurfaceX() * 0.5f, fHalfZ = cam.GetViewSurfaceZ() * 0.5f;
@@ -6074,7 +6157,7 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 	if (!coop_markers || !coop_markers->GetIVal())
 		return;
 	ISystem *pSystem = m_pGame->GetSystem();
-	const CCamera &cam = pSystem->GetViewCamera();
+	const CCamera &cam = CoopViewCam(pSystem, nSlot);
 	Matrix34 vm = cam.GetVMatrix();
 	Vec3 edge = cam.GetEdgeP();
 	float fHalfX = cam.GetViewSurfaceX() * 0.5f, fHalfZ = cam.GetViewSurfaceZ() * 0.5f;
