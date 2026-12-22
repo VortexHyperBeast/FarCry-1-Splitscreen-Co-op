@@ -229,6 +229,7 @@ private:
 	void FollowP1Teleport(CPlayer *pP1);
 	void ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem);
 	void UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime);
+	void PollGameBinoculars(bool bNow);   // one player: the game's own binoculars up or down
 	void DrawGadgets(int nSlot, EntityId idSelf);
 	void ScanBinocTags(int nSlot, EntityId idSelf);   // in the player's view, binoculars up
 	bool IsTaggableEnemy(IEntity *pE);

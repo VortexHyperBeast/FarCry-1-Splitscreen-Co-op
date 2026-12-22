@@ -10,6 +10,12 @@
 - Menu pad fixes: the D-pad only lands on real clickable things (buttons, check boxes, combo/list boxes, links with a click handler), the first press from nothing picks the first button from the top (DOWN/RIGHT) or the last (UP/LEFT); B works on pages whose name field had the focus; only player 1's START closes the pause menu, every pad can steer an open menu. Stick pushes are logged ("pad menu: stick ...").
 - B no longer sends ESC (the options page and the quit dialog ignore it): it clicks the screen's own back button (No, Cancel, Back, Close, Return = back into the game, Main Menu link); ESC only when none is on show. The log lists the buttons then.
 - Self-test `cvar.coop_selftest=menu` (main menu or pause menu up, never starts a game, never presses A on a setting; log "SELFTEST menu").
+- One player in a co-op game: binoculars tag at once, as with 2-4 players. The
+  game's own tracker needs a second of unbroken sight of the head of an enemy
+  that stands still (one moving gets tagged at once), so some were missed; the
+  co-op scan now runs along with it.
+- Tag self-test with one player: a tag made in the first moment after raising the
+  binoculars was taken for an old one and reported as a miss. Fixed.
 - Buttons pressed in a menu are hidden from the game until let go, so closing
   a menu with A does not jump.
 
