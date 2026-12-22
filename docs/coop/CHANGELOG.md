@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.34 (not built yet)
+## v1.34 (test build)
+- Carrier: a player's shot within 0.6 m of a chain that holds the boat cuts it, also with
+  a railing or the edge of the deck just in front of it. Explosions near a chain cut it too.
+- Carrier: a team already in the boat when the level reaches "find the boat" can drive
+  straight to the end, without getting in a second time.
+- Tracker: every shot within 2.5 m of a chain with its distance and what is in the way.
 - Tracker: "pickup event: NAME ... reaches ..." when explosives or a mission item fire
   their level event, with everything it sets off.
 

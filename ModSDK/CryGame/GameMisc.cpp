@@ -237,6 +237,8 @@ void CXGame::CreateExplosion(const Vec3& pos,float fDamage,float rmin,float rmax
 	// A co-op player's grenade has no owner here: find whose it was (friendly fire).
 	if (!pShooter && g_pCoop && !IsMultiplayer())
 		pShooter = g_pCoop->GuessExplosionOwner(pos);
+	if (g_pCoop && !IsMultiplayer() && fDamage > 0)
+		g_pCoop->BlastNearChain(pShooter, pos, radius);
 #endif
 	IPhysicalWorld *pWorld = m_pSystem->GetIPhysicalWorld();
 	int iTypes = ent_rigid|ent_sleeping_rigid|ent_living;

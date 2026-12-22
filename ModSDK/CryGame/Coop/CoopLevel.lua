@@ -784,6 +784,7 @@ function Coop_MakeEnable(f, c)
 	return function(self, sender)
 		%f(self, sender);
 		if (g_CoopOn ~= 1 or not self.GetName) then return; end
+		Coop_EarlyDriverFire(self);
 		local nm = tostring(self:GetName());
 		if (not Coop_EndTriggers[nm] and not Coop_EndsLevel(self)) then return; end
 		local p = Coop_InsideTrigger(self);
@@ -1140,7 +1141,6 @@ function Coop_PatchClass(name)
 		end
 		what = "planted charges: tracker lines, partner countdown text";
 	elseif (name == "ChainSwing" and type(c.OnDamage) == "function") then
-		g_CoopHasChains = 1;
 		Coop_Chain_Orig = c.OnDamage;
 		c.OnDamage = function(self, hit)
 			local was = self.bWasDetached;
@@ -2339,9 +2339,27 @@ function Coop_LogTrigger(self, sender)
 	Game:CoopTrack("trigger "..nm.." entered by "..who..off);
 end
 
+-- A driver got in while the trigger their boat fires was still switched off (Carrier:
+-- the boat cut loose before the talk that comes first): remembered, and fired when
+-- the level switches the trigger on and a player still drives that vehicle.
+g_CoopEarlyDriver = {};
+function Coop_EarlyDriver(self, sender)
+	if (g_CoopOn ~= 1 or type(sender) ~= "table" or type(sender.driverT) ~= "table" or not self.id) then return; end
+	if (Coop_TriggerOff(self) and self.bTriggered ~= 1 and Coop_Slot(sender.driverT.entity)) then g_CoopEarlyDriver[self.id] = sender; end
+end
+function Coop_EarlyDriverFire(self)
+	local v = nil; if (self.id) then v = g_CoopEarlyDriver[self.id]; end
+	if (not v) then return; end
+	g_CoopEarlyDriver[self.id] = nil;
+	if (System:GetEntity(v.id) ~= v or type(v.driverT) ~= "table" or not Coop_Slot(v.driverT.entity) or Coop_TriggerOff(self)) then return; end
+	Coop_Log("trigger "..tostring(self:GetName()).." now works: P"..Coop_Slot(v.driverT.entity).." already drives "..tostring(v:GetName()));
+	self:Event_Enter(v);
+end
+
 function Coop_MakeTrigLog(f)
 	return function(self, sender)
 		Coop_LogTrigger(self, sender);
+		Coop_EarlyDriver(self, sender);
 		if (g_CoopOn == 1) then return Coop_AsP1(%f, {self, sender; n = 2}); end
 		return %f(self, sender);
 	end
@@ -2394,58 +2412,109 @@ function Coop_PatchBoatTouch()
 end
 
 -- Hanging chains that hold something (Carrier's boat) are a few centimetres
--- wide: hard to hit with a stick. A co-op player's shot that passes within 0.3 m
--- of a chain, with nothing solid in front of it, cuts it as a real hit does.
+-- wide and hard to hit with a stick; with real shots nobody cut them (b200). So
+-- a co-op player's shot counts when it passes within 0.6 m of a chain that holds
+-- something (0.3 m for others). Something solid up to 2.5 m before the chain
+-- (a railing, the edge of a deck) does not matter for a chain that holds something.
 -- (Called by CWeaponClass::Fire after the game's own hits; a chain that was
--- really hit is cut by then.)
+-- really hit is cut by then.) Explosions near a chain cut it as well.
 g_CoopChains = {};
 g_CoopChainsAt = -100;
-function Coop_ShotNearChain(id, ox, oy, oz, dx, dy, dz, dist)
-	if (g_CoopHasChains ~= 1 or type(_time) ~= "number") then return; end
-	if (_time > g_CoopChainsAt + 20 or _time < g_CoopChainsAt) then
-		g_CoopChainsAt = _time;
-		g_CoopChains = {};
-		local list = System:GetEntities();
-		if (type(list) == "table") then
-			for i, v in list do
-				if (type(v) == "table" and type(v.Event_ChainBroken) == "function" and v.GetPos) then g_CoopChains[v.id] = 1; end
-			end
+g_CoopChainSaidAt = -100;
+function Coop_FindChains()
+	if (_time <= g_CoopChainsAt + 20 and _time >= g_CoopChainsAt) then return; end
+	g_CoopChainsAt = _time;
+	g_CoopChains = {};
+	local n = 0;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	for i, v in list do
+		if (type(v) == "table" and type(v.Event_ChainBroken) == "function" and v.GetPos) then g_CoopChains[v.id] = 1; n = n + 1; end
+	end
+	if (n ~= g_CoopChainCount) then
+		g_CoopChainCount = n;
+		Coop_Log("chains: "..n.." that can be shot in this level");
+	end
+end
+-- the chain, its top, its length and whether it holds something; nil once cut
+function Coop_ChainOf(cid)
+	local e = System:GetEntity(cid);
+	if (type(e) ~= "table" or type(e.Event_ChainBroken) ~= "function" or e.bWasDetached == 1 or type(e.OnDamage) ~= "function") then return nil; end
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	local len = 2.5;
+	local holds = nil;
+	if (type(e.Properties) == "table" and type(e.Properties.AttachTo) == "string" and e.Properties.AttachTo ~= "") then
+		holds = 1;
+		local a = System:GetEntityByName(e.Properties.AttachTo);
+		if (type(a) == "table" and a.GetPos) then
+			local l = z - a:GetPos().z;
+			if (l > 0.5 and l < 12) then len = l; end
 		end
 	end
-	local best = nil;
-	local bt = dist + 0.3;
+	return e, x, y, z, len, holds;
+end
+function Coop_CutChain(e, by, px, py, pz, dx, dy, dz)
+	Coop_CallAs(by, e.OnDamage, { e, { dir = { x = dx, y = dy, z = dz }, pos = { x = px, y = py, z = pz },
+		damage = 50, target = e, shooter = by, landed = 1, impact_force_mul_final = 5, impact_force_mul = 5, damage_type = "normal" }; n = 2 });
+end
+function Coop_ShotNearChain(id, ox, oy, oz, dx, dy, dz, dist)
+	if (type(_time) ~= "number") then return; end
+	Coop_FindChains();
+	local best = nil; local bt = 1000;
+	local close = nil; local cd = 2.5; local ct = 0;
 	for cid, one in g_CoopChains do
-		local e = System:GetEntity(cid);
-		if (type(e) == "table" and type(e.Event_ChainBroken) == "function" and e.bWasDetached ~= 1 and type(e.OnDamage) == "function") then
-			local q = e:GetPos();
-			local x = q.x - ox; local y = q.y - oy; local z = q.z - oz;
-			local len = 2.5;
-			if (type(e.Properties) == "table" and type(e.Properties.AttachTo) == "string" and e.Properties.AttachTo ~= "") then
-				local top = q.z;
-				local a = System:GetEntityByName(e.Properties.AttachTo);
-				if (type(a) == "table" and a.GetPos) then
-					local l = top - a:GetPos().z;
-					if (l > 0.5 and l < 12) then len = l; end
-				end
-			end
+		local e, cx, cy, cz, len, holds = Coop_ChainOf(cid);
+		if (e) then
+			local reach = 0.3; local past = 0.3;
+			if (holds) then reach = 0.6; past = 2.5; end
+			local x = cx - ox; local y = cy - oy;
 			local k = 0;
 			while (k <= len) do
-				local zz = z - k;
-				local t = x * dx + y * dy + zz * dz;
-				if (t > 0 and t < bt and t < 80) then
-					local px = x - t * dx; local py = y - t * dy; local pz = zz - t * dz;
-					if (px * px + py * py + pz * pz < 0.09) then best = e; bt = t; end
+				local z = cz - oz - k;
+				local t = x * dx + y * dy + z * dz;
+				if (t > 0 and t < 80) then
+					local px = x - t * dx; local py = y - t * dy; local pz = z - t * dz;
+					local d = sqrt(px * px + py * py + pz * pz);
+					if (d < reach and t < dist + past and t < bt) then best = e; bt = t; end
+					if (d < cd) then close = e; cd = d; ct = t; end
 				end
 				k = k + 0.1;
 			end
 		end
 	end
-	if (not best) then return; end
+	if (not close and not best) then return; end
 	local by = System:GetEntity(id);
 	if (type(by) ~= "table") then return; end
-	Coop_Log("shot of P"..tostring(Coop_Slot(by)).." passes close to "..tostring(best:GetName())..": counts as a hit");
-	Coop_CallAs(by, best.OnDamage, { best, { dir = { x = dx, y = dy, z = dz }, pos = { x = ox + bt * dx, y = oy + bt * dy, z = oz + bt * dz },
-		damage = 50, target = best, shooter = by, landed = 1, impact_force_mul_final = 5, impact_force_mul = 5, damage_type = "normal" }; n = 2 });
+	if (best or _time > g_CoopChainSaidAt + 0.4 or _time < g_CoopChainSaidAt) then
+		g_CoopChainSaidAt = _time;
+		local r = "too far off";
+		if (best) then r = "counts as a hit"; elseif (cd < 0.6) then r = "something solid is in the way"; end
+		Coop_Log("shot of P"..tostring(Coop_Slot(by))..format(" passes %.2f m from ", cd)..tostring((close or best):GetName())
+			..format(", %.1f m away, first solid thing at %.1f m: ", ct, dist)..r);
+	end
+	if (best) then Coop_CutChain(best, by, ox + bt * dx, oy + bt * dy, oz + bt * dz, dx, dy, dz); end
+end
+function Coop_BlastNearChain(id, x, y, z, radius)
+	if (type(_time) ~= "number" or type(g_CoopSlots) ~= "table") then return; end
+	Coop_FindChains();
+	if (radius > 5) then radius = 5; end
+	local by = System:GetEntity(id);
+	if (type(by) ~= "table") then return; end
+	for cid, one in g_CoopChains do
+		local e, cx, cy, cz, len = Coop_ChainOf(cid);
+		if (e) then
+			local pz = z;
+			if (pz > cz) then pz = cz; elseif (pz < cz - len) then pz = cz - len; end
+			local dx = cx - x; local dy = cy - y; local dz = pz - z;
+			local d = sqrt(dx * dx + dy * dy + dz * dz);
+			if (d < radius) then
+				Coop_Log("explosion of P"..tostring(Coop_Slot(by))..format(" %.1f m from ", d)..tostring(e:GetName())..": cut");
+				if (d < 0.01) then dx = 1; d = 1; end
+				Coop_CutChain(e, by, cx, cy, pz, dx / d, dy / d, dz / d);
+			end
+		end
+	end
 end
 
 -- Get a player out of the vehicle seat the game gave them (tester warps).

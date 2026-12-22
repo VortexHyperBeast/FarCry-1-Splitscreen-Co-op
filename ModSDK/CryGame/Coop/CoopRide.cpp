@@ -647,8 +647,19 @@ void CCoopManager::ShotNearChain(IEntity *pShooter, const Vec3 &vFrom, const Vec
 	if (!pShooter || !IsCoopOn() || GetSlotOfEntity(pShooter->GetId()) < 0)
 		return;
 	char szCode[256];
-	_snprintf(szCode, sizeof(szCode), "if (Coop_ShotNearChain and g_CoopHasChains == 1) then Coop_ShotNearChain(%d, %.3f, %.3f, %.3f, %.5f, %.5f, %.5f, %.2f); end",
+	_snprintf(szCode, sizeof(szCode), "if (Coop_ShotNearChain) then Coop_ShotNearChain(%d, %.3f, %.3f, %.3f, %.5f, %.5f, %.5f, %.2f); end",
 		(int)pShooter->GetId(), vFrom.x, vFrom.y, vFrom.z, vDir.x, vDir.y, vDir.z, fDist);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
+}
+
+void CCoopManager::BlastNearChain(IEntity *pShooter, const Vec3 &vPos, float fRadius)
+{
+	if (!pShooter || !IsCoopOn() || GetSlotOfEntity(pShooter->GetId()) < 0)
+		return;
+	char szCode[192];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_BlastNearChain) then Coop_BlastNearChain(%d, %.3f, %.3f, %.3f, %.2f); end",
+		(int)pShooter->GetId(), vPos.x, vPos.y, vPos.z, fRadius);
 	szCode[sizeof(szCode) - 1] = 0;
 	RunScript(szCode);
 }
