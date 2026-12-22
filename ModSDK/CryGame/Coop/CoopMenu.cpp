@@ -175,6 +175,7 @@ void CCoopManager::PreUpdate()
 	m_input.Update();
 	UpdateDisplay();
 	UpdateCutscene();
+	VideoSkip();
 	KeepPartnersAwake();
 	CheckVehicleExits();
 	UpdateWarp();
@@ -369,7 +370,7 @@ void CCoopManager::PreUpdate()
 		if (pad.connected && pad.Held(COOP_PAD_BACK) && pad.Pressed(COOP_PAD_START))
 			bOpen = true;
 	}
-	if (bOpen)
+	if (bOpen && !IsVideoUp())
 		OpenMenu();
 }
 
@@ -2549,6 +2550,13 @@ void CCoopManager::EndGameToMainMenu()
 	s_nCleanMenuUntil = m_nFrame + 240;
 }
 
+// The main menu after the credits: no leftovers of the game that ended.
+void CCoopManager::CleanMainMenu()
+{
+	m_nEndGameRecheck = m_nFrame + 10;
+	s_nCleanMenuUntil = m_nFrame + 240;
+}
+
 // The pause menu's checkpoint list loads a checkpoint on a double-click only
 // (its OnCommand). The list's OnChanged is wrapped to flag a change, and a change
 // that comes with a mouse click inside the list is logged as a selection.
@@ -3260,7 +3268,7 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 	static bool  s_bA = false;
 	static float s_fLast = 0, s_fStickLog = 0;
 	static bool  s_bStick = false;
-	if (!pUI || !m_pGame->m_bMenuOverlay || m_bMenuOpen || !m_input.IsAvailable())
+	if (!pUI || !m_pGame->m_bMenuOverlay || m_bMenuOpen || !m_input.IsAvailable() || IsVideoUp())
 	{
 		if (s_bA)
 			bUp = true;

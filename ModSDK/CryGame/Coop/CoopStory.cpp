@@ -5,6 +5,8 @@
 //   to the next one (players 2-4 used to get a copy of player 1's).
 // - Cutscenes: no damage, downed players stand up again, the team is brought
 //   together when the cutscene moved player 1, any controller can skip it.
+// - Story videos: hold A skips them too; the last one ends the game and the
+//   co-op session safely, then the credits run.
 // - "Outside the map": a player who leaves the level comes back to the team
 //   (the Lua side decides, Coop_OutsideMap in CoopLevel.lua).
 //////////////////////////////////////////////////////////////////////
@@ -21,6 +23,8 @@
 #include <IEntitySystem.h>
 #include <IScriptSystem.h>
 #include <IMovieSystem.h>
+#include "UISystem.h"
+#include "UIScreen.h"
 
 // ScriptObjectPlayer.cpp: what the game saves and loads for its one player.
 void SavePlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem);
@@ -214,6 +218,98 @@ void CCoopManager::CutsceneSkip()
 		CoopTrack("cutscene skipped (A held)");
 		pMovie->StopAllCutScenes();
 	}
+}
+
+bool CCoopManager::IsVideoUp(bool *pCredits) const
+{
+	CUISystem *pUI = m_pGame->GetUISystem();
+	if (!pUI || !m_pGame->m_bMenuOverlay)
+		return false;
+	CUIScreen *pVideo = pUI->GetScreen(string("CutScenePlayer"));
+	CUIScreen *pCred = pUI->GetScreen(string("Credits"));
+	bool bCredits = pCred && pUI->IsScreenActive(pCred);
+	if (pCredits)
+		*pCredits = bCredits;
+	return bCredits || (pVideo && pUI->IsScreenActive(pVideo));
+}
+
+// Story videos and the credits: A held 0.8 s on any controller, where the game
+// has ESC and the space bar.
+void CCoopManager::VideoSkip()
+{
+	static float s_fHeldFrom = -1;
+	static bool s_bWait = true;     // an A held since before the video: let go first
+	bool bCredits = false;
+	if (!IsVideoUp(&bCredits) || m_bMenuOpen)
+	{
+		s_bWait = true;
+		s_fHeldFrom = -1;
+		return;
+	}
+	bool bHeld = false;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		if (m_input.GetPad(k).connected && m_input.GetPad(k).Held(COOP_PAD_A))
+			bHeld = true;
+	if (!bHeld)
+	{
+		s_bWait = false;
+		s_fHeldFrom = -1;
+		return;
+	}
+	if (s_bWait)
+		return;
+	float fNow = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+	if (s_fHeldFrom < 0 || fNow < s_fHeldFrom)
+		s_fHeldFrom = fNow;
+	if (fNow - s_fHeldFrom < 0.8f)
+		return;
+	s_bWait = true;
+	s_fHeldFrom = -1;
+	CoopTrack("%s skipped (A held)", bCredits ? "credits" : "story video");
+	if (bCredits)
+		RunScript("UI.PageCredits:Finished();");
+	else
+		RunScript("if (UI.PageCutScenePlayer.bCanSkip and tonumber(UI.PageCutScenePlayer.bCanSkip) ~= 0) then UI:StopCutScene(); end;");
+}
+
+// The campaign's last video ends the game. The script that asks for it can run
+// inside a cutscene (without a video, inside its very last step), and closing the
+// game there took it away under the cutscene's feet: crash at the end of Volcano.
+// So it waits for the end of the frame.
+void CCoopManager::EndOfFrame()
+{
+	static bool s_bCredits = false;
+	bool bCredits = false;
+	IsVideoUp(&bCredits);
+	if (s_bCredits && !bCredits)
+	{
+		CoopTrack("credits over: main menu");
+		CleanMainMenu();
+	}
+	s_bCredits = bCredits;
+	if (!m_bFinalEnd)
+		return;
+	m_bFinalEnd = false;
+	if (!m_pGame->m_pClient)
+		return;
+	CoopTrack("end of the campaign: %d player(s), the game ends and the credits start", GetPlayerCount());
+	IMovieSystem *pMovie = m_pGame->GetSystem()->GetIMovieSystem();
+	if (pMovie)
+		pMovie->StopAllCutScenes();
+	if (m_bMenuOpen)
+		CloseMenu(false);
+	m_fRestartAt = 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive)
+			Leave(i);
+	m_bCoopSession = false;
+	m_nPendingSession = -1;
+	// (bInGameOverride: the menu comes up with the credits, not with its own page)
+	RunScript(
+		"if (Coop_TerminateOrig) then Coop_TerminateOrig(); else UI:TerminateGame(); GotoPage(\"Credits\"); end;"
+		"setglobal(\"g_LevelStated\", 0);"
+		"UI:EnableSwitch(1);"
+		"if (not Game:IsInMenu()) then UI.bInGameOverride = 1; Game:ShowMenu(); end;");
 }
 
 // A checkpoint brings partners back where they were when it was saved, or where

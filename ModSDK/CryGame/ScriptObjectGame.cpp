@@ -50,6 +50,7 @@
 #include "GameMods.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopBink.h"
 #endif
 
 #if !defined(LINUX)
@@ -216,6 +217,8 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,GetCDPath);
 #ifdef FC_LOCAL_COOP
 	REG_FUNC(CScriptObjectGame,CoopTrack);
+	REG_FUNC(CScriptObjectGame,CoopVideoOk);
+	REG_FUNC(CScriptObjectGame,CoopEndGame);
 #endif
 	REG_FUNC(CScriptObjectGame,GetUserName);
 	REG_FUNC(CScriptObjectGame,Load);
@@ -333,6 +336,21 @@ int CScriptObjectGame::CoopTrack(IFunctionHandler *pH)
 	const char *szText = 0;
 	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szText) && szText)
 		::CoopTrack("%s", szText);
+	return pH->EndFunction();
+}
+
+int CScriptObjectGame::CoopVideoOk(IFunctionHandler *pH)
+{
+	const char *szFile = 0;
+	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szFile) && szFile && CoopBinkCanPlay(szFile))
+		return pH->EndFunction(1);
+	return pH->EndFunctionNull();
+}
+
+int CScriptObjectGame::CoopEndGame(IFunctionHandler *pH)
+{
+	if (g_pCoop)
+		g_pCoop->RequestFinalEnd();
 	return pH->EndFunction();
 }
 #endif

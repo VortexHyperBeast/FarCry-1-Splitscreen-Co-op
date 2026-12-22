@@ -261,8 +261,16 @@ Coop_Order = {
 function Coop_LevelEnd(arg)
 	local lv = strlower(tostring(getglobal("g_LevelName")));
 	-- levelend:real = the level's own "mission finished", videos and all
+	if (type(arg) == "string" and strsub(arg, 1, 6) == "video:") then
+		Coop_Log("story video (tester): "..strsub(arg, 7));
+		UI:PlayCutScene(strsub(arg, 7));
+		return;
+	end
 	if (arg == "real") then
-		if (type(Mission) == "table" and type(Mission.Event_MissionFinished) == "function") then
+		if (type(Mission) == "table" and type(Mission.Event_MissionFinished) ~= "function" and type(Mission.Event_CutScene_FINAL) == "function") then
+			Coop_Log("level end (tester): '"..lv.."' -> its own last video and the credits");
+			Mission:Event_CutScene_FINAL();
+		elseif (type(Mission) == "table" and type(Mission.Event_MissionFinished) == "function") then
 			Coop_Log("level end (tester): '"..lv.."' -> its own mission finished");
 			Mission:Event_MissionFinished();
 		else
@@ -290,6 +298,53 @@ function Coop_LevelEnd(arg)
 		_localplayer.cnt:SavePlayerElements();
 	end
 	Game:SendMessage("StartLevelFade "..msg);
+end
+
+---------------------------------------------------------------------------
+-- Story videos. A video that cannot be played "finished" while its screen was
+-- still coming up: the pause menu opened by itself afterwards, and on Volcano the
+-- game was closed in the middle of the last cutscene (crash). Now what follows a
+-- video follows at once when there is no video to show.
+function Coop_VideoFile(name)
+	local loc = UI.szLocalizedCutSceneFolder;
+	if (type(loc) == "string") then loc = gsub(loc, "&language&", tostring(getglobal("g_language"))); else loc = ""; end
+	local drive = "./";
+	if (type(UI.GetCutSceneDrive) == "function") then drive = UI:GetCutSceneDrive() or drive; end
+	local files = { drive..loc..name, drive..tostring(UI.szCutSceneFolder)..name };
+	for i = 1, 2 do
+		if (Game:CoopVideoOk(files[i])) then return files[i]; end
+	end
+	return nil;
+end
+
+function Coop_PlayCutSceneEx(ui, name, msg, page, back, skip)
+	local file = nil;
+	if (type(name) == "string") then file = Coop_VideoFile(name); end
+	if (file or page) then
+		Coop_Log("story video: "..tostring(file or name));
+		return Coop_PlayCutSceneOrig(ui, name, msg, page, back, skip);
+	end
+	Coop_Log("story video: "..tostring(name).." cannot be played, going on without it");
+	if (type(msg) == "function") then msg();
+	elseif (type(msg) == "string" and msg ~= "") then Game:SendMessage(msg); end
+end
+
+-- The end of the campaign: asked for here, done at the end of the frame
+-- (CCoopManager::EndOfFrame calls the game's own function).
+function Coop_FinalEnd()
+	Game:CoopEndGame();
+end
+
+function Coop_PatchVideos()
+	if (Game.CoopVideoOk == nil or Game.CoopEndGame == nil) then return; end
+	if (UI and type(UI.PlayCutSceneEx) == "function" and UI.PlayCutSceneEx ~= Coop_PlayCutSceneEx) then
+		Coop_PlayCutSceneOrig = UI.PlayCutSceneEx;
+		UI.PlayCutSceneEx = Coop_PlayCutSceneEx;
+	end
+	if (type(VideoSequencer) == "table" and type(VideoSequencer.TerminateGame) == "function" and VideoSequencer.TerminateGame ~= Coop_FinalEnd) then
+		Coop_TerminateOrig = VideoSequencer.TerminateGame;
+		VideoSequencer.TerminateGame = Coop_FinalEnd;
+	end
 end
 
 -- Tracker: level changes the game asks for (how a level really ends)
@@ -850,6 +905,7 @@ function Coop_PatchClass(name)
 		Coop_SendMessageOrig = Game.SendMessage;
 		Game.SendMessage = Coop_SendMessage;
 	end
+	if (Game) then Coop_PatchVideos(); end
 	-- BasePickup's Server states call BasePickup.AttemptPick directly, so the
 	-- shared function is wrapped (again whenever a pickup script reloads it)
 	if (type(BasePickup) == "table" and type(BasePickup.AttemptPick) == "function" and BasePickup.AttemptPick ~= Coop_PickupAttempt) then

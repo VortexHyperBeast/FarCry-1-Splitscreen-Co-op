@@ -20,7 +20,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - CI only (`.github/workflows/coop-build.yml`, Windows, CMake Win32, MSVC). No local build here. Every push to `claude/**` builds unless the message has `[skip ci]`; `[release]` in the message publishes pre-release `coop-runN`.
 - Results: branch `build-results`, `runs/<N>/status.txt` and `errors.txt` (read with `gh api`, no need to open Actions logs).
 - If a push builds nothing for ~30 min: `gh api -X POST repos/{owner}/{repo}/actions/workflows/coop-build.yml/dispatches -f ref=<branch> -f inputs[version]=X`.
-- Work branch: `claude/project-thread-f4n0mx` (newest code, v1.25; v1.24 = `claude/controller-menus`). `main` = public README + released code (v1.21). Full releases are published by Vortex by hand (release REST calls are refused for sessions; write notes to `/mnt/project-files/release/`).
+- Work branch: `claude/project-thread-f4n0mx` (newest code, v1.27; v1.24 = `claude/controller-menus`). `main` = public README + released code (v1.21). Full releases are published by Vortex by hand (release REST calls are refused for sessions; write notes to `/mnt/project-files/release/`).
 
 ## Testing (on Vortex's PC, game folder `C:\Program Files (x86)\Steam\steamapps\common\FarCry`)
 - Logs to ask for: `coop_tracker.log` + `log.txt` (F7 = state snapshot into the tracker). Settings: `coop_settings.cfg`.
@@ -60,7 +60,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 
 - v1.26 (same branch): partners' 7 weapons -> 4 (`CopyLoadout` clears first, cap in `SaveAllPlayers`), generic end triggers (`Coop_EndsLevel`), tracker lines "hit:", "KILL:", "watch Valerie:". UNTESTED in game. Also on b186: Steam end PASS (P2 walked in), Boat and River ends PASS (forced). Carrier Area_Finish and Catacombs AreaTrigger16 did nothing when forced because the level had not enabled them (Zodiac0 driver / charge explosion first): not bugs.
 
-- v1.27 (in the code, no release yet, UNTESTED): `BringToTeam` after a load, `OverWater`/`InReviveReach`/`BoardAfterRevive` (revive in water), `Coop_OutsideTick`. One bleed-out restarting the team is on purpose (README, `coop_death_restart`). b186: P1 revived P2 on Pier PASS.
+- v1.27 (b189 crashed at the Volcano ending; cause + fix here, UNTESTED): story videos through the game's binkw32.dll found at run time (`CoopBink.cpp`; the SDK defines NOT_USE_BINK_SDK, all videos were skipped before), `Coop_PlayCutSceneEx`, campaign end deferred to `CCoopManager::EndOfFrame`, `VideoSkip` (hold A). KRIEGER is never invulnerable in the level data (vanilla; real hits do 1/20 damage). Also: `BringToTeam` after a load, `OverWater`/`InReviveReach`/`BoardAfterRevive` (revive in water), `Coop_OutsideTick`. One bleed-out restarting the team is on purpose (README, `coop_death_restart`). b186: P1 revived P2 on Pier PASS.
 
 ## TODO (needs Vortex playing by hand)
 - Real level ends: Carrier, Pier, Boat (Gunship0), Swamp (Valerie at 599 1041), Steam (chain: ProximityTrigger31 Enter -> sequence spawn_papers enables ProximityTrigger33 -> plans cutscene enables ProximityTrigger20 at 1616 792 55), River (after Val cutscene).

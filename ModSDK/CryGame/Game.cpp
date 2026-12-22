@@ -1108,6 +1108,12 @@ bool CXGame::Update()
 	}
   pTimer->MeasureTime("3Rend Up");
 	
+#ifdef FC_LOCAL_COOP
+	// the end of the campaign, asked for by a script during this frame
+	if (m_pCoop)
+		m_pCoop->EndOfFrame();
+#endif
+
 	// process messages from process
 	{
 		if (m_fFadingStartTime>0)

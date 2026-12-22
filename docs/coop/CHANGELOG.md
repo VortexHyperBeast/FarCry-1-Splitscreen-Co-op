@@ -1,6 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.27 (not built as a release yet)
+## v1.27 (test build)
+- Story videos play again (Factory, Dam, Pier, Bunker, Regulator, River, Volcano):
+  the MOD SDK is built without a video player, so the mod skipped all of them. The
+  mod now uses the game's own player (Bin32\binkw32.dll). Hold A 0.8 s on any
+  controller to skip a video or the credits (ESC / space bar as before). The logos
+  at the game's start stay out.
+- Crash at the end of Volcano: without its video the game was closed in the middle
+  of the last cutscene. The end now waits for the end of the frame, stops running
+  cutscenes, takes the partners out and starts the credits, then the main menu.
+- The pause menu no longer opens by itself where a video cannot be played.
+- Tester: `levelend:real` on Volcano = last video + credits, `levelend:video:NAME.bik`
+  plays one video, "story video:" and "videos:" lines in the tracker.
 - After a checkpoint load a partner far from the team (more than 12 m) is put next
   to it; a limp body stood up where that player had last gone down before the load.
 - Down in deep water: the body stays at the surface and can be revived from a boat

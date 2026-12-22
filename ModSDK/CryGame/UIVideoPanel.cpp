@@ -16,12 +16,15 @@
 #include "StdAfx.h"
 #include "UIVideoPanel.h"
 #include "UISystem.h"
+#ifdef FC_LOCAL_COOP
+#include "Game.h"
+#endif
 
 #if !defined(NOT_USE_DIVX_SDK)
 #include "UIDivX_Video.h"
 #endif
 
-#if !defined(WIN64) && !defined(LINUX) && !defined(NOT_USE_BINK_SDK)
+#if !defined(WIN64) && !defined(LINUX) && !defined(NOT_USE_BINK_SDK) && !defined(FC_LOCAL_COOP)
 #pragma comment(lib, "binkw32.lib")
 #endif
 
@@ -85,7 +88,15 @@ int CUIVideoPanel::InitBink()
 int CUIVideoPanel::LoadVideo(const string &szFileName, bool bSound)
 {
 	
-#if !defined(WIN64) && !defined(NOT_USE_BINK_SDK)
+#ifdef FC_LOCAL_COOP
+	// Story videos only: the logos at the start and the menu's film stay out, as before.
+	if (!((CXGame *)m_pUISystem->GetIGame())->m_pClient)
+	{
+		OnError("");
+		return 0;
+	}
+#endif
+#if !defined(WIN64) && !defined(NOT_USE_BINK_SDK) && !defined(NOT_USE_DIVX_SDK)
 	m_DivX_Active=1; // FIXME - activate DivX
 	//check if a BINK-file exists 
 	HBINK hBink = BinkOpen(szFileName.c_str(), BINKSNDTRACK);

@@ -185,6 +185,9 @@ public:
 	void DrawMenuLabel();   // "Splitscreen Co-op by VortexHyperBeast" + version, top right of the menus   // the client's player right now (a partner during their turn)
 	void EndPartnerScope(EntityId idPrev);
 	void EndGameToMainMenu();
+	void RequestFinalEnd() { m_bFinalEnd = true; }   // the last video is over (CoopStory.cpp)
+	void CleanMainMenu();
+	void EndOfFrame();                           // ... and the game ends here, outside of any script or cutscene
 	void CycleDisplayMode();                     // Options > Video: FULLSCREEN / WINDOWED / BORDERLESS
 	const char *GetSessionPlayerModel(int nSlot) const; // skin for the player, 0 = game default
 
@@ -331,6 +334,8 @@ private:
 	bool OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface);
 	bool InReviveReach(const Vec3 &vR, IEntity *pDowned, const SCoopPlayer &d);
 	void CutsceneSkip();           // hold A in a cutscene (the game: space bar)
+	void VideoSkip();              // the same in a story video and the credits
+	bool IsVideoUp(bool *pCredits = 0) const;   // a story video or the credits fill the screen
 	void ClearCarried();
 	bool LoadCarried(int nSlot, CPlayer *pNew);    // a partner's own weapons from the level before
 	void UpdateWarp();
@@ -477,6 +482,7 @@ private:
 	std::vector<void *> m_movedPauseWidgets;      // pause menu widgets already moved
 	float        m_fBackStaticTop;                 // the dark panel's own top (-1 = unknown)
 	int          m_nEndGameFrame;                  // pause menu MAIN MENU: end the game on this frame (0 = no)
+	bool         m_bFinalEnd;                      // the campaign is over: end the game after this frame
 	string       m_szSingleplayerButton;           // the renamed Campaign button
 	float        m_fCursorX, m_fCursorY;           // 800x600 screen
 	int          m_nDragPad;                       // controller chip held by the mouse, -1 = none

@@ -346,6 +346,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		m_bGameBinoc = false;
 		m_fGameBinocAt = 0;
 	}
+	m_bFinalEnd = false;
 	m_vP1LastPos = Vec3(0, 0, 0);
 	m_bSpotNoFront = false;
 	m_bSpotOnlyPreferred = false;
