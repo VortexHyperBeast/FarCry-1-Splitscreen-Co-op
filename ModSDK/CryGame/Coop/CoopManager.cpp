@@ -2659,6 +2659,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		if (pMe->GetSelectedWeaponId() < 0)
 			pMe->SelectFirstWeapon();
 		s_stBefore[n] = (int)pMe->GetSelectedWeaponId();
+		CoopWeaponPickups(m_pGame, pMe->GetEntity(), s_stBefore[n], 40.0f, s_stPickIds[n]);
 		m_players[n].nDropPickups = -1;
 		break;
 	}
@@ -2674,21 +2675,8 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		s_stPickBefore[n] = 0;
 		if (!pMe || s_stBefore[n] < 0)
 			break;
-		// the dropped weapon's pickup, within 8 m: the player walks onto it
-		IEntityItPtr pIt = pES->GetEntityIterator();
-		IEntity *pE, *pBest = 0;
-		float fBest = 1e12f;
-		while ((pE = pIt->Next()) != 0)
-		{
-			const char *szCls = pE->GetEntityClassName();
-			const char *szW = 0;
-			if (pE->IsGarbage() || !szCls || !strstr(szCls, "ickup") || !pE->GetScriptObject() || !pE->GetScriptObject()->GetValue("weapon", szW) || !szW)
-				continue;
-			if (pSystem->GetIEntitySystem() && m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(szW) != s_stBefore[n])
-				continue;
-			float d = (pE->GetPos() - pMe->GetEntity()->GetPos()).len2();
-			if (d < fBest && d < 8.0f * 8.0f) { fBest = d; pBest = pE; }
-		}
+		// the very pickup this drop made (b177 walked onto an older, used-up one of the same kind)
+		IEntity *pBest = CoopNewPickup(m_pGame, pMe->GetEntity(), s_stBefore[n], s_stPickIds[n]);
 		if (pBest)
 		{
 			s_stPickBefore[n] = 1;
@@ -2709,9 +2697,9 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			if (pMe->m_vWeaponSlots[i] == s_stBefore[n])
 				bHas = true;
 		if (!bHas && pMe->CountAvaliableWeapons() >= 4)
-			SelfResult("pickup", nPlayer, 2, "the drop was a swap (another weapon lay at the feet): no free slot to pick weapon %d up again", s_stBefore[n]);
+			SelfResult("pickup", nPlayer, 2, "another weapon lying there was taken meanwhile: no free slot to pick weapon %d up again", s_stBefore[n]);
 		else if (!s_stPickBefore[n])
-			SelfResult("pickup", nPlayer, 1, "after the drop no pickup of weapon %d lay within 8 m", s_stBefore[n]);
+			SelfResult("pickup", nPlayer, 1, "after the drop no new pickup of weapon %d was found", s_stBefore[n]);
 		else
 			SelfResult("pickup", nPlayer, bHas ? 0 : 1, "dropped weapon %d %s after walking onto its pickup", s_stBefore[n], bHas ? "is back in the slots" : "was NOT picked up again");
 		break;
