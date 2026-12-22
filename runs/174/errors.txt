@@ -1,0 +1,1 @@
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\Coop\CoopManager.cpp(2211,24): error C2248: 'CPlayer::m_vWeaponSlots': cannot access protected member declared in class 'CPlayer' [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
