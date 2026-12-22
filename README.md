@@ -14,7 +14,7 @@ An unofficial local co-op modification for the original **Far Cry (2004)**, vers
 ![Players](https://img.shields.io/badge/players-2%20to%204%20local-purple)
 ![Status](https://img.shields.io/badge/status-Stable-brightgreen)
 
-[**Download v1.21**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest/download/FarCry-Splitscreen-Coop-build152.zip) · [**All releases**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases) · [**Changelog**](docs/coop/CHANGELOG.md) · [**Report a bug**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/issues) · [**Support on Ko-fi**](https://ko-fi.com/vortexhyperbeast)
+[**Download v1.23**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest) · [**All releases**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases) · [**Changelog**](docs/coop/CHANGELOG.md) · [**Report a bug**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/issues) · [**Support on Ko-fi**](https://ko-fi.com/vortexhyperbeast)
 
 </div>
 
@@ -78,7 +78,7 @@ It is a real co-op mode built into the game, not several game windows side by si
 ## Project status
 
 <table>
-<tr><td><strong>Official release</strong></td><td><a href="https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest">v1.21</a></td></tr>
+<tr><td><strong>Official release</strong></td><td><a href="https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest">v1.23</a></td></tr>
 <tr><td><strong>Players supported</strong></td><td>2, 3 or 4 local players</td></tr>
 <tr><td><strong>Game version</strong></td><td>Far Cry 1.4 (Steam, 1.4.0.1405)</td></tr>
 <tr><td><strong>Platform</strong></td><td>Windows</td></tr>
@@ -96,6 +96,7 @@ All 18 campaign levels have been played with four players, and no crashes were f
 - **Players and inputs screen:** choose 1 to 4 players and the 2-player split, then drag a **PAD** onto a player's part of the monitor. Press any button on a controller to see which PAD it is.
 - **A character skin per player**, picked with left and right on that player's controller.
 - **Player settings:** look speed, invert look and rumble, saved per player.
+- **Controls page for every player:** under **settings > CONTROLS**, each player can put 14 actions on the buttons they like and choose an Xbox, PlayStation or Switch controller picture.
 - **Co-op game page:** difficulty, AI auto-balance, enemy health, friendly fire, level select, new co-op game and co-op saves.
 - The player setup and pad assignment are remembered for the next session.
 
@@ -128,6 +129,12 @@ Single player stays the game's own: **SINGLEPLAYER** is plain single player with
 - Each view shows every teammate's player number and distance.
 - A downed teammate gets a **DOWN** marker, kept at the edge of your view when they are behind you, so you can always find them.
 - `coop_markers 0` in the console turns the markers off.
+
+### Weapon swap and binoculars
+
+- **Drop or swap a weapon with the controller:** hold the weapon button (Y / Triangle). If you carry 4 weapons and stand at a new one, you get the new one right away and the old one stays on the ground. Step away and walk over a dropped weapon to take it back.
+- On-screen hints show your own button, for example **Hold Y: swap Sniper Rifle for M4 Assault Weapon**.
+- **Tag enemies with the binoculars:** point the middle of the view at an enemy and they show up on every player's radar until they die. Leaves don't block it; walls, rocks and wood do.
 
 ### Vehicles, boats and gliders
 
@@ -182,7 +189,7 @@ You do **not** need the Far Cry Mod SDK to play. It was used to build the mod on
 
 ### Install
 
-1. Download [**FarCry-Splitscreen-Coop-build152.zip**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest/download/FarCry-Splitscreen-Coop-build152.zip) from the [latest release](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest).
+1. Open the [**latest release**](https://github.com/VortexHyperBeast/FarCry-1-Splitscreen-Co-op/releases/latest) and download the `FarCry-Splitscreen-Coop-build….zip` under **Assets** (not the one ending in `-pdb`, which is only for crash analysis).
 2. Find your Far Cry folder: in Steam, right-click **Far Cry → Manage → Browse local files**. The default is `C:\Program Files (x86)\Steam\steamapps\common\FarCry`.
 3. **Back up `Bin32\CryGame.dll`** in that folder.
 4. Extract the zip and copy its `Bin32` and `Textures` folders into the Far Cry folder. Let Windows replace the files.
@@ -204,6 +211,8 @@ Put your backed-up `Bin32\CryGame.dll` back, or use Steam's **Properties → Ins
 
 ### Controller (every player)
 
+These are the default buttons. Every player can change theirs on the co-op screen under **settings > CONTROLS**; START and BACK stay fixed.
+
 | Button | Action | Button | Action |
 | --- | --- | --- | --- |
 | Left stick | Move (light push walks) | Left stick click | Sprint |
@@ -212,8 +221,9 @@ Put your backed-up `Bin32\CryGame.dll` back, or use Steam's **Properties → Ins
 | LB | Throw grenade | RB (hold) | Use / revive |
 | A | Jump | B (tap) | Crouch / stand up |
 | X | Reload | B (hold) | Lie down until released |
-| Y | Next weapon | D-pad down | Change grenade |
-| D-pad up | Flashlight | D-pad left / right | Binoculars / heat goggles |
+| Y (tap) | Next weapon | Y (hold) | Drop or swap the weapon in hand |
+| D-pad up | Flashlight | D-pad down | Change grenade |
+| D-pad left | Binoculars | D-pad right | Heat goggles |
 | START (tap) | Use; a free controller joins | START (hold) | Pause menu (player 1) |
 | BACK (tap) | Teleport to player 1 (players 2–4) | BACK (hold 2 s) | Leave the game (players 2–4) |
 | BACK + START | Open the Splitscreen Co-op screen | | |
@@ -260,7 +270,7 @@ The full list is in `INSTALL.txt` inside the zip.
 
 Please include:
 
-- The mod version (v1.21) and the number of players.
+- The mod version (v1.23) and the number of players.
 - The level and what each player was doing.
 - Press **F7** right when something goes wrong, then send **`coop_tracker.log`** and **`log.txt`** from your Far Cry folder.
 - Screenshots help a lot.
