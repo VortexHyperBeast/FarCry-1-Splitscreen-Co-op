@@ -1413,6 +1413,13 @@ void CCoopManager::OnLevelUnloaded()
 	m_useTriggers.clear();
 	m_fNextTriggerScan = 0;
 	m_binocTags.clear();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		// nobody starts a level (or a loaded checkpoint) with the binoculars or goggles up
+		m_players[i].bBinoc = m_players[i].bHeat = false;
+		m_players[i].bAiming = false;
+		m_players[i].fZoom = 1.0f;
+	}
 	m_szDownable = "";
 	RunScript("g_CoopDownable = {};");
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -1693,22 +1700,47 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 		CoopTrack("fetch: player %d: no living enemy found for '%s'", nPlayer, bAny ? "enemy" : szTarget);
 		return;
 	}
+	s_pSightGame = m_pGame;
 	Vec3 vLook = (nSlot == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[nSlot].cmd.GetDeltaAngles();
-	float fYaw = DEG2RAD(vLook.z);
-	Vec3 vPos = vMe + Vec3(sinf(fYaw) * 12.0f, -cosf(fYaw) * 12.0f, 0);   // yaw 0 looks along -y
-	// ground under that spot
 	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
-	ray_hit hit;
-	if (pWorld && pWorld->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 8.0f)), vectorf(Vec3(0, 0, -30.0f)),
-		ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics(), pBest->GetPhysics()))
-		vPos.z = hit.pt.z + 0.05f;
-	else
-		vPos.z = vMe.z;
+	// A spot with a floor near the player's height and a clear line from the eye:
+	// the view direction first, then to the sides and behind, nearer and nearer.
+	static const float s_fDist[] = { 12.0f, 9.0f, 6.0f, 4.0f, 0 };
+	static const float s_fTurn[] = { 0, 45, -45, 90, -90, 135, -135, 180 };
+	Vec3 vPos = vMe;
+	bool bFound = false;
+	float fUsedDist = 0, fUsedTurn = 0;
+	for (int di = 0; s_fDist[di] > 0 && !bFound; di++)
+		for (int ti = 0; ti < 8 && !bFound; ti++)
+		{
+			float fY = DEG2RAD(vLook.z + s_fTurn[ti]);
+			Vec3 vTry = vMe + Vec3(sinf(fY) * s_fDist[di], -cosf(fY) * s_fDist[di], 0);
+			ray_hit hit;
+			if (!pWorld || !pWorld->RayWorldIntersection(vectorf(vTry + Vec3(0, 0, 1.5f)), vectorf(Vec3(0, 0, -4.0f)),
+				ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics(), pBest->GetPhysics()))
+				continue;
+			if (fabsf(hit.pt.z - vMe.z) > 0.7f)
+				continue;   // a cliff edge, a roof or a hole
+			vTry.z = hit.pt.z + 0.05f;
+			char szW[96];
+			if (!CoopSightClear(pWorld, vMe + Vec3(0, 0, 1.6f), vTry + Vec3(0, 0, 1.2f), pMe->GetPhysics(), pBest->GetPhysics(), szW, sizeof(szW)))
+				continue;
+			vPos = vTry;
+			bFound = true;
+			fUsedDist = s_fDist[di];
+			fUsedTurn = s_fTurn[ti];
+		}
+	if (!bFound)
+	{
+		CoopTrack("fetch: player %d: no spot with a floor at their height and a clear line within 12 m in any direction, enemy not moved", nPlayer);
+		return;
+	}
+	float fYaw = DEG2RAD(vLook.z + fUsedTurn);
 	pBest->SetPos(vPos);
 	Vec3 vA = pBest->GetAngles();
-	vA.z = vLook.z + 180.0f;   // facing the player
+	vA.z = vLook.z + fUsedTurn + 180.0f;   // facing the player
 	pBest->SetAngles(vA);
-	CoopTrack("fetch: %s (class %s) moved %.0f m to %.1f %.1f %.1f, 12 m in front of player %d", pBest->GetName(), pBest->GetEntityClassName(), sqrtf(fBest), vPos.x, vPos.y, vPos.z, nPlayer);
+	CoopTrack("fetch: %s (class %s) moved %.0f m to %.1f %.1f %.1f, %.0f m from player %d (%.0f degrees from their view)", pBest->GetName(), pBest->GetEntityClassName(), sqrtf(fBest), vPos.x, vPos.y, vPos.z, fUsedDist, nPlayer, fUsedTurn);
 	// ... and the view onto it (chest height, as the tagging looks).
 	TestLookAt(nPlayer, pBest->GetName());
 }
@@ -1782,7 +1814,7 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		CoopTrack("look: player %d found nothing for '%s'", nPlayer, bEnemy ? "enemy" : szTarget);
 		return;
 	}
-	Vec3 vTo = pBest->GetPos() + Vec3(0, 0, bEnemy ? 1.4f : 0.5f) - vEye;
+	Vec3 vTo = pBest->GetPos() + Vec3(0, 0, bEnemy ? 1.2f : 0.5f) - vEye;
 	float fYaw = RAD2DEG(atan2f(vTo.x, -vTo.y));   // forward = (sin yaw, -cos yaw)
 	float fPitch = RAD2DEG(atan2f(vTo.z, sqrtf(vTo.x * vTo.x + vTo.y * vTo.y)));
 	Vec3 vAng(fPitch, 0, fYaw);
