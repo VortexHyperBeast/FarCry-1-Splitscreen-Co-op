@@ -87,6 +87,7 @@ struct SCoopPlayer
 	// Crouch button (pad B / Circle): a tap crouches, holding it lies down.
 	float       fWeaponHeld;     // weapon button: seconds held, -1 = not held (tap = next weapon, hold = drop)
 	bool        bWeaponDropped;  // this hold already dropped the weapon
+	float       fDropLogAt;      // after a drop: list the pickups lying near them at this time (0 = no)
 	float       fBHeld;          // seconds held, -1 = not held
 	bool        bBProne;         // this hold made them lie down
 	// Tracker: last logged values (coop_tracker.log).
@@ -145,7 +146,8 @@ public:
 	// While it is open a single-player game is paused.
 	bool IsMenuOpen() const { return m_bMenuOpen; }
 	void OpenMenu();
-	void OpenControlsPage(int nSlot);   // tester tool coop_ctl_open
+	void OpenControlsPage(int nSlot);
+	void TestLookAt(int nPlayer, const char *szTarget);   // tester tool coop_look   // tester tool coop_ctl_open
 	void CloseMenu(bool bApply);
 	void DrawMenu();
 

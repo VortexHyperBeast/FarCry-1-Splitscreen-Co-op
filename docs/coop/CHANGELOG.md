@@ -16,7 +16,9 @@
   L1/R1/L2/R2/L3/R3, d-pad and stick swapped) or Switch names. XInput cannot
   tell the brand, so it is chosen per player (LB/RB or the PAD button).
 - Saved per player in coop_settings.cfg: `coop_pN_binds`, `coop_pN_padtype`.
-- Tester variables `coop_ctl_open` (open the controls page for player N) and `coop_pad_sim` (hold pad buttons without a controller), see CLAUDE.md.
+- New controller pictures on the controls page: Xbox and PlayStation (separate textures `pad_xbox.dds`, `pad_ps.dds`, `pad_switch.dds`, `pad_glow.dds` in Textures/Coop; made by tools/coop_pad_art.py), callouts end at the real buttons. The starting picture follows the connected pads (Sony / Nintendo, else Xbox); the player's own choice wins.
+- An enemy tagged through binoculars shows "Player N: enemy tagged" on screen.
+- Tester variables `coop_look`, `coop_ctl_open` (open the controls page for player N) and `coop_pad_sim` (hold pad buttons without a controller), see CLAUDE.md.
 
 ## v1.22 (test build)
 - Binoculars tag enemies again in a co-op game. The game's binoculars mark the

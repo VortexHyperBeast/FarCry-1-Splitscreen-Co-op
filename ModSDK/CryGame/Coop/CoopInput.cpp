@@ -175,13 +175,19 @@ CCoopInput::CCoopInput()
 		m_nMissed[i] = 0;
 		m_nSimButtons[i] = 0;
 		m_fSimUntil[i] = 0.0f;
+		m_bSimUsed[i] = false;
+		for (int k = 0; k < 4; k++)
+			m_fSimSticks[i][k] = 0.0f;
 	}
 }
 
-void CCoopInput::Simulate(int nPad, unsigned int nButtons, float fSeconds)
+void CCoopInput::Simulate(int nPad, unsigned int nButtons, float fSeconds, const float *pSticks)
 {
 	if (nPad < 0 || nPad >= COOP_MAX_PADS)
 		return;
+	m_bSimUsed[nPad] = true;
+	for (int k = 0; k < 4; k++)
+		m_fSimSticks[nPad][k] = pSticks ? pSticks[k] : 0.0f;
 	m_nSimButtons[nPad] = nButtons;
 	m_fSimUntil[nPad] = GetTickCount() * 0.001f + fSeconds;
 }
@@ -232,10 +238,9 @@ void CCoopInput::Update()
 
 		// A simulated press (test tool) keeps the pad "connected" for a moment
 		// after it ends, so the release is seen like a real one.
-		bool bSim = m_fSimUntil[i] > 0.0f && fNow < m_fSimUntil[i] + 0.2f;
-		unsigned int nSim = (m_fSimUntil[i] > 0.0f && fNow < m_fSimUntil[i]) ? m_nSimButtons[i] : 0;
-		if (!bSim)
-			m_fSimUntil[i] = 0.0f;
+		bool bSim = m_bSimUsed[i];
+		bool bSimOn = bSim && fNow < m_fSimUntil[i];
+		unsigned int nSim = bSimOn ? m_nSimButtons[i] : 0;
 		if (!m_pfnGetState && !bSim)
 			continue;
 
@@ -277,6 +282,11 @@ void CCoopInput::Update()
 		ApplyDeadZone(st.Gamepad.sThumbLX, st.Gamepad.sThumbLY, kLeftDeadZone, pad.lx, pad.ly);
 		ApplyDeadZone(st.Gamepad.sThumbRX, st.Gamepad.sThumbRY, kRightDeadZone, pad.rx, pad.ry);
 
+		if (bSimOn)
+		{
+			if (m_fSimSticks[i][0] != 0.0f || m_fSimSticks[i][1] != 0.0f) { pad.lx = m_fSimSticks[i][0]; pad.ly = m_fSimSticks[i][1]; }
+			if (m_fSimSticks[i][2] != 0.0f || m_fSimSticks[i][3] != 0.0f) { pad.rx = m_fSimSticks[i][2]; pad.ry = m_fSimSticks[i][3]; }
+		}
 		pad.buttons  = nButtons;
 		pad.pressed  = nButtons & ~nPrev;
 		pad.released = nPrev & ~nButtons;

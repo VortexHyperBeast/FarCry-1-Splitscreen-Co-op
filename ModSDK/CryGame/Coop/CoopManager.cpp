@@ -384,6 +384,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		m_ctlListen[i] = false;
 		p.fWeaponHeld = -1;
 		p.bWeaponDropped = false;
+		p.fDropLogAt = 0;
 		p.fJoinTime = 0;
 		p.bDowned = false; p.bBledOut = false;
 		p.fDownedTime = 0;
@@ -505,6 +506,7 @@ void CCoopManager::Init()
 	pConsole->CreateVariable("coop_leave", "-1", 0, "Remove player N (2-4)");
 	pConsole->CreateVariable("coop_status", "0", 0, "Set to 1 to print the co-op players to the console");
 	pConsole->CreateVariable("coop_pad_sim", "", 0, "Test: \"N BUTTON[+BUTTON] SECONDS[; more steps; WAIT SECONDS] [#tag]\" holds buttons (A B X Y LB RB LT RT L3 R3 UP DOWN LEFT RIGHT START BACK) on player N's pad, no controller needed. The #tag only makes a repeated line count as new");
+	pConsole->CreateVariable("coop_look", "", 0, "Test: \"N [NAME | class:C | enemy]\" turns player N's view toward that entity (default: nearest enemy); only the view turns");
 	pConsole->CreateVariable("coop_ctl_open", "0", 0, "Test: N (1-4) opens the co-op screen on the CONTROLS page for player N (give a new #tag value to repeat, e.g. \"2 #2\")");
 	pConsole->CreateVariable("coop_menu", "0", 0, "Set to 1 to open the players & inputs screen (same as F2)");
 	// Which controller each player uses, set on the players & inputs screen.
@@ -700,12 +702,13 @@ void CCoopManager::UpgradeCoopSettings()
 
 // coop_warp / coop_find lines already run (level, load and value), and
 // whether this read of the file had them (a removed line forgets its value).
-static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastEvent, s_szLastSim, s_szLastCtl;
+static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastEvent, s_szLastSim, s_szLastCtl, s_szLastLook;
 // "cvar." lines other than the one-shot tools: the value before the file set
 // it, put back when the line is removed (ai_ignoreplayer stayed 1).
+static std::vector<string> s_fileCmds;   // "name=value" lines read from coop_settings.cfg, queued on the next frame
 static std::map<string, string> s_cvarOrig;
 static std::vector<string> s_cvarSeen;
-static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false, s_bEventLine = false, s_bSimLine = false, s_bCtlLine = false;
+static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false, s_bEventLine = false, s_bSimLine = false, s_bCtlLine = false, s_bLookLine = false;
 
 void CCoopManager::LoadCoopSettings()
 {
@@ -724,7 +727,7 @@ void CCoopManager::LoadCoopSettings()
 	char szLine[512];
 	int nRead = 0;
 	s_passLines.clear();
-	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = s_bEventLine = s_bSimLine = s_bCtlLine = false;
+	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = s_bEventLine = s_bSimLine = s_bCtlLine = s_bLookLine = false;
 	s_cvarSeen.clear();
 	while (fgets(szLine, sizeof(szLine), f))
 	{
@@ -753,10 +756,15 @@ void CCoopManager::LoadCoopSettings()
 			else if (stricmp(szLine + 5, "coop_event") == 0) { pLast = &s_szLastEvent; s_bEventLine = true; }
 			else if (stricmp(szLine + 5, "coop_pad_sim") == 0) { pLast = &s_szLastSim; s_bSimLine = true; }
 			else if (stricmp(szLine + 5, "coop_ctl_open") == 0) { pLast = &s_szLastCtl; s_bCtlLine = true; }
+			else if (stricmp(szLine + 5, "coop_look") == 0) { pLast = &s_szLastLook; s_bLookLine = true; }
 			// (the same line counts again in another level or game)
 			char szCount[32];
 			_snprintf(szCount, sizeof(szCount), "|%d|%d|", m_nLevelCounter, m_nSpawnGen);
 			string szKey = string(m_pGame->GetLevelName() ? m_pGame->GetLevelName() : "") + szCount + pVal;
+			// Test steps run once per line, whatever happens to the level (the controls page
+			// opened again in the middle of a game when an old line counted as new).
+			if (pLast == &s_szLastSim || pLast == &s_szLastCtl || pLast == &s_szLastLook)
+				szKey = pVal;
 			if (pLast && *pLast == szKey)
 			{
 				s_passLines.push_back(string(szLine) + "=" + pVal);
@@ -770,6 +778,14 @@ void CCoopManager::LoadCoopSettings()
 				s_cvarSeen.push_back(szName);
 				if (s_cvarOrig.find(szName) == s_cvarOrig.end())
 					s_cvarOrig[szName] = pAny->GetString() ? pAny->GetString() : "";
+			}
+			if (pLast == &s_szLastSim || pLast == &s_szLastCtl || pLast == &s_szLastLook)
+			{
+				// Queued, not set: several lines saved together all run, in order.
+				s_fileCmds.push_back(string(szLine + 5) + "=" + pVal);
+				CoopTrack("settings file: test line %s = %s queued", szLine + 5, pVal);
+				s_passLines.push_back(string(szLine) + "=" + pVal);
+				continue;
 			}
 			if (pAny)
 				pAny->ForceSet(pVal);
@@ -813,6 +829,7 @@ void CCoopManager::LoadCoopSettings()
 	if (!s_bEventLine) s_szLastEvent = "";
 	if (!s_bSimLine) s_szLastSim = "";
 	if (!s_bCtlLine) s_szLastCtl = "";
+	if (!s_bLookLine) s_szLastLook = "";
 	CryLogAlways("[Coop] %d co-op settings read from %s", nRead, s_szSettingsFile);
 	UpgradeCoopSettings();
 	CoopTrack("%d co-op settings read from %s (seat edge %s, height %s, back %s)", nRead, s_szSettingsFile,
@@ -1393,7 +1410,170 @@ void CCoopManager::OnLevelUnloaded()
 // coop_join / coop_leave / coop_status from the console: every frame, also
 // while the game is paused (the console pauses it).
 //////////////////////////////////////////////////////////////////////
-struct SSimStep { float fAt; int nPlayer; unsigned int nMask; float fSec; };
+// ---- Tester steps (coop_pad_sim, coop_ctl_open, coop_look) ----
+// One queue, in the order the lines arrive; each step starts 0.25 s after the one before ended.
+//   "N BUTTON[+BUTTON][+LS=x,y][+RS=x,y] SECONDS"  hold buttons / push sticks on player N's pad
+//   "open N"  the co-op screen on the controls page for player N
+//   "look N [NAME | class:C | enemy]"  turn player N's view to that entity (default: nearest enemy)
+//   "wait SECONDS";  steps are split by ';';  a trailing "#tag" is ignored (makes a repeated line count as new)
+static unsigned int CoopButtonFromName(const char *sz);
+struct SSimStep { float fAt; int nKind; int nPlayer; unsigned int nMask; float fSec; float st[4]; char szTarget[64]; };
+static std::vector<SSimStep> s_sim;
+static float s_fSimEnd = 0;
+
+static void QueueTestSteps(const string &szAll)
+{
+	float fNowT = GetTickCount() * 0.001f;
+	size_t nPos = 0;
+	while (nPos <= szAll.size())
+	{
+		size_t nEnd = szAll.find(';', nPos);
+		if (nEnd == string::npos)
+			nEnd = szAll.size();
+		string szStep = szAll.substr(nPos, nEnd - nPos);
+		nPos = nEnd + 1;
+		size_t nTag = szStep.find('#');
+		if (nTag != string::npos)
+			szStep = szStep.substr(0, nTag);
+		size_t nFirst = szStep.find_first_not_of(" \t");
+		if (nFirst == string::npos)
+			continue;
+		const char *p = szStep.c_str() + nFirst;
+		float fAt = s_fSimEnd > fNowT ? s_fSimEnd : fNowT;
+		SSimStep st;
+		memset(&st, 0, sizeof(st));
+		st.fAt = fAt;
+		float fSec = 0.2f;
+		int nPlayer = 0;
+		if (strnicmp(p, "wait", 4) == 0)
+		{
+			if (sscanf(p + 4, "%f", &fSec) == 1 && fSec > 0)
+				s_fSimEnd = fAt + fSec;
+			continue;
+		}
+		if (strnicmp(p, "open", 4) == 0 && sscanf(p + 4, "%d", &nPlayer) == 1 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS)
+		{
+			st.nKind = 1; st.nPlayer = nPlayer; st.fSec = 0.3f;
+			s_sim.push_back(st);
+			s_fSimEnd = fAt + 0.3f + 0.25f;
+			continue;
+		}
+		if (strnicmp(p, "look", 4) == 0 && sscanf(p + 4, "%d", &nPlayer) == 1 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS)
+		{
+			st.nKind = 2; st.nPlayer = nPlayer; st.fSec = 0.1f;
+			const char *pT = p + 4;
+			while (*pT == ' ' || *pT == '\t') pT++;
+			while (*pT >= '0' && *pT <= '9') pT++;
+			while (*pT == ' ' || *pT == '\t') pT++;
+			strncpy(st.szTarget, pT, sizeof(st.szTarget) - 1);
+			for (size_t e2 = strlen(st.szTarget); e2 && (st.szTarget[e2 - 1] == ' ' || st.szTarget[e2 - 1] == '\t'); e2--)
+				st.szTarget[e2 - 1] = 0;
+			s_sim.push_back(st);
+			s_fSimEnd = fAt + 0.1f + 0.25f;
+			continue;
+		}
+		char szBtns[120] = "";
+		if (sscanf(p, "%d %119s %f", &nPlayer, szBtns, &fSec) >= 2 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS && fSec > 0.0f)
+		{
+			bool bOk = true;
+			for (char *tok = strtok(szBtns, "+"); tok; tok = strtok(0, "+"))
+			{
+				char *pEq = strchr(tok, '=');
+				if (pEq)
+				{
+					float x = 0, y = 0;
+					*pEq = 0;
+					if (sscanf(pEq + 1, "%f,%f", &x, &y) == 2 && stricmp(tok, "LS") == 0) { st.st[0] = x; st.st[1] = y; }
+					else if (pEq && stricmp(tok, "RS") == 0 && sscanf(pEq + 1, "%f,%f", &x, &y) == 2) { st.st[2] = x; st.st[3] = y; }
+					else bOk = false;
+					continue;
+				}
+				unsigned int b = CoopButtonFromName(tok);
+				if (b)
+					st.nMask |= b;
+				else
+					bOk = false;
+			}
+			if (bOk && (st.nMask || st.st[0] || st.st[1] || st.st[2] || st.st[3]))
+			{
+				st.nKind = 0; st.nPlayer = nPlayer; st.fSec = fSec;
+				s_sim.push_back(st);
+				s_fSimEnd = fAt + fSec + 0.25f;
+				continue;
+			}
+		}
+		CoopTrack("test steps: bad step '%s' (\"N BUTTON[+LS=x,y][+RS=x,y] SECONDS\", \"open N\", \"look N [NAME]\", \"wait S\"; split by ;)", p);
+	}
+}
+
+static bool CoopContainsNoCase(const char *szHay, const char *szNeedle)
+{
+	if (!szHay || !szNeedle || !szNeedle[0])
+		return false;
+	size_t n = strlen(szNeedle);
+	for (; *szHay; szHay++)
+		if (strnicmp(szHay, szNeedle, n) == 0)
+			return true;
+	return false;
+}
+
+// Turns player N's view toward an entity: only the view, so aiming, binoculars,
+// tagging and shooting are the game's own code.
+void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
+{
+	int nSlot = nPlayer - 1;
+	EntityId id = (nSlot == 0) ? GetP1Id() : ((nSlot > 0 && nSlot < COOP_MAX_PLAYERS && m_players[nSlot].bActive) ? m_players[nSlot].id : 0);
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	IEntity *pMe = id ? pES->GetEntity(id) : 0;
+	if (!pMe)
+	{
+		CoopTrack("look: no player %d", nPlayer);
+		return;
+	}
+	Vec3 vEye = pMe->GetPos() + Vec3(0, 0, 1.6f);
+	IEntity *pBest = 0;
+	float fBest = 1e12f;
+	bool bEnemy = !szTarget || !szTarget[0] || stricmp(szTarget, "enemy") == 0 || stricmp(szTarget, "nearest") == 0;
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE == pMe || pE->IsGarbage())
+			continue;
+		bool bMatch;
+		if (bEnemy)
+			bMatch = IsTaggableEnemy(pE);
+		else if (strnicmp(szTarget, "class:", 6) == 0)
+			bMatch = CoopContainsNoCase(pE->GetEntityClassName(), szTarget + 6);
+		else
+			bMatch = CoopContainsNoCase(pE->GetName(), szTarget) && GetSlotOfEntity(pE->GetId()) < 0;
+		if (!bMatch)
+			continue;
+		float d = (pE->GetPos() - vEye).len2();
+		if (d < fBest)
+		{
+			fBest = d;
+			pBest = pE;
+		}
+	}
+	if (!pBest)
+	{
+		CoopTrack("look: player %d found nothing for '%s'", nPlayer, bEnemy ? "enemy" : szTarget);
+		return;
+	}
+	Vec3 vTo = pBest->GetPos() + Vec3(0, 0, bEnemy ? 1.4f : 0.5f) - vEye;
+	float fYaw = RAD2DEG(atan2f(-vTo.x, vTo.y));
+	float fPitch = RAD2DEG(atan2f(vTo.z, sqrtf(vTo.x * vTo.x + vTo.y * vTo.y)));
+	Vec3 vAng(fPitch, 0, fYaw);
+	if (nSlot == 0 && m_pGame->m_pClient)
+		m_pGame->m_pClient->m_PlayerProcessingCmd.SetDeltaAngles(vAng);
+	else if (nSlot > 0)
+		m_players[nSlot].cmd.SetDeltaAngles(vAng);
+	Vec3 vEnt = pMe->GetAngles();
+	vEnt.z = fYaw;
+	pMe->SetAngles(vEnt);
+	CoopTrack("look: player %d turns to %s (class %s) at %.1f m, yaw %.0f pitch %.0f", nPlayer, pBest->GetName(), pBest->GetEntityClassName(), sqrtf(fBest), fYaw, fPitch);
+}
 
 // coop_pad_sim "N BUTTON[+BUTTON] SECONDS [#tag]" (tester tool, see CLAUDE.md).
 static unsigned int CoopButtonFromName(const char *sz)
@@ -1415,81 +1595,59 @@ void CCoopManager::HandleConsoleCommands()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
 	{
-		// coop_pad_sim: steps split by ';', each "N BUTTON[+BUTTON] SECONDS" or "WAIT SECONDS",
-		// run one after the other (0.25 s between them).
-		static std::vector<SSimStep> s_sim;
+		// Tester lines (see QueueTestSteps): from the settings file, then from the console.
+		for (size_t i = 0; i < s_fileCmds.size(); i++)
+		{
+			size_t nEq = s_fileCmds[i].find('=');
+			string szName = s_fileCmds[i].substr(0, nEq), szVal = s_fileCmds[i].substr(nEq + 1);
+			if (stricmp(szName.c_str(), "coop_pad_sim") == 0)
+				QueueTestSteps(szVal);
+			else if (stricmp(szName.c_str(), "coop_ctl_open") == 0)
+				QueueTestSteps(string("open ") + szVal);
+			else if (stricmp(szName.c_str(), "coop_look") == 0)
+				QueueTestSteps(string("look ") + szVal);
+		}
+		s_fileCmds.clear();
 		ICVar *pSim = pConsole->GetCVar("coop_pad_sim");
 		if (pSim && pSim->GetString() && pSim->GetString()[0])
 		{
 			string szAll = pSim->GetString();
 			pSim->ForceSet("");
-			float fNowT = GetTickCount() * 0.001f;
-			float fAt = fNowT;
-			s_sim.clear();
-			size_t nPos = 0;
-			while (nPos <= szAll.size())
-			{
-				size_t nEnd = szAll.find(';', nPos);
-				if (nEnd == string::npos)
-					nEnd = szAll.size();
-				string szStep = szAll.substr(nPos, nEnd - nPos);
-				nPos = nEnd + 1;
-				char szBtns[96] = "";
-				int nPlayer = 0;
-				float fSec = 0.2f;
-				if (szStep.find_first_not_of(" \t#") == string::npos || szStep[szStep.find_first_not_of(" \t")] == '#')
-					continue;
-				if (strnicmp(szStep.c_str() + szStep.find_first_not_of(" \t"), "wait", 4) == 0)
-				{
-					if (sscanf(szStep.c_str() + szStep.find_first_not_of(" \t") + 4, "%f", &fSec) == 1 && fSec > 0)
-						fAt += fSec;
-					continue;
-				}
-				if (sscanf(szStep.c_str(), "%d %95s %f", &nPlayer, szBtns, &fSec) >= 2 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS && fSec > 0.0f)
-				{
-					unsigned int nMask = 0;
-					bool bOk = true;
-					for (char *tok = strtok(szBtns, "+"); tok; tok = strtok(0, "+"))
-					{
-						unsigned int b = CoopButtonFromName(tok);
-						if (b)
-							nMask |= b;
-						else
-							bOk = false;
-					}
-					if (bOk && nMask)
-					{
-						SSimStep st = { fAt, nPlayer, nMask, fSec };
-						s_sim.push_back(st);
-						fAt += fSec + 0.25f;
-						continue;
-					}
-				}
-				CoopTrack("pad sim: bad step '%s' (use \"N BUTTON[+BUTTON] SECONDS\", steps split by ;)", szStep.c_str());
-			}
-			CoopTrack("pad sim: %d step(s) queued", (int)s_sim.size());
-		}
-		if (!s_sim.empty())
-		{
-			float fNowT = GetTickCount() * 0.001f;
-			while (!s_sim.empty() && fNowT >= s_sim[0].fAt)
-			{
-				SSimStep st = s_sim[0];
-				s_sim.erase(s_sim.begin());
-				// The player's pad: the one chosen on the screen while it is open, else the player's own.
-				int nPad = m_bMenuOpen ? m_menuPads[st.nPlayer - 1] : m_players[st.nPlayer - 1].nPad;
-				if (nPad < 0 || nPad >= COOP_MAX_PADS)
-					nPad = st.nPlayer - 1;
-				m_input.Simulate(nPad, st.nMask, st.fSec);
-				CoopTrack("pad sim: player %d (pad %d) holds %x for %.2f s", st.nPlayer, nPad + 1, st.nMask, st.fSec);
-			}
+			QueueTestSteps(szAll);
 		}
 		ICVar *pCtl = pConsole->GetCVar("coop_ctl_open");
 		if (pCtl && pCtl->GetString() && atoi(pCtl->GetString()) > 0)
 		{
-			int nPlayer = atoi(pCtl->GetString());
+			string szOpen = string("open ") + pCtl->GetString();
 			pCtl->ForceSet("0");
-			OpenControlsPage(nPlayer - 1);
+			QueueTestSteps(szOpen);
+		}
+		ICVar *pLook = pConsole->GetCVar("coop_look");
+		if (pLook && pLook->GetString() && pLook->GetString()[0])
+		{
+			string szLook = string("look ") + pLook->GetString();
+			pLook->ForceSet("");
+			QueueTestSteps(szLook);
+		}
+		float fNowT = GetTickCount() * 0.001f;
+		while (!s_sim.empty() && fNowT >= s_sim[0].fAt)
+		{
+			SSimStep st = s_sim[0];
+			s_sim.erase(s_sim.begin());
+			if (st.nKind == 1)
+				OpenControlsPage(st.nPlayer - 1);
+			else if (st.nKind == 2)
+				TestLookAt(st.nPlayer, st.szTarget);
+			else
+			{
+				// The player's pad: the one chosen on the screen while it is open, else the player's own.
+				int nPad = m_bMenuOpen ? m_menuPads[st.nPlayer - 1] : m_players[st.nPlayer - 1].nPad;
+				if (nPad < 0 || nPad >= COOP_MAX_PADS)
+					nPad = st.nPlayer - 1;
+				m_input.Simulate(nPad, st.nMask, st.fSec, st.st);
+				CoopTrack("pad sim: player %d (pad %d) holds %x for %.2f s%s", st.nPlayer, nPad + 1, st.nMask, st.fSec,
+					(st.st[0] || st.st[1] || st.st[2] || st.st[3]) ? " with stick" : "");
+			}
 		}
 	}
 	ICVar *pJoin = pConsole->GetCVar("coop_join");
@@ -1673,6 +1831,29 @@ unsigned int CCoopManager::PadBind(int nSlot, int nAction) const
 void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &pad, CXEntityProcessingCmd &cmd, float fFrameTime)
 {
 	SCoopPlayer &p = m_players[nSlot];
+	// After a drop: what lies near them now (the dropped weapon is a pickup the script spawns).
+	if (p.fDropLogAt > 0 && Now() >= p.fDropLogAt)
+	{
+		p.fDropLogAt = 0;
+		Vec3 vMe = pPlayer->GetEntity()->GetPos();
+		int nFound = 0;
+		IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+		IEntity *pE;
+		while ((pE = pIt->Next()) != 0 && nFound < 12)
+		{
+			if (pE->IsGarbage() || pE == pPlayer->GetEntity())
+				continue;
+			Vec3 v = pE->GetPos();
+			if ((v - vMe).len2() > 6.0f * 6.0f)
+				continue;
+			const char *szCls = pE->GetEntityClassName();
+			if (!szCls || (!strstr(szCls, "ickup") && !strstr(szCls, "eapon")))
+				continue;
+			CoopTrack("P%d drop: %s (class %s) lies at %.1f %.1f %.1f, %.1f m away", nSlot + 1, pE->GetName(), szCls, v.x, v.y, v.z, (v - vMe).Length());
+			nFound++;
+		}
+		CoopTrack("P%d drop: %d pickup(s) within 6 m now, weapon in hand %d", nSlot + 1, nFound, (int)pPlayer->GetSelectedWeaponId());
+	}
 	// This player's buttons (set on the controls page).
 	unsigned int bnd[COOP_ACT_COUNT];
 	CoopParseBinds(coop_binds[nSlot] ? coop_binds[nSlot]->GetString() : 0, bnd);
@@ -1795,7 +1976,8 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 			if (!pPlayer->m_pVehicle)
 			{
 				cmd.AddAction(ACTION_DROPWEAPON);
-				CoopTrack("P%d weapon button held: drop weapon", nSlot + 1);
+				p.fDropLogAt = Now() + 0.6f;
+				CoopTrack("P%d weapon button held: drop weapon (weapon %d)", nSlot + 1, (int)pPlayer->GetSelectedWeaponId());
 			}
 		}
 	}
@@ -4415,6 +4597,8 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		if (!bSeen)
 			continue;
 		m_binocTags.push_back(pE->GetId());
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: enemy tagged", nSlot + 1);
+		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CoopTrack("P%d binoculars tagged %s (id %d) at %.0f m: on every player's radar (%d tagged)",
 			nSlot + 1, pE->GetName(), (int)pE->GetId(), (vPos - vCam).Length(), (int)m_binocTags.size());
 	}
