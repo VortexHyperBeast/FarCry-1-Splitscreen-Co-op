@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.30 (test build)
+- A player who gets out of the level (through a wall, a bad place) and falls below
+  the terrain with nothing under them is put next to the closest teammate after
+  about a second, without fall damage; with nobody up, where they last stood.
+  Tracker: "Pn fell out of the level at ...".
+- The engine makes floors and walls solid only near a camera that is drawn. They are
+  now kept solid around every player, also while only one view is shown.
+- Tester: `coop_event=NAME hit@N` = one shot of player N at a thing (chains).
+
 ## v1.29 (test build)
 - Where the level script moves player 1 only a few metres (Swamp: the talks with Val
   at the outpost, the computer and the control center; Factory: the vaccine), the team

@@ -132,7 +132,12 @@ Final level, mutants, Krieger.
   were enemy explosions (build 113). Mutants and Krieger hit all four (build 110).
 
 ## How the levels end (from the mission scripts and cutscene data, v1.25)
-- Carrier: Zodiac0 driver in -> Message_TheEnd -> Area_Finish switched on -> enter it.
+- Carrier: Zodiac0 hangs on two chains above the sea and a boat out of water can't be
+  used. Shoot ChainSwing13 and 14 (any player; AI shots don't count), it drops into the
+  sea, swim to it. Driver in -> Message_TheEnd -> Area_Finish switched on -> cross it.
+  Message_TheEnd has to be enabled first: Message_CutScene2 (upper platform with Alex).
+- Catacombs: 2nd explosive PickupExplo4 (room y > 975), plant at PlaceableExplo1 with USE,
+  10 s, then AreaTrigger16 is enabled: the passage behind the rubble.
 - Pier: last guard of the group dead -> endmission_trigger switched on -> enter, 5 s.
 - Steam: ProximityTrigger31 -> sequence spawn_papers switches on ProximityTrigger33
   (1617.7 753.4 51.1) -> plans cutscene -> ProximityTrigger20 (1616.2 792.0 54.9).

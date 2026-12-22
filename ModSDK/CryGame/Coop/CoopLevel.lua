@@ -1895,6 +1895,20 @@ function Coop_FireEvent(name, ev)
 		return;
 	end
 	if (ev == "kill") then Coop_KillNamed(e, name, as); return; end
+	if (ev == "hit") then
+		-- one bullet of that player (chains, switches: things that react to a shot)
+		local by = _localplayer;
+		if (as and type(g_CoopSlots) == "table") then
+			by = nil;
+			for id, slot in g_CoopSlots do if (slot == as) then by = System:GetEntity(id); end end
+		end
+		if (type(by) ~= "table" or type(e.OnDamage) ~= "function") then Game:CoopTrack("hit: "..name.." does not react to shots, or no player "..tostring(as)); return; end
+		local q = e:GetPos();
+		Coop_CallAs(by, e.OnDamage, { e, { dir = { x = 0, y = 1, z = 0 }, pos = { x = q.x, y = q.y, z = q.z }, damage = 50, target = e, shooter = by,
+			landed = 1, impact_force_mul_final = 5, impact_force_mul = 5, damage_type = "normal" }; n = 2 });
+		Game:CoopTrack("hit: "..name.." shot by player "..tostring(Coop_Slot(by)));
+		return;
+	end
 	if (ev == "watch") then
 		if (type(e.cnt) ~= "table" and type(e.cnt) ~= "userdata") then Game:CoopTrack("event: "..name.." is not a character, nothing to watch"); return; end
 		g_CoopWatch[name] = { at = -100, said = -100 };

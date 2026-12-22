@@ -332,6 +332,7 @@ private:
 	void CheckTeamAfterLoad(int nSlot);
 	void BoardAfterRevive(int nSlot, EntityId idBoat);
 	void UpdateTeamPlaces();       // the delayed part of the two above
+	void UpdateFloors();           // solid ground around every player, rescue from below the level
 	bool OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface);
 	bool InReviveReach(int nBy, IEntity *pDowned, const SCoopPlayer &d, bool bBusy);   // bBusy: nBy is reviving them already
 	void CutsceneSkip();           // hold A in a cutscene (the game: space bar)

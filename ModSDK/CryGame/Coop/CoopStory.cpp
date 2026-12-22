@@ -9,6 +9,8 @@
 //   co-op session safely, then the credits run.
 // - "Outside the map": a player who leaves the level comes back to the team
 //   (the Lua side decides, Coop_OutsideMap in CoopLevel.lua).
+// - A player who fell through the level (under the terrain, nothing below)
+//   comes back to a teammate or to where they last stood.
 //////////////////////////////////////////////////////////////////////
 #include "stdafx.h"
 
@@ -23,6 +25,8 @@
 #include <IEntitySystem.h>
 #include <IScriptSystem.h>
 #include <IMovieSystem.h>
+#include <I3DEngine.h>
+#include <IPhysics.h>
 #include "UISystem.h"
 #include "UIScreen.h"
 
@@ -382,9 +386,119 @@ void CCoopManager::UpdateTeamPlaces()
 	}
 }
 
+// The engine makes rooms and sectors solid only near a camera that is drawn, and
+// a view can be left out for a while (one full view while the window has no
+// focus, a cutscene). So it is asked for around every player. A player who is
+// below the terrain with nothing at all under them (out through a wall, a bad
+// place) would fall for ever: after 0.8 s they are put back.
+void CCoopManager::UpdateFloors()
+{
+	static float s_fNext = 0;
+	static float s_fVoid[COOP_MAX_PLAYERS];
+	static int s_nSolidLevel[COOP_MAX_PLAYERS] = { -1, -1, -1, -1 };
+	static Vec3 s_vSolid[COOP_MAX_PLAYERS];
+	ISystem *pSystem = m_pGame->GetSystem();
+	I3DEngine *p3D = pSystem->GetI3DEngine();
+	IPhysicalWorld *pWorld = pSystem->GetIPhysicalWorld();
+	if (!p3D || !pWorld || !IsCoopOn())
+		return;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		IEntity *pEnt = m_players[i].bActive ? GetEntity(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		if (pEnt)
+			p3D->CheckPhysicalized(pEnt->GetPos() - Vec3(2, 2, 2), pEnt->GetPos() + Vec3(2, 2, 2));
+	}
+	float fNow = Now();
+	if (fNow < s_fNext && s_fNext < fNow + 1.0f)
+		return;   // (the clock restarts with a level)
+	s_fNext = fNow + 0.2f;
+	const int kGround = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		CPlayer *pMe = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
+		if (!pMe || !pMe->GetEntity() || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle || IsCutscene())
+		{
+			s_fVoid[i] = 0;
+			continue;
+		}
+		IEntity *pEnt = pMe->GetEntity();
+		Vec3 vPos = pEnt->GetPos();
+		ray_hit hit;
+		if (pWorld->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 0.5f)), vectorf(Vec3(0, 0, -2000.0f)), kGround, rwi_stop_at_pierceable, &hit, 1, pEnt->GetPhysics()))
+		{
+			s_fVoid[i] = 0;
+			if (vPos.z - hit.pt.z < 0.3f)
+			{
+				s_vSolid[i] = vPos;
+				s_nSolidLevel[i] = m_nLevelCounter;
+			}
+			continue;
+		}
+		if (vPos.z > p3D->GetTerrainElevation(vPos.x, vPos.y) - 1.0f)
+		{
+			s_fVoid[i] = 0;
+			continue;
+		}
+		s_fVoid[i] += 0.2f;
+		if (s_fVoid[i] < 0.8f)
+			continue;
+		s_fVoid[i] = 0;
+		// The closest teammate who is up and has ground, on foot if possible.
+		int nTo = -1;
+		float fBest = 1e9f;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		{
+			CPlayer *pj = (j != i && m_players[j].bActive && !m_players[j].bDowned && s_fVoid[j] <= 0) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (!pj || !pj->GetEntity() || !pj->IsAlive())
+				continue;
+			// (fallen as well, but not looked at yet this time)
+			Vec3 vj = pj->GetEntity()->GetPos();
+			bool bRides = pj->m_pVehicle || m_players[j].idRide;
+			if (!bRides && !pWorld->RayWorldIntersection(vectorf(vj + Vec3(0, 0, 0.5f)), vectorf(Vec3(0, 0, -2000.0f)), kGround, rwi_stop_at_pierceable, &hit, 1, pj->GetEntity()->GetPhysics()))
+				continue;
+			float f = (vj - vPos).Length() + (bRides ? 1e5f : 0.0f);
+			if (f < fBest)
+			{
+				fBest = f;
+				nTo = j;
+			}
+		}
+		Vec3 vTo;
+		if (nTo >= 0)
+			PlaceNextTo(pMe, GetEntity(nTo == 0 ? GetP1Id() : m_players[nTo].id), vTo);
+		else if (s_nSolidLevel[i] == m_nLevelCounter)
+		{
+			vTo = s_vSolid[i] + Vec3(0, 0, 0.1f);
+			p3D->CheckPhysicalized(vTo - Vec3(2, 2, 2), vTo + Vec3(2, 2, 2));
+			pEnt->SetPos(vTo);
+		}
+		else
+			continue;
+		// The speed of the fall would hurt them on the new ground.
+		IPhysicalEntity *pPhys = pEnt->GetPhysics();
+		pe_status_dynamics sd;
+		if (pPhys && pPhys->GetStatus(&sd))
+		{
+			pe_action_move am;
+			am.dir = sd.v * -1.0f;
+			am.iJump = 2;   // (added to the speed)
+			pPhys->Action(&am);
+		}
+		if (i == 0)
+			m_nP1PosLevel = -1;   // the others stay where they are
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d fell out of the level: put back", i + 1);
+		m_szNotice[sizeof(m_szNotice) - 1] = 0;
+		m_fNoticeTime = fNow; m_nNoticeSlot = i;
+		CoopTrack("P%d fell out of the level at %.1f %.1f %.1f: put %s P%d at %.1f %.1f %.1f", i + 1, vPos.x, vPos.y, vPos.z,
+			nTo >= 0 ? "next to" : "where they last stood,", (nTo >= 0 ? nTo : i) + 1, vTo.x, vTo.y, vTo.z);
+	}
+}
+
 void CCoopManager::UpdateStory()
 {
 	UpdateTeamPlaces();
+	UpdateFloors();
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	int nAny = 0;
 	if (!pSS || !CoopGetNumber(pSS, "g_CoopPullBack", nAny) || !nAny)
