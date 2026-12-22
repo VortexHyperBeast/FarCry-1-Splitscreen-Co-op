@@ -19,5 +19,6 @@ Please send `log.txt` from the Far Cry folder after testing; lines start with `[
 12. Checkpoint / load game: partners come back next to P1.
 13. Frame rate with 2 and 4 views.
 14. v1.23: hold Y 0.6 s with 2+ weapons drops the weapon (no weapon switch); tap Y still switches.
+    With 4 weapons, standing on a new one: hold Y takes it at once, the old one stays down.
 15. v1.23: players settings > CONTROLS: remap a button for P2 on pad 2, leave, play: new button works,
     old one does nothing; swap case (give A's action to B); defaults; PlayStation picture; saved after restart.

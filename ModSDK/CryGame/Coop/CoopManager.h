@@ -53,6 +53,8 @@ struct SCoopPlayer
 	bool        bHeat;           // players 2-4: heat goggles on (D-pad right)
 	int         nZoomEvent;      // zoom to send in this player's turn (1 on, 0 off, -1 none)
 	float       fZoom;           // players 2-4: current aim zoom of their view (1 = none)
+	string      szSwapHint;      // "drop X, take Y" while they stand at a new weapon with full slots
+	float       fSwapHintUntil;
 	string      szSwapLabel;     // players 2-4: HUD use text set during their turn
 	float       fSwapLabelUntil;
 	string      szNearLabel;     // players 2-4: "open the door" text for a door they touch
@@ -152,7 +154,10 @@ public:
 	void OpenMenu();
 	void OpenControlsPage(int nSlot);
 	void TestLookAt(int nPlayer, const char *szTarget);
-	void TestFetchEnemy(int nPlayer, const char *szTarget);   // tester step "fetch"   // tester tool coop_look   // tester tool coop_ctl_open
+	static bool CoopCarries(CPlayer *pP, int nWeapon);   // has this weapon in a slot
+	void BeforeSoloHud();   // one full view: the use text with the pad's own button
+	void OnWeaponDropping(EntityId id, const char *szWeapon);
+	void TestFetchEnemy(int nPlayer, const char *szTarget, int nPose = -1);   // tester step "fetch"   // tester tool coop_look   // tester tool coop_ctl_open
 	void CloseMenu(bool bApply);
 	void DrawMenu();
 

@@ -1032,6 +1032,10 @@ bool CXGame::Update()
 	{
 		FRAME_PROFILER( "GameUpdate:HUD",m_pSystem,PROFILE_GAME );
 
+#ifdef FC_LOCAL_COOP
+		if (m_pCoop)
+			m_pCoop->BeforeSoloHud();
+#endif
 		// update hud itself
 		if(!m_pCurrentUI->Update())
 			m_bUpdateRet = false;

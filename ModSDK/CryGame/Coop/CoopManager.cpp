@@ -391,6 +391,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fDropLogAt = 0;
 		p.nDropPickups = -1;
 		p.nDropWeaponAfter = -1;
+		p.fSwapHintUntil = 0;
 		p.fJoinTime = 0;
 		p.bDowned = false; p.bBledOut = false;
 		p.fDownedTime = 0;
@@ -1481,6 +1482,12 @@ static const CCamera &CoopViewCam(ISystem *pSystem, int nSlot)
 	return pSystem->GetViewCamera();
 }
 static bool CoopContainsNoCase(const char *szHay, const char *szNeedle);
+// The game's camera pitch for a direction: positive looks DOWN (as in ConvertVectorToCameraAngles).
+// Without the minus sign the tester aimed up at enemies below and the tag self-test failed (b168-b173).
+static float CoopPitchTo(const Vec3 &v)
+{
+	return -RAD2DEG(atan2f(v.z, sqrtf(v.x * v.x + v.y * v.y)));
+}
 
 // The hit's material as a short word ("" when unknown): the material table's own "type" or its name.
 static bool CoopMaterialIsVegetation(int nSurface, char *szOut, int nOut, bool &bKnown)
@@ -1589,15 +1596,16 @@ static float s_plAt = 0;
 static EntityId s_plEnt[COOP_MAX_PLAYERS];          // the pickup placed for each player
 static EntityId s_wkId[COOP_MAX_PLAYERS];           // walking onto it
 static float s_wkEnd[COOP_MAX_PLAYERS];
-static bool s_bSwapDone[COOP_MAX_PLAYERS];
+static Vec3 s_stSwapPos[COOP_MAX_PLAYERS];
 static int s_placedW[COOP_MAX_PLAYERS];            // weapon id of the pickup the last place put in front of each player
 static EntityId s_lastTagId[COOP_MAX_PLAYERS];     // what each player tagged last (0 = nothing since their fetch)
 static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
-enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_SWAPW_POST2 };
+enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY };
 static int s_stPass, s_stFail, s_stSkip;
 static EntityId s_stTagged = 0;
 static int s_stBefore[COOP_MAX_PLAYERS], s_stPickBefore[COOP_MAX_PLAYERS];
+static std::vector<EntityId> s_stPickIds[COOP_MAX_PLAYERS];   // pickups of the weapon in hand that lay around before the drop
 static string s_stBindsP1, s_stBindsP2;
 static char s_stMode[16];
 static int s_rmClip[2], s_rmOk;
@@ -1650,6 +1658,13 @@ static void QueueTestSteps(const string &szAll)
 				s_fSimEnd = fAt + 0.1f + 0.25f;
 				continue;
 			}
+		}
+		if (strnicmp(p, "giveheat", 8) == 0 && sscanf(p + 8, "%d", &nPlayer) == 1 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS)
+		{
+			st.nKind = 16; st.nPlayer = nPlayer; st.fSec = 0.1f;
+			s_sim.push_back(st);
+			s_fSimEnd = fAt + 0.1f + 0.25f;
+			continue;
 		}
 		if ((strnicmp(p, "give", 4) == 0 && sscanf(p + 4, "%d", &nPlayer) == 1) || (strnicmp(p, "fill", 4) == 0 && sscanf(p + 4, "%d", &nPlayer) == 1) ||
 			(strnicmp(p, "place", 5) == 0 && sscanf(p + 5, "%d", &nPlayer) == 1))
@@ -1743,9 +1758,23 @@ static bool CoopContainsNoCase(const char *szHay, const char *szNeedle)
 	return false;
 }
 
+static string CoopIdName(EntityId id)
+{
+	char sz[24];
+	_snprintf(sz, sizeof(sz), "id:%d", (int)id);
+	return string(sz);
+}
+
+// The fetched enemy held in place (in the air for the "look up" test) until the tag was checked.
+static EntityId s_pinId = 0;
+static Vec3 s_pinPos;
+static float s_pinEnd = 0;
+static int s_fetchPose[COOP_MAX_PLAYERS];
+static const char *s_szPose[3] = { "level", "up", "down" };
+
 // Tester: puts a living enemy in open view in front of player N, so the tagging code can be tested
 // without hunting for one. Only the enemy is moved (freeze the AI with ai_systemupdate=0 to keep it there).
-void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
+void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget, int nPose)
 {
 	int nSlot = nPlayer - 1;
 	EntityId id = (nSlot == 0) ? GetP1Id() : ((nSlot > 0 && nSlot < COOP_MAX_PLAYERS && m_players[nSlot].bActive) ? m_players[nSlot].id : 0);
@@ -1757,9 +1786,11 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 		return;
 	}
 	bool bAny = !szTarget || !szTarget[0] || stricmp(szTarget, "enemy") == 0;
-	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS)
-		s_fetchId[nSlot] = 0;
-		s_lastTagId[nSlot] = 0;
+	s_fetchId[nSlot] = 0;
+	s_lastTagId[nSlot] = 0;
+	s_fetchPose[nSlot] = nPose;
+	s_pinId = 0;
+	bool bSolo = GetPlayerCount() < 2;
 	Vec3 vMe = pMe->GetPos();
 	IEntity *pBest = 0;
 	float fBest = 1e12f;
@@ -1776,7 +1807,9 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 			continue;
 		float d = (pE->GetPos() - vMe).len2();
 		if (std::find(m_binocTags.begin(), m_binocTags.end(), pE->GetId()) != m_binocTags.end())
-			d += 1e9f;   // already tagged: only when no untagged one is left
+			d += (nPose >= 0) ? 0.0f : 1e9f;   // already tagged: only when no untagged one is left (the self-test takes the tag off)
+		if (bSolo && std::find(m_gameRadarSeen.begin(), m_gameRadarSeen.end(), pE->GetId()) != m_gameRadarSeen.end())
+			d += 1e9f;
 		if (d < fBest)
 		{
 			fBest = d;
@@ -1798,7 +1831,50 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 	Vec3 vPos = vMe;
 	bool bFound = false;
 	float fUsedDist = 0, fUsedTurn = 0;
-	for (int di = 0; s_fDist[di] > 0 && !bFound; di++)
+	if (nPose == 1)
+	{
+		// above the player, held in the air
+		static const float s_fUpD[] = { 9.0f, 7.0f, 5.0f, 12.0f, 0 };
+		static const float s_fUpH[] = { 5.0f, 4.0f, 3.0f, 2.5f, 0 };
+		for (int hi = 0; s_fUpH[hi] > 0 && !bFound; hi++)
+			for (int di = 0; s_fUpD[di] > 0 && !bFound; di++)
+				for (int ti = 0; ti < 8 && !bFound; ti++)
+				{
+					float fY = DEG2RAD(vLook.z + s_fTurn[ti]);
+					Vec3 vTry = vMe + Vec3(sinf(fY) * s_fUpD[di], -cosf(fY) * s_fUpD[di], s_fUpH[hi]);
+					char szW[96];
+					if (!CoopSightClear(pWorld, vMe + Vec3(0, 0, 1.6f), vTry + Vec3(0, 0, 1.2f), pMe->GetPhysics(), pBest->GetPhysics(), szW, sizeof(szW)) || szW[0])
+						continue;
+					vPos = vTry; bFound = true; fUsedDist = s_fUpD[di]; fUsedTurn = s_fTurn[ti];
+				}
+	}
+	else if (nPose == 2)
+	{
+		// on lower ground; without any, close by on the player's own ground
+		static const float s_fDnD[] = { 8.0f, 12.0f, 16.0f, 22.0f, 6.0f, 30.0f, 3.0f, 2.5f, 0 };
+		I3DEngine *p3DF = m_pGame->GetSystem()->GetI3DEngine();
+		for (int di = 0; s_fDnD[di] > 0 && !bFound; di++)
+			for (int ti = 0; ti < 16 && !bFound; ti++)
+			{
+				float fTurn = ti * 22.5f, fY = DEG2RAD(vLook.z + fTurn), fD = s_fDnD[di];
+				Vec3 vTry = vMe + Vec3(sinf(fY) * fD, -cosf(fY) * fD, 0);
+				ray_hit hit;
+				if (!pWorld || !pWorld->RayWorldIntersection(vectorf(vTry + Vec3(0, 0, 1.5f)), vectorf(Vec3(0, 0, -30.0f)),
+					ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics(), pBest->GetPhysics()))
+					continue;
+				vTry.z = hit.pt.z + 0.05f;
+				float fWater = p3DF ? p3DF->GetWaterLevel(&vTry) : -1e6f;
+				if (fWater > vTry.z + 0.3f)
+					vTry.z = fWater - 0.3f;
+				if (atan2f(vMe.z + 1.6f - vTry.z - 1.2f, fD) < DEG2RAD(6.5f) || vTry.z > vMe.z + 0.3f)
+					continue;   // not looking down
+				char szW[96];
+				if (!CoopSightClear(pWorld, vMe + Vec3(0, 0, 1.6f), vTry + Vec3(0, 0, 1.2f), pMe->GetPhysics(), pBest->GetPhysics(), szW, sizeof(szW)) || szW[0])
+					continue;
+				vPos = vTry; bFound = true; fUsedDist = fD; fUsedTurn = fTurn;
+			}
+	}
+	for (int di = 0; nPose < 1 && s_fDist[di] > 0 && !bFound; di++)
 		for (int ti = 0; ti < 8 && !bFound; ti++)
 		{
 			float fY = DEG2RAD(vLook.z + s_fTurn[ti]);
@@ -1820,6 +1896,9 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 		}
 	if (!bFound)
 	{
+		if (nPose > 0)
+			CoopTrack("fetch: player %d: no clear spot to look %s at here, enemy not moved", nPlayer, s_szPose[nPose]);
+		else
 		CoopTrack("fetch: player %d: no spot with a floor at their height and a clear line within 12 m in any direction, enemy not moved", nPlayer);
 		return;
 	}
@@ -1829,13 +1908,22 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 		s_fetchId[nSlot] = pBest->GetId();
 		s_fetchWasTagged[nSlot] = fBest > 1e9f;
 	}
+	if (nPose >= 0)
+	{
+		// self-test: starts untagged and stays put, also with the AI running
+		m_binocTags.erase(std::remove(m_binocTags.begin(), m_binocTags.end(), pBest->GetId()), m_binocTags.end());
+		s_tagBy.erase(pBest->GetId());
+		s_pinId = pBest->GetId();
+		s_pinPos = vPos;
+		s_pinEnd = GetTickCount() * 0.001f + 8.0f;
+	}
 	pBest->SetPos(vPos);
 	Vec3 vA = pBest->GetAngles();
 	vA.z = vLook.z + fUsedTurn + 180.0f;   // facing the player
 	pBest->SetAngles(vA);
 	CoopTrack("fetch: %s (class %s) moved %.0f m%s to %.1f %.1f %.1f, %.0f m from player %d (%.0f degrees from their view)", pBest->GetName(), pBest->GetEntityClassName(), sqrtf(fBest > 1e9f ? fBest - 1e9f : fBest), fBest > 1e9f ? " (already tagged: no untagged one left)" : "", vPos.x, vPos.y, vPos.z, fUsedDist, nPlayer, fUsedTurn);
 	// ... and the view onto it (chest height, as the tagging looks).
-	TestLookAt(nPlayer, pBest->GetName());
+	TestLookAt(nPlayer, CoopIdName(pBest->GetId()).c_str());
 }
 
 // Turns player N's view toward an entity: only the view, so aiming, binoculars,
@@ -1867,6 +1955,7 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 	float fBest = 1e12f, fBestAny = 1e12f;
 	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
 	bool bEnemy = !szTarget || !szTarget[0] || stricmp(szTarget, "enemy") == 0 || stricmp(szTarget, "nearest") == 0;
+	EntityId idWant = (szTarget && strnicmp(szTarget, "id:", 3) == 0) ? (EntityId)atoi(szTarget + 3) : 0;
 	IEntityItPtr pIt = pES->GetEntityIterator();
 	IEntity *pE;
 	while ((pE = pIt->Next()) != 0)
@@ -1874,7 +1963,9 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		if (pE == pMe || pE->IsGarbage())
 			continue;
 		bool bMatch;
-		if (bEnemy)
+		if (idWant)
+			bMatch = pE->GetId() == idWant;
+		else if (bEnemy)
 			bMatch = IsTaggableEnemy(pE);
 		else if (strnicmp(szTarget, "class:", 6) == 0)
 			bMatch = CoopContainsNoCase(pE->GetEntityClassName(), szTarget + 6);
@@ -1914,9 +2005,10 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		CoopTrack("look: player %d found nothing for '%s'", nPlayer, bEnemy ? "enemy" : szTarget);
 		return;
 	}
-	Vec3 vTo = pBest->GetPos() + Vec3(0, 0, bEnemy ? 1.2f : 0.5f) - vEye;
+	float fChest = (bEnemy || IsTaggableEnemy(pBest)) ? 1.2f : (CoopContainsNoCase(pBest->GetEntityClassName(), "pickup") ? 0.1f : 0.5f);
+	Vec3 vTo = pBest->GetPos() + Vec3(0, 0, fChest) - vEye;
 	float fYaw = RAD2DEG(atan2f(vTo.x, -vTo.y));   // forward = (sin yaw, -cos yaw)
-	float fPitch = RAD2DEG(atan2f(vTo.z, sqrtf(vTo.x * vTo.x + vTo.y * vTo.y)));
+	float fPitch = CoopPitchTo(vTo);
 	Vec3 vAng(fPitch, 0, fYaw);
 	{
 		Vec3 vOld = (nSlot == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[nSlot].cmd.GetDeltaAngles();
@@ -1927,7 +2019,7 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 	{
 		s_lkId[nSlot] = pBest->GetId();
 		s_lkEnd[nSlot] = GetTickCount() * 0.001f + 4.0f;
-		s_lkChest[nSlot] = bEnemy ? 1.2f : 0.5f;
+		s_lkChest[nSlot] = fChest;
 		s_lkZ0[nSlot] = pBest->GetPos().z;
 		s_lkPrevErr[nSlot] = 999.0f;
 		s_lkBad[nSlot] = 0;
@@ -1980,6 +2072,10 @@ void CCoopManager::TestGive(int nPlayer, const char *szWeapon)
 		CoopTrack("give: unknown weapon '%s'", szWeapon);
 		return;
 	}
+	// slots full: one of the others goes
+	for (int i = 0; i < PLAYER_MAX_WEAPONS && !CoopCarries(pP, nId) && pP->CountAvaliableWeapons() >= 4; i++)
+		if (pP->m_vWeaponSlots[i])
+			pP->MakeWeaponAvailable(pP->m_vWeaponSlots[i], false);
 	pP->MakeWeaponAvailable(nId, true);
 	pP->SelectWeapon(nId);
 	CoopTrack("give: player %d got %s (weapon %d), %d weapon(s) now", nPlayer, szWeapon, nId, pP->CountAvaliableWeapons());
@@ -2058,6 +2154,13 @@ void CCoopManager::TestPlace(int nPlayer)
 		else
 			vPos.z = vMe.z + 0.2f;
 	}
+	{
+		// one that was taken before lies there again (it is hidden and cannot be picked otherwise)
+		char szCode[200];
+		_snprintf(szCode, sizeof(szCode), "local e = System:GetEntity(%d); if (e and e.GetState and e:GetState() ~= \"Active\") then e:GotoState(\"Active\"); Coop_Log(\"place: used pickup made active again\"); end", (int)pBest->GetId());
+		szCode[sizeof(szCode) - 1] = 0;
+		RunScript(szCode);
+	}
 	pBest->SetPos(vPos);
 	s_plEnt[n] = pBest->GetId();
 	s_placedW[n] = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(szBestW);
@@ -2108,21 +2211,39 @@ static void SelfResult(const char *szTest, int nPlayer, int nKind, const char *s
 		CoopTrack("SELFTEST %s: %s - %s", szTest, s_k[nKind], szMsg);
 }
 
-static int CoopCountPickupsNear(ISystem *pSystem, IEntity *pMe, float fR)
+bool CCoopManager::CoopCarries(CPlayer *pP, int nWeapon)
 {
-	int n = 0;
-	IEntityItPtr pIt = pSystem->GetIEntitySystem()->GetEntityIterator();
+	for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
+		if (nWeapon > 0 && pP->m_vWeaponSlots[i] == nWeapon)
+			return true;
+	return false;
+}
+
+// The pickups of one weapon within fR metres (by the weapon they give, not by counting entities).
+static void CoopWeaponPickups(CXGame *pGame, IEntity *pMe, int nWeapon, float fR, std::vector<EntityId> &out)
+{
+	out.clear();
+	IEntityItPtr pIt = pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
 	IEntity *pE;
-	Vec3 vMe = pMe->GetPos();
 	while ((pE = pIt->Next()) != 0)
 	{
-		if (pE->IsGarbage() || pE == pMe || (pE->GetPos() - vMe).len2() > fR * fR)
+		const char *szCls = pE->GetEntityClassName(), *szW = 0;
+		if (pE->IsGarbage() || !szCls || !strstr(szCls, "ickup") || !pE->GetScriptObject() || !pE->GetScriptObject()->GetValue("weapon", szW) || !szW)
 			continue;
-		const char *szCls = pE->GetEntityClassName();
-		if (szCls && (strstr(szCls, "ickup") || strstr(szCls, "eapon")))
-			n++;
+		if ((pE->GetPos() - pMe->GetPos()).len2() < fR * fR && pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(szW) == nWeapon)
+			out.push_back(pE->GetId());
 	}
-	return n;
+}
+
+// The pickup of the dropped weapon: one that was not there before.
+static IEntity *CoopNewPickup(CXGame *pGame, IEntity *pMe, int nWeapon, const std::vector<EntityId> &before)
+{
+	std::vector<EntityId> now;
+	CoopWeaponPickups(pGame, pMe, nWeapon, 20.0f, now);
+	for (size_t i = 0; i < now.size(); i++)
+		if (std::find(before.begin(), before.end(), now[i]) == before.end())
+			return pGame->GetSystem()->GetIEntitySystem()->GetEntity(now[i]);
+	return 0;
 }
 
 void CCoopManager::StartSelfTest(const char *szMode)
@@ -2178,12 +2299,6 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
 		return;
 	}
-	if (bTag && GetPlayerCount() < 2)
-	{
-		SelfResult("tag", 0, 2, "needs 2-4 players: with one player the game's own binoculars are used (see the 'game binoculars' log lines)");
-		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
-		return;
-	}
 	for (int n = 1; n <= COOP_MAX_PLAYERS; n++)
 	{
 		EntityId id = (n == 1) ? GetP1Id() : (m_players[n - 1].bActive ? m_players[n - 1].id : 0);
@@ -2195,11 +2310,14 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		if (bTag)
 		{
 			SelfAddStep(5, n, 0, 0, 0.35f);                              // gives the binoculars (set-up)
-			SelfAddStep(3, n, 0, 0, 1.0f);                               // fetch an untagged enemy and look at it
-			SelfAddStep(12, n, 0, 0, 0.6f);                              // aim at the same enemy again (it may have moved)
-			SelfAddStep(6, n, COOP_ACT_BINOCULARS, 0.15f, 0.4f + 1.6f);  // the player's own binoculars button
-			SelfAddStep(7, n, CHK_TAG, 0, 0.3f);
-			SelfAddStep(7, n, CHK_LOWER, 0, 1.0f);
+			for (int nPose = 0; nPose < 3; nPose++)                      // looking level, up, down
+			{
+				SelfAddStep(3, n, 1 + nPose, 0, 1.0f);                       // fetch an enemy, untagged, and look at it
+				SelfAddStep(12, n, 0, 0, 0.6f);                              // aim at the same enemy again
+				SelfAddStep(6, n, COOP_ACT_BINOCULARS, 0.15f, 0.4f + 1.6f);  // the player's own binoculars button
+				SelfAddStep(7, n, CHK_TAG, 0, 0.3f);
+				SelfAddStep(7, n, CHK_LOWER, 0, 1.0f);
+			}
 		}
 		else if (strcmp(s_stMode, "controls") == 0)
 		{
@@ -2218,19 +2336,18 @@ void CCoopManager::StartSelfTest(const char *szMode)
 			SelfAddStep(10, n, 0, 0, 0.3f);                              // carry 4 weapons
 			SelfAddStep(11, n, 0, 0, 0.3f);                              // a new weapon lies 4 m ahead
 			SelfAddStep(15, n, 0, 0, 0.8f);                              // look at it
-			SelfAddStep(13, n, 0, 0, 3.6f);                              // walk onto it (left stick), stand there
+			SelfAddStep(13, n, 0, 0, 4.4f);                              // walk onto it (left stick), stand there
 			SelfAddStep(7, n, CHK_HINT, 0, 0.1f);
-			SelfAddStep(6, n, COOP_ACT_WEAPON, 0.9f, 0.4f + 1.6f);       // hold: drop one
-			SelfAddStep(7, n, CHK_SWAPW_POST, 0, 0.2f);                  // taken while standing there?
-			SelfAddStepStick(n, 0, -1.0f, 0.5f, 0.8f);                   // else: step off ...
-			SelfAddStepStick(n, 0, 1.0f, 0.5f, 1.8f);                    // ... and on again
-			SelfAddStep(7, n, CHK_SWAPW_POST2, 0, 0.3f);
+			SelfAddStep(6, n, COOP_ACT_WEAPON, 0.9f, 0.4f + 3.0f);       // hold: drop one (it can be picked up again after 1 s)
+			SelfAddStep(7, n, CHK_SWAPW_POST, 0, 0.3f);                  // taken while standing still, the old one left down?
 		}
 		else if (strcmp(s_stMode, "pickup") == 0)
 		{
 			SelfAddStep(10, n, 0, 0, 0.3f);
 			SelfAddStep(7, n, CHK_PICK_PRE, 0, 0.7f);
 			SelfAddStep(6, n, COOP_ACT_WEAPON, 0.9f, 0.4f + 1.9f);       // hold: drop it
+			SelfAddStep(7, n, CHK_PICK_STAY, 0, 0.1f);                   // not straight back
+			SelfAddStepStick(n, 0, -1.0f, 1.0f, 1.8f);                   // step away
 			SelfAddStep(7, n, CHK_PICK_MOVE, 0, 2.0f);                   // walk onto it
 			SelfAddStep(7, n, CHK_PICK_POST, 0, 0.3f);
 		}
@@ -2266,50 +2383,53 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		break;
 	case CHK_TAG:
 	{
+		s_pinId = 0;
+		if (!pMe)
+			break;
+		s_lkId[n] = 0;
+		int nPose = (s_fetchPose[n] >= 0 && s_fetchPose[n] < 3) ? s_fetchPose[n] : 0;
+		const char *szPose = s_szPose[nPose];
 		EntityId id = s_fetchId[n];
 		IEntity *pE = id ? pES->GetEntity(id) : 0;
 		if (!pE)
 		{
-			SelfResult("tag", nPlayer, 2, "fetch found no enemy or no spot (see the 'fetch:' line)");
+			SelfResult("tag", nPlayer, 2, "looking %s: no enemy or no clear spot (see the 'fetch:' line)", szPose);
 			break;
 		}
-		if (s_fetchWasTagged[n])
+		bool bSolo = GetPlayerCount() < 2;
+		if (bSolo && s_fetchWasTagged[n])
 		{
-			SelfResult("tag", nPlayer, 2, "no untagged enemy was left to fetch");
+			SelfResult("tag", nPlayer, 2, "looking %s: every enemy near is on the game's radar already", szPose);
 			break;
 		}
-		bool bUp = m_players[n].bBinoc;
-		bool bIn = std::find(m_binocTags.begin(), m_binocTags.end(), id) != m_binocTags.end();
+		bool bUp = bSolo ? m_bGameBinoc : m_players[n].bBinoc;
 		std::map<EntityId, int>::iterator it = s_tagBy.find(id);
 		int nBy = (it != s_tagBy.end()) ? it->second : -1;
+		bool bIn = bSolo ? (nBy == 0) : (std::find(m_binocTags.begin(), m_binocTags.end(), id) != m_binocTags.end());
 		float fD = (pE->GetPos() - pMe->GetEntity()->GetPos()).Length();
-		if (!(bIn && nBy == n) && s_lastTagId[n] && std::find(m_binocTags.begin(), m_binocTags.end(), s_lastTagId[n]) != m_binocTags.end())
-		{
-			// the aimed enemy was not the one: the tag counts if this player tagged another enemy they were looking at
-			IEntity *pO = pES->GetEntity(s_lastTagId[n]);
-			SelfResult("tag", nPlayer, 0, "%s tagged by this player (the fetched enemy %s was not the one in the middle)", pO ? pO->GetName() : "?", pE->GetName());
-			s_stTagged = s_lastTagId[n];
-			break;
-		}
+		float fElev = -s_vLastCamAng[n].x;   // up is positive here
+		while (fElev > 180.0f) fElev -= 360.0f;
+		while (fElev < -180.0f) fElev += 360.0f;
 		if (bIn && nBy == n)
 		{
-			SelfResult("tag", nPlayer, 0, "%s tagged by this player at %.0f m (binoculars %s)", pE->GetName(), fD, bUp ? "up" : "already down");
-			s_stTagged = id;
+			SelfResult("tag", nPlayer, 0, "looking %s (%+.0f deg): %s tagged by this player at %.0f m%s", szPose, fElev, pE->GetName(), fD, bSolo ? " (the game's own binoculars)" : "");
+			if (!bSolo)
+				s_stTagged = id;
 		}
 		else if (bIn)
-			SelfResult("tag", nPlayer, 1, "%s is tagged, but by player %d, not this player", pE->GetName(), nBy + 1);
+			SelfResult("tag", nPlayer, 1, "looking %s: %s is tagged, but by player %d", szPose, pE->GetName(), nBy + 1);
 		else if (!bUp)
-			SelfResult("tag", nPlayer, 1, "%s not tagged: the binoculars did not come up after the button (no binoculars, down or in a vehicle?)", pE->GetName());
+			SelfResult("tag", nPlayer, 1, "looking %s: %s not tagged, the binoculars did not come up after the button", szPose, pE->GetName());
 		else
 			{
 				const char *szRj = TagRejectReason(pE);
-				SelfResult("tag", nPlayer, 1, "%s at %.0f m not tagged with the binoculars up (see the 'binoculars:' reason lines); the scan counts it as: %s", pE->GetName(), fD,
+				SelfResult("tag", nPlayer, 1, "looking %s (%+.0f deg): %s at %.0f m NOT tagged with the binoculars up (see the 'binoculars:' reason lines); the scan counts it as: %s", szPose, fElev, pE->GetName(), fD,
 					szRj ? (szRj[0] ? szRj : "not an enemy (dead, hidden or gone)") : "taggable");
 			}
 		break;
 	}
 	case CHK_LOWER:
-		if (n >= 0 && m_players[n].bBinoc)
+		if (n >= 0 && (GetPlayerCount() < 2 ? m_bGameBinoc : m_players[n].bBinoc))
 		{
 			int nPad = m_players[n].nPad >= 0 ? m_players[n].nPad : n;
 			m_input.Simulate(nPad, PadBind(n, COOP_ACT_BINOCULARS), 0.15f, 0);
@@ -2369,7 +2489,9 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 	case CHK_DROP_PRE:
 	{
 		s_stBefore[n] = pMe ? (int)pMe->GetSelectedWeaponId() : -1;
-		s_stPickBefore[n] = pMe ? CoopCountPickupsNear(pSystem, pMe->GetEntity(), 6.0f) : 0;
+		s_stPickIds[n].clear();
+		if (pMe)
+			CoopWeaponPickups(m_pGame, pMe->GetEntity(), s_stBefore[n], 40.0f, s_stPickIds[n]);
 		m_players[n].nDropPickups = -1;
 		break;
 	}
@@ -2381,12 +2503,14 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			break;
 		}
 		SCoopPlayer &p = m_players[n];
+		IEntity *pNew = CoopNewPickup(m_pGame, pMe->GetEntity(), s_stBefore[n], s_stPickIds[n]);
+		bool bStill = CoopCarries(pMe, s_stBefore[n]);
 		if (p.nDropPickups < 0)
 			SelfResult("drop", nPlayer, 1, "no drop happened after holding the weapon button 0.9 s");
-		else if (p.nDropPickups > s_stPickBefore[n])
-			SelfResult("drop", nPlayer, 0, "weapon %d dropped: pickups within 6 m %d -> %d, weapon in hand now %d", s_stBefore[n], s_stPickBefore[n], p.nDropPickups, p.nDropWeaponAfter);
+		else if (!bStill && pNew)
+			SelfResult("drop", nPlayer, 0, "weapon %d dropped and stays down (its pickup lies %.1f m away), weapon in hand now %d", s_stBefore[n], (pNew->GetPos() - pMe->GetEntity()->GetPos()).Length(), (int)pMe->GetSelectedWeaponId());
 		else
-			SelfResult("drop", nPlayer, 1, "drop ran but no new pickup lies within 6 m (%d before, %d after)", s_stPickBefore[n], p.nDropPickups);
+			SelfResult("drop", nPlayer, 1, "weapon %d: %s, %s", s_stBefore[n], bStill ? "still carried (or picked straight back up)" : "no longer carried", pNew ? "a new pickup of it lies there" : "no new pickup of it within 20 m");
 		// pickup: not covered (walking onto it is left to a human)
 		break;
 	}
@@ -2505,6 +2629,8 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			SelfResult("hint", nPlayer, 2, "no weapon pickup was placed (see the 'place:' line)");
 			break;
 		}
+		s_stBefore[n] = (int)pMe->GetSelectedWeaponId();
+		s_stSwapPos[n] = pMe->GetEntity()->GetPos();
 		const string &szRaw = m_szShownRaw[n], &szShown = m_szShown[n];
 		string szBtn = CoopButtonName(PadBind(n, COOP_ACT_WEAPON), PadTypeOf(n));
 		if (m_players[n].nPad < 0 || !m_input.GetPad(m_players[n].nPad).connected)
@@ -2526,24 +2652,14 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			SelfResult("swap for another weapon", nPlayer, 2, "no weapon pickup was placed");
 			break;
 		}
-		bool bHas = false;
-		for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
-			if (pMe->m_vWeaponSlots[i] == s_placedW[n])
-				bHas = true;
-		s_bSwapDone[n] = bHas;
-		if (bHas)
-			SelfResult("swap for another weapon", nPlayer, 0, "the player walked onto the pickup, held the weapon button, and the new weapon %d was taken while standing there (%d weapons carried, limit 4)", s_placedW[n], pMe->CountAvaliableWeapons());
-		break;
-	}
-	case CHK_SWAPW_POST2:
-	{
-		if (!pMe || s_placedW[n] <= 0 || s_bSwapDone[n])
-			break;
-		bool bHas = false;
-		for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
-			if (pMe->m_vWeaponSlots[i] == s_placedW[n])
-				bHas = true;
-		SelfResult("swap for another weapon", nPlayer, bHas ? 0 : 1, "after the drop the new weapon %d %s only after stepping off and on again (%d weapons carried, limit 4)", s_placedW[n], bHas ? "was taken" : "was NOT taken even", pMe->CountAvaliableWeapons());
+		bool bHas = CoopCarries(pMe, s_placedW[n]), bOld = CoopCarries(pMe, s_stBefore[n]);
+		bool bHand = pMe->GetSelectedWeaponId() == s_placedW[n];
+		float fMoved = (pMe->GetEntity()->GetPos() - s_stSwapPos[n]).Length();
+		if (s_stBefore[n] <= 0)
+			SelfResult("swap for another weapon", nPlayer, 2, "no weapon in hand to drop");
+		else
+			SelfResult("swap for another weapon", nPlayer, (bHas && !bOld) ? 0 : 1, "standing on it (moved %.1f m): new weapon %d %s%s, old weapon %d %s (%d weapons carried)", fMoved,
+				s_placedW[n], bHas ? "taken" : "NOT taken", bHand ? " and in hand" : "", s_stBefore[n], bOld ? "STILL CARRIED or picked back up" : "stays down", pMe->CountAvaliableWeapons());
 		break;
 	}
 	case CHK_PICK_PRE:
@@ -2553,29 +2669,24 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		if (pMe->GetSelectedWeaponId() < 0)
 			pMe->SelectFirstWeapon();
 		s_stBefore[n] = (int)pMe->GetSelectedWeaponId();
+		CoopWeaponPickups(m_pGame, pMe->GetEntity(), s_stBefore[n], 40.0f, s_stPickIds[n]);
 		m_players[n].nDropPickups = -1;
 		break;
 	}
+	case CHK_PICK_STAY:
+		if (pMe && s_stBefore[n] > 0)
+		{
+			bool bBack = CoopCarries(pMe, s_stBefore[n]);
+			SelfResult("pickup", nPlayer, bBack ? 1 : 0, "dropped weapon %d %s", s_stBefore[n], bBack ? "came straight back (or was never dropped)" : "stays down while the player stands still");
+		}
+		break;
 	case CHK_PICK_MOVE:
 	{
 		s_stPickBefore[n] = 0;
 		if (!pMe || s_stBefore[n] < 0)
 			break;
-		// the dropped weapon's pickup, within 8 m: the player walks onto it
-		IEntityItPtr pIt = pES->GetEntityIterator();
-		IEntity *pE, *pBest = 0;
-		float fBest = 1e12f;
-		while ((pE = pIt->Next()) != 0)
-		{
-			const char *szCls = pE->GetEntityClassName();
-			const char *szW = 0;
-			if (pE->IsGarbage() || !szCls || !strstr(szCls, "ickup") || !pE->GetScriptObject() || !pE->GetScriptObject()->GetValue("weapon", szW) || !szW)
-				continue;
-			if (pSystem->GetIEntitySystem() && m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(szW) != s_stBefore[n])
-				continue;
-			float d = (pE->GetPos() - pMe->GetEntity()->GetPos()).len2();
-			if (d < fBest && d < 8.0f * 8.0f) { fBest = d; pBest = pE; }
-		}
+		// the very pickup this drop made (b177 walked onto an older, used-up one of the same kind)
+		IEntity *pBest = CoopNewPickup(m_pGame, pMe->GetEntity(), s_stBefore[n], s_stPickIds[n]);
 		if (pBest)
 		{
 			s_stPickBefore[n] = 1;
@@ -2595,8 +2706,10 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
 			if (pMe->m_vWeaponSlots[i] == s_stBefore[n])
 				bHas = true;
-		if (!s_stPickBefore[n])
-			SelfResult("pickup", nPlayer, 1, "after the drop no pickup of weapon %d lay within 8 m", s_stBefore[n]);
+		if (!bHas && pMe->CountAvaliableWeapons() >= 4)
+			SelfResult("pickup", nPlayer, 2, "another weapon lying there was taken meanwhile: no free slot to pick weapon %d up again", s_stBefore[n]);
+		else if (!s_stPickBefore[n])
+			SelfResult("pickup", nPlayer, 1, "after the drop no new pickup of weapon %d was found", s_stBefore[n]);
 		else
 			SelfResult("pickup", nPlayer, bHas ? 0 : 1, "dropped weapon %d %s after walking onto its pickup", s_stBefore[n], bHas ? "is back in the slots" : "was NOT picked up again");
 		break;
@@ -2647,6 +2760,9 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 	case CHK_RM_SET:
 	{
 		CPlayer *p1 = GetPlayer(GetP1Id());
+		int nGun = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName("Falcon");
+		if (p1 && p1->GetSelectedWeaponId() == nGun && p1->m_stats.ammo_in_clip <= 0) p1->m_stats.ammo_in_clip = 9;
+		if (pMe && pMe->GetSelectedWeaponId() == nGun && pMe->m_stats.ammo_in_clip <= 0) pMe->m_stats.ammo_in_clip = 9;
 		s_rmOk = (p1 && pMe && p1->m_stats.ammo_in_clip > 0 && pMe->m_stats.ammo_in_clip > 0 && coop_binds[1]) ? 1 : 0;
 		if (!s_rmOk)
 		{
@@ -2705,6 +2821,14 @@ void CCoopManager::HandleConsoleCommands()
 			CoopTrack("test: fake XInput %s (controllers come from the stand-in, see coop_fakepads.txt)", bFake ? "ON" : "off");
 		}
 	}
+	if (s_pinId)
+	{
+		IEntity *pPin = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_pinId);
+		if (!pPin || GetTickCount() * 0.001f > s_pinEnd)
+			s_pinId = 0;
+		else
+			pPin->SetPos(s_pinPos);
+	}
 	for (int k = 0; k < COOP_MAX_PLAYERS; k++)
 	{
 		if (!s_wkId[k])
@@ -2714,6 +2838,8 @@ void CCoopManager::HandleConsoleCommands()
 		IEntity *pT = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_wkId[k]);
 		float fT = GetTickCount() * 0.001f;
 		float fD = (pK && pT) ? sqrtf((pK->GetPos().x - pT->GetPos().x) * (pK->GetPos().x - pT->GetPos().x) + (pK->GetPos().y - pT->GetPos().y) * (pK->GetPos().y - pT->GetPos().y)) : 0.0f;
+		if (fD < 1.5f)
+			s_lkId[k] = 0;   // near it the view stays as it is
 		if (!pK || !pT || fD < 0.6f || fT >= s_wkEnd[k])
 		{
 			CoopTrack("walk: player %d %s the pickup (%.1f m left)", k + 1, (pK && pT && fD < 0.6f) ? "reached" : "did not reach", fD);
@@ -2749,7 +2875,7 @@ void CCoopManager::HandleConsoleCommands()
 			if (pTg && s_dwLastCamAt[k])
 			{
 				Vec3 vD = (pTg->GetPos() + Vec3(0, 0, s_lkChest[k])) - s_vLastCam[k];
-				float fWantP = RAD2DEG(atan2f(vD.z, sqrtf(vD.x * vD.x + vD.y * vD.y)));
+				float fWantP = CoopPitchTo(vD);
 				CoopTrack("look: player %d settled: wanted pitch %.1f, camera pitch %.1f (error %.1f deg)", k + 1, fWantP, s_vLastCamAng[k].x, fWantP - s_vLastCamAng[k].x);
 			}
 			s_lkId[k] = 0;
@@ -2757,7 +2883,7 @@ void CCoopManager::HandleConsoleCommands()
 		}
 		Vec3 vD = (pTg->GetPos() + Vec3(0, 0, s_lkChest[k])) - s_vLastCam[k];
 		float fWantY = RAD2DEG(atan2f(vD.x, -vD.y));
-		float fWantP = RAD2DEG(atan2f(vD.z, sqrtf(vD.x * vD.x + vD.y * vD.y)));
+		float fWantP = CoopPitchTo(vD);
 		float fEY = fWantY - s_vLastCamAng[k].z, fEP = fWantP - s_vLastCamAng[k].x;
 		while (fEY > 180.0f) fEY -= 360.0f;
 		while (fEY < -180.0f) fEY += 360.0f;
@@ -2829,12 +2955,12 @@ void CCoopManager::HandleConsoleCommands()
 			else if (st.nKind == 2)
 				TestLookAt(st.nPlayer, st.szTarget);
 			else if (st.nKind == 3)
-				TestFetchEnemy(st.nPlayer, st.szTarget);
+				TestFetchEnemy(st.nPlayer, st.szTarget, (int)st.nMask - 1);
 			else if (st.nKind == 15)
 			{
 				IEntity *pT = s_plEnt[st.nPlayer - 1] ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_plEnt[st.nPlayer - 1]) : 0;
 				if (pT)
-					TestLookAt(st.nPlayer, pT->GetName());
+					TestLookAt(st.nPlayer, CoopIdName(pT->GetId()).c_str());
 			}
 			else if (st.nKind == 13)
 			{
@@ -2845,10 +2971,19 @@ void CCoopManager::HandleConsoleCommands()
 			{
 				IEntity *pT = s_fetchId[st.nPlayer - 1] ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_fetchId[st.nPlayer - 1]) : 0;
 				if (pT)
-					TestLookAt(st.nPlayer, pT->GetName());
+					TestLookAt(st.nPlayer, CoopIdName(pT->GetId()).c_str());
 			}
 			else if (st.nKind == 9)
 				TestGive(st.nPlayer, st.szTarget);
+			else if (st.nKind == 16)
+			{
+				// heat goggles with full energy
+				EntityId idH = (st.nPlayer == 1) ? GetP1Id() : m_players[st.nPlayer - 1].id;
+				char szCode[256];
+				_snprintf(szCode, sizeof(szCode), "local e = System:GetEntity(%d); if (e) then if (not e.items) then e.items = {}; end; e.items.heatvisiongoggles = 1; e.Energy = e.MaxEnergy or 100; end", (int)idH);
+				RunScript(szCode);
+				CoopTrack("test: player %d has heat goggles and energy now", st.nPlayer);
+			}
 			else if (st.nKind == 10)
 				TestFill(st.nPlayer);
 			else if (st.nKind == 11)
@@ -2857,6 +2992,7 @@ void CCoopManager::HandleConsoleCommands()
 			{
 				// a button of the player's own binding, held through the normal pad path
 				int n = st.nPlayer - 1;
+				s_wkId[n] = 0;   // a walk still going would let go of the button
 				int nPad = m_players[n].nPad;
 				if (nPad < 0 || nPad >= COOP_MAX_PADS)
 					nPad = n;
@@ -3077,10 +3213,10 @@ void CCoopManager::PadHintText(int nSlot, const char *szIn, string &szOut)
 	// drawn: the first token becomes the player's own words, the weapon tokens stay.
 	size_t nTok = szOut.find("@PressDropWeapon");
 	if (nTok != string::npos)
-		szOut.replace(nTok, 16, szDrop + ": drop");
+		szOut.replace(nTok, 16, szDrop + ": swap");
 	size_t nAnd = szOut.find("@AndPickUp");
 	if (nAnd != string::npos)
-		szOut.replace(nAnd, 10, ", take");
+		szOut.replace(nAnd, 10, "for");
 	size_t n = szOut.find("DROPWEAPON");
 	if (n != string::npos)
 	{
@@ -5340,13 +5476,15 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 					const char *szShow = 0;
 					if (m_bHudLabel && (m_idHudLabelOwner == id || (m_idHudLabelOwner == INVALID_WID && nSlot == 0)))
 						szShow = m_szHudLabel.c_str();
-					else if (nSlot > 0)
+					else
 					{
 						SCoopPlayer &pp = m_players[nSlot];
-						if (!pp.szSwapLabel.empty() && Now() < pp.fSwapLabelUntil)
+						if (nSlot > 0 && !pp.szSwapLabel.empty() && Now() < pp.fSwapLabelUntil)
 							szShow = pp.szSwapLabel.c_str();
-						else if (!pp.szNearLabel.empty())
+						else if (nSlot > 0 && !pp.szNearLabel.empty())
 							szShow = pp.szNearLabel.c_str();
+						else if (!pp.szSwapHint.empty() && Now() < pp.fSwapHintUntil && !pp.bDowned)
+							szShow = pp.szSwapHint.c_str();
 					}
 					string szPadText;
 					if (szShow)
@@ -5398,6 +5536,37 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 
 	if (bUpdateHud && nSlot != 0 && !coop_hud->GetIVal())
 		DrawCoopHud(nSlot, rc);
+}
+
+// One player left in a co-op game: the game draws the one view itself. Its use text
+// names the pad's button too, and the tester's aim knows this camera.
+void CCoopManager::BeforeSoloHud()
+{
+	if (!IsCoopOn() || !InGameNow() || IsCutscene() || GetPlayerCount() != 1)
+		return;
+	ISystem *pSystem = m_pGame->GetSystem();
+	const CCamera &cam = pSystem->GetViewCamera();
+	s_vLastCam[0] = cam.GetPos();
+	s_vLastCamAng[0] = cam.GetAngles();
+	s_dwLastCamAt[0] = GetTickCount();
+	m_szShownRaw[0] = m_szShown[0] = "";
+	IScriptSystem *pSS = pSystem->GetIScriptSystem();
+	_SmartScriptObject soHud(pSS, true);
+	if (!pSS->GetGlobalValue("Hud", soHud))
+		return;
+	const char *sz = 0;
+	string szRaw;
+	if (soHud->GetValue("label", sz) && sz && sz[0])
+		szRaw = sz;
+	else if (!m_players[0].szSwapHint.empty() && Now() < m_players[0].fSwapHintUntil)
+		szRaw = m_players[0].szSwapHint;
+	if (szRaw.empty())
+		return;
+	string szPad;
+	PadHintText(0, szRaw.c_str(), szPad);
+	m_szShownRaw[0] = szRaw;
+	m_szShown[0] = szPad;
+	soHud->SetValue("label", szPad.c_str());
 }
 
 void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
@@ -5856,6 +6025,7 @@ void CCoopManager::NoteGameRadarEntity(EntityId id)
 	if (!pE || !IsTaggableEnemy(pE))
 		return;
 	m_gameRadarSeen.push_back(id);
+	s_tagBy[id] = 0;
 	CoopTrack("game binoculars (one player) TAGGED %s (class %s) at %.0f m: it is on the game's radar list now", pE->GetName(), pE->GetEntityClassName(),
 		(pE->GetPos() - m_pGame->GetSystem()->GetViewCamera().GetPos()).Length());
 }
@@ -5900,6 +6070,18 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		return;
 	m_fTagScanAt[nSlot] = fNow + 0.1f;
 
+	// Binoculars just raised: the reasons are logged once the zoom has settled.
+	static float s_fDiagAt[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+	static string s_szKey[COOP_MAX_PLAYERS];
+	static DWORD s_dwLastScan[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+	DWORD dwTick = GetTickCount();
+	if (dwTick - s_dwLastScan[nSlot] > 600)
+	{
+		s_fDiagAt[nSlot] = fNow + 0.8f;
+		s_szKey[nSlot] = "";
+	}
+	s_dwLastScan[nSlot] = dwTick;
+
 	const CCamera &cam = CoopViewCam(pSystem, nSlot);
 	Matrix34 vm = cam.GetVMatrix();
 	Vec3 edge = cam.GetEdgeP();
@@ -5917,7 +6099,6 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 	struct SDiag { float d; char sz[160]; };
 	SDiag diag[3];
 	int nDiag = 0, nNew = 0;
-	static float s_fDiagAt[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
 	char szWhy[96];
 	bool bAlready = false;
 	char szAlready[64] = "";
@@ -5973,19 +6154,31 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 			Vec3 vCA = cam.GetAngles();
 			if (vChest.y < 1.0f)
 				_snprintf(szWhy, sizeof(szWhy), "behind the view (camera yaw %.0f, enemy bearing %.0f)", vCA.z, fBear);
-			else if (fabsf(x - 400.0f) > 260.0f || fabsf(y - 300.0f) > 190.0f)
-				_snprintf(szWhy, sizeof(szWhy), "off the middle of the view (%.0f,%.0f of 800x600; camera yaw %.0f, enemy bearing %.0f)", x, y, vCA.z, fBear);
 			else
 			{
-				// In sight: a ray from the eye to the head or the chest is not blocked
-				// (foliage and small things do not block it).
-				char szA[96] = "", szB[96] = "";
-				bool bSeen = CoopSightClear(pWorld, vCam, vPos + Vec3(0, 0, 1.6f), pSkipSelf, pE->GetPhysics(), szA, sizeof(szA)) ||
-					CoopSightClear(pWorld, vCam, vPos + Vec3(0, 0, 1.2f), pSkipSelf, pE->GetPhysics(), szB, sizeof(szB));
-				if (bSeen)
-					bOk = true;
-				else
-					_snprintf(szWhy, sizeof(szWhy), "%s", szB[0] ? szB : szA);
+				// Any part of the body counts, from the chest and head to the legs: close up,
+				// or behind low cover, the chest alone can be outside the picture's middle or
+				// hidden. In sight: a ray from the eye to that part is not blocked (foliage
+				// and small things do not block it).
+				static const float s_fPart[4] = { 1.2f, 1.6f, 0.8f, 0.4f };
+				char szA[96] = "";
+				bool bInPicture = false;
+				for (int k = 0; k < 4 && !bOk; k++)
+				{
+					Vec3 vPart = vm * (vPos + Vec3(0, 0, s_fPart[k]));
+					if (vPart.y < 1.0f)
+						continue;
+					float px = 400.0f + (vPart.x / vPart.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
+					float py = 300.0f - (vPart.z / vPart.y) * edge.y / fHalfZ * 300.0f;
+					if (fabsf(px - 400.0f) > 330.0f || fabsf(py - 300.0f) > 190.0f)
+						continue;
+					bInPicture = true;
+					bOk = CoopSightClear(pWorld, vCam, vPos + Vec3(0, 0, s_fPart[k]), pSkipSelf, pE->GetPhysics(), szA, sizeof(szA));
+				}
+				if (!bInPicture)
+					_snprintf(szWhy, sizeof(szWhy), "off the middle of the view (%.0f,%.0f of 800x600; camera yaw %.0f, enemy bearing %.0f)", x, y, vCA.z, fBear);
+				else if (!bOk)
+					_snprintf(szWhy, sizeof(szWhy), "%s", szA);
 			}
 		}
 		szWhy[sizeof(szWhy) - 1] = 0;
@@ -6031,7 +6224,7 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 			CoopTrack("P%d binoculars: %s is already tagged", nSlot + 1, szAlready);
 		}
 	}
-	if (!nNew && fNow >= s_fDiagAt[nSlot])
+	if (!nNew && (fNow >= s_fDiagAt[nSlot] || s_fDiagAt[nSlot] - fNow > 5.0f))
 	{
 		s_fDiagAt[nSlot] = fNow + 1.0f;
 		// only when the reasons change (numbers after the first '(' or digit run are ignored)
@@ -6043,7 +6236,6 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 					szKey += *c;
 			szKey += '|';
 		}
-		static string s_szKey[COOP_MAX_PLAYERS];
 		if (!nDiag)
 			szKey = "none";
 		if (szKey != s_szKey[nSlot])
@@ -6083,11 +6275,14 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 			const char *szR = TagRejectReason(pE);
 			if (pE->GetId() == idSelf || (szR && !szR[0]))
 				continue;
-			float d = (pE->GetPos() - cam.GetPos()).len2();
+			Vec3 vC = vm * (pE->GetPos() + Vec3(0, 0, 1.2f));
+			// the one nearest to the middle of the view, not one behind it
+			float d = (vC.y >= 1.0f) ? (vC.x * vC.x + vC.z * vC.z) / (vC.y * vC.y) : 1e9f + vC.y * vC.y;
 			if (d < fBest) { fBest = d; pBest = pE; }
 		}
 		if (pBest && fHalfZ > 0 && edge.y > 0)
 		{
+			fBest = (pBest->GetPos() - cam.GetPos()).len2();
 			Vec3 v = vm * (pBest->GetPos() + Vec3(0, 0, 1.2f));
 			float x = -9999, y = -9999;
 			if (v.y >= 1.0f)

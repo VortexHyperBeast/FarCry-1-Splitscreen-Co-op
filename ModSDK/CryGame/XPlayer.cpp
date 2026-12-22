@@ -2302,6 +2302,10 @@ void CPlayer::ProcessWeapons(CXEntityProcessingCmd &cmd)
 				return;
 			}
 
+#ifdef FC_LOCAL_COOP
+			if (g_pCoop)
+				g_pCoop->OnWeaponDropping(m_pEntity->GetId(), pSelectedWeapon->GetName().c_str());
+#endif
 			// Notify the weapon that it has been dropped
 			_SmartScriptObject pTable(m_pScriptSystem);
 			pTable->SetValue("Player", m_pEntity->GetScriptObject());
