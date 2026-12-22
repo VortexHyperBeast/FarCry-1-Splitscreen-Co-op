@@ -307,6 +307,7 @@ public:
 private:
 	bool PadWidgetCentre(CUISystem *pUI, CUIWidget *w, float &cx, float &cy);
 	bool PadWidgetClickable(CUISystem *pUI, CUIWidget *w);
+	CUIWidget *PadBackTarget(CUISystem *pUI, float &cx, float &cy);
 	void MenuSelfTestStart();   // coop_selftest=menu
 	void MenuSelfTestTick();
 	void MenuSignature(CUISystem *pUI, char *szOut, int nSize);

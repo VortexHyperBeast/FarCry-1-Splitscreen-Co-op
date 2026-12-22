@@ -3215,6 +3215,43 @@ bool CCoopManager::PadWidgetCentre(CUISystem *pUI, CUIWidget *w, float &cx, floa
 	return false;
 }
 
+// The button B presses: the first of No, Cancel, Back, Close, Return (the pause
+// menu: back into the game), Main Menu (the link on the options pages) that is
+// on show. Logs what is on show when none matches.
+CUIWidget *CCoopManager::PadBackTarget(CUISystem *pUI, float &cx, float &cy)
+{
+	static const char *s_names[] = { "no", "cancel", "back", "close", "return", "mainmenu" };
+	CUIWidgetList *pWL = pUI->GetWidgetList();
+	if (!pWL)
+		return 0;
+	char szAll[300] = "";
+	for (int n = 0; n < 6; n++)
+		for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+		{
+			CUIWidget *w = *it;
+			float fx, fy;
+			if (!PadWidgetCentre(pUI, w, fx, fy))
+				continue;
+			string &nm = w->GetName();
+			char sz[48];
+			int i;
+			for (i = 0; nm.c_str()[i] && i < 47; i++) sz[i] = (char)tolower((unsigned char)nm.c_str()[i]);
+			sz[i] = 0;
+			if (n == 0 && strlen(szAll) < 250)
+			{
+				strcat(szAll, nm.c_str());
+				strcat(szAll, " ");
+			}
+			if (strcmp(sz, s_names[n]) == 0)
+			{
+				cx = fx; cy = fy;
+				return w;
+			}
+		}
+	CoopTrack("pad menu: B: no back button among: %s", szAll);
+	return 0;
+}
+
 void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWheel, bool &bEsc)
 {
 	bDown = bUp = bEsc = false;
@@ -3371,12 +3408,39 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 	if (bA && !s_bA)
 		CoopTrack("pad menu: A on %s", s_pm.szHover[0] ? s_pm.szHover : "nothing");
 	s_bA = bA;
+	// B's click on a back/No button: down on one frame, up on the next.
+	static int s_nVirt = 0;
+	if (s_nVirt == 1)
+	{
+		bDown = true;
+		s_nVirt = 2;
+	}
+	else if (s_nVirt == 2)
+	{
+		bDown = false;
+		bUp = true;
+		s_nVirt = 0;
+	}
 
 	if (nPressed & COOP_PAD_B)
 	{
-		bEsc = true;
 		s_pm.nBSeq++;
 		s_pm.nBPad = nBPad;
+		// The menus have no ESC handler to rely on (a synthetic ESC did nothing in the
+		// options page or the quit dialog): B clicks the screen's own back button.
+		float fbx = 0, fby = 0;
+		CUIWidget *pBack = PadBackTarget(pUI, fbx, fby);
+		if (pBack)
+		{
+			pUI->SetMouseXY(fbx, fby);
+			s_pm.fCursorX = fbx; s_pm.fCursorY = fby;
+			s_nVirt = 1;
+			strncpy(s_pm.szDpad, pBack->GetName().c_str(), sizeof(s_pm.szDpad) - 1);
+			CoopTrack("pad menu: pad %d B -> click '%s'", nBPad + 1, pBack->GetName().c_str());
+		}
+		else
+		{
+		bEsc = true;
 		// A text field with the focus would take ESC itself: hand the focus to a button first.
 		CUIWidget *pFoc = pUI->GetFocus();
 		if (pFoc && PadClassIs(pFoc, "UIEditBox"))
@@ -3393,7 +3457,8 @@ void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWhe
 					}
 				}
 		}
-		CoopTrack("pad menu: pad %d B -> ESC (focus was %s, now %s)", nBPad + 1, pFoc ? pFoc->GetName().c_str() : "none", pUI->GetFocus() ? pUI->GetFocus()->GetName().c_str() : "none");
+		CoopTrack("pad menu: pad %d B -> ESC, no back button (focus was %s, now %s)", nBPad + 1, pFoc ? pFoc->GetName().c_str() : "none", pUI->GetFocus() ? pUI->GetFocus()->GetName().c_str() : "none");
+		}
 	}
 	// START of player 1's controller closes the pause menu of a running game
 	// (the other players do not open or close it).
@@ -3432,7 +3497,7 @@ static struct SMenuTest
 	int   nPass, nFail, nSkip;
 	int   nSeqD, nSeqB, nSeqS;
 	float fX, fY;
-	int   nWalk, nTarget;
+	int   nWalk, nTarget, nRetry;
 	char  szSig[96];
 	int   nPadA;     // pad used for A / leak check
 	bool  bFoundOpt, bFoundQuit;
@@ -3536,12 +3601,20 @@ void CCoopManager::MenuSelfTestTick()
 		else
 			MenuTestResult(1, "pad %d D-pad DOWN did not land on a button", nP1 + 1);
 		s_mt.nSeqD = s_pm.nDpadSeq;
-		m_input.Simulate(nP2, COOP_PAD_DOWN, 0.1f, 0);
+		s_mt.nRetry = 0;
+		m_input.Simulate(nP2, COOP_PAD_UP, 0.1f, 0);   // pad 1 may sit on the last button: pad 2 tries UP, then DOWN
 		s_mt.nStep = 3; s_mt.fNext = fNow + 0.6f;
 		break;
 	case 3:
+		if (!(s_pm.nDpadSeq > s_mt.nSeqD && s_pm.nDpadPad == nP2) && s_mt.nRetry == 0)
+		{
+			s_mt.nRetry = 1;
+			m_input.Simulate(nP2, COOP_PAD_DOWN, 0.1f, 0);
+			s_mt.fNext = fNow + 0.6f;
+			break;
+		}
 		if (s_pm.nDpadSeq > s_mt.nSeqD && s_pm.nDpadPad == nP2)
-			MenuTestResult(0, "pad %d steers the open menu (D-pad DOWN -> '%s')", nP2 + 1, s_pm.szDpad);
+			MenuTestResult(0, "pad %d steers the open menu (D-pad -> '%s')", nP2 + 1, s_pm.szDpad);
 		else
 			MenuTestResult(1, "pad %d D-pad did not move the menu", nP2 + 1);
 		s_mt.nWalk = 0; s_mt.nTarget = 0;
@@ -3561,7 +3634,10 @@ void CCoopManager::MenuSelfTestTick()
 		}
 		if (s_mt.nWalk >= 24)
 		{
-			MenuTestResult(2, "no button called %s reached with the D-pad (last '%s')", bOpt ? "option" : "quit/exit", s_pm.szDpad);
+			if (bOpt && bRun)
+				CoopTrack("SELFTEST menu: note - the pause menu has no Options button (hidden by the mod), skipped");
+			else
+				MenuTestResult(2, "no button called %s reached with the D-pad (last '%s')", bOpt ? "option" : "quit/exit", s_pm.szDpad);
 			s_mt.nStep = bOpt ? 3 : 10;
 			if (bOpt) { s_mt.nWalk = 0; s_mt.nTarget = 1; s_mt.nStep = 4; }
 			s_mt.fNext = fNow;

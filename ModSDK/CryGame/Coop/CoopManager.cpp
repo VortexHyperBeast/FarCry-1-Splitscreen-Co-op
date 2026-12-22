@@ -2301,7 +2301,11 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		else if (!bUp)
 			SelfResult("tag", nPlayer, 1, "%s not tagged: the binoculars did not come up after the button (no binoculars, down or in a vehicle?)", pE->GetName());
 		else
-			SelfResult("tag", nPlayer, 1, "%s at %.0f m not tagged with the binoculars up (see the 'binoculars:' reason lines)", pE->GetName(), fD);
+			{
+				const char *szRj = TagRejectReason(pE);
+				SelfResult("tag", nPlayer, 1, "%s at %.0f m not tagged with the binoculars up (see the 'binoculars:' reason lines); the scan counts it as: %s", pE->GetName(), fD,
+					szRj ? (szRj[0] ? szRj : "not an enemy (dead, hidden or gone)") : "taggable");
+			}
 		break;
 	}
 	case CHK_LOWER:

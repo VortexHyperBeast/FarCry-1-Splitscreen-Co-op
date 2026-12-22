@@ -8,6 +8,7 @@
   wheel, START in a running game closes the pause menu. Any connected pad.
 - Tagged enemies are red on the radar from the start (also the game's own tags with one player), and bigger (16 instead of 10 px, edge arrow 8 instead of 5), so they stand out from the player and teammate dots in a small view.
 - Menu pad fixes: the D-pad only lands on real clickable things (buttons, check boxes, combo/list boxes, links with a click handler), the first press from nothing picks the first button from the top (DOWN/RIGHT) or the last (UP/LEFT); B works on pages whose name field had the focus; only player 1's START closes the pause menu, every pad can steer an open menu. Stick pushes are logged ("pad menu: stick ...").
+- B no longer sends ESC (the options page and the quit dialog ignore it): it clicks the screen's own back button (No, Cancel, Back, Close, Return = back into the game, Main Menu link); ESC only when none is on show. The log lists the buttons then.
 - Self-test `cvar.coop_selftest=menu` (main menu or pause menu up, never starts a game, never presses A on a setting; log "SELFTEST menu").
 - Buttons pressed in a menu are hidden from the game until let go, so closing
   a menu with A does not jump.
