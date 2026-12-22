@@ -147,7 +147,8 @@ public:
 	bool IsMenuOpen() const { return m_bMenuOpen; }
 	void OpenMenu();
 	void OpenControlsPage(int nSlot);
-	void TestLookAt(int nPlayer, const char *szTarget);   // tester tool coop_look   // tester tool coop_ctl_open
+	void TestLookAt(int nPlayer, const char *szTarget);
+	void TestFetchEnemy(int nPlayer, const char *szTarget);   // tester step "fetch"   // tester tool coop_look   // tester tool coop_ctl_open
 	void CloseMenu(bool bApply);
 	void DrawMenu();
 

@@ -48,7 +48,7 @@ function Coop_PickupAttempt(self, collider, entering)
 	if (Game.CoopTrack and self.GetState and st ~= "Picked" and self:GetState() == "Picked" and type(collider) == "table") then
 		local who = tostring(collider.GetName and collider:GetName());
 		if (s) then who = "P"..s; end
-		Game:CoopTrack(who.." picked up "..tostring(self:GetName()));
+		Game:CoopTrack(who.." picked up "..tostring(self:GetName()).." (weapon "..tostring(self.weapon)..")");
 	elseif (Game.CoopTrack and s and self.weapon and self.GetState and self:GetState() ~= "Picked" and type(collider) == "table" and collider.cnt) then
 		-- a weapon left lying: why (once every 5 s per pickup)
 		if ((not self.coop_whyAt) or _time > self.coop_whyAt + 5 or _time < self.coop_whyAt) then

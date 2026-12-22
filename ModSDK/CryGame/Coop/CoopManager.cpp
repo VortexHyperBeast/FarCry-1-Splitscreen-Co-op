@@ -1435,6 +1435,7 @@ void CCoopManager::OnLevelUnloaded()
 //   "N BUTTON[+BUTTON][+LS=x,y][+RS=x,y] SECONDS"  hold buttons / push sticks on player N's pad
 //   "open N"  the co-op screen on the controls page for player N
 //   "look N [NAME | class:C | enemy]"  turn player N's view to that entity (default: nearest enemy)
+//   "fetch N [NAME | enemy]"  move the nearest living enemy (or the named one) 12 m in front of player N, on the ground, and turn N's view to it
 //   "wait SECONDS";  steps are split by ';';  a trailing "#tag" is ignored (makes a repeated line count as new)
 // Sight test for tagging and for the test aim: is the way clear? Foliage and other
 // small things the eye sees through do not count; terrain and big solid things do.
@@ -1538,6 +1539,20 @@ static void QueueTestSteps(const string &szAll)
 			s_fSimEnd = fAt + 0.3f + 0.25f;
 			continue;
 		}
+		if (strnicmp(p, "fetch", 5) == 0 && sscanf(p + 5, "%d", &nPlayer) == 1 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS)
+		{
+			st.nKind = 3; st.nPlayer = nPlayer; st.fSec = 0.5f;
+			const char *pT = p + 5;
+			while (*pT == ' ' || *pT == '\t') pT++;
+			while (*pT >= '0' && *pT <= '9') pT++;
+			while (*pT == ' ' || *pT == '\t') pT++;
+			strncpy(st.szTarget, pT, sizeof(st.szTarget) - 1);
+			for (size_t e2 = strlen(st.szTarget); e2 && (st.szTarget[e2 - 1] == ' ' || st.szTarget[e2 - 1] == '\t'); e2--)
+				st.szTarget[e2 - 1] = 0;
+			s_sim.push_back(st);
+			s_fSimEnd = fAt + 0.5f + 0.25f;
+			continue;
+		}
 		if (strnicmp(p, "look", 4) == 0 && sscanf(p + 4, "%d", &nPlayer) == 1 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS)
 		{
 			st.nKind = 2; st.nPlayer = nPlayer; st.fSec = 0.1f;
@@ -1595,6 +1610,66 @@ static bool CoopContainsNoCase(const char *szHay, const char *szNeedle)
 		if (strnicmp(szHay, szNeedle, n) == 0)
 			return true;
 	return false;
+}
+
+// Tester: puts a living enemy in open view in front of player N, so the tagging code can be tested
+// without hunting for one. Only the enemy is moved (freeze the AI with ai_systemupdate=0 to keep it there).
+void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
+{
+	int nSlot = nPlayer - 1;
+	EntityId id = (nSlot == 0) ? GetP1Id() : ((nSlot > 0 && nSlot < COOP_MAX_PLAYERS && m_players[nSlot].bActive) ? m_players[nSlot].id : 0);
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	IEntity *pMe = id ? pES->GetEntity(id) : 0;
+	if (!pMe)
+	{
+		CoopTrack("fetch: no player %d", nPlayer);
+		return;
+	}
+	bool bAny = !szTarget || !szTarget[0] || stricmp(szTarget, "enemy") == 0;
+	Vec3 vMe = pMe->GetPos();
+	IEntity *pBest = 0;
+	float fBest = 1e12f;
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE == pMe || !IsTaggableEnemy(pE))
+			continue;
+		if (!bAny && !CoopContainsNoCase(pE->GetName(), szTarget) && !CoopContainsNoCase(pE->GetEntityClassName(), szTarget))
+			continue;
+		// People (not the mutants), unless asked for by name.
+		if (bAny && CoopContainsNoCase(pE->GetEntityClassName(), "mutant"))
+			continue;
+		float d = (pE->GetPos() - vMe).len2();
+		if (d < fBest)
+		{
+			fBest = d;
+			pBest = pE;
+		}
+	}
+	if (!pBest)
+	{
+		CoopTrack("fetch: player %d: no living enemy found for '%s'", nPlayer, bAny ? "enemy" : szTarget);
+		return;
+	}
+	Vec3 vLook = (nSlot == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[nSlot].cmd.GetDeltaAngles();
+	float fYaw = DEG2RAD(vLook.z);
+	Vec3 vPos = vMe + Vec3(-sinf(fYaw) * 12.0f, cosf(fYaw) * 12.0f, 0);
+	// ground under that spot
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	ray_hit hit;
+	if (pWorld && pWorld->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 8.0f)), vectorf(Vec3(0, 0, -30.0f)),
+		ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics(), pBest->GetPhysics()))
+		vPos.z = hit.pt.z + 0.05f;
+	else
+		vPos.z = vMe.z;
+	pBest->SetPos(vPos);
+	Vec3 vA = pBest->GetAngles();
+	vA.z = vLook.z + 180.0f;   // facing the player
+	pBest->SetAngles(vA);
+	CoopTrack("fetch: %s (class %s) moved %.0f m to %.1f %.1f %.1f, 12 m in front of player %d", pBest->GetName(), pBest->GetEntityClassName(), sqrtf(fBest), vPos.x, vPos.y, vPos.z, nPlayer);
+	// ... and the view onto it (chest height, as the tagging looks).
+	TestLookAt(nPlayer, pBest->GetName());
 }
 
 // Turns player N's view toward an entity: only the view, so aiming, binoculars,
@@ -1739,6 +1814,8 @@ void CCoopManager::HandleConsoleCommands()
 				OpenControlsPage(st.nPlayer - 1);
 			else if (st.nKind == 2)
 				TestLookAt(st.nPlayer, st.szTarget);
+			else if (st.nKind == 3)
+				TestFetchEnemy(st.nPlayer, st.szTarget);
 			else
 			{
 				// The player's pad: the one chosen on the screen while it is open, else the player's own.
