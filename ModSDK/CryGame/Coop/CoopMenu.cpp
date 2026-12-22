@@ -3499,7 +3499,7 @@ static struct SMenuTest
 	float fX, fY;
 	int   nWalk, nTarget, nRetry;
 	char  szSig[96];
-	int   nPadA;     // pad used for A / leak check
+	int   nPadA, nPadStart, nRound;     // pad holding A / pad pressing START (leak check), round 0 or 1
 	bool  bFoundOpt, bFoundQuit;
 } s_mt;
 
@@ -3687,22 +3687,25 @@ void CCoopManager::MenuSelfTestTick()
 			s_mt.nStep = 11; s_mt.fNext = fNow;
 			break;
 		}
-		s_mt.nPadA = (m_players[0].nPad >= 0) ? m_players[0].nPad : nP1;
+		s_mt.nPadStart = (m_players[0].nPad >= 0) ? m_players[0].nPad : nP1;
+		s_mt.nPadA = s_mt.nRound == 0 ? s_mt.nPadStart : ((s_mt.nPadStart == nP2) ? nP1 : nP2);   // round 1: another pad holds A
 		s_pm.bBlockA = true;
 		m_input.Simulate(s_mt.nPadA, COOP_PAD_A, 1.6f, 0);
 		s_mt.nStep = 12; s_mt.fNext = fNow + 0.3f;
 		break;
 	case 12:   // START closes the menu while A is still held
-		m_input.Simulate(s_mt.nPadA, COOP_PAD_A | COOP_PAD_START, 0.12f, 0);
-		s_mt.nStep = 13; s_mt.fNext = fNow + 0.15f;
+		// A must stay down without a gap: the START press is 0.2 s long, A alone follows at 0.1 s
+		m_input.Simulate(s_mt.nPadStart, s_mt.nPadA == s_mt.nPadStart ? (COOP_PAD_A | COOP_PAD_START) : COOP_PAD_START, 0.2f, 0);
+		s_mt.nStep = 13; s_mt.fNext = fNow + 0.1f;
 		break;
 	case 13:
-		m_input.Simulate(s_mt.nPadA, COOP_PAD_A, 1.1f, 0);
+		if (s_mt.nPadA == s_mt.nPadStart)
+			m_input.Simulate(s_mt.nPadA, COOP_PAD_A, 1.1f, 0);
 		s_mt.nStep = 14; s_mt.fNext = fNow + 0.6f;
 		break;
 	case 14:   // menu closed, A still down: the game must not see it
 		if (!m_pGame->m_bMenuOverlay && (m_nPadSwallow[s_mt.nPadA] & COOP_PAD_A) && m_input.GetPad(s_mt.nPadA).Held(COOP_PAD_A))
-			MenuTestResult(0, "menu closed with A held: A stays hidden from the game");
+			MenuTestResult(0, "menu closed with A held (pad %d, START on pad %d): A stays hidden from the game", s_mt.nPadA + 1, s_mt.nPadStart + 1);
 		else
 			MenuTestResult(1, "after closing with A held: menu up %d, hidden %d, A held %d", m_pGame->m_bMenuOverlay ? 1 : 0,
 				(m_nPadSwallow[s_mt.nPadA] & COOP_PAD_A) ? 1 : 0, m_input.GetPad(s_mt.nPadA).Held(COOP_PAD_A) ? 1 : 0);
@@ -3713,7 +3716,16 @@ void CCoopManager::MenuSelfTestTick()
 			MenuTestResult(0, "A works for the game again once it is let go");
 		else
 			MenuTestResult(1, "A is still hidden from the game after it was let go");
-		s_mt.nStep = 11; s_mt.fNext = fNow;
+		if (s_mt.nRound == 0)
+		{
+			s_mt.nRound = 1;
+			m_pGame->SendMessage("Switch");   // open the pause menu again for the second pad
+			s_mt.nStep = 10; s_mt.fNext = fNow + 1.5f;
+		}
+		else
+		{
+			s_mt.nStep = 11; s_mt.fNext = fNow;
+		}
 		break;
 	case 11:
 	default:
