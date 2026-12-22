@@ -88,6 +88,8 @@ struct SCoopPlayer
 	float       fWeaponHeld;     // weapon button: seconds held, -1 = not held (tap = next weapon, hold = drop)
 	bool        bWeaponDropped;  // this hold already dropped the weapon
 	float       fDropLogAt;      // after a drop: list the pickups lying near them at this time (0 = no)
+	int         nDropPickups;    // result of that listing (-1 = not yet), for the self-test
+	int         nDropWeaponAfter;
 	float       fBHeld;          // seconds held, -1 = not held
 	bool        bBProne;         // this hold made them lie down
 	// Tracker: last logged values (coop_tracker.log).
@@ -404,7 +406,11 @@ private:
 	int          m_ctlSlot;                        // controls page: the player shown (mouse tabs)
 	int          m_ctlRow[COOP_MAX_PLAYERS];       // controls page: selected action per player
 	bool         m_ctlListen[COOP_MAX_PLAYERS];    // controls page: waiting for the new button
-	unsigned int PadBind(int nSlot, int nAction) const;   // this player's button for an action
+	unsigned int PadBind(int nSlot, int nAction) const;
+	void StartSelfTest(const char *szMode);   // coop_selftest=tag|drop|binds (see CLAUDE.md)
+	void SelfTestCheck(int nCheck, int nPlayer);
+	int PadTypeOf(int nSlot);   // 0 Xbox, 1 PlayStation, 2 Switch (own choice, else detected)
+	void PadHintText(int nSlot, const char *szIn, string &szOut);   // "Press USE" hints in this player's own button names   // this player's button for an action
 	int          m_nMenuLayout;
 	int          m_nMenuPage;                      // 0 = players and skins, 1 = players settings, 2 = co-op game, 3 = controls
 	bool         m_bCountListOpen;                 // the PLAYERS 1-4 list is open

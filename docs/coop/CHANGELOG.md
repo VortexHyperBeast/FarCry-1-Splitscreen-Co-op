@@ -1,6 +1,7 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.23 (test build, UNTESTED in game)
+- Controller players see their own button in pickup/use hints ("Hold Y to drop ...", "Press X ...") instead of the keyboard key. coop_join N takes pad N when no controller is saved. Tester: self-tests (coop_selftest=tag|drop|binds), nobinoc/givebinoc, coop_tag_debug.
 - Hold the weapon button (Y / Triangle) for 0.6 s to drop the weapon in hand
   (`coop_drop_hold` changes the time). A short tap still takes the next weapon,
   now on release, so a hold does not also switch. Only with more than one

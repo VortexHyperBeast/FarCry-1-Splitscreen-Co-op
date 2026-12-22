@@ -484,6 +484,22 @@ static int CoopDetectPadType()
 	return COOP_PADTYPE_XBOX;
 }
 
+int CCoopManager::PadTypeOf(int nSlot)
+{
+	int nSet = (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && coop_padtype[nSlot]) ? coop_padtype[nSlot]->GetIVal() : -1;
+	if (nSet >= 0)
+		return nSet;
+	static int s_nDetected = 0;
+	static DWORD s_dwAt = 0;
+	DWORD dwNow = GetTickCount();
+	if (!s_dwAt || dwNow - s_dwAt > 5000)
+	{
+		s_nDetected = CoopDetectPadType();
+		s_dwAt = dwNow ? dwNow : 1;
+	}
+	return s_nDetected;
+}
+
 // Tester tool coop_ctl_open N: the co-op screen on the controls page for player N
 // (the player is added to the screen and given the same-numbered pad if they have none).
 void CCoopManager::OpenControlsPage(int nSlot)
