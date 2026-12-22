@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.34 (not built yet)
+- Tracker: "pickup event: NAME ... reaches ..." when explosives or a mission item fire
+  their level event, with everything it sets off.
+
 ## v1.33 (test build)
 - Getting into a boat that lies against a hull or a pier no longer throws the player
   out again at once (Carrier, the boat for the ending). The game puts anybody in a boat

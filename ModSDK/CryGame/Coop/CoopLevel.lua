@@ -996,6 +996,30 @@ Coop_TriggerClasses = {
 	AreaTrigger = 1, ImpulseTrigger = 1, MultipleTrigger = 1,
 };
 
+function Coop_MakePickLog(f, ev)
+	return function(self, sender)
+		if (g_CoopOn == 1 and self.GetName) then
+			local to = "";
+			if (type(self.Events) == "table" and type(self.Events[%ev]) == "table") then
+				for i, t in self.Events[%ev] do
+					if (type(t) == "table") then
+						local nm = "the level script";
+						if (t[1] and t[1] ~= 0) then
+							nm = "entity "..tostring(t[1]);
+							local e = System:GetEntity(t[1]);
+							if (type(e) == "table" and e.GetName) then nm = tostring(e:GetName()); end
+						end
+						to = to.." "..nm..":"..tostring(t[2]);
+					end
+				end
+			end
+			if (to == "") then to = " nothing"; end
+			Coop_Log("pickup event: "..tostring(self:GetName()).." "..%ev.." reaches"..to);
+		end
+		return %f(self, sender);
+	end
+end
+
 function Coop_PatchClass(name)
 	if (Game and type(Game.SendMessage) == "function" and Game.SendMessage ~= Coop_SendMessage) then
 		Coop_SendMessageOrig = Game.SendMessage;
@@ -1039,6 +1063,9 @@ function Coop_PatchClass(name)
 		if (type(c.Event_Enable) == "function") then c.Event_Enable = Coop_MakeEnable(c.Event_Enable, c); end
 		what = "triggers: any player, left only when the last one leaves";
 	end
+	-- explosives and mission items: their level event and what it reaches, in the tracker
+	if (type(c.Event_PickupGenericPickUp) == "function") then c.Event_PickupGenericPickUp = Coop_MakePickLog(c.Event_PickupGenericPickUp, "PickupGenericPickUp"); end
+	if (type(c.Event_PickupExploPickUp) == "function") then c.Event_PickupExploPickUp = Coop_MakePickLog(c.Event_PickupExploPickUp, "PickupExploPickUp"); end
 	if (type(c.IsValidSource) == "function") then
 		c.IsValidSource = Coop_MakeAs(c.IsValidSource, 2);
 	end
