@@ -147,7 +147,12 @@ function Coop_DropBegin(id, slot, weapon)
 	if (type(p) ~= "table") then return; end
 	Coop_FindWeaponPickups();
 	local w = { at = _time, weapon = weapon, slot = slot, before = {}, tries = 0 };
-	for pid, one in g_CoopWpnPickups do w.before[pid] = 1; end
+	for pid, one in g_CoopWpnPickups do
+		w.before[pid] = 1;
+		-- another one of the same kind at their feet is not taken in its place
+		local v = System:GetEntity(pid);
+		if (Coop_IsWeaponPickup(v) and v.weapon == weapon and Coop_Dist(p, v) < 1.7) then g_CoopNoPick[pid] = { p = id, at = _time }; end
+	end
 	local n, own = Coop_Weapons(p);
 	if (n >= 4) then
 		local t = Coop_SwapTarget(p, own);

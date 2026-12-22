@@ -2330,7 +2330,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 			SelfAddStep(10, n, 0, 0, 0.3f);                              // carry 4 weapons
 			SelfAddStep(11, n, 0, 0, 0.3f);                              // a new weapon lies 4 m ahead
 			SelfAddStep(15, n, 0, 0, 0.8f);                              // look at it
-			SelfAddStep(13, n, 0, 0, 3.6f);                              // walk onto it (left stick), stand there
+			SelfAddStep(13, n, 0, 0, 4.4f);                              // walk onto it (left stick), stand there
 			SelfAddStep(7, n, CHK_HINT, 0, 0.1f);
 			SelfAddStep(6, n, COOP_ACT_WEAPON, 0.9f, 0.4f + 3.0f);       // hold: drop one (it can be picked up again after 1 s)
 			SelfAddStep(7, n, CHK_SWAPW_POST, 0, 0.3f);                  // taken while standing still, the old one left down?
@@ -2994,6 +2994,7 @@ void CCoopManager::HandleConsoleCommands()
 			{
 				// a button of the player's own binding, held through the normal pad path
 				int n = st.nPlayer - 1;
+				s_wkId[n] = 0;   // a walk still going would let go of the button
 				int nPad = m_players[n].nPad;
 				if (nPad < 0 || nPad >= COOP_MAX_PADS)
 					nPad = n;

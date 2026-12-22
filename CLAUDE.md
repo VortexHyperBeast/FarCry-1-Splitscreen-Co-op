@@ -46,18 +46,18 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - Per-player state lives in `SCoopPlayer` / per-slot fields; never assume `_localplayer` is the only player.
 - Engine gotchas: `IScriptSystem::GetGlobalValue(int/float)` is broken while Lua runs, use `CoopGetNumber`; `Now()` restarts per level; `IsCoopOn` is private, use `IsCoopSession`.
 
-## Current state (2026-12-21)
+## Current state (2026-12-22)
 - v1.21 = coop-run152: released, Ally-tested on all 18 levels, no crashes b140-b152.
 - v1.22 = coop-run155 (work branch): binocular tags on every player's radar (`CCoopManager::ScanBinocTags`, `PruneBinocTags`, drawn in GameRadar.cpp), players screen shows controller count + Steam Input hint. Ally-tested with 4 players: tag per view, shared radar, red on alert, removed on death (even with no binoculars up), binoculars close when downed. Still untested: the controller count line with real pads.
 
-- v1.23 = coop-run168 (continued on claude/project-thread-cuena7: weapon swap fix, tag self-test fix; release candidate; notes in /mnt/project-files/release/v1.23-release-notes.md): hold Y = drop weapon; per-player controls page (CoopMenu.cpp PAGE_CONTROLS, bindings in CoopInput.cpp, cvars `coop_pN_binds`/`coop_pN_padtype`, `coop_drop_hold`); pad hints name the player's own button (PadHintText); tagging works (the old tester aimed with the wrong yaw; sight test by material, mat_leaves passes, rock/concrete/obstruct/wood block). Ally-tested with simulated pads, 4 players (Research, Fort): tag 5/5, binds PASS, drop 7/8 (P3 pickup count only, log shows the drop), remap saved/restart ok, Xbox + PS pictures ok.
-- v1.23 NOT tested: real pads, Switch picture, drop in a boat, the "Hold Y" hint text in game (code path checked, never triggered), coop_join N pad fix, binoculars lowered on level load, "already tagged" notice.
+- v1.23 = release candidate coop-run177 (branch claude/project-thread-cuena7; notes in /mnt/project-files/release/v1.23-release-notes.md): hold Y = drop / swap weapon; per-player controls page (CoopMenu.cpp PAGE_CONTROLS, bindings in CoopInput.cpp, cvars `coop_pN_binds`/`coop_pN_padtype`, `coop_drop_hold`); pad hints name the player's own button (PadHintText, `BeforeSoloHud` with one player). Ally-tested with simulated pads on b175/b176 (Fort): tag 13/13 with 4 players (level, up, down, kill) and 3/3 with one, hint + swap 8/8 with 4 players, drop 8/8, remap 3/3, controls 12/12, binds 2/2, teammate markers and heat goggles ok on screenshots.
+- v1.23 NOT tested: real pads, Switch picture, drop in a boat, coop_join N pad fix, binoculars lowered on level load.
 
 ## TODO (needs Vortex playing by hand)
 - Real level ends: Carrier, Pier, Boat (Gunship0), Swamp (Valerie at 599 1041), Steam (ProximityTrigger33 never enabled), River (after Val cutscene).
 - Factory Valerie escort on foot; a full human playthrough.
 - Test v1.22: controller count line with real pads (binocular tags are tested).
-- Test v1.23: hold-Y drop, controls page remap (see TEST-CHECKLIST 14-15).
+- Test v1.23 with real controllers: hold-Y swap, controls page remap (see TEST-CHECKLIST 14-15).
 - Ideas waiting on Vortex's yes: 2 monitors (borderless window, left/right split); online co-op ("not yet").
 
 ## Known bugs
