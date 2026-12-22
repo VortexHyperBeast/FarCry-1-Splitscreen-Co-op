@@ -309,6 +309,7 @@ private:
 	bool PadWidgetClickable(CUISystem *pUI, CUIWidget *w);
 	void MenuSelfTestStart();   // coop_selftest=menu
 	void MenuSelfTestTick();
+	void MenuSignature(CUISystem *pUI, char *szOut, int nSize);
 	void ScanLevels();
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
 	void UpdateCutscene();

@@ -3453,7 +3453,7 @@ static void MenuTestResult(int nKind, const char *szFmt, ...)
 
 // A short description of what the menu shows: focus screen name and how many
 // clickable widgets are on show.
-static void MenuSignature(CCoopManager *pMgr, CUISystem *pUI, char *szOut, int nSize)
+void CCoopManager::MenuSignature(CUISystem *pUI, char *szOut, int nSize)
 {
 	CUIScreen *pFS = pUI->GetFocusScreen();
 	int n = 0;
@@ -3553,7 +3553,7 @@ void CCoopManager::MenuSelfTestTick()
 		bool bHit = s_pm.szDpad[0] && (bOpt ? MenuNameHas(s_pm.szDpad, "option") : (MenuNameHas(s_pm.szDpad, "quit") || MenuNameHas(s_pm.szDpad, "exit")));
 		if (bHit && s_pm.szHover[0] && strcmp(s_pm.szHover, s_pm.szDpad) == 0)
 		{
-			MenuSignature(this, pUI, s_mt.szSig, sizeof(s_mt.szSig));
+			MenuSignature(pUI, s_mt.szSig, sizeof(s_mt.szSig));
 			s_pm.bBlockA = false;
 			m_input.Simulate(nP1, COOP_PAD_A, 0.15f, 0);
 			s_mt.nStep = 5; s_mt.fNext = fNow + 1.3f;
@@ -3573,7 +3573,7 @@ void CCoopManager::MenuSelfTestTick()
 		break;
 	}
 	case 5:   // after A: the screen changed; then B with the other pad
-		MenuSignature(this, pUI, szNow, sizeof(szNow));
+		MenuSignature(pUI, szNow, sizeof(szNow));
 		if (strcmp(szNow, s_mt.szSig) != 0)
 			MenuTestResult(0, "A on '%s' opened %s ('%s' -> '%s')", s_pm.szDpad, s_mt.nTarget ? "the quit dialog" : "the options", s_mt.szSig, szNow);
 		else
@@ -3583,7 +3583,7 @@ void CCoopManager::MenuSelfTestTick()
 		s_mt.nStep = 6; s_mt.fNext = fNow + 1.3f;
 		break;
 	case 6:   // after B: back where it was
-		MenuSignature(this, pUI, szNow, sizeof(szNow));
+		MenuSignature(pUI, szNow, sizeof(szNow));
 		if (strcmp(szNow, s_mt.szSig) == 0)
 		{
 			MenuTestResult(0, "B (pad %d) went back from %s ('%s')", nP2 + 1, s_mt.nTarget ? "the quit dialog" : "the options", szNow);
