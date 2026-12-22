@@ -261,6 +261,7 @@ The full list is in `INSTALL.txt` inside the zip.
 - **Planted charges (Catacombs):** the game's own countdown can stall in co-op; the mod counts it down itself, so the charge still explodes, but the countdown shows as a short "Charge: N s" message.
 - **Catacombs:** a large mutant can reach the team close to the charge area early on.
 - **Archive:** a thin red banner can show at the edge of player 2's view.
+- **Carrier:** the first room is very dark when Environment Quality is set to Low in the video options: the game leaves out its indoor fog then. Medium or higher brings it back.
 - **Forklifts** in Factory and Swamp can't be driven; they aren't drivable in the original game either.
 - **Keyboard and mouse** always belong to player 1.
 - **Steam Input** must be off for Far Cry, or every controller drives player 1 (see Install).
