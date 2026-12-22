@@ -157,6 +157,7 @@ static bool InRect(float x, float y, float rx, float ry, float rw, float rh)
 static bool s_bMenuSnapshot = false;
 static std::vector<CUIWidget *> s_menuShown;
 static int s_nCleanMenuUntil = 0;
+static int s_nCoopFocusAt = 0;                 // after a co-op campaign: the cursor goes to SPLITSCREEN CO-OP (0: no)
 static std::vector<CUIWidget *> s_menuHidden;   // hidden after MAIN MENU, shown again in the next game
 
 static float RealTime(CXGame *pGame)
@@ -261,6 +262,24 @@ void CCoopManager::PreUpdate()
 				if ((*it)->m_pScreen && pUI->IsScreenActive((*it)->m_pScreen) && ((*it)->GetFlags() & UIFLAG_VISIBLE))
 					s_menuShown.push_back(*it);
 			CoopTrack("main menu: %d things shown before any game", (int)s_menuShown.size());
+		}
+		if (s_nCoopFocusAt && (IsGameRunning() || m_nFrame > s_nCoopFocusAt + 240))
+			s_nCoopFocusAt = 0;
+		if (s_nCoopFocusAt && m_nFrame >= s_nCoopFocusAt && bMainUp && !m_bMenuOpen && pUI->GetWidgetList())
+		{
+			size_t nLen = strlen(COOP_MENU_BUTTON_NAME);
+			CUIWidgetList *pWL = pUI->GetWidgetList();
+			for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+			{
+				float cx, cy;
+				if (strncmp((*it)->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nLen) != 0 || !PadWidgetCentre(pUI, *it, cx, cy))
+					continue;
+				pUI->SetFocus(*it);
+				pUI->SetMouseXY(cx, cy);
+				s_nCoopFocusAt = 0;
+				CoopTrack("after the credits: the main menu starts on SPLITSCREEN CO-OP (%.0f,%.0f)", cx, cy);
+				break;
+			}
 		}
 		if (IsGameRunning() && !s_menuHidden.empty())
 		{
@@ -2551,8 +2570,10 @@ void CCoopManager::EndGameToMainMenu()
 }
 
 // The main menu after the credits: no leftovers of the game that ended.
-void CCoopManager::CleanMainMenu()
+void CCoopManager::CleanMainMenu(bool bWasCoop)
 {
+	// (after the recheck below, which can bring the main menu up once more)
+	s_nCoopFocusAt = bWasCoop ? m_nFrame + 15 : 0;
 	m_nEndGameRecheck = m_nFrame + 10;
 	s_nCleanMenuUntil = m_nFrame + 240;
 }

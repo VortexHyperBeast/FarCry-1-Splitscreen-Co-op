@@ -278,13 +278,14 @@ void CCoopManager::VideoSkip()
 // So it waits for the end of the frame.
 void CCoopManager::EndOfFrame()
 {
-	static bool s_bCredits = false;
+	static bool s_bCredits = false, s_bWasCoop = false;
 	bool bCredits = false;
 	IsVideoUp(&bCredits);
 	if (s_bCredits && !bCredits)
 	{
 		CoopTrack("credits over: main menu");
-		CleanMainMenu();
+		CleanMainMenu(s_bWasCoop);
+		s_bWasCoop = false;
 	}
 	s_bCredits = bCredits;
 	if (!m_bFinalEnd)
@@ -302,6 +303,7 @@ void CCoopManager::EndOfFrame()
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		if (m_players[i].bActive)
 			Leave(i);
+	s_bWasCoop = m_bCoopSession;
 	m_bCoopSession = false;
 	m_nPendingSession = -1;
 	// (bInGameOverride: the menu comes up with the credits, not with its own page)

@@ -186,7 +186,7 @@ public:
 	void EndPartnerScope(EntityId idPrev);
 	void EndGameToMainMenu();
 	void RequestFinalEnd() { m_bFinalEnd = true; }   // the last video is over (CoopStory.cpp)
-	void CleanMainMenu();
+	void CleanMainMenu(bool bWasCoop);
 	void EndOfFrame();                           // ... and the game ends here, outside of any script or cutscene
 	void CycleDisplayMode();                     // Options > Video: FULLSCREEN / WINDOWED / BORDERLESS
 	const char *GetSessionPlayerModel(int nSlot) const; // skin for the player, 0 = game default

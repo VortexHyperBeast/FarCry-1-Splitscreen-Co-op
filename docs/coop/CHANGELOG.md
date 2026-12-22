@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.28 (not built as a release yet)
+- After a co-op campaign's credits the main menu starts on SPLITSCREEN CO-OP
+  (it started on Singleplayer, where A would have led the team).
+
 ## v1.27 (test build)
 - Story videos play again (Factory, Dam, Pier, Bunker, Regulator, River, Volcano):
   the MOD SDK is built without a video player, so the mod skipped all of them. The
