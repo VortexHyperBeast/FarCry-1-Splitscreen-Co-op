@@ -183,7 +183,7 @@ Rules
 
 ### Volcano (last level: no MissionFinished, it ends in a video and the credits)
 1. Player enters AreaTrigger26 (698.6 1420.6 51.6): wakes the guards and Valerie. Kill the guards.
-2. Door 30 opens, video volcano01, Krieger's room. Kill Guard_OICW_2, _4, _5 and Guard_Pancor_2: only then can Krieger be hurt.
+2. Door 30 opens, video volcano01, Krieger's room. Kill Guard_OICW_2, _4, _5 and Guard_Pancor_2 (their deaths send Krieger MakeVulnerable, but the level never makes him invulnerable, so he can be killed before them; in the original game too).
 3. Kill KRIEGER (598.7 1420.1 52.8). After 3 s video volcano02; player 1 is put at 576.5 1435.1 53.4 (check that players 2-4 come along).
 4. Lift AutomaticElevator4 (575.5 1434.3) up. USE ProximityTrigger106 (540.8 1425.3 78.9), then USE ProximityTrigger107 (536.6 1424.2 78.7).
 5. Lift AutomaticElevator5 (467 1440.5 66), then past 416.8 1422.1 78.1 to ProximityTrigger112 (400.9 1432.4 86.4) and ProximityTrigger103 (395.9 1432.4 86.4). 103 brings in Doyle.
