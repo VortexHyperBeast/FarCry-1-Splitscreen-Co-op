@@ -483,6 +483,7 @@ void CCoopManager::Init()
 	coop_find          = pConsole->CreateVariable("coop_find", "", 0, "Test: lists entities whose name or class contains this text (with positions) in coop_tracker.log; cleared after");
 	coop_god           = pConsole->CreateVariable("coop_god", "0", 0, "Test: 1 = co-op players take no damage (a level's own mission-failed kill still works)");
 	coop_split_unfocused = pConsole->CreateVariable("coop_split_unfocused", "0", VF_DUMPTODISK, "1 = keep drawing the split views while the game window is not in front (0: one full view then, safer on alt-tab)");
+	pConsole->CreateVariable("coop_tag_debug", "0", 0, "Tester: 1 = magenta cross on the nearest enemy while the binoculars are up (checks the tag maths), logs the camera");
 	coop_markers       = pConsole->CreateVariable("coop_markers", "1", VF_DUMPTODISK, "Teammate markers in each view: name, distance, DOWN with the way to them (0 = off)");
 	coop_test_cheats   = pConsole->CreateVariable("coop_test_cheats", "0", VF_DUMPTODISK, "Test: 1 = god mode, infinite ammo and 10x damage for co-op players (co-op game page, or F6 in a game)");
 	coop_test_ammo     = pConsole->CreateVariable("coop_test_ammo", "0", 0, "Test: 1 = co-op players' clips and spare ammo stay full");
@@ -4893,6 +4894,51 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 	ISystem *pSystem = m_pGame->GetSystem();
 	if (p.bBinoc)
 		ScanBinocTags(nSlot, idSelf);
+	ICVar *pTagDbg = pSystem->GetIConsole()->GetCVar("coop_tag_debug");
+	if (p.bBinoc && pTagDbg && pTagDbg->GetIVal())
+	{
+		// Same maths as the tag test and the teammate markers: a cross where the nearest enemy's chest should be.
+		const CCamera &cam = pSystem->GetViewCamera();
+		Matrix34 vm = cam.GetVMatrix();
+		Vec3 edge = cam.GetEdgeP();
+		float fHalfZ = cam.GetViewSurfaceZ() * 0.5f;
+		float fAspect = (s_viewport.w > 0 && s_viewport.h > 0) ? (float)s_viewport.w / (float)s_viewport.h : 4.0f / 3.0f;
+		IEntityItPtr pIt = pSystem->GetIEntitySystem()->GetEntityIterator();
+		IEntity *pE, *pBest = 0;
+		float fBest = 1e12f;
+		while ((pE = pIt->Next()) != 0)
+		{
+			const char *szR = TagRejectReason(pE);
+			if (pE->GetId() == idSelf || (szR && !szR[0]))
+				continue;
+			float d = (pE->GetPos() - cam.GetPos()).len2();
+			if (d < fBest) { fBest = d; pBest = pE; }
+		}
+		if (pBest && fHalfZ > 0 && edge.y > 0)
+		{
+			Vec3 v = vm * (pBest->GetPos() + Vec3(0, 0, 1.2f));
+			float x = -9999, y = -9999;
+			if (v.y >= 1.0f)
+			{
+				x = 400.0f + (v.x / v.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
+				y = 300.0f - (v.z / v.y) * edge.y / fHalfZ * 300.0f;
+			}
+			float cx = x < 0 ? 0 : (x > 800 ? 800 : x), cy = y < 0 ? 0 : (y > 600 ? 600 : y);
+			bool bIn = (x >= 0 && x <= 800 && y >= 0 && y <= 600);
+			// green cross = inside the view, red box at the edge = outside (clamped)
+			MenuRect(cx - 24, cy - 2, 48, 4, bIn ? 0.2f : 1.0f, bIn ? 1.0f : 0.2f, 1.0f, 1.0f);
+			MenuRect(cx - 2, cy - 24, 4, 48, bIn ? 0.2f : 1.0f, bIn ? 1.0f : 0.2f, 1.0f, 1.0f);
+			static float s_fDbgAt = 0;
+			float fNow = Now();
+			if (fNow >= s_fDbgAt || s_fDbgAt - fNow > 2.0f)
+			{
+				s_fDbgAt = fNow + 1.0f;
+				Vec3 vA = cam.GetAngles();
+				CoopTrack("tagdebug P%d: %s at %.1f m, cross at (%.0f,%.0f) %s; camera yaw %.0f pitch %.0f fov %.1f deg, zoom %.1f, edge.y %.2f halfZ %.2f, viewport %dx%d",
+					nSlot + 1, pBest->GetName(), sqrtf(fBest), x, y, bIn ? "inside" : "OUTSIDE", vA.z, vA.x, RAD2DEG(cam.GetFov()), p.fZoom, edge.y, fHalfZ, s_viewport.w, s_viewport.h);
+			}
+		}
+	}
 	if (p.bHeat)
 	{
 		bool bShaders = coop_heat_style->GetIVal() == 1;

@@ -32,6 +32,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
   - `cvar.coop_ctl_open=N` (or step `open N`): the co-op screen on the CONTROLS page for player N (adds the player and pad N if needed). Remap: `open 2; 2 DOWN 0.1; 2 A 0.1; 2 X 0.1`.
   - `cvar.coop_look=N [NAME | class:C | enemy]` (or step `look N ...`): turns only player N's view to the nearest enemy (default) or the named entity; then use binoculars/aim/fire normally to test tagging.
   - step `fetch N [NAME|enemy]`: moves the nearest living enemy (not a mutant, unless named) 12 m in front of player N on the ground, facing them, and turns N's view to it. Tagging test: `cvar.ai_systemupdate=0` (keeps it there), then `cvar.coop_pad_sim=fetch 1; 1 LEFT 0.1` and read the "binoculars" lines in coop_tracker.log (tag, or the reason why not, once a second).
+  - `cvar.coop_tag_debug=1`: cross on the nearest enemy while binoculars are up (cyan = inside view, red = off the edge) + "tagdebug" log line with camera yaw/fov/zoom.
   - `wait S` step. Results in coop_tracker.log: "pad sim:", "look:", "controls:", "drop weapon", "drop:" (pickups near after a drop), "binoculars tagged".
 - Never start single-player on Vortex's PC (protects saves). A fix counts only with an outside screenshot.
 
