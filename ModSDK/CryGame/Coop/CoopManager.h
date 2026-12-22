@@ -232,6 +232,7 @@ private:
 	IEntity *SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroughtBack = 0);
 	void DrawFlash(int nSlot);
 	void FollowP1Teleport(CPlayer *pP1);
+	void HintLeftBehind(CPlayer *pP1, float fFrameTime);   // "tap BACK: to player 1"
 	void ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem);
 	void UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime);
 	void PollGameBinoculars(bool bNow);   // one player: the game's own binoculars up or down

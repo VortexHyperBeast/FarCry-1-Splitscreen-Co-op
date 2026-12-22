@@ -641,7 +641,61 @@ function Coop_OutsideMap(sender)
 	return Coop_OutsideMapOrig(sender);
 end
 
+-- What a level event does to player 1 alone, in single player to the one player
+-- there is: moved to another place (the talks with Val in Swamp, the vaccine in
+-- Factory: 5 to 25 m, below the distance at which the team follows by itself),
+-- healed (Swamp), shaken (the Research generator). The team gets the same.
+function Coop_MissionEvent(f, name)
+	return function(a, b, c)
+		local p1 = nil;
+		if (g_CoopOn == 1) then p1 = Coop_P1(); end
+		if (not p1 or not p1.cnt) then return %f(a, b, c); end
+		local q = p1:GetPos();
+		local x = q.x; local y = q.y; local z = q.z;
+		local h = p1.cnt.health;
+		local r = %f(a, b, c);
+		q = p1:GetPos();
+		local dx = q.x - x; local dy = q.y - y; local dz = q.z - z;
+		if (dx * dx + dy * dy + dz * dz > 9) then
+			g_CoopLevelMove = 1;   -- (CCoopManager::FollowP1Teleport)
+			Coop_Log("level event "..%name..": player 1 moved "..format("%.0f", sqrt(dx * dx + dy * dy + dz * dz)).." m");
+		end
+		local h2 = p1.cnt.health;
+		local heal = type(h) == "number" and type(h2) == "number" and h2 > h;
+		local shake = %name == "Event_Message04_LiftWorking" or strfind(strlower(%name), "shake");
+		if (heal or shake) then
+			for id, slot in g_CoopSlots do
+				local p = System:GetEntity(id);
+				-- (health 1: down, needs a teammate)
+				if (slot ~= 1 and type(p) == "table" and p.cnt and (p.cnt.health or 0) > 1) then
+					if (heal and p.cnt.health < h2) then p.cnt.health = h2; Coop_Log("level event "..%name..": P"..slot.." healed too"); end
+					if (shake and p.cnt.ShakeCameraL) then p.cnt:ShakeCameraL(0.1, 8, 2); end
+				end
+			end
+		end
+		return r;
+	end
+end
+
+g_CoopMissionWrapped = {};
+function Coop_PatchMissionEvents()
+	if (type(Mission) ~= "table") then return; end
+	local todo = {};
+	for k, f in Mission do
+		if (type(k) == "string" and type(f) == "function" and strsub(k, 1, 6) == "Event_" and not g_CoopMissionWrapped[f]
+			and k ~= "Event_OutsideMap" and k ~= "Event_MissionFinished" and k ~= "Event_CutScene_FINAL" and not strfind(k, "Failed")) then
+			todo[k] = f;
+		end
+	end
+	for k, f in todo do
+		local w = Coop_MissionEvent(f, k);
+		g_CoopMissionWrapped[w] = 1;
+		Mission[k] = w;
+	end
+end
+
 function Coop_PatchMission()
+	Coop_PatchMissionEvents();
 	if (type(BroadcastEvent) == "function" and BroadcastEvent ~= Coop_Broadcast) then
 		Coop_BroadcastOrig = BroadcastEvent;
 		BroadcastEvent = Coop_Broadcast;
@@ -1799,6 +1853,16 @@ end
 -- event as player 1, e.g. fire a trigger to skip ahead in a mission.
 function Coop_FireEvent(name, ev)
 	if (not Game.CoopTrack) then return; end
+	-- "Mission NAME": the level script's own Event_NAME
+	if (name == "Mission") then
+		if (type(Mission) == "table" and type(Mission["Event_"..ev]) == "function") then
+			Game:CoopTrack("event: level script "..ev);
+			Mission["Event_"..ev](Mission);
+		else
+			Game:CoopTrack("event: the level script has no event "..ev);
+		end
+		return;
+	end
 	local e = System:GetEntityByName(name);
 	if (type(e) ~= "table") then
 		Game:CoopTrack("event: no entity named '"..tostring(name).."' (coop_find lists names)");

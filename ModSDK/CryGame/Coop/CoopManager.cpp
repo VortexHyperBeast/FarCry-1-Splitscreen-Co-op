@@ -3528,6 +3528,7 @@ void CCoopManager::UpdateAfterClient()
 					TeleportP1ToTeammate();
 			}
 			FollowP1Teleport(pPlayer);
+			HintLeftBehind(pPlayer, fFrameTime);
 			// Binoculars / heat goggles asked for by a key (the game's item keys
 			// call Coop_ItemActivation in a co-op game).
 			{
@@ -4720,6 +4721,17 @@ void CCoopManager::FollowP1Teleport(CPlayer *pP1)
 	Vec3 vOld = m_vP1LastPos;
 	m_vP1LastPos = vNow;
 	m_nP1PosLevel = m_nLevelCounter;
+	// A level event moved player 1 (Coop_MissionEvent): the team comes along even
+	// for a few metres, out of a vehicle too.
+	int nLevelMove = 0;
+	if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopLevelMove", nLevelMove) && nLevelMove)
+	{
+		// (during a cutscene the team is hidden: right after it, where player 1 ends up)
+		if (bValid && IsCutscene())
+			nLevelMove = 0;
+		else
+			RunScript("g_CoopLevelMove = 0;");
+	}
 	if (m_fNoFollowUntil > Now() + 3.0f)
 		m_fNoFollowUntil = 0;   // the clock started again (new level or load)
 	if (Now() < m_fNoFollowUntil)
@@ -4727,17 +4739,26 @@ void CCoopManager::FollowP1Teleport(CPlayer *pP1)
 	if (!bValid || GetPlayerCount() < 2 || !pP1->IsAlive() || m_players[0].bDowned || pP1->m_pVehicle || m_players[0].idRide)
 		return;
 	const float kJump = 25.0f;
-	if ((vNow - vOld).len2() < kJump * kJump)
+	const float kFar = nLevelMove ? 8.0f : 25.0f;
+	if (!nLevelMove && (vNow - vOld).len2() < kJump * kJump)
 		return;
 	int nMoved = 0;
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &p = m_players[i];
 		CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
-		if (!pMe || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle || !pMe->GetEntity())
+		if (!pMe || !pMe->IsAlive() || p.bDowned || !pMe->GetEntity() || (!nLevelMove && (p.idRide || pMe->m_pVehicle)))
 			continue;
-		if ((pMe->GetEntity()->GetPos() - vNow).len2() < kJump * kJump)
+		if ((pMe->GetEntity()->GetPos() - vNow).len2() < kFar * kFar)
 			continue;
+		if (p.idRide)
+			EndRide(i, pMe, "the level moved the team");
+		else if (pMe->m_pVehicle)
+		{
+			char szOut[96];
+			_snprintf(szOut, sizeof(szOut), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)p.id);
+			RunScript(szOut);
+		}
 		Vec3 vTo;
 		if (PlaceNextTo(pMe, pP1Ent, vTo) >= 0)
 		{
@@ -4749,6 +4770,36 @@ void CCoopManager::FollowP1Teleport(CPlayer *pP1)
 	{
 		strncpy(m_szNotice, "The team followed player 1", sizeof(m_szNotice) - 1);
 		m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+	}
+}
+
+// A partner a lift or a closed door left behind may not know that BACK brings
+// them to player 1: told in their own view after half a minute, at most every
+// five minutes. (Far away on purpose: nothing happens to them.) Another floor
+// counts sooner than distance: players spread out over an island all the time.
+void CCoopManager::HintLeftBehind(CPlayer *pP1, float fFrameTime)
+{
+	static float s_fApart[COOP_MAX_PLAYERS], s_fQuiet[COOP_MAX_PLAYERS];
+	bool bP1Ok = pP1 && pP1->GetEntity() && pP1->IsAlive() && !m_players[0].bDowned && !IsCutscene();
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		s_fQuiet[i] = max(0.0f, s_fQuiet[i] - fFrameTime);
+		CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
+		bool bApart = false;
+		if (bP1Ok && p.nPad >= 0 && pMe && pMe->GetEntity() && pMe->IsAlive() && !p.bDowned && !p.idRide && !pMe->m_pVehicle)
+		{
+			Vec3 d = pMe->GetEntity()->GetPos() - pP1->GetEntity()->GetPos();
+			bApart = d.len2() > 100.0f * 100.0f || (fabsf(d.z) > 12.0f && d.x * d.x + d.y * d.y < 40.0f * 40.0f);
+		}
+		s_fApart[i] = bApart ? s_fApart[i] + fFrameTime : 0.0f;
+		if (s_fApart[i] < 30.0f || s_fQuiet[i] > 0)
+			continue;
+		s_fQuiet[i] = 300.0f;
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Left behind? Tap %s: to player 1", CoopButtonName(COOP_PAD_BACK, PadTypeOf(i)));
+		m_szNotice[sizeof(m_szNotice) - 1] = 0;
+		m_fNoticeTime = Now(); m_nNoticeSlot = i;
+		CoopTrack("P%d apart from player 1 for 30 s: told about the BACK button", i + 1);
 	}
 }
 

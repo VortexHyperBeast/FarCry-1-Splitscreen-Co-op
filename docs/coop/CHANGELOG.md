@@ -1,5 +1,16 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.29 (test build)
+- Where the level script moves player 1 only a few metres (Swamp: the talks with Val
+  at the outpost, the computer and the control center; Factory: the vaccine), the team
+  is brought along, right after the cutscene and out of a vehicle too. Before, only
+  jumps of more than 25 m did that. Tracker: "level event NAME: player 1 moved n m".
+- Swamp heals player 1 at one point: teammates who are up are healed too. Research:
+  the lift's start shakes every player's view.
+- A partner left behind (another floor or over 100 m from player 1 for 30 s) is told
+  in their own view that BACK brings them to player 1, at most every 5 minutes.
+- Tester: `coop_event=Mission NAME` runs the level script's Event_NAME.
+
 ## v1.28 (test build)
 - Reviving from a vehicle: a player who went down in a boat or car is put beside
   it, and USE took the others out of it, just about out of reach, so the revive
