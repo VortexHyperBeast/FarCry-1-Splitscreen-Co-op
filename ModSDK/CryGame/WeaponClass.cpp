@@ -1180,6 +1180,12 @@ int CWeaponClass::Fire(const Vec3d &origin, const Vec3d &angles, CPlayer *pPlaye
 		}
 #endif
 
+#ifdef FC_LOCAL_COOP
+		// (dir becomes angles below)
+		const Vec3 vCoopRay = GetNormalized(dir);
+		const float fCoopFree = (res && hits[0].dist > 0) ? hits[0].dist : m_fireParams.fDistance;
+#endif
+
 		bool bCurve = false;
 
 		Vec3d currangles= weapangles;
@@ -1316,6 +1322,11 @@ int CWeaponClass::Fire(const Vec3d &origin, const Vec3d &angles, CPlayer *pPlaye
 				ProcessHit(hit);
 			}
 		}
+#ifdef FC_LOCAL_COOP
+		// A co-op player's shot just beside a hanging chain counts (Carrier's boat).
+		if (g_pCoop && bullet == 0 && m_fireParams.iFireModeType != FireMode_Melee)
+			g_pCoop->ShotNearChain(pIShooter, origin, vCoopRay, fCoopFree);
+#endif
 	} // bullet loop
 
 	//	if (m_fireParams.fire_activation & ePressing)

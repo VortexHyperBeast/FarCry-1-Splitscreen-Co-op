@@ -642,6 +642,17 @@ void CCoopManager::TrackPlayers()
 	}
 }
 
+void CCoopManager::ShotNearChain(IEntity *pShooter, const Vec3 &vFrom, const Vec3 &vDir, float fDist)
+{
+	if (!pShooter || !IsCoopOn() || GetSlotOfEntity(pShooter->GetId()) < 0)
+		return;
+	char szCode[256];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_ShotNearChain and g_CoopHasChains == 1) then Coop_ShotNearChain(%d, %.3f, %.3f, %.3f, %.5f, %.5f, %.5f, %.2f); end",
+		(int)pShooter->GetId(), vFrom.x, vFrom.y, vFrom.z, vDir.x, vDir.y, vDir.z, fDist);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
+}
+
 void CCoopManager::TrackAIShot(IEntity *pShooter, IEntity *pHit, float fDist, int nHits)
 {
 	if (!g_bCoopTracker || !pShooter || !IsCoopOn() || GetPlayerCount() < 2)

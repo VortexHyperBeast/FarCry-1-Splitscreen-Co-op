@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.33 (test build)
+- Getting into a boat that lies against a hull or a pier no longer throws the player
+  out again at once (Carrier, the boat for the ending). The game puts anybody in a boat
+  out whose body touches something; now only after the boat was clear of it once, and
+  for a touch of more than a second.
+- The chains that hold Carrier's boat are easier to hit: a player's shot that passes
+  within 0.3 m of a chain cuts it.
+- With the split views on, the mod no longer loads the ground around every player itself
+  (the engine does it per view).
+- Tracker: every way out of a seat with the reason, chains cut and by whom, light
+  settings in the F7 snapshot.
+
 ## v1.32 (test build)
 - Player 2, 3 or 4 picking up explosives or a mission item (Swamp, Catacombs, Treehouse,
   Boat, Training) now does what it does for player 1: the level goes on, the item is

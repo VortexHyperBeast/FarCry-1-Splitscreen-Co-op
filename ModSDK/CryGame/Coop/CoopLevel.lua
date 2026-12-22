@@ -1002,6 +1002,7 @@ function Coop_PatchClass(name)
 		Game.SendMessage = Coop_SendMessage;
 	end
 	if (Game) then Coop_PatchVideos(); end
+	Coop_PatchBoatTouch();
 	-- BasePickup's Server states call BasePickup.AttemptPick directly, so the
 	-- shared function is wrapped (again whenever a pickup script reloads it)
 	if (type(BasePickup) == "table" and type(BasePickup.AttemptPick) == "function" and BasePickup.AttemptPick ~= Coop_PickupAttempt) then
@@ -1111,6 +1112,22 @@ function Coop_PatchClass(name)
 			end
 		end
 		what = "planted charges: tracker lines, partner countdown text";
+	elseif (name == "ChainSwing" and type(c.OnDamage) == "function") then
+		g_CoopHasChains = 1;
+		Coop_Chain_Orig = c.OnDamage;
+		c.OnDamage = function(self, hit)
+			local was = self.bWasDetached;
+			local r = Coop_Chain_Orig(self, hit);
+			if (was ~= 1 and self.bWasDetached == 1 and g_CoopOn == 1) then
+				local who = "somebody";
+				if (type(hit) == "table" and type(hit.shooter) == "table") then
+					if (Coop_Slot(hit.shooter)) then who = "P"..Coop_Slot(hit.shooter); elseif (hit.shooter.GetName) then who = tostring(hit.shooter:GetName()); end
+				end
+				Coop_Log("hit: chain "..tostring(self:GetName()).." cut by "..who);
+			end
+			return r;
+		end
+		what = "hanging chains: easier to hit";
 	elseif (name == "FlyingFox" and type(c.Client) == "table") then
 		-- zip line: players 2-4 get the prompt (it sent enemies a "use the wire" signal)
 		for k, st in c.Client do
@@ -1226,6 +1243,27 @@ function Coop_PatchVC()
 		end
 	end
 	if (type(VC.ReleaseUser) == "function") then VC.ReleaseUser = Coop_MakeAs(VC.ReleaseUser, -2); end
+	-- every way out of a seat is in the tracker, with the reason where it is known
+	if (type(VC.ReleaseUser) == "function") then
+		Coop_VC_OrigRelease = VC.ReleaseUser;
+		VC.ReleaseUser = function(self, tbl, inBoat)
+			if (type(tbl) == "table" and Coop_Slot(tbl.entity) and type(self) == "table" and self.GetName) then
+				local since = "";
+				if (type(tbl.entertime) == "number" and type(_time) == "number") then since = " after "..format("%.1f", _time - tbl.entertime).." s"; end
+				Coop_Log("seat: P"..Coop_Slot(tbl.entity).." leaves "..tostring(self:GetName())..since..", "..tostring(g_CoopOutWhy or "USE, down or a script"));
+			end
+			return Coop_VC_OrigRelease(self, tbl, inBoat);
+		end
+	end
+	if (type(VC.EveryoneOutForce) == "function") then
+		Coop_VC_OrigAllOut = VC.EveryoneOutForce;
+		VC.EveryoneOutForce = function(self)
+			g_CoopOutWhy = "the vehicle puts everybody out (reset, flipped or destroyed)";
+			local r = Coop_VC_OrigAllOut(self);
+			g_CoopOutWhy = nil;
+			return r;
+		end
+	end
 	if (type(VC.InitLeaving) == "function") then VC.InitLeaving = Coop_MakeAs(VC.InitLeaving, -2); end
 	if (type(VC.AllowedToDrive) == "function") then VC.AllowedToDrive = Coop_MakeAs(VC.AllowedToDrive, 2); end
 	-- "Press USE to drive / ride" and "vehicle damaged" texts for players 2-4
@@ -1581,6 +1619,7 @@ function Coop_LevelTick()
 	Coop_WatchTick();
 	Coop_LeadTick();
 	Coop_ProbeTick();
+	Coop_PatchBoatTouch();
 	Coop_OutsideTick();
 end
 
@@ -2279,6 +2318,107 @@ function Coop_MakeTrigLog(f)
 		if (g_CoopOn == 1) then return Coop_AsP1(%f, {self, sender; n = 2}); end
 		return %f(self, sender);
 	end
+end
+
+-- The game puts anybody in a boat out as soon as their body touches something
+-- solid (looked at every 0.3 s). A boat lying against a hull or a pier is touching
+-- from the start: they were out again at once (Carrier's Zodiac0 below the ship,
+-- b197). Whoever touches something when they get in stays in until the boat was
+-- clear of it once; after that, only a touch of more than a second counts.
+g_CoopTouch = {};
+function Coop_UpdateCollisions(self)
+	local s = Coop_Slot(self);
+	local v = self.theVehicle;
+	if (not s or type(v) ~= "table" or not v.IsBoat or not VC) then
+		if (s) then g_CoopTouch[self.id] = nil; end
+		return Coop_UpdColl_Orig(self);
+	end
+	local w = g_CoopTouch[self.id];
+	if (not w or w.v ~= v) then w = { v = v, n = 0 }; g_CoopTouch[self.id] = w; end
+	local c = self:CheckCollisions(1);
+	local first = nil;
+	if (type(c) == "table" and type(c.contacts) == "table") then first = c.contacts[1]; end
+	if (not first) then
+		w.clear = 1; w.n = 0;
+		return;
+	end
+	w.n = w.n + 1;
+	local what = "part of the level";
+	if (type(first.collider) == "table" and first.collider.GetName) then what = tostring(first.collider:GetName()); end
+	if (type(first.center) == "table") then what = what..format(" at %.1f %.1f %.1f", first.center.x, first.center.y, first.center.z); end
+	if (w.clear and w.n >= 4) then
+		local t = VC.FindUserTable(v, self);
+		if (t) then
+			VC.CanGetOut(v, t);   -- (finds the way out)
+			g_CoopOutWhy = "touches "..what;
+			VC.ReleaseUser(v, t);
+			g_CoopOutWhy = nil;
+		end
+	elseif (not w.said) then
+		w.said = 1;
+		Coop_Log("seat: P"..s.." in "..tostring(v:GetName()).." touches "..what..": stays in");
+	end
+end
+function Coop_PatchBoatTouch()
+	if (type(BasicPlayer) == "table" and type(BasicPlayer.UpdateCollisions) == "function" and BasicPlayer.UpdateCollisions ~= Coop_UpdateCollisions) then
+		Coop_UpdColl_Orig = BasicPlayer.UpdateCollisions;
+		BasicPlayer.UpdateCollisions = Coop_UpdateCollisions;
+	end
+end
+
+-- Hanging chains that hold something (Carrier's boat) are a few centimetres
+-- wide: hard to hit with a stick. A co-op player's shot that passes within 0.3 m
+-- of a chain, with nothing solid in front of it, cuts it as a real hit does.
+-- (Called by CWeaponClass::Fire after the game's own hits; a chain that was
+-- really hit is cut by then.)
+g_CoopChains = {};
+g_CoopChainsAt = -100;
+function Coop_ShotNearChain(id, ox, oy, oz, dx, dy, dz, dist)
+	if (g_CoopHasChains ~= 1 or type(_time) ~= "number") then return; end
+	if (_time > g_CoopChainsAt + 20 or _time < g_CoopChainsAt) then
+		g_CoopChainsAt = _time;
+		g_CoopChains = {};
+		local list = System:GetEntities();
+		if (type(list) == "table") then
+			for i, v in list do
+				if (type(v) == "table" and type(v.Event_ChainBroken) == "function" and v.GetPos) then g_CoopChains[v.id] = 1; end
+			end
+		end
+	end
+	local best = nil;
+	local bt = dist + 0.3;
+	for cid, one in g_CoopChains do
+		local e = System:GetEntity(cid);
+		if (type(e) == "table" and type(e.Event_ChainBroken) == "function" and e.bWasDetached ~= 1 and type(e.OnDamage) == "function") then
+			local q = e:GetPos();
+			local x = q.x - ox; local y = q.y - oy; local z = q.z - oz;
+			local len = 2.5;
+			if (type(e.Properties) == "table" and type(e.Properties.AttachTo) == "string" and e.Properties.AttachTo ~= "") then
+				local top = q.z;
+				local a = System:GetEntityByName(e.Properties.AttachTo);
+				if (type(a) == "table" and a.GetPos) then
+					local l = top - a:GetPos().z;
+					if (l > 0.5 and l < 12) then len = l; end
+				end
+			end
+			local k = 0;
+			while (k <= len) do
+				local zz = z - k;
+				local t = x * dx + y * dy + zz * dz;
+				if (t > 0 and t < bt and t < 80) then
+					local px = x - t * dx; local py = y - t * dy; local pz = zz - t * dz;
+					if (px * px + py * py + pz * pz < 0.09) then best = e; bt = t; end
+				end
+				k = k + 0.1;
+			end
+		end
+	end
+	if (not best) then return; end
+	local by = System:GetEntity(id);
+	if (type(by) ~= "table") then return; end
+	Coop_Log("shot of P"..tostring(Coop_Slot(by)).." passes close to "..tostring(best:GetName())..": counts as a hit");
+	Coop_CallAs(by, best.OnDamage, { best, { dir = { x = dx, y = dy, z = dz }, pos = { x = ox + bt * dx, y = oy + bt * dy, z = oz + bt * dz },
+		damage = 50, target = best, shooter = by, landed = 1, impact_force_mul_final = 5, impact_force_mul = 5, damage_type = "normal" }; n = 2 });
 end
 
 -- Get a player out of the vehicle seat the game gave them (tester warps).

@@ -402,7 +402,8 @@ void CCoopManager::UpdateFloors()
 	IPhysicalWorld *pWorld = pSystem->GetIPhysicalWorld();
 	if (!p3D || !pWorld || !IsCoopOn())
 		return;
-	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	// (with the split views on, the engine does it for every player's camera itself)
+	for (int i = 0; i < COOP_MAX_PLAYERS && !IsSplitActive(); i++)
 	{
 		IEntity *pEnt = m_players[i].bActive ? GetEntity(i == 0 ? GetP1Id() : m_players[i].id) : 0;
 		if (pEnt)

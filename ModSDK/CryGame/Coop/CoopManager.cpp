@@ -5284,6 +5284,19 @@ void CCoopManager::TrackerSnapshot(const char *szWhy)
 	CoopTrack("===== SNAPSHOT %d (%s): level %s, split %s, %d players, cheats %s =====", s_nSnap, szWhy,
 		m_pGame->GetLevelName() ? m_pGame->GetLevelName() : "?", IsSplitActive() ? "on" : "off", GetPlayerCount(),
 		(coop_test_cheats && coop_test_cheats->GetIVal()) ? "ON" : "OFF");
+	{
+		// what lamps and a dark picture depend on
+		static const char *s_szLight[] = { "r_Scissor", "e_dynamic_light_exact_vis_test", "e_dynamic_light", "e_brightness", "r_Brightness", "r_Contrast", "r_Gamma", 0 };
+		string szLight;
+		IConsole *pCon = m_pGame->GetSystem()->GetIConsole();
+		for (int k = 0; s_szLight[k]; k++)
+		{
+			ICVar *pV = pCon ? pCon->GetCVar(s_szLight[k]) : 0;
+			if (pV)
+				szLight += string(" ") + s_szLight[k] + "=" + pV->GetString();
+		}
+		CoopTrack("  light:%s, cutscene %s", szLight.c_str(), IsCutscene() ? "yes" : "no");
+	}
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &p = m_players[i];

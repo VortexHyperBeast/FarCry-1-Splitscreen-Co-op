@@ -286,6 +286,7 @@ private:
 	std::vector<EntityId> m_aiTargetLast;
 public:
 	bool IsRiding(EntityId id) const;          // player 2-4 riding along in a vehicle
+	void ShotNearChain(IEntity *pShooter, const Vec3 &vFrom, const Vec3 &vDir, float fDist);   // Coop_ShotNearChain in CoopLevel.lua
 	void TrackAIShot(IEntity *pShooter, IEntity *pHit, float fDist, int nHits);   // tracker: an enemy's shot
 	void TrackHit(IEntity *pShooter, IEntity *pTarget, float fDamage);          // tracker: a bullet reached a player
 	void OnGrenadeThrown(IEntity *pThrower);                                   // a co-op player threw a grenade
