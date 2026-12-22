@@ -70,6 +70,29 @@ bool CCoopManager::SaveAllPlayers(tPlayerPersistentData *pP1Data)
 					d.m_nAmmo = d.m_nAmmoInClip = -1;   // (its ammo is in the tables)
 				}
 		}
+		// Never more than the 4 weapons the game allows: past that it takes no
+		// pickup and no swap. The one in hand stays, then in slot order.
+		if (i > 0 && d.m_mapWeapons.size() > 4)
+		{
+			int nHad = (int)d.m_mapWeapons.size();
+			std::map<int, tWeaponPersistentData> mapKeep;
+			int vSlots[PLAYER_MAX_WEAPONS], nKept = 0;
+			memset(vSlots, 0, sizeof(vSlots));
+			for (int k = -1; k < PLAYER_MAX_WEAPONS && nKept < 4; k++)
+			{
+				int w = k < 0 ? d.m_nSelectedWeaponID : d.m_vWeaponSlots[k];
+				if (w <= 0 || d.m_mapWeapons.find(w) == d.m_mapWeapons.end() || mapKeep.find(w) != mapKeep.end())
+					continue;
+				mapKeep[w] = d.m_mapWeapons[w];
+				vSlots[nKept++] = w;
+			}
+			if (nKept > 0)
+			{
+				d.m_mapWeapons = mapKeep;
+				memcpy(d.m_vWeaponSlots, vSlots, sizeof(vSlots));
+				CoopTrack("end of the level: P%d had %d weapons, the first 4 go along", i + 1, nHad);
+			}
+		}
 		if (i > 0)
 			s_carried[i].nLevel = m_nLevelCounter;
 		CoopTrack("end of the level: P%d takes %d weapon(s) along, in hand %d, armor %d", i + 1, (int)d.m_mapWeapons.size(), d.m_nSelectedWeaponID, d.m_nArmor);

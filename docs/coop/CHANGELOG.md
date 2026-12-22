@@ -1,5 +1,19 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.26 (test build)
+- Partners who got a copy of a teammate's weapons kept the level's start weapons
+  as well (7 in b186). Past 4 the game takes no pickup and no swap. The copy now
+  replaces them, and at most 4 weapons go along to the next level.
+- Every trigger that ends its level directly also works for a player already
+  standing in it when the level turns it on (Catacombs after the explosion).
+- Tracker log: "hit: P2 hit NAME: ..., health a -> b", "KILL: NAME killed by P2",
+  "watch Valerie: place, health, behaviour, lead point, closest player".
+- Tester: `coop_event "NAME kill@N"` kills a character as player N through their
+  own damage handler (not while the level keeps them invulnerable); `"NAME watch"`
+  logs any character like Valerie. An Enter on a trigger that is switched off is
+  no longer logged as fired. A failed `look` puts the view back to where it aimed
+  (it left player 1 looking at the floor).
+
 ## v1.25 (test build)
 - Next level: every player keeps their own weapons, ammo and armor (players 2-4
   got a copy of player 1's). A level ended by player 2-4 saved that player's

@@ -1222,6 +1222,19 @@ void CCoopManager::CopyLoadout(CPlayer *pFrom, CPlayer *pTo)
 {
 	if (!pFrom || !pTo)
 		return;
+	int nFrom = 0;
+	for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
+		if (pFrom->m_vWeaponSlots[i])
+			nFrom++;
+	if (nFrom > 0)
+	{
+		// The level's own start weapons go first: with the copies on top a player
+		// carried 7 (b186), and the game takes no pickup and no swap past 4.
+		pTo->DeselectWeapon();
+		pTo->RemoveAllWeapons();
+		for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
+			pTo->m_vWeaponSlots[i] = 0;
+	}
 	for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
 		if (pFrom->m_vWeaponSlots[i])
 			pTo->MakeWeaponAvailable(pFrom->m_vWeaponSlots[i], true);
@@ -1956,6 +1969,7 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget, int nPose)
 static EntityId s_lkId[COOP_MAX_PLAYERS];
 static float s_lkEnd[COOP_MAX_PLAYERS], s_lkChest[COOP_MAX_PLAYERS], s_lkZ0[COOP_MAX_PLAYERS], s_lkPrevErr[COOP_MAX_PLAYERS];
 static int s_lkBad[COOP_MAX_PLAYERS];
+static Vec3 s_lkAng[COOP_MAX_PLAYERS];   // the angles first set, before the corrections
 static int s_lookLogSlot = -1;
 static float s_lookLogAt = 0;
 
@@ -2046,6 +2060,7 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		s_lkZ0[nSlot] = pBest->GetPos().z;
 		s_lkPrevErr[nSlot] = 999.0f;
 		s_lkBad[nSlot] = 0;
+		s_lkAng[nSlot] = vAng;
 	}
 	s_lookLogSlot = nSlot;
 	s_lookLogAt = GetTickCount() * 0.001f + 0.5f;
@@ -2913,6 +2928,11 @@ void CCoopManager::HandleConsoleCommands()
 			{
 				CoopTrack("look: player %d correction stopped: the error grows (%.1f -> %.1f deg)", k + 1, s_lkPrevErr[k], fErr);
 				s_lkId[k] = 0;
+				// (the corrections did not reach the view, so they piled up: b186
+				// left player 1 looking at the floor at the Volcano start)
+				CXEntityProcessingCmd *pB = (k == 0) ? (m_pGame->m_pClient ? &m_pGame->m_pClient->m_PlayerProcessingCmd : 0) : &m_players[k].cmd;
+				if (pB)
+					pB->SetDeltaAngles(s_lkAng[k]);
 				continue;
 			}
 		}
@@ -4067,13 +4087,14 @@ static const char *s_szDamageHook =
 	" local slot = nil;"
 	" if (t and t.id and g_CoopSlots) then slot = g_CoopSlots[t.id]; end;"
 	" if (not slot or not t.cnt) then"
-	"  if (t and t.cnt and Coop_IsFriendlyNpc and Coop_IsFriendlyNpc(t)) then"
-	"   local fh0 = t.cnt.health; local fr = Coop_OrigOnDamage(self, hit);"
-	"   Coop_LogFriendlyHit(t, hit, fh0); return fr;"
-	"  end;"
+	"  local fr = nil; if (t and t.cnt and Coop_IsFriendlyNpc) then fr = Coop_IsFriendlyNpc(t); end;"
 	// Tester damage multiplier (coop_test_damage): co-op players' hits on others
-	"  if (g_CoopDmgMul and g_CoopDmgMul ~= 1 and hit and hit.damage and hit.shooter and hit.shooter.id and g_CoopSlots and g_CoopSlots[hit.shooter.id]) then"
+	"  if (not fr and g_CoopDmgMul and g_CoopDmgMul ~= 1 and hit and hit.damage and hit.shooter and hit.shooter.id and g_CoopSlots and g_CoopSlots[hit.shooter.id]) then"
 	"   hit.damage = hit.damage * g_CoopDmgMul;"
+	"  end;"
+	"  if (t and t.cnt and Coop_LogHit) then"
+	"   local eh0 = t.cnt.health; local er = Coop_OrigOnDamage(self, hit);"
+	"   Coop_LogHit(t, hit, eh0); return er;"
 	"  end;"
 	"  return Coop_OrigOnDamage(self, hit);"
 	" end;"

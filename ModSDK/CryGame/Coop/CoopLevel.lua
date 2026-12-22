@@ -580,6 +580,15 @@ end
 -- miss with one player, likely with four.
 Coop_EndTriggers = { endmission_trigger = 1, ProximityTrigger20 = 1, Area_Finish = 1 };
 
+-- Its Enter goes straight to the level's "mission finished" (Catacombs AreaTrigger16).
+function Coop_EndsLevel(self)
+	if (type(self.Events) ~= "table" or type(self.Events.Enter) ~= "table") then return nil; end
+	for i, t in self.Events.Enter do
+		if (type(t) == "table" and t[1] == 0 and t[2] == "MissionFinished") then return 1; end
+	end
+	return nil;
+end
+
 function Coop_InsideTrigger(self)
 	if (type(g_CoopSlots) ~= "table") then return nil; end
 	local d = self.Properties;
@@ -603,7 +612,7 @@ function Coop_MakeEnable(f, c)
 		%f(self, sender);
 		if (g_CoopOn ~= 1 or not self.GetName) then return; end
 		local nm = tostring(self:GetName());
-		if (not Coop_EndTriggers[nm]) then return; end
+		if (not Coop_EndTriggers[nm] and not Coop_EndsLevel(self)) then return; end
 		local p = Coop_InsideTrigger(self);
 		Coop_Log("trigger "..nm.." now works"..((p and ", player "..tostring(Coop_Slot(p)).." is already in it") or ""));
 		if (p and self.GetState and self:GetState() == "Empty" and type(%c.Empty) == "table" and %c.Empty.OnEnterArea) then
@@ -1395,6 +1404,7 @@ function Coop_LevelTick()
 	Coop_PatchClass("MountedWeaponMortar");
 	Coop_PatchClass("MountedWeaponVehicle");
 	Coop_PatchClass("Player");
+	Coop_WatchTick();
 end
 
 -- USE by a player 2-4 next to a beached boat: push it, as player 1 does by
@@ -1741,6 +1751,13 @@ function Coop_FireEvent(name, ev)
 		end
 		return;
 	end
+	if (ev == "kill") then Coop_KillNamed(e, name, as); return; end
+	if (ev == "watch") then
+		if (type(e.cnt) ~= "table" and type(e.cnt) ~= "userdata") then Game:CoopTrack("event: "..name.." is not a character, nothing to watch"); return; end
+		g_CoopWatch[name] = { at = -100, said = -100 };
+		Game:CoopTrack("event: watching "..name.." (place, health and goal in the log)");
+		return;
+	end
 	local f = e["Event_"..ev];
 	if (ev == "?" or type(f) ~= "function") then
 		local evs = "";
@@ -1760,6 +1777,10 @@ function Coop_FireEvent(name, ev)
 		info = info..", bActive "..tostring(e.bActive)..", isEnabled "..tostring(e.isEnabled);
 		if (type(e.Properties) == "table") then info = info..", Properties.bEnabled "..tostring(e.Properties.bEnabled)..", bActive "..tostring(e.Properties.bActive); end
 		Game:CoopTrack(info.." (also: signal:NAME, move:x y z)");
+		return;
+	end
+	if (ev == "Enter" and Coop_TriggerOff(e)) then
+		Game:CoopTrack("event: "..name.." is switched off, Enter does nothing (the level turns it on earlier in the mission; '"..name.." Enable' does it by hand)");
 		return;
 	end
 	if (as and as > 1 and type(g_CoopSlots) == "table") then
@@ -1814,41 +1835,154 @@ function Coop_IsFriendlyNpc(t)
 	return nil;
 end
 
-Coop_FriendHitAt = {};
-function Coop_LogFriendlyHit(t, hit, h0)
-	if (not Game.CoopTrack) then return; end
-	local sh = hit.shooter;
-	local shn = "nobody";
-	if (type(sh) == "table") then
-		shn = "?";
-		if (sh.GetName) then shn = tostring(sh:GetName()); end
-	end
-	local slot = nil; if (type(sh) == "table" and sh.id and g_CoopSlots) then slot = g_CoopSlots[sh.id]; end
-	if (slot) then shn = shn.." (player "..slot..")"; elseif (type(sh) == "table" and sh.ai) then shn = shn.." (enemy)"; end
+-- How a hit was done, for the tracker.
+function Coop_HitHow(hit)
 	local how = "";
 	if (hit.explosion) then
 		-- (a co-op player's grenade gets its thrower as owner before this,
 		-- GuessExplosionOwner; with no owner it was an enemy's or the level's)
-		if (type(sh) ~= "table") then how = how..", explosion (not a co-op player's grenade: an enemy's or the level's)";
+		if (type(hit.shooter) ~= "table") then how = how..", explosion (not a co-op player's grenade: an enemy's or the level's)";
 		else how = how..", explosion"; end
 	end
+	if (type(hit.target_material) == "table" and hit.target_material.type) then how = how..", body part "..tostring(hit.target_material.type); end
 	if (hit.damage_type) then how = how..", type "..tostring(hit.damage_type); end
 	if (type(hit.weapon) == "table") then
 		local wn = hit.weapon.name; if (not wn and hit.weapon.GetName) then wn = hit.weapon:GetName(); end
 		how = how..", weapon "..tostring(wn);
 	end
+	return how;
+end
+
+-- Hits on enemies and level characters (tracker): every kill with the name of
+-- the dead and of who did it, hits by co-op players (at most four lines a
+-- second per target, the hits between are counted), and hits on friendly NPCs.
+Coop_HitAt = {};
+function Coop_LogHit(t, hit, h0)
+	if (not Game.CoopTrack or type(h0) ~= "number" or h0 <= 0 or not t.GetName) then return; end
 	local h1 = t.cnt.health;
+	local sh = hit.shooter;
+	local slot = nil; if (type(sh) == "table" and sh.id and g_CoopSlots) then slot = g_CoopSlots[sh.id]; end
+	local shn = "nobody";
+	if (slot) then shn = "P"..slot;
+	elseif (type(sh) == "table") then
+		shn = "?";
+		if (sh.GetName) then shn = tostring(sh:GetName()); end
+		if (sh.ai) then shn = shn.." (AI)"; end
+	end
+	local friend = Coop_IsFriendlyNpc(t);
 	local nm = tostring(t:GetName());
+	local key = t.id; if (not key) then key = nm; end
+	local dmg = tonumber(hit.damage); if (not dmg) then dmg = 0; end
+	local tag = ""; if (friend) then tag = "friendly "; end
+	if (h1 <= 0) then
+		local q = t:GetPos();
+		Coop_HitAt[key] = nil;
+		Game:CoopTrack("KILL: "..tag..nm.." killed by "..shn.." ("..format("%.0f", dmg).." damage"..Coop_HitHow(hit)..") at "..format("%.1f %.1f %.1f", q.x, q.y, q.z));
+		return;
+	end
+	if (not slot and not (friend and h1 ~= h0)) then return; end
 	local now = _time; if (type(now) ~= "number") then now = 0; end
-	if (h0 and h0 > 0 and h1 and h1 <= 0) then
-		Game:CoopTrack("friendly "..nm.." DIED: killed by "..shn.." ("..tostring(hit.damage).." damage"..how..")");
-	elseif (h1 ~= h0 or slot) then
-		-- every hit from a co-op player; others at most twice a second
-		if (slot or not Coop_FriendHitAt[nm] or now >= Coop_FriendHitAt[nm]) then
-			Coop_FriendHitAt[nm] = now + 0.5;
-			Game:CoopTrack("friendly "..nm.." hit by "..shn..": "..tostring(hit.damage).." damage"..how..", health "..tostring(h0).." -> "..tostring(h1));
+	local w = Coop_HitAt[key];
+	if (not w or w.by ~= shn) then w = { at = -100, n = 0, from = h0, by = shn }; Coop_HitAt[key] = w; end
+	if (w.n == 0) then w.from = h0; end
+	w.n = w.n + 1;
+	if (now < w.at and w.at - now < 1) then return; end
+	local many = ""; if (w.n > 1) then many = w.n.." hits, last "; end
+	local none = ""; if (h1 == w.from) then none = " (nothing taken)"; end
+	Game:CoopTrack("hit: "..shn.." hit "..tag..nm..": "..many..format("%.0f", dmg).." damage"..Coop_HitHow(hit)..", health "..format("%.0f", w.from).." -> "..format("%.0f", h1)..none);
+	w.n = 0;
+	w.at = now + 0.25;
+end
+
+-- Tester: "NAME kill" / "NAME kill@N": a deadly hit by player N through the
+-- target's own damage handler, so the level reacts as to a real kill.
+function Coop_KillNamed(e, name, as)
+	local by = _localplayer;
+	if (as and type(g_CoopSlots) == "table") then
+		by = nil;
+		for id, slot in g_CoopSlots do
+			if (slot == as) then by = System:GetEntity(id); end
 		end
 	end
+	if (type(by) ~= "table") then Game:CoopTrack("kill: no player "..tostring(as)); return; end
+	if (not e.cnt or type(e.cnt.health) ~= "number" or type(e.Damage) ~= "function") then Game:CoopTrack("kill: "..name.." is not a character"); return; end
+	if (g_CoopSlots and g_CoopSlots[e.id]) then Game:CoopTrack("kill: "..name.." is a player, use down:N"); return; end
+	if (e.cnt.health <= 0) then Game:CoopTrack("kill: "..name.." is already dead"); return; end
+	if (type(e.Properties) == "table" and e.Properties.bInvulnerable == 1) then
+		Game:CoopTrack("kill: "..name.." is invulnerable now, a real player could not hurt them either (the level has to send MakeVulnerable first)");
+		return;
+	end
+	local q = e:GetPos();
+	local pos = { x = q.x, y = q.y, z = q.z + 1 };
+	q = by:GetPos();
+	local dx = pos.x - q.x; local dy = pos.y - q.y;
+	local d = sqrt(dx * dx + dy * dy); if (d < 0.1) then dx = 1; dy = 0; d = 1; end
+	local hit = { dir = { x = dx / d, y = dy / d, z = 0.1 }, damage = 100000, target = e, shooter = by, landed = 1,
+		impact_force_mul_final = 5, impact_force_mul = 5, damage_type = "normal" };
+	Coop_CallAs(by, e.Damage, { e, hit; n = 2 });
+	local h = e.cnt.health;
+	if (h > 0) then Game:CoopTrack("kill: "..name.." is still alive, health "..tostring(h).." (asleep or not activated by the level yet?)");
+	else Game:CoopTrack("kill: "..name.." is dead (by player "..tostring(Coop_Slot(by))..")"); end
+end
+
+-- Escorts (Valerie by herself, others with "NAME watch"): place, health and
+-- goal every 3 s while something changes, else every 30 s.
+g_CoopWatch = { Valerie = { at = -100, said = -100 } };
+function Coop_WatchTick()
+	if (g_CoopOn ~= 1 or not Game.CoopTrack) then return; end
+	local now = _time; if (type(now) ~= "number") then return; end
+	for name, w in g_CoopWatch do
+		if (now >= w.at or w.at - now > 10) then
+			w.at = now + 3;
+			local e = System:GetEntityByName(name);
+			if (type(e) == "table" and e.GetPos and e.cnt and type(e.cnt.health) == "number") then
+				local q = e:GetPos();
+				local x = q.x; local y = q.y; local z = q.z;
+				local beh = "?";
+				if (type(e.Behaviour) == "table" and e.Behaviour.Name) then beh = tostring(e.Behaviour.Name); end
+				local s = "health "..format("%.0f", e.cnt.health)..", behaviour "..beh;
+				if (type(e.Properties) == "table") then
+					local n = e.Properties.LEADING_COUNT;
+					if (type(n) == "number" and n >= 0) then
+						s = s..", lead point "..n;
+						local tp = Game:GetTagPoint(name.."_LEAD"..n);
+						if (type(tp) == "table" and tp.x) then
+							s = s..format(" at %.1f %.1f %.1f", tp.x, tp.y, tp.z);
+							if (e.LEADING) then s = s.." (walking there)"; else s = s.." (waits for a player to come close)"; end
+						end
+					end
+					if (e.Properties.bInvulnerable == 1) then s = s..", invulnerable"; end
+				end
+				if (e.theVehicle and e.theVehicle.GetName) then s = s..", in "..tostring(e.theVehicle:GetName()); end
+				local moved = 99;
+				if (w.x) then moved = sqrt((x - w.x) * (x - w.x) + (y - w.y) * (y - w.y) + (z - w.z) * (z - w.z)); end
+				if (moved > 1 or s ~= w.s or now >= w.said + 30 or now < w.said) then
+					local near = nil; local who = 0;
+					if (type(g_CoopSlots) == "table") then
+						for id, slot in g_CoopSlots do
+							local p = System:GetEntity(id);
+							if (type(p) == "table" and p.GetPos) then
+								q = p:GetPos();
+								local d = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) + (q.z - z) * (q.z - z));
+								if (not near or d < near) then near = d; who = slot; end
+							end
+						end
+					end
+					local ns = ""; if (near) then ns = format(", closest P%d %.0f m", who, near); end
+					Game:CoopTrack("watch "..name..": "..format("%.1f %.1f %.1f", x, y, z)..", "..s..ns);
+					w.x = x; w.y = y; w.z = z; w.s = s; w.said = now;
+				end
+			end
+		end
+	end
+end
+
+-- A trigger the level has not turned on yet (or has used up) ignores Enter.
+function Coop_TriggerOff(e)
+	if (type(e) ~= "table" or type(e.Event_Enter) ~= "function") then return nil; end
+	if (e.Enabled ~= nil and e.Enabled ~= 1) then return 1; end
+	if (e.GetState and e:GetState() == "Inactive") then return 1; end
+	return nil;
 end
 
 -- Trigger entered: by whom (tracker), at most once per trigger per 5 s.
@@ -1862,7 +1996,9 @@ function Coop_LogTrigger(self, sender)
 	local who = "?";
 	if (type(sender) == "table" and sender.id and g_CoopSlots and g_CoopSlots[sender.id]) then who = "P"..g_CoopSlots[sender.id];
 	elseif (type(sender) == "table" and sender.GetName) then who = tostring(sender:GetName()); end
-	Game:CoopTrack("trigger "..nm.." entered by "..who);
+	local off = "";
+	if (Coop_TriggerOff(self)) then off = ", but it is switched off (the level turns it on later): nothing happens"; end
+	Game:CoopTrack("trigger "..nm.." entered by "..who..off);
 end
 
 function Coop_MakeTrigLog(f)
