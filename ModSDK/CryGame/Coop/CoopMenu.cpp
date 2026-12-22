@@ -360,6 +360,7 @@ void CCoopManager::PreUpdate()
 		OpenMenu();
 }
 
+static int s_nCtlLeaveFrame = -1;   // the frame a pad left the controls page (its press is not used twice)
 static int CoopDetectPadType();
 
 void CCoopManager::OpenMenu()
@@ -2116,7 +2117,6 @@ static void MenuLineFn(CCoopManager *pMgr, void (CCoopManager::*pfnRect)(float, 
 
 bool CCoopManager::OnControlsPage() const { return m_bMenuOpen && m_nMenuPage == PAGE_CONTROLS; }
 
-static int s_nCtlLeaveFrame = -1;   // the frame a pad left the controls page (its press is not used twice)
 
 void CCoopManager::MenuApplyBinds()
 {
