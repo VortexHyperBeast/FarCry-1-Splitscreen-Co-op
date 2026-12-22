@@ -97,6 +97,8 @@ struct SCoopPlayer
 	CXEntityProcessingCmd cmd;
 };
 
+class CUISystem;
+class CUIWidget;
 class CCoopManager
 {
 public:
@@ -298,6 +300,12 @@ private:
 
 	// Players & inputs screen.
 	void UpdateMenu();
+	unsigned int m_nPadSwallow[COOP_MAX_PADS];   // buttons held since a menu was up: the game does not see them until released
+public:
+	// The game's own menus with a controller (called by CUISystem::Update).
+	void PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWheel, bool &bEsc);
+private:
+	bool PadWidgetCentre(CUISystem *pUI, CUIWidget *w, float &cx, float &cy);
 	void ScanLevels();
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
 	void UpdateCutscene();

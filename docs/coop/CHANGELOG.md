@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.24 (test build)
+- The game's own menus work with a controller, also before a co-op game
+  starts (main menu, pause, options, load/save, dialogs): left stick moves a
+  cursor (faster the further you push), D-pad jumps to the next button in that
+  direction, A = click (hold = drag), B = ESC / back, right stick = scroll
+  wheel, START in a running game closes the pause menu. Any connected pad.
+- Buttons pressed in a menu are hidden from the game until let go, so closing
+  a menu with A does not jump.
+
 ## v1.23 (test build)
 - Hold the weapon button (Y / Triangle) for 0.6 s to drop the weapon in hand
   (`coop_drop_hold` changes the time). A short tap still takes the next weapon,

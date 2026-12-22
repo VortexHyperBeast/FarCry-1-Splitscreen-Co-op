@@ -365,6 +365,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 	{
 		m_menuStickLatch[k] = false;
+		m_nPadSwallow[k] = 0;
 		m_fPadFlash[k] = -100.0f;
 	}
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -3098,8 +3099,19 @@ unsigned int CCoopManager::PadBind(int nSlot, int nAction) const
 	return (nAction >= 0 && nAction < COOP_ACT_COUNT) ? b[nAction] : 0;
 }
 
-void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &pad, CXEntityProcessingCmd &cmd, float fFrameTime)
+void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &padIn, CXEntityProcessingCmd &cmd, float fFrameTime)
 {
+	// Buttons pressed in a menu stay hidden from the game until they are let go.
+	SCoopPadState pad = padIn;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		if (&padIn == &m_input.GetPad(k))
+		{
+			unsigned int nSw = m_nPadSwallow[k];
+			pad.buttons &= ~nSw;
+			pad.pressed &= ~nSw;
+			if (nSw & COOP_PAD_LT) pad.lt = 0;
+			if (nSw & COOP_PAD_RT) pad.rt = 0;
+		}
 	SCoopPlayer &p = m_players[nSlot];
 	// After a drop: what lies near them now (the dropped weapon is a pickup the script spawns).
 	if (p.fDropLogAt > 0 && Now() >= p.fDropLogAt)

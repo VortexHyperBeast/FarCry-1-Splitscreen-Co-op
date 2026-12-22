@@ -216,6 +216,18 @@ void CCoopManager::PreUpdate()
 		}
 	}
 
+	// A button held while a menu is up stays hidden from the game until it is let go.
+	{
+		bool bMenuNow = m_pGame->m_bMenuOverlay || m_bMenuOpen;
+		for (int k = 0; k < COOP_MAX_PADS; k++)
+		{
+			if (bMenuNow)
+				m_nPadSwallow[k] |= m_input.GetPad(k).buttons;
+			else
+				m_nPadSwallow[k] &= m_input.GetPad(k).buttons;
+		}
+	}
+
 	if (!m_pGame->m_bMenuOverlay)
 		m_bVideoScreenActive = false;
 	if (m_pGame->m_bMenuOverlay && fNow >= m_fNextMenuButtonCheck)
@@ -3136,3 +3148,177 @@ void CCoopManager::DrawPicture(float x, float y, float w, float h, int nTex, con
 }
 
 #endif // FC_LOCAL_COOP
+
+
+//////////////////////////////////////////////////////////////////////
+// The game's own menus (main menu, pause, options, load/save, dialogs) with
+// a controller: a cursor moved by the left stick (D-pad jumps to the next
+// button in that direction), A = left click (held = drag), B = ESC,
+// right stick = mouse wheel, START in a running game = close the pause menu.
+// Called by CUISystem::Update before it reads the mouse.
+//////////////////////////////////////////////////////////////////////
+bool CCoopManager::PadWidgetCentre(CUISystem *pUI, CUIWidget *w, float &cx, float &cy)
+{
+	if (!w || !w->m_pScreen || !pUI->IsScreenActive(w->m_pScreen))
+		return false;
+	int f = w->GetFlags();
+	if ((f & (UIFLAG_VISIBLE | UIFLAG_ENABLED | UIFLAG_CANHAVEFOCUS)) != (UIFLAG_VISIBLE | UIFLAG_ENABLED | UIFLAG_CANHAVEFOCUS))
+		return false;
+	UIRect r;
+	if (!w->GetRect(&r) || r.fWidth < 4 || r.fHeight < 4)
+		return false;
+	float ax, ay;
+	pUI->GetAbsoluteXY(&ax, &ay, r.fLeft, r.fTop, w->m_pParent);
+	cx = ax + r.fWidth * 0.5f;
+	cy = ay + r.fHeight * 0.5f;
+	if (cx < 0 || cy < 0 || cx > 799 || cy > 599)
+		return false;
+	// Not covered by something else.
+	CUIWidget *pHit = pUI->FindWidgetAt(cx, cy);
+	for (CUIWidget *q = pHit; q; q = q->m_pParent)
+		if (q == w)
+			return true;
+	return false;
+}
+
+void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWheel, bool &bEsc)
+{
+	bDown = bUp = bEsc = false;
+	nWheel = 0;
+	static bool  s_bA = false;
+	static float s_fLast = 0;
+	if (!pUI || !m_pGame->m_bMenuOverlay || m_bMenuOpen || !m_input.IsAvailable())
+	{
+		if (s_bA)
+			bUp = true;
+		s_bA = false;
+		return;
+	}
+	IConsole *pCon = m_pGame->GetSystem()->GetIConsole();
+	if (pCon && pCon->IsOpened())
+		return;
+
+	float fNow = RealTime(m_pGame);
+	float dt = fNow - s_fLast;
+	if (dt < 0 || dt > 0.25f)
+		dt = 0.016f;
+	s_fLast = fNow;
+
+	unsigned int nPressed = 0, nHeld = 0;
+	float sx = 0, sy = 0, wy = 0;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+	{
+		const SCoopPadState &pad = m_input.GetPad(k);
+		if (!pad.connected)
+			continue;
+		nPressed |= pad.pressed;
+		nHeld |= pad.buttons;
+		if (fabsf(pad.lx) + fabsf(pad.ly) > fabsf(sx) + fabsf(sy)) { sx = pad.lx; sy = pad.ly; }
+		if (fabsf(pad.ry) > fabsf(wy)) wy = pad.ry;
+	}
+
+	vector2f m = pUI->GetMouseXY();
+	float x = m.x, y = m.y;
+	bool bMoved = false;
+
+	// Left stick: cursor, faster the further it is pushed.
+	float fMag = sqrtf(sx * sx + sy * sy);
+	if (fMag > 0.01f)
+	{
+		float fSpeed = 80.0f + 520.0f * fMag * fMag;
+		x += sx * fSpeed * dt;
+		y -= sy * fSpeed * dt;
+		bMoved = true;
+	}
+
+	// D-pad: jump to the nearest button in that direction.
+	int nDx = 0, nDy = 0;
+	if (nPressed & COOP_PAD_RIGHT) nDx = 1;
+	if (nPressed & COOP_PAD_LEFT)  nDx = -1;
+	if (nPressed & COOP_PAD_DOWN)  nDy = 1;
+	if (nPressed & COOP_PAD_UP)    nDy = -1;
+	if (nDx || nDy)
+	{
+		CUIWidgetList *pWL = pUI->GetWidgetList();
+		float ax = x, ay = y;
+		CUIWidget *pAnchor = 0;
+		{
+			CUIWidget *pHit = pUI->FindWidgetAt(x, y);
+			for (CUIWidget *q = pHit; q && !pAnchor; q = q->m_pParent)
+			{
+				float cx, cy;
+				if (PadWidgetCentre(pUI, q, cx, cy))
+				{
+					pAnchor = q;
+					ax = cx;
+					ay = cy;
+				}
+			}
+		}
+		CUIWidget *pBest = 0;
+		float fBest = 1e9f, bx = x, by = y;
+		if (pWL)
+			for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+			{
+				CUIWidget *w = *it;
+				float cx, cy;
+				if (w == pAnchor || !PadWidgetCentre(pUI, w, cx, cy))
+					continue;
+				float along = nDx ? (cx - ax) * nDx : (cy - ay) * nDy;
+				float across = nDx ? fabsf(cy - ay) : fabsf(cx - ax);
+				if (along < 4.0f)
+					continue;
+				float sc = along + 2.0f * across;
+				if (sc < fBest) { fBest = sc; pBest = w; bx = cx; by = cy; }
+			}
+		// Nothing there: with no anchor take the first button of the screen.
+		if (pBest)
+		{
+			x = bx; y = by; bMoved = true;
+		}
+		CoopTrack("pad menu: D-pad %d,%d -> %s (%.0f,%.0f)", nDx, nDy, pBest ? pBest->GetName().c_str() : "no button", x, y);
+	}
+
+	if (bMoved)
+	{
+		x = CLAMP(x, 0.0f, 799.0f);
+		y = CLAMP(y, 0.0f, 599.0f);
+		pUI->SetMouseXY(x, y);
+	}
+
+	// A = left mouse button (held while A is held), released = click.
+	bool bA = (nHeld & COOP_PAD_A) != 0;
+	if (bA && !(nPressed & COOP_PAD_A) && !s_bA)
+		bA = false;   // A was already down when the menu came up: not a click
+	bDown = bA;
+	if (s_bA && !bA)
+		bUp = true;
+	if ((nPressed & COOP_PAD_A) && !s_bA)
+	{
+		CUIWidget *pHit = pUI->FindWidgetAt(x, y);
+		CoopTrack("pad menu: A on %s", pHit ? pHit->GetName().c_str() : "nothing");
+	}
+	s_bA = bA;
+
+	if (nPressed & COOP_PAD_B)
+	{
+		bEsc = true;
+		CoopTrack("pad menu: B -> ESC (menu screen focus %s)", pUI->GetFocus() ? pUI->GetFocus()->GetName().c_str() : "none");
+	}
+	if ((nPressed & COOP_PAD_START) && IsGameRunning())
+	{
+		CoopTrack("pad menu: START closes the pause menu");
+		m_pGame->SendMessage("Switch");
+	}
+	if (fabsf(wy) > 0.5f)
+	{
+		// One wheel step per 0.12 s while pushed.
+		static float s_fWheel = 0;
+		if (fNow - s_fWheel > 0.12f || fNow < s_fWheel)
+		{
+			s_fWheel = fNow;
+			nWheel = wy > 0 ? 1 : -1;
+		}
+	}
+	
+}

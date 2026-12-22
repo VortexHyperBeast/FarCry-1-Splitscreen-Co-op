@@ -391,6 +391,13 @@ void CUISystem::Update()
 
 	// colect some stuff first
 	// check if mouse not initialized
+#ifdef FC_LOCAL_COOP
+	// Controller in the menus: moves the mouse position, gives a click, a wheel turn or ESC.
+	bool bCoopDown = false, bCoopUp = false, bCoopEsc = false;
+	int nCoopWheel = 0;
+	if (g_pCoop)
+		g_pCoop->PadMenuTick(this, bCoopDown, bCoopUp, nCoopWheel, bCoopEsc);
+#endif
 	vector2f vMouseXY = GetMouseXY();
 
 	if ((m_vMouseXY.x == -10.0f) && (m_vMouseXY.y == -10.0f))
@@ -404,10 +411,32 @@ void CUISystem::Update()
 	unsigned int	dwPackedOldMouseXY = UIM_PACK_COORD(m_vMouseXY.x, m_vMouseXY.y);
 	CUIWidget		*pMouseOver = FindWidgetAt(vMouseXY.x, vMouseXY.y);
 	bool			bMouseMoved = dwPackedMouseXY != dwPackedOldMouseXY;
-	bool			bLMouseDown = pMouse->MouseDown(XKEY_MOUSE1);
+#ifdef FC_LOCAL_COOP
+	if (nCoopWheel && m_pMouseOver)
+		SendMessage(m_pMouseOver, UIM_KEYPRESSED, 0, nCoopWheel > 0 ? XKEY_MWHEEL_UP : XKEY_MWHEEL_DOWN);
+	if (bCoopEsc)
+	{
+		SInputEvent evEsc;
+		evEsc.key = XKEY_ESCAPE;
+		evEsc.keyname = "escape";
+		evEsc.type = SInputEvent::KEY_PRESS;
+		OnInputEvent(evEsc);
+		evEsc.type = SInputEvent::KEY_RELEASE;
+		OnInputEvent(evEsc);
+	}
+#endif
+	bool			bLMouseDown = pMouse->MouseDown(XKEY_MOUSE1)
+#ifdef FC_LOCAL_COOP
+		|| bCoopDown
+#endif
+		;
 	bool			bRMouseDown = pMouse->MouseDown(XKEY_MOUSE2);
 	bool			bMouseDown = (bLMouseDown || bRMouseDown);
-	bool			bLMouseUp = pMouse->MouseReleased(XKEY_MOUSE1);
+	bool			bLMouseUp = pMouse->MouseReleased(XKEY_MOUSE1)
+#ifdef FC_LOCAL_COOP
+		|| bCoopUp
+#endif
+		;
 	bool			bRMouseUp = pMouse->MouseReleased(XKEY_MOUSE2);
 	bool			bMouseUp = (bLMouseUp || bRMouseUp);
 	bool			bLMouseDblClick = m_pInput->MouseDblClick(XKEY_MOUSE1);
