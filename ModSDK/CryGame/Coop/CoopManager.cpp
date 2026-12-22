@@ -1456,6 +1456,7 @@ void CCoopManager::OnLevelUnloaded()
 static CXGame *s_pSightGame = 0;
 static Vec3 s_vLastCam[COOP_MAX_PLAYERS];      // each view's real camera position (tester aim)
 static DWORD s_dwLastCamAt[COOP_MAX_PLAYERS];
+static Vec3 s_vLastCamAng[COOP_MAX_PLAYERS];
 static bool CoopContainsNoCase(const char *szHay, const char *szNeedle);
 
 // The hit's material as a short word ("" when unknown): the material table's own "type" or its name.
@@ -1785,6 +1786,11 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 
 // Turns player N's view toward an entity: only the view, so aiming, binoculars,
 // tagging and shooting are the game's own code.
+// Closed-loop look: for 1.5 s after a look the view is corrected by the real camera's angles
+// (the tester's aim must not depend on what the game does with the angles it was given).
+static EntityId s_lkId[COOP_MAX_PLAYERS];
+static float s_lkEnd[COOP_MAX_PLAYERS], s_lkChest[COOP_MAX_PLAYERS], s_lkZ0[COOP_MAX_PLAYERS], s_lkPrevErr[COOP_MAX_PLAYERS];
+static int s_lkBad[COOP_MAX_PLAYERS];
 static int s_lookLogSlot = -1;
 static float s_lookLogAt = 0;
 
@@ -1862,6 +1868,15 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		Vec3 vOld = (nSlot == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[nSlot].cmd.GetDeltaAngles();
 		Vec3 vEA = pMe->GetAngles();
 		CoopTrack("look: player %d BEFORE cmd angles (pitch %.0f, yaw %.0f), entity angles (%.0f, %.0f, %.0f)", nPlayer, vOld.x, vOld.z, vEA.x, vEA.y, vEA.z);
+	}
+	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS)
+	{
+		s_lkId[nSlot] = pBest->GetId();
+		s_lkEnd[nSlot] = GetTickCount() * 0.001f + 1.5f;
+		s_lkChest[nSlot] = bEnemy ? 1.2f : 0.5f;
+		s_lkZ0[nSlot] = pBest->GetPos().z;
+		s_lkPrevErr[nSlot] = 999.0f;
+		s_lkBad[nSlot] = 0;
 	}
 	s_lookLogSlot = nSlot;
 	s_lookLogAt = GetTickCount() * 0.001f + 0.5f;
@@ -2179,7 +2194,55 @@ void CCoopManager::HandleConsoleCommands()
 		IEntity *pL = idL ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(idL) : 0;
 		Vec3 vC = (n == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[n].cmd.GetDeltaAngles();
 		Vec3 vE = pL ? pL->GetAngles() : Vec3(0, 0, 0);
-		CoopTrack("look: player %d AFTER 0.5 s cmd angles (pitch %.0f, yaw %.0f), entity angles (%.0f, %.0f, %.0f)", n + 1, vC.x, vC.z, vE.x, vE.y, vE.z);
+		CoopTrack("look: player %d AFTER 0.5 s cmd angles (pitch %.0f, yaw %.0f), entity angles (%.0f, %.0f, %.0f), camera angles (pitch %.1f, yaw %.1f)", n + 1, vC.x, vC.z, vE.x, vE.y, vE.z, s_vLastCamAng[n].x, s_vLastCamAng[n].z);
+		CPlayer *pLP = (n >= 0 && idL) ? GetPlayer(idL) : 0;
+		IEntity *pTg = s_lkId[n] ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_lkId[n]) : 0;
+		CoopTrack("look: player %d angle limit V %d, stance %d; target %s z %.2f now, %.2f when looked at", n + 1, pLP ? (int)pLP->IsAngleLimitVOn() : -1,
+			pLP ? (int)pLP->m_CurStance : -1, pTg ? pTg->GetName() : "-", pTg ? pTg->GetPos().z : 0.0f, s_lkZ0[n]);
+	}
+	for (int k = 0; k < COOP_MAX_PLAYERS; k++)
+	{
+		if (!s_lkId[k])
+			continue;
+		float fT = GetTickCount() * 0.001f;
+		IEntity *pTg = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_lkId[k]);
+		if (fT >= s_lkEnd[k] || !pTg || !s_dwLastCamAt[k] || GetTickCount() - s_dwLastCamAt[k] > 500)
+		{
+			if (pTg && s_dwLastCamAt[k])
+			{
+				Vec3 vD = (pTg->GetPos() + Vec3(0, 0, s_lkChest[k])) - s_vLastCam[k];
+				float fWantP = RAD2DEG(atan2f(vD.z, sqrtf(vD.x * vD.x + vD.y * vD.y)));
+				CoopTrack("look: player %d settled: wanted pitch %.1f, camera pitch %.1f (error %.1f deg)", k + 1, fWantP, s_vLastCamAng[k].x, fWantP - s_vLastCamAng[k].x);
+			}
+			s_lkId[k] = 0;
+			continue;
+		}
+		Vec3 vD = (pTg->GetPos() + Vec3(0, 0, s_lkChest[k])) - s_vLastCam[k];
+		float fWantY = RAD2DEG(atan2f(vD.x, -vD.y));
+		float fWantP = RAD2DEG(atan2f(vD.z, sqrtf(vD.x * vD.x + vD.y * vD.y)));
+		float fEY = fWantY - s_vLastCamAng[k].z, fEP = fWantP - s_vLastCamAng[k].x;
+		while (fEY > 180.0f) fEY -= 360.0f;
+		while (fEY < -180.0f) fEY += 360.0f;
+		float fErr = fabsf(fEY) + fabsf(fEP);
+		if (fErr > s_lkPrevErr[k] + 0.5f)
+		{
+			if (++s_lkBad[k] >= 3)
+			{
+				CoopTrack("look: player %d correction stopped: the error grows (%.1f -> %.1f deg)", k + 1, s_lkPrevErr[k], fErr);
+				s_lkId[k] = 0;
+				continue;
+			}
+		}
+		s_lkPrevErr[k] = fErr;
+		if (fErr < 0.3f)
+			continue;
+		CXEntityProcessingCmd *pC = (k == 0) ? (m_pGame->m_pClient ? &m_pGame->m_pClient->m_PlayerProcessingCmd : 0) : &m_players[k].cmd;
+		if (!pC)
+			continue;
+		Vec3 vA = pC->GetDeltaAngles();
+		vA.x += fEP * 0.5f;
+		vA.z += fEY * 0.5f;
+		pC->SetDeltaAngles(vA);
 	}
 	{
 		// Tester lines (see QueueTestSteps): from the settings file, then from the console.
@@ -4636,6 +4699,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		cam.Update(rc.w, rc.h);
 		pSystem->SetViewCamera(cam);
 		s_vLastCam[nSlot] = cam.GetPos();
+		s_vLastCamAng[nSlot] = cam.GetAngles();
 		s_dwLastCamAt[nSlot] = GetTickCount();
 		ReregisterForView(pEnt, cam);
 		// The other players' bodies in this view: placed in the world (sector /
