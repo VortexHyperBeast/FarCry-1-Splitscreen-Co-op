@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.27 (not built as a release yet)
+- After a checkpoint load a partner far from the team (more than 12 m) is put next
+  to it; a limp body stood up where that player had last gone down before the load.
+- Down in deep water: the body stays at the surface and can be revived from a boat
+  or by a swimmer within 9 m; revived from a boat, players 2-4 get into it. The
+  "get out" text is hidden while USE revives.
+- Leaving the map: a player who walked out while a teammate was still outside
+  was missed; checked once a second now.
+
 ## v1.26 (test build)
 - Partners who got a copy of a teammate's weapons kept the level's start weapons
   as well (7 in b186). Past 4 the game takes no pickup and no swap. The copy now

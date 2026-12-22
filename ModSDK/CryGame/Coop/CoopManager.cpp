@@ -1435,12 +1435,20 @@ void CCoopManager::CheckPlayers()
 		// Their first-person weapon is set up as them a moment later (switching
 		// away and back), so it is not shown in player 1's pose at the first load.
 		p.fWeaponRefreshAt = Now() + 0.4f;
+		// (where they last went down is from before the load: b186 stood a limp
+		// body up there, in the sea, far from the team)
+		p.vDownPos = pEnt->GetPos();
 		// A body saved while down comes back limp: it stands up as after a revive.
 		if (bBroughtBack && pNew && pEnt->GetPhysics() && pEnt->GetPhysics()->GetType() != PE_LIVING)
 		{
 			CoopTrack("P%d body brought back limp (physics type %d): standing up", i + 1, (int)pEnt->GetPhysics()->GetType());
 			p.bRagdoll = true;
 			ReviveSlot(i, pNew, "checkpoint load");
+		}
+		if (bBroughtBack && pNew)
+		{
+			BringToTeam(i, pNew, pNear, "checkpoint load");
+			CheckTeamAfterLoad(i);   // and again a moment later
 		}
 	}
 }
@@ -3710,7 +3718,7 @@ void CCoopManager::UpdateAfterClient()
 		}
 		p.szNearLabel = "";
 		if (pPlayer->IsAlive() && !p.bDowned && p.idRide)
-			p.szNearLabel = "Press USE to get out";
+			p.szNearLabel = ReviveTargetNear(i) ? "" : "Press USE to get out";   // (USE revives then)
 		else if (pPlayer->IsAlive() && !p.bDowned)
 		{
 			UseNearby(pPlayer, false, &p.szNearLabel);
@@ -3857,6 +3865,10 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 		p.vDownPos = pPlayer->GetEntity()->GetPos();
 		CoopTrack("P%d went down in %s: %s", nSlot + 1, pVeh->GetName(), pPlayer->m_pVehicle ? "could not get out (stays seated)" : "out of the vehicle, beside it");
 	}
+	// Off a boat: they lie at the surface, not on the sea floor or in the air.
+	float fSurface = 0;
+	if (!pPlayer->m_pVehicle && OverWater(p.vDownPos, pPlayer->GetEntity(), fSurface) && p.vDownPos.z > fSurface - 0.4f)
+		p.vDownPos.z = fSurface - 0.4f;
 	p.bRagdoll = bBodyDone || (coop_down_ragdoll->GetIVal() != 0 && !pPlayer->m_pVehicle);
 	// Weapon away (the body drops it from its hands).
 	if (pPlayer->GetSelectedWeaponId() >= 0 && !pPlayer->m_pVehicle)
@@ -3912,6 +3924,10 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 		// (a body that still ended up far from where they went down: up there)
 		if ((pEnt->GetPos() - p.vDownPos).GetLength() > 2.5f)
 			vPos = p.vDownPos + Vec3(0, 0, 0.25f);
+		// In deep water: up at the surface, head out.
+		float fSurface = 0;
+		if (OverWater(vPos, pEnt, fSurface) && vPos.z < fSurface - 1.3f)
+			vPos.z = fSurface - 1.3f;
 		Vec3 vAng = pEnt->GetAngles();
 		pEnt->SetPos(vPos);
 		pEnt->SetAngles(Vec3(0, 0, vAng.z));
@@ -4987,6 +5003,40 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 	}
 }
 
+// Deep water below (or around) a place, with no deck, pier or boat in between.
+bool CCoopManager::OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface)
+{
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!p3D)
+		return false;
+	Vec3 v = vPos;
+	fSurface = p3D->GetWaterLevel(&v);
+	if (p3D->GetTerrainElevation(v.x, v.y) > fSurface - 1.0f || v.z > fSurface + 4.0f)
+		return false;
+	if (v.z <= fSurface)
+		return true;
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	ray_hit hit;
+	return !pWorld || !pWorld->RayWorldIntersection(vectorf(v + Vec3(0, 0, 0.3f)), vectorf(Vec3(0, 0, fSurface - v.z - 0.3f)),
+		ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hit, 1, pMe ? pMe->GetPhysics() : 0);
+}
+
+// Close enough to revive: next to the body, or where they went down. In deep
+// water nobody can stand there and a boat drifts on: from a boat or swimming,
+// 9 m is enough (Fort, b186: down 3 to 6 m from the Zodiac, out of reach).
+bool CCoopManager::InReviveReach(const Vec3 &vR, IEntity *pDowned, const SCoopPlayer &d)
+{
+	float fRange = kReviveRange, fZTol = 1.5f, fSurface = 0;
+	if (OverWater(d.vDownPos, pDowned, fSurface))
+	{
+		fRange = 9.0f;
+		fZTol = 5.0f;
+	}
+	Vec3 vA = vR - pDowned->GetPos(), vB = vR - d.vDownPos;
+	return (vA.x*vA.x + vA.y*vA.y <= fRange * fRange && fabsf(vA.z) < fZTol) ||
+		(vB.x*vB.x + vB.y*vB.y <= fRange * fRange && fabsf(vB.z) < fZTol);
+}
+
 bool CCoopManager::ReviveTargetNear(int nSlot)
 {
 	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS || !m_players[nSlot].bActive || m_players[nSlot].bDowned)
@@ -5003,9 +5053,7 @@ bool CCoopManager::ReviveTargetNear(int nSlot)
 		IEntity *pD = GetEntity(i == 0 ? GetP1Id() : d.id);
 		if (!pD)
 			continue;
-		Vec3 vA = vR - pD->GetPos(), vB = vR - d.vDownPos;
-		if ((vA.x*vA.x + vA.y*vA.y <= kReviveRange * kReviveRange && fabsf(vA.z) < 1.5f) ||
-			(vB.x*vB.x + vB.y*vB.y <= kReviveRange * kReviveRange && fabsf(vB.z) < 1.5f))
+		if (InReviveReach(vR, pD, d))
 			return true;
 	}
 	return false;
@@ -5036,13 +5084,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			if (!pRescuer || !pRescuer->IsAlive())
 				continue;
 			// Next to the body, or where they went down.
-			Vec3 vR = pRescuer->GetEntity()->GetPos();
-			Vec3 vA = vR - pDowned->GetEntity()->GetPos();
-			Vec3 vB = vR - d.vDownPos;
-			float fZTol = 1.5f;
-			bool bNear = (vA.x*vA.x + vA.y*vA.y <= kReviveRange * kReviveRange && fabsf(vA.z) < fZTol) ||
-				(vB.x*vB.x + vB.y*vB.y <= kReviveRange * kReviveRange && fabsf(vB.z) < fZTol);
-			if (!bNear)
+			if (!InReviveReach(pRescuer->GetEntity()->GetPos(), pDowned->GetEntity(), d))
 				continue;
 			if (d.nHelperNear < 0)
 				d.nHelperNear = j;
@@ -5078,7 +5120,15 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			{
 				char szHow[32];
 				_snprintf(szHow, sizeof(szHow), "revived by P%d", d.nReviver + 1);
+				int nBy = d.nReviver;
+				float fSurface = 0;
+				bool bWet = OverWater(d.vDownPos, pDowned->GetEntity(), fSurface);
 				ReviveSlot(i, pDowned, szHow);
+				// from a boat: pulled in, on a free place
+				CPlayer *pBy = GetPlayer(nBy == 0 ? GetP1Id() : m_players[nBy].id);
+				IEntity *pBoat = (pBy && pBy->m_pVehicle) ? pBy->m_pVehicle->GetEntity() : (m_players[nBy].idRide ? GetEntity(m_players[nBy].idRide) : 0);
+				if (bWet && pBoat)
+					BoardAfterRevive(i, pBoat->GetId());
 			}
 		}
 		else

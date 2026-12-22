@@ -216,8 +216,77 @@ void CCoopManager::CutsceneSkip()
 	}
 }
 
+// A checkpoint brings partners back where they were when it was saved, or where
+// they fell. Every load starts with the team together, next to a teammate.
+bool CCoopManager::BringToTeam(int nSlot, CPlayer *pPlayer, IEntity *pNear, const char *szWhy)
+{
+	const SCoopPlayer &p = m_players[nSlot];
+	if (!pPlayer || !pNear || pPlayer->GetEntity() == pNear || !pPlayer->IsAlive() || p.bDowned || p.idRide || pPlayer->m_pVehicle)
+		return false;
+	Vec3 vWas = pPlayer->GetEntity()->GetPos();
+	float fFar = (vWas - pNear->GetPos()).Length();
+	if (fFar < 12.0f)
+		return false;
+	Vec3 vTo;
+	PlaceNextTo(pPlayer, pNear, vTo);
+	m_players[nSlot].vDownPos = vTo;
+	m_players[nSlot].cmd.SetDeltaAngles(Vec3(0, 0, pNear->GetAngles().z));
+	CoopTrack("P%d was %.0f m from the team (%.1f %.1f %.1f) after the %s: put next to %s at %.1f %.1f %.1f", nSlot + 1, fFar,
+		vWas.x, vWas.y, vWas.z, szWhy, pNear->GetName(), vTo.x, vTo.y, vTo.z);
+	return true;
+}
+
+static float s_fTeamAt[COOP_MAX_PLAYERS];     // when to look again after a load (0: no)
+static float s_fBoardAt[COOP_MAX_PLAYERS];    // revived from a boat: when to get in (0: no)
+static EntityId s_idBoard[COOP_MAX_PLAYERS];
+static int s_nPlacesLevel = -1;
+
+void CCoopManager::CheckTeamAfterLoad(int nSlot)
+{
+	s_fTeamAt[nSlot] = Now() + 1.0f;
+}
+
+void CCoopManager::BoardAfterRevive(int nSlot, EntityId idBoat)
+{
+	if (nSlot < 1)
+		return;   // (player 1 swims to it and presses USE, as in the game)
+	s_idBoard[nSlot] = idBoat;
+	s_fBoardAt[nSlot] = Now() + 0.5f;   // the new body has settled
+}
+
+void CCoopManager::UpdateTeamPlaces()
+{
+	if (s_nPlacesLevel != m_nLevelCounter)
+	{
+		// (the load itself set the first check, before this ran)
+		s_nPlacesLevel = m_nLevelCounter;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			s_fBoardAt[i] = 0;
+	}
+	float fNow = Now();
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pMe = m_players[i].bActive ? GetPlayer(m_players[i].id) : 0;
+		if (s_fTeamAt[i] > 0 && (fNow >= s_fTeamAt[i] || s_fTeamAt[i] > fNow + 5.0f))
+		{
+			s_fTeamAt[i] = 0;
+			CPlayer *pP1 = GetPlayer(GetP1Id());
+			if (pMe && pP1 && pP1->IsAlive() && !m_players[0].bDowned)
+				BringToTeam(i, pMe, pP1->GetEntity(), "checkpoint load (second look)");
+		}
+		if (s_fBoardAt[i] > 0 && fNow >= s_fBoardAt[i])
+		{
+			s_fBoardAt[i] = 0;
+			IEntity *pBoat = GetEntity(s_idBoard[i]);
+			if (pMe && pBoat && !pBoat->IsGarbage() && (pBoat->GetPos() - pMe->GetEntity()->GetPos()).Length() < 15.0f)
+				StartRide(i, pMe, pBoat, "revived from the boat");
+		}
+	}
+}
+
 void CCoopManager::UpdateStory()
 {
+	UpdateTeamPlaces();
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	int nAny = 0;
 	if (!pSS || !CoopGetNumber(pSS, "g_CoopPullBack", nAny) || !nAny)

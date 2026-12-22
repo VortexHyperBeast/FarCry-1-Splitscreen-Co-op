@@ -530,8 +530,8 @@ end
 -- the player dies there and the checkpoint loads. In co-op one player wandering
 -- off sent the whole team back: while a teammate is up inside the map, those
 -- outside are put next to that teammate (CCoopManager::UpdateStory).
-function Coop_OutsideMap(sender)
-	if (g_CoopOn ~= 1 or type(sender) ~= "table") then return Coop_OutsideMapOrig(sender); end
+-- Returns 1 when it put somebody back.
+function Coop_OutsidePull(sender)
 	local enter = nil;
 	if (type(sender.Events) == "table" and type(sender.Events.Enter) == "table") then
 		for i, t in sender.Events.Enter do
@@ -558,8 +558,30 @@ function Coop_OutsideMap(sender)
 	if (enter and up and out > 0) then
 		Coop_Log("outside the map: "..out.." player(s) put back next to player "..up);
 		dostring("g_CoopPullBack = 1;"..list);
-		return;
+		-- (counted as gone right away: nobody is put back twice for one visit)
+		local ids = {};
+		for id, v in sender.CoopIn do ids[id] = 1; end
+		for id, v in ids do sender.CoopIn[id] = nil; end
+		return 1;
 	end
+	return nil;
+end
+
+-- The trigger tells about the first player only: one who walks in while a
+-- teammate is still inside was missed. Looked at once a second.
+g_CoopOutside = {};
+function Coop_OutsideTick()
+	if (g_CoopOn ~= 1) then return; end
+	for id, v in g_CoopOutside do
+		local e = System:GetEntity(id);
+		if (type(e) == "table" and type(e.CoopIn) == "table" and e.Enabled == 1 and e.GetState and e:GetState() == "Occupied") then Coop_OutsidePull(e); end
+	end
+end
+
+function Coop_OutsideMap(sender)
+	if (g_CoopOn ~= 1 or type(sender) ~= "table") then return Coop_OutsideMapOrig(sender); end
+	if (sender.id) then g_CoopOutside[sender.id] = 1; end
+	if (Coop_OutsidePull(sender)) then return; end
 	Coop_Log("outside the map: no teammate inside on foot, back to the checkpoint");
 	return Coop_OutsideMapOrig(sender);
 end
@@ -1405,6 +1427,7 @@ function Coop_LevelTick()
 	Coop_PatchClass("MountedWeaponVehicle");
 	Coop_PatchClass("Player");
 	Coop_WatchTick();
+	Coop_OutsideTick();
 end
 
 -- USE by a player 2-4 next to a beached boat: push it, as player 1 does by

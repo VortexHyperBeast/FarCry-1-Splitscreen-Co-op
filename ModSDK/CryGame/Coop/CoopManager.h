@@ -324,6 +324,12 @@ private:
 	void UpdateCutscene();
 	void OnCutscene(bool bStart);  // the team at the start and end of a cutscene (CoopStory.cpp)
 	void UpdateStory();            // players outside the map: back to the team
+	bool BringToTeam(int nSlot, CPlayer *pPlayer, IEntity *pNear, const char *szWhy);   // far from the team after a load
+	void CheckTeamAfterLoad(int nSlot);
+	void BoardAfterRevive(int nSlot, EntityId idBoat);
+	void UpdateTeamPlaces();       // the delayed part of the two above
+	bool OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface);
+	bool InReviveReach(const Vec3 &vR, IEntity *pDowned, const SCoopPlayer &d);
 	void CutsceneSkip();           // hold A in a cutscene (the game: space bar)
 	void ClearCarried();
 	bool LoadCarried(int nSlot, CPlayer *pNew);    // a partner's own weapons from the level before
