@@ -4106,6 +4106,9 @@ static const char *s_szDamageHook =
 	" if (t and t.id and g_CoopSlots) then slot = g_CoopSlots[t.id]; end;"
 	" if (not slot or not t.cnt) then"
 	"  local fr = nil; if (t and t.cnt and Coop_IsFriendlyNpc) then fr = Coop_IsFriendlyNpc(t); end;"
+	// God mode covers Valerie: with the cheats on nobody could see why the
+	// mission stops working once she is dead.
+	"  if (fr and g_CoopGod == 1 and g_CoopSlots and hit and hit.shooter ~= t and hit.damage and hit.damage < 5000 and t.GetName and t:GetName() == \"Valerie\") then return; end;"
 	// Tester damage multiplier (coop_test_damage): co-op players' hits on others
 	"  if (not fr and g_CoopDmgMul and g_CoopDmgMul ~= 1 and hit and hit.damage and hit.shooter and hit.shooter.id and g_CoopSlots and g_CoopSlots[hit.shooter.id]) then"
 	"   hit.damage = hit.damage * g_CoopDmgMul;"
@@ -4749,7 +4752,7 @@ void CCoopManager::FollowP1Teleport(CPlayer *pP1)
 		CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
 		if (!pMe || !pMe->IsAlive() || p.bDowned || !pMe->GetEntity() || (!nLevelMove && (p.idRide || pMe->m_pVehicle)))
 			continue;
-		if ((pMe->GetEntity()->GetPos() - vNow).len2() < kFar * kFar)
+		if ((pMe->GetEntity()->GetPos() - vNow).len2() < kFar * kFar && (!nLevelMove || SameRoom(pMe->GetEntity(), pP1Ent)))
 			continue;
 		if (p.idRide)
 			EndRide(i, pMe, "the level moved the team");
@@ -4771,6 +4774,17 @@ void CCoopManager::FollowP1Teleport(CPlayer *pP1)
 		strncpy(m_szNotice, "The team followed player 1", sizeof(m_szNotice) - 1);
 		m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	}
+}
+
+// Close is not enough after a level moved player 1: on the same floor and in the
+// same room too (Factory: two players above the ceiling, b196).
+bool CCoopManager::SameRoom(IEntity *pA, IEntity *pB)
+{
+	Vec3 a = pA->GetPos(), b = pB->GetPos();
+	if (fabsf(a.z - b.z) > 2.0f)
+		return false;
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	return !p3D || p3D->GetVisAreaFromPos(a + Vec3(0, 0, 1.0f)) == p3D->GetVisAreaFromPos(b + Vec3(0, 0, 1.0f));
 }
 
 // A partner a lift or a closed door left behind may not know that BACK brings

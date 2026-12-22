@@ -677,18 +677,35 @@ function Coop_MissionEvent(f, name)
 	end
 end
 
+-- "Valerie died: mission failed" kills player 1. In a co-op game the restart does
+-- not depend on player 1's state (down, in a vehicle); in the tester's god mode it
+-- is left out (it would only hide player 1's body).
+function Coop_FailEvent(f, name)
+	return function(a, b, c)
+		if (g_CoopOn ~= 1) then return %f(a, b, c); end
+		if (g_CoopGod == 1) then
+			Coop_Log("level event "..%name..": mission failed, IGNORED (god mode)");
+			return;
+		end
+		Coop_Log("level event "..%name..": mission failed, everybody back to the checkpoint");
+		g_CoopScriptedKill = 1;   -- (CCoopManager::UpdateDamageHook restarts)
+		return %f(a, b, c);
+	end
+end
+
 g_CoopMissionWrapped = {};
 function Coop_PatchMissionEvents()
 	if (type(Mission) ~= "table") then return; end
 	local todo = {};
 	for k, f in Mission do
 		if (type(k) == "string" and type(f) == "function" and strsub(k, 1, 6) == "Event_" and not g_CoopMissionWrapped[f]
-			and k ~= "Event_OutsideMap" and k ~= "Event_MissionFinished" and k ~= "Event_CutScene_FINAL" and not strfind(k, "Failed")) then
+			and k ~= "Event_OutsideMap" and k ~= "Event_MissionFinished" and k ~= "Event_CutScene_FINAL") then
 			todo[k] = f;
 		end
 	end
 	for k, f in todo do
-		local w = Coop_MissionEvent(f, k);
+		local w = nil;
+		if (strfind(k, "MissionFailed")) then w = Coop_FailEvent(f, k); else w = Coop_MissionEvent(f, k); end
 		g_CoopMissionWrapped[w] = 1;
 		Mission[k] = w;
 	end
@@ -1537,6 +1554,8 @@ function Coop_LevelTick()
 	Coop_PatchClass("MountedWeaponVehicle");
 	Coop_PatchClass("Player");
 	Coop_WatchTick();
+	Coop_LeadTick();
+	Coop_ProbeTick();
 	Coop_OutsideTick();
 end
 
@@ -2085,6 +2104,77 @@ end
 -- Escorts (Valerie by herself, others with "NAME watch"): place, health and
 -- goal every 3 s while something changes, else every 30 s.
 g_CoopWatch = { Valerie = { at = -100, said = -100 } };
+
+-- Valerie leading the way (Swamp, Factory) stops at each point until a player
+-- comes close; whether the game counts players 2-4 there is not known, so they
+-- are counted here. Same call as the game's; she ignores it while walking.
+function Coop_LeadTick()
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return; end
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) ~= "table" or type(e.Behaviour) ~= "table" or e.Behaviour.Name ~= "SpecialLead" or e.LEADING
+		or e.theVehicle or not e.cnt or (e.cnt.health or 0) <= 0 or type(e.Behaviour.OnCloseContact) ~= "function") then return; end
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (slot ~= 1 and type(p) == "table" and p.cnt and (p.cnt.health or 0) > 1) then
+			q = p:GetPos();
+			local dz = q.z - z;
+			if ((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) < 16 and dz < 2 and dz > -2) then
+				Coop_Log("Valerie leads on: P"..slot.." came close");
+				e.Behaviour:OnCloseContact(e, p);
+				return;
+			end
+		end
+	end
+end
+
+-- Tester's god mode only: a player within 3 m of a trigger's marker who has not
+-- entered it is written to the tracker once, with the reason (switched off, or
+-- where its area really is).
+g_CoopProbed = {};
+function Coop_ProbeTick()
+	if (g_CoopOn ~= 1 or g_CoopGod ~= 1 or not Game.CoopAreaOf or type(g_CoopSlots) ~= "table") then return; end
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	local ps = {};
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.GetPos and p.cnt and (p.cnt.health or 0) > 1) then
+			local q = p:GetPos();
+			ps[slot] = { id = id, x = q.x, y = q.y, z = q.z };
+		end
+	end
+	for i, e in list do
+		if (type(e) == "table" and type(e.Event_Enter) == "function" and type(e.Properties) == "table" and e.GetPos and e.GetName and e.type == "Trigger") then
+			local q = e:GetPos();
+			for slot, p in ps do
+				local dx = p.x - q.x; local dy = p.y - q.y; local dz = p.z - q.z;
+				local inside = type(e.CoopIn) == "table" and e.CoopIn[p.id];
+				if (dx * dx + dy * dy < 9 and dz < 3 and dz > -4) then
+					local off = Coop_TriggerOff(e);
+					local nm = tostring(e:GetName());
+					local why = nil;
+					local key = nm.." "..slot;
+					if (off) then
+						why = "switched off, or already used";
+						key = key.." off";
+					elseif (not inside) then
+						local a = Game:CoopAreaOf(nm);
+						if (a) then why = "not in its area, which is "..a;
+						elseif (type(e.Properties.DimX) == "number") then
+							why = format("not in its box, %.1f x %.1f x %.1f m around it", e.Properties.DimX, e.Properties.DimY, e.Properties.DimZ);
+						end
+					end
+					if (why and g_CoopProbed[key] ~= 1) then
+						g_CoopProbed[key] = 1;
+						Coop_Log("near trigger "..nm..format(" (%.1f %.1f %.1f)", q.x, q.y, q.z)..": P"..slot..format(" at %.1f %.1f %.1f, ", p.x, p.y, p.z)..why);
+					end
+				end
+			end
+		end
+	end
+end
 function Coop_WatchTick()
 	if (g_CoopOn ~= 1 or not Game.CoopTrack) then return; end
 	local now = _time; if (type(now) ~= "number") then return; end

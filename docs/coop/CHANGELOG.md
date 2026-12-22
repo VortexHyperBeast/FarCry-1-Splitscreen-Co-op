@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.31 (test build)
+- Valerie dying always takes the whole team back to the checkpoint, also when player 1
+  is down. With the test cheats on she takes no damage from enemies.
+- Valerie leading the way (Swamp, Factory) also goes on when player 2, 3 or 4 comes close.
+- After the level moves player 1, teammates who are near but on another floor or in
+  another room are brought along too (Factory: two players above the ceiling).
+- Tester (cheats on): "near trigger NAME: ... switched off / not in its area, which is
+  x a..b, y c..d" once per player and trigger.
+
 ## v1.30 (test build)
 - A player who gets out of the level (through a wall, a bad place) and falls below
   the terrain with nothing under them is put next to the closest teammate after

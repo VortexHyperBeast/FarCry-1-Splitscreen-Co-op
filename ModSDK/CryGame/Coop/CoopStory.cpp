@@ -178,7 +178,7 @@ void CCoopManager::OnCutscene(bool bStart)
 		CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
 		if (!pMe || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle)
 			continue;
-		if ((pMe->GetEntity()->GetPos() - vP1).Length() < 8.0f)
+		if ((pMe->GetEntity()->GetPos() - vP1).Length() < 8.0f && SameRoom(pMe->GetEntity(), pP1Ent))
 			continue;
 		Vec3 vTo;
 		PlaceNextTo(pMe, pP1Ent, vTo);

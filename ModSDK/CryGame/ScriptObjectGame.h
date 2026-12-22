@@ -65,6 +65,7 @@ public:
 #ifdef FC_LOCAL_COOP
 	int CoopTrack(IFunctionHandler *pH);   // Game:CoopTrack(text): a line in coop_tracker.log
 	int CoopVideoOk(IFunctionHandler *pH); // Game:CoopVideoOk(file): 1 if this story video can be played
+	int CoopAreaOf(IFunctionHandler *pH);  // Game:CoopAreaOf(name): "x a..b, y c..d" of the areas a trigger listens to
 	int CoopEndGame(IFunctionHandler *pH); // Game:CoopEndGame(): end of the campaign, at the end of this frame
 #endif
 	int GetUserName(IFunctionHandler *pH);

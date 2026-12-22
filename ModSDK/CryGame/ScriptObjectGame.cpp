@@ -219,6 +219,7 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,CoopTrack);
 	REG_FUNC(CScriptObjectGame,CoopVideoOk);
 	REG_FUNC(CScriptObjectGame,CoopEndGame);
+	REG_FUNC(CScriptObjectGame,CoopAreaOf);
 #endif
 	REG_FUNC(CScriptObjectGame,GetUserName);
 	REG_FUNC(CScriptObjectGame,Load);
@@ -345,6 +346,17 @@ int CScriptObjectGame::CoopVideoOk(IFunctionHandler *pH)
 	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szFile) && szFile && CoopBinkCanPlay(szFile))
 		return pH->EndFunction(1);
 	return pH->EndFunctionNull();
+}
+
+int CScriptObjectGame::CoopAreaOf(IFunctionHandler *pH)
+{
+	const char *szName = 0;
+	string szOut;
+	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szName) && szName && m_pGame)
+		m_pGame->m_XAreaMgr.CoopDescribe(szName, szOut);
+	if (szOut.empty())
+		return pH->EndFunctionNull();
+	return pH->EndFunction(szOut.c_str());
 }
 
 int CScriptObjectGame::CoopEndGame(IFunctionHandler *pH)
