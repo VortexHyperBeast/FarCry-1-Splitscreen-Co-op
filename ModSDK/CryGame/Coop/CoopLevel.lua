@@ -224,8 +224,13 @@ function Coop_SwapTick()
 	end
 	-- the "drop ... take ..." hint, for as long as the player stands there
 	g_CoopSwapHint1 = ""; g_CoopSwapHint2 = ""; g_CoopSwapHint3 = ""; g_CoopSwapHint4 = "";
-	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return; end
-	for id, slot in g_CoopSlots do
+	local slots = g_CoopSlots;
+	if (g_CoopOn ~= 1) then
+		slots = {};   -- one player left
+		if (type(_localplayer) == "table" and _localplayer.id) then slots[_localplayer.id] = 1; end
+	end
+	if (type(slots) ~= "table") then return; end
+	for id, slot in slots do
 		local p = System:GetEntity(id);
 		if (type(p) == "table" and p.cnt and p.cnt.weapon and (not p.cnt.lock_weapon) and (not p.theVehicle) and (p.cnt.health or 0) > 0) then
 			local n, own = Coop_Weapons(p);

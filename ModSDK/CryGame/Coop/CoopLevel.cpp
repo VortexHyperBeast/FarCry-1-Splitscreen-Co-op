@@ -99,7 +99,7 @@ void CCoopManager::UpdateLevelScripts()
 				char szVar[32];
 				_snprintf(szVar, sizeof(szVar), "g_CoopSwapHint%d", i + 1);
 				const char *szHint = 0;
-				if (bOn && pSS->GetGlobalValue(szVar, szHint) && szHint && szHint[0])
+				if (pSS->GetGlobalValue(szVar, szHint) && szHint && szHint[0])
 				{
 					m_players[i].szSwapHint = szHint;
 					m_players[i].fSwapHintUntil = fNowS + 0.6f;

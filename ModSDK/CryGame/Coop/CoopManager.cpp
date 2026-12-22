@@ -2153,6 +2153,13 @@ void CCoopManager::TestPlace(int nPlayer)
 		else
 			vPos.z = vMe.z + 0.2f;
 	}
+	{
+		// one that was taken before lies there again (it is hidden and cannot be picked otherwise)
+		char szCode[200];
+		_snprintf(szCode, sizeof(szCode), "local e = System:GetEntity(%d); if (e and e.GetState and e:GetState() ~= \"Active\") then e:GotoState(\"Active\"); Coop_Log(\"place: used pickup made active again\"); end", (int)pBest->GetId());
+		szCode[sizeof(szCode) - 1] = 0;
+		RunScript(szCode);
+	}
 	pBest->SetPos(vPos);
 	s_plEnt[n] = pBest->GetId();
 	s_placedW[n] = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(szBestW);
@@ -2701,7 +2708,9 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
 			if (pMe->m_vWeaponSlots[i] == s_stBefore[n])
 				bHas = true;
-		if (!s_stPickBefore[n])
+		if (!bHas && pMe->CountAvaliableWeapons() >= 4)
+			SelfResult("pickup", nPlayer, 2, "the drop was a swap (another weapon lay at the feet): no free slot to pick weapon %d up again", s_stBefore[n]);
+		else if (!s_stPickBefore[n])
 			SelfResult("pickup", nPlayer, 1, "after the drop no pickup of weapon %d lay within 8 m", s_stBefore[n]);
 		else
 			SelfResult("pickup", nPlayer, bHas ? 0 : 1, "dropped weapon %d %s after walking onto its pickup", s_stBefore[n], bHas ? "is back in the slots" : "was NOT picked up again");
@@ -5519,6 +5528,37 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		DrawCoopHud(nSlot, rc);
 }
 
+// One player left in a co-op game: the game draws the one view itself. Its use text
+// names the pad's button too, and the tester's aim knows this camera.
+void CCoopManager::BeforeSoloHud()
+{
+	if (!IsCoopOn() || !InGameNow() || IsCutscene() || GetPlayerCount() != 1)
+		return;
+	ISystem *pSystem = m_pGame->GetSystem();
+	const CCamera &cam = pSystem->GetViewCamera();
+	s_vLastCam[0] = cam.GetPos();
+	s_vLastCamAng[0] = cam.GetAngles();
+	s_dwLastCamAt[0] = GetTickCount();
+	m_szShownRaw[0] = m_szShown[0] = "";
+	IScriptSystem *pSS = pSystem->GetIScriptSystem();
+	_SmartScriptObject soHud(pSS, true);
+	if (!pSS->GetGlobalValue("Hud", soHud))
+		return;
+	const char *sz = 0;
+	string szRaw;
+	if (soHud->GetValue("label", sz) && sz && sz[0])
+		szRaw = sz;
+	else if (!m_players[0].szSwapHint.empty() && Now() < m_players[0].fSwapHintUntil)
+		szRaw = m_players[0].szSwapHint;
+	if (szRaw.empty())
+		return;
+	string szPad;
+	PadHintText(0, szRaw.c_str(), szPad);
+	m_szShownRaw[0] = szRaw;
+	m_szShown[0] = szPad;
+	soHud->SetValue("label", szPad.c_str());
+}
+
 void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 {
 	ISystem *pSystem = m_pGame->GetSystem();
@@ -6120,7 +6160,7 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 						continue;
 					float px = 400.0f + (vPart.x / vPart.y) * (edge.y / fHalfZ) / fAspect * 400.0f;
 					float py = 300.0f - (vPart.z / vPart.y) * edge.y / fHalfZ * 300.0f;
-					if (fabsf(px - 400.0f) > 260.0f || fabsf(py - 300.0f) > 190.0f)
+					if (fabsf(px - 400.0f) > 330.0f || fabsf(py - 300.0f) > 190.0f)
 						continue;
 					bInPicture = true;
 					bOk = CoopSightClear(pWorld, vCam, vPos + Vec3(0, 0, s_fPart[k]), pSkipSelf, pE->GetPhysics(), szA, sizeof(szA));
@@ -6225,11 +6265,14 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 			const char *szR = TagRejectReason(pE);
 			if (pE->GetId() == idSelf || (szR && !szR[0]))
 				continue;
-			float d = (pE->GetPos() - cam.GetPos()).len2();
+			Vec3 vC = vm * (pE->GetPos() + Vec3(0, 0, 1.2f));
+			// the one nearest to the middle of the view, not one behind it
+			float d = (vC.y >= 1.0f) ? (vC.x * vC.x + vC.z * vC.z) / (vC.y * vC.y) : 1e9f + vC.y * vC.y;
 			if (d < fBest) { fBest = d; pBest = pE; }
 		}
 		if (pBest && fHalfZ > 0 && edge.y > 0)
 		{
+			fBest = (pBest->GetPos() - cam.GetPos()).len2();
 			Vec3 v = vm * (pBest->GetPos() + Vec3(0, 0, 1.2f));
 			float x = -9999, y = -9999;
 			if (v.y >= 1.0f)
