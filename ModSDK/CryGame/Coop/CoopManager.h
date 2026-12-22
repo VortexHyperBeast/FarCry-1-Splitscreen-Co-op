@@ -152,6 +152,7 @@ public:
 	void OpenMenu();
 	void OpenControlsPage(int nSlot);
 	void TestLookAt(int nPlayer, const char *szTarget);
+	static bool CoopCarries(CPlayer *pP, int nWeapon);   // has this weapon in a slot
 	void OnWeaponDropping(EntityId id, const char *szWeapon);
 	void TestFetchEnemy(int nPlayer, const char *szTarget, int nPose = -1);   // tester step "fetch"   // tester tool coop_look   // tester tool coop_ctl_open
 	void CloseMenu(bool bApply);

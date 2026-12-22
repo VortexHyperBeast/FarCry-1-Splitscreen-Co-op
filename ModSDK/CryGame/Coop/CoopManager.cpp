@@ -2056,8 +2056,6 @@ static unsigned int CoopButtonFromName(const char *sz)
 
 // ---- Test set-up: weapons and pickups ------------------------------------------------------
 
-static bool CoopCarries(CPlayer *pP, int nWeapon);
-
 void CCoopManager::TestGive(int nPlayer, const char *szWeapon)
 {
 	int n = nPlayer - 1;
@@ -2205,7 +2203,7 @@ static void SelfResult(const char *szTest, int nPlayer, int nKind, const char *s
 		CoopTrack("SELFTEST %s: %s - %s", szTest, s_k[nKind], szMsg);
 }
 
-static bool CoopCarries(CPlayer *pP, int nWeapon)
+bool CCoopManager::CoopCarries(CPlayer *pP, int nWeapon)
 {
 	for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
 		if (nWeapon > 0 && pP->m_vWeaponSlots[i] == nWeapon)
