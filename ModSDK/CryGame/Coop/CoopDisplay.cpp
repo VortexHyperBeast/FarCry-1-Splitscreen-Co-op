@@ -396,6 +396,10 @@ void CCoopManager::UpdateWarp()
 		strncpy(szEv, coop_event->GetString(), sizeof(szEv) - 1);
 		szEv[sizeof(szEv) - 1] = 0;
 		coop_event->Set("");
+		// (" #2" at the end only makes the same line count as a new one)
+		char *pTag = strstr(szEv, " #");
+		if (pTag)
+			*pTag = 0;
 		char *pSp = strchr(szEv, ' ');
 		if (!pSp && strnicmp(szEv, "levelend", 8) == 0 && !strchr(szEv, '"'))
 		{

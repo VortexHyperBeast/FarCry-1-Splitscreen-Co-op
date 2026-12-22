@@ -28,6 +28,8 @@
   Rebellion after Treehouse; Catacombs and River before Swamp; Factory before
   Dam); "mangrove", which does not exist, is gone. Tester `levelend` follows the
   same order, `levelend:real` runs the level's own ending.
+- Tester: a `cvar.coop_event=` line runs once and not again in every new level;
+  add ` #2`, ` #3` to run the same one again.
 - Tester: `coop_event "Name Event@2"` fires an event as player 2; `levelend`
   saves the weapons as a real level end does.
 

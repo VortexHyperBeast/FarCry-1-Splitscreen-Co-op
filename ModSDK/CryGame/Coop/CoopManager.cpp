@@ -711,14 +711,14 @@ void CCoopManager::UpgradeCoopSettings()
 
 // coop_warp / coop_find lines already run (level, load and value), and
 // whether this read of the file had them (a removed line forgets its value).
-static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastEvent, s_szLastSim, s_szLastCtl, s_szLastLook;
+static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastSim, s_szLastCtl, s_szLastLook;
 // "cvar." lines other than the one-shot tools: the value before the file set
 // it, put back when the line is removed (ai_ignoreplayer stayed 1).
 static std::vector<string> s_testDone, s_testSeen;   // test lines already run / present in this read of the file
 static std::vector<string> s_fileCmds;   // "name=value" lines read from coop_settings.cfg, queued on the next frame
 static std::map<string, string> s_cvarOrig;
 static std::vector<string> s_cvarSeen;
-static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false, s_bEventLine = false, s_bSimLine = false, s_bCtlLine = false, s_bLookLine = false;
+static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false, s_bSimLine = false, s_bCtlLine = false, s_bLookLine = false;
 
 void CCoopManager::LoadCoopSettings()
 {
@@ -737,7 +737,7 @@ void CCoopManager::LoadCoopSettings()
 	char szLine[512];
 	int nRead = 0;
 	s_passLines.clear();
-	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = s_bEventLine = s_bSimLine = s_bCtlLine = s_bLookLine = false;
+	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = s_bSimLine = s_bCtlLine = s_bLookLine = false;
 	s_cvarSeen.clear();
 	s_testSeen.clear();
 	while (fgets(szLine, sizeof(szLine), f))
@@ -772,6 +772,23 @@ void CCoopManager::LoadCoopSettings()
 				}
 				continue;
 			}
+			// A level event runs once per line, also across level changes (a forced level
+			// end left in the file ended every level after it); the line taken out and put
+			// back, or with another " #tag", runs again.
+			if (stricmp(szLine + 5, "coop_event") == 0)
+			{
+				string szEKey = string("coop_event|") + pVal;
+				s_testSeen.push_back(szEKey);
+				s_passLines.push_back(string(szLine) + "=" + pVal);
+				if (std::find(s_testDone.begin(), s_testDone.end(), szEKey) == s_testDone.end())
+				{
+					s_testDone.push_back(szEKey);
+					if (pAny)
+						pAny->ForceSet(pVal);
+					CoopTrack("settings file: coop_event = %s (once)", pVal);
+				}
+				continue;
+			}
 			// One-shot tester tools run again only when their line changes
 			// (the file is read again whenever it is saved).
 			string *pLast = 0;
@@ -779,7 +796,6 @@ void CCoopManager::LoadCoopSettings()
 			else if (stricmp(szLine + 5, "coop_find") == 0) { pLast = &s_szLastFind; s_bFindLine = true; }
 			else if (stricmp(szLine + 5, "coop_why") == 0) { pLast = &s_szLastWhy; s_bWhyLine = true; }
 			else if (stricmp(szLine + 5, "coop_warp_player") == 0) { pLast = &s_szLastWarpP; s_bWarpPLine = true; }
-			else if (stricmp(szLine + 5, "coop_event") == 0) { pLast = &s_szLastEvent; s_bEventLine = true; }
 			else if (stricmp(szLine + 5, "coop_pad_sim") == 0) { pLast = &s_szLastSim; s_bSimLine = true; }
 			else if (stricmp(szLine + 5, "coop_ctl_open") == 0) { pLast = &s_szLastCtl; s_bCtlLine = true; }
 			else if (stricmp(szLine + 5, "coop_look") == 0) { pLast = &s_szLastLook; s_bLookLine = true; }
@@ -855,7 +871,6 @@ void CCoopManager::LoadCoopSettings()
 	if (!s_bFindLine) s_szLastFind = "";
 	if (!s_bWhyLine) s_szLastWhy = "";
 	if (!s_bWarpPLine) s_szLastWarpP = "";
-	if (!s_bEventLine) s_szLastEvent = "";
 	if (!s_bSimLine) s_szLastSim = "";
 	if (!s_bCtlLine) s_szLastCtl = "";
 	if (!s_bLookLine) s_szLastLook = "";
