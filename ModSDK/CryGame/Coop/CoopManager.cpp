@@ -1440,6 +1440,31 @@ void CCoopManager::OnLevelUnloaded()
 //   "wait SECONDS";  steps are split by ';';  a trailing "#tag" is ignored (makes a repeated line count as new)
 // Sight test for tagging and for the test aim: is the way clear? Foliage and other
 // small things the eye sees through do not count; terrain and big solid things do.
+static CXGame *s_pSightGame = 0;
+static bool CoopContainsNoCase(const char *szHay, const char *szNeedle);
+
+// The hit's material as a short word ("" when unknown): the material table's own "type" or its name.
+static bool CoopMaterialIsVegetation(int nSurface, char *szOut, int nOut, bool &bKnown)
+{
+	bKnown = false;
+	if (szOut) szOut[0] = 0;
+	if (!s_pSightGame || nSurface < 0)
+		return false;
+	IScriptObject *pMat = s_pSightGame->m_XSurfaceMgr.GetMaterialBySurfaceID(nSurface);
+	if (!pMat)
+		return false;
+	const char *szType = 0;
+	if (!pMat->GetValue("type", szType) || !szType || !szType[0])
+		return false;
+	bKnown = true;
+	if (szOut) _snprintf(szOut, nOut, "%s", szType);
+	static const char *s_veg[] = { "leaf", "leaves", "foliage", "bush", "grass", "plant", "vegetation", "palm", "branch", "frond", "fern", "shrub", "bamboo", 0 };
+	for (int i = 0; s_veg[i]; i++)
+		if (CoopContainsNoCase(szType, s_veg[i]))
+			return true;
+	return false;
+}
+
 static bool CoopSightClear(IPhysicalWorld *pWorld, const Vec3 &vFrom, const Vec3 &vTo, IPhysicalEntity *pSkip1, IPhysicalEntity *pSkip2, char *szWhy, int nWhy)
 {
 	if (szWhy)
@@ -1478,9 +1503,24 @@ static bool CoopSightClear(IPhysicalWorld *pWorld, const Vec3 &vFrom, const Vec3
 				if (dz > fSize) fSize = dz;
 			}
 		}
-		if (fSize > 7.0f)
+		// By material when known: only vegetation lets the sight through (huts, crates and
+		// walls block even when small); an unknown material falls back to the size.
+		char szMat[40];
+		bool bKnown = false;
+		bool bVeg = CoopMaterialIsVegetation(hit.surface_idx, szMat, sizeof(szMat), bKnown);
+		if (bKnown && !bVeg && fSize > 0.4f)
+		{
+			if (szWhy) _snprintf(szWhy, nWhy, "blocked by %s (%.1f m) at %.0f m", szMat, fSize, fAlong);
+			return false;
+		}
+		if (!bKnown && fSize > 7.0f)
 		{
 			if (szWhy) _snprintf(szWhy, nWhy, "blocked by a large object (%.0f m wide) at %.0f m", fSize, fAlong);
+			return false;
+		}
+		if (bKnown && bVeg && fSize > 7.0f)
+		{
+			if (szWhy) _snprintf(szWhy, nWhy, "blocked by a large %s thing (%.0f m) at %.0f m", szMat, fSize, fAlong);
 			return false;
 		}
 		nSmall++;
@@ -1655,7 +1695,7 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget)
 	}
 	Vec3 vLook = (nSlot == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[nSlot].cmd.GetDeltaAngles();
 	float fYaw = DEG2RAD(vLook.z);
-	Vec3 vPos = vMe + Vec3(-sinf(fYaw) * 12.0f, cosf(fYaw) * 12.0f, 0);
+	Vec3 vPos = vMe + Vec3(sinf(fYaw) * 12.0f, -cosf(fYaw) * 12.0f, 0);   // yaw 0 looks along -y
 	// ground under that spot
 	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
 	ray_hit hit;
@@ -1680,6 +1720,7 @@ static float s_lookLogAt = 0;
 
 void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 {
+	s_pSightGame = m_pGame;
 	int nSlot = nPlayer - 1;
 	EntityId id = (nSlot == 0) ? GetP1Id() : ((nSlot > 0 && nSlot < COOP_MAX_PLAYERS && m_players[nSlot].bActive) ? m_players[nSlot].id : 0);
 	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
@@ -1742,7 +1783,7 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		return;
 	}
 	Vec3 vTo = pBest->GetPos() + Vec3(0, 0, bEnemy ? 1.4f : 0.5f) - vEye;
-	float fYaw = RAD2DEG(atan2f(-vTo.x, vTo.y));
+	float fYaw = RAD2DEG(atan2f(vTo.x, -vTo.y));   // forward = (sin yaw, -cos yaw)
 	float fPitch = RAD2DEG(atan2f(vTo.z, sqrtf(vTo.x * vTo.x + vTo.y * vTo.y)));
 	Vec3 vAng(fPitch, 0, fYaw);
 	{
@@ -1757,6 +1798,7 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 	else if (nSlot > 0)
 		m_players[nSlot].cmd.SetDeltaAngles(vAng);
 	Vec3 vEnt = pMe->GetAngles();
+	vEnt.x = fPitch;
 	vEnt.z = fYaw;
 	pMe->SetAngles(vEnt);
 	CoopTrack("look: player %d turns to %s (class %s) at %.1f m, yaw %.0f pitch %.0f", nPlayer, pBest->GetName(), pBest->GetEntityClassName(), sqrtf(fBest), fYaw, fPitch);
@@ -4746,6 +4788,7 @@ void CCoopManager::PruneBinocTags()
 
 void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 {
+	s_pSightGame = m_pGame;
 	ISystem *pSystem = m_pGame->GetSystem();
 	IEntitySystem *pES = pSystem->GetIEntitySystem();
 	float fNow = Now();
@@ -4810,7 +4853,7 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 				y = 300.0f - (vChest.z / vChest.y) * edge.y / fHalfZ * 300.0f;
 			}
 			Vec3 vDirTo = vPos - vCam;
-			float fBear = RAD2DEG(atan2f(-vDirTo.x, vDirTo.y));
+			float fBear = RAD2DEG(atan2f(vDirTo.x, -vDirTo.y));
 			Vec3 vCA = cam.GetAngles();
 			if (vChest.y < 1.0f)
 				_snprintf(szWhy, sizeof(szWhy), "behind the view (camera yaw %.0f, enemy bearing %.0f)", vCA.z, fBear);
