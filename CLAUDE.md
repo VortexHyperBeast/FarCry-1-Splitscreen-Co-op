@@ -38,10 +38,13 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - v1.21 = coop-run152: released, Ally-tested on all 18 levels, no crashes b140-b152.
 - v1.22 = coop-run155 (work branch): binocular tags on every player's radar (`CCoopManager::ScanBinocTags`, `PruneBinocTags`, drawn in GameRadar.cpp), players screen shows controller count + Steam Input hint. Ally-tested with 4 players: tag per view, shared radar, red on alert, removed on death (even with no binoculars up), binoculars close when downed. Still untested: the controller count line with real pads.
 
+- v1.23 (work branch, not yet released): hold Y = drop weapon; per-player controls page (CoopMenu.cpp PAGE_CONTROLS, bindings in CoopInput.cpp, cvars `coop_pN_binds`/`coop_pN_padtype`, `coop_drop_hold`). UNTESTED in game, built by CI only.
+
 ## TODO (needs Vortex playing by hand)
 - Real level ends: Carrier, Pier, Boat (Gunship0), Swamp (Valerie at 599 1041), Steam (ProximityTrigger33 never enabled), River (after Val cutscene).
 - Factory Valerie escort on foot; a full human playthrough.
 - Test v1.22: controller count line with real pads (binocular tags are tested).
+- Test v1.23: hold-Y drop, controls page remap (see TEST-CHECKLIST 14-15).
 - Ideas waiting on Vortex's yes: 2 monitors (borderless window, left/right split); online co-op ("not yet").
 
 ## Known bugs

@@ -372,11 +372,17 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nPad = i;
 		m_menuPads[i] = i;
 		coop_pad[i] = 0;
-		coop_look[i] = coop_invert[i] = coop_rumble[i] = coop_model[i] = 0;
+		coop_look[i] = coop_invert[i] = coop_rumble[i] = coop_model[i] = coop_binds[i] = coop_padtype[i] = 0;
 		m_menuSkin[i] = 0;
 		m_menuLook[i] = 160;
 		m_menuInvert[i] = 0;
 		m_menuRumble[i] = 1;
+		CoopDefaultBinds(m_menuBinds[i]);
+		m_menuPadType[i] = 0;
+		m_ctlRow[i] = 0;
+		m_ctlListen[i] = false;
+		p.fWeaponHeld = -1;
+		p.bWeaponDropped = false;
 		p.fJoinTime = 0;
 		p.bDowned = false; p.bBledOut = false;
 		p.fDownedTime = 0;
@@ -411,10 +417,12 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nRideAnimTries = 0;
 		p.fBHeld = -1;
 		p.bBProne = false;
+		p.fWeaponHeld = -1;
+		p.bWeaponDropped = false;
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
 	coop_markers = 0;
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -479,6 +487,7 @@ void CCoopManager::Init()
 	coop_test_damage   = pConsole->CreateVariable("coop_test_damage", "1", 0, "Test: co-op players' hits on enemies do this many times the damage (10 = ten times)");
 	coop_friendly_fire = pConsole->CreateVariable("coop_friendly_fire", "1", VF_DUMPTODISK, "1 (default): co-op players' bullets and grenades hurt each other (vehicle explosions always do)");
 	coop_hit_fix       = pConsole->CreateVariable("coop_hit_fix", "1", VF_DUMPTODISK, "1: an enemy bullet that the damage rules drop for players 2-4 still hurts them");
+	coop_drop_hold     = pConsole->CreateVariable("coop_drop_hold", "0.6", VF_DUMPTODISK, "Seconds holding the pad's weapon button (Y / Triangle) to drop the weapon");
 	coop_prone_hold    = pConsole->CreateVariable("coop_prone_hold", "0.35", VF_DUMPTODISK, "Seconds holding the pad's crouch button (B / Circle) to lie down");
 	coop_enemy_health  = pConsole->CreateVariable("coop_enemy_health", "0", VF_DUMPTODISK, "Co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% enemy health for 2 players, +25% per extra player");
 	pConsole->CreateVariable("coop_menu_outline", "1", VF_DUMPTODISK, "1: dark outline on menu text over the mod's background");
@@ -508,6 +517,16 @@ void CCoopManager::Init()
 		coop_invert[i] = pConsole->CreateVariable(szName, coop_invert_y->GetString(), VF_DUMPTODISK, "This player's inverted look: 1 = stick up looks down");
 		_snprintf(szName, sizeof(szName), "coop_p%d_rumble", i + 1);
 		coop_rumble[i] = pConsole->CreateVariable(szName, "1", VF_DUMPTODISK, "Rumble on this player's controller");
+		{
+			unsigned int nDef[COOP_ACT_COUNT];
+			char szDef[160];
+			CoopDefaultBinds(nDef);
+			CoopFormatBinds(nDef, szDef, sizeof(szDef));
+			_snprintf(szName, sizeof(szName), "coop_p%d_binds", i + 1);
+			coop_binds[i] = pConsole->CreateVariable(szName, szDef, VF_DUMPTODISK, "This player's pad buttons, one hex number per action (set on the controls page of players settings)");
+			_snprintf(szName, sizeof(szName), "coop_p%d_padtype", i + 1);
+			coop_padtype[i] = pConsole->CreateVariable(szName, "0", VF_DUMPTODISK, "Controller picture on the controls page: 0 Xbox, 1 PlayStation, 2 Switch");
+		}
 		_snprintf(szName, sizeof(szName), "coop_p%d_model", i + 1);
 		coop_model[i] = pConsole->CreateVariable(szName, CoopDefaultSkin(i), VF_DUMPTODISK, "This player's character model (skin) in co-op games");
 	}
@@ -570,7 +589,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -581,6 +600,8 @@ static void CoopSettingNames(std::vector<string> &names)
 		_snprintf(sz, sizeof(sz), "coop_p%d_invert", i); names.push_back(sz);
 		_snprintf(sz, sizeof(sz), "coop_p%d_rumble", i); names.push_back(sz);
 		_snprintf(sz, sizeof(sz), "coop_p%d_model", i);  names.push_back(sz);
+		_snprintf(sz, sizeof(sz), "coop_p%d_binds", i);   names.push_back(sz);
+		_snprintf(sz, sizeof(sz), "coop_p%d_padtype", i); names.push_back(sz);
 	}
 }
 
@@ -1315,6 +1336,8 @@ void CCoopManager::CheckPlayers()
 		p.fAutoRideUntil = Now() + 8.0f;   // into player 1's vehicle, if they start in one
 		p.fBHeld = -1;
 		p.bBProne = false;
+		p.fWeaponHeld = -1;
+		p.bWeaponDropped = false;
 		CPlayer *pNew = GetPlayer(p.id);
 		if (pNew)
 		{
@@ -1537,9 +1560,19 @@ void CCoopManager::UpdateBeforeClient()
 	}
 }
 
+unsigned int CCoopManager::PadBind(int nSlot, int nAction) const
+{
+	unsigned int b[COOP_ACT_COUNT];
+	CoopParseBinds((nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && coop_binds[nSlot]) ? coop_binds[nSlot]->GetString() : 0, b);
+	return (nAction >= 0 && nAction < COOP_ACT_COUNT) ? b[nAction] : 0;
+}
+
 void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &pad, CXEntityProcessingCmd &cmd, float fFrameTime)
 {
 	SCoopPlayer &p = m_players[nSlot];
+	// This player's buttons (set on the controls page).
+	unsigned int bnd[COOP_ACT_COUNT];
+	CoopParseBinds(coop_binds[nSlot] ? coop_binds[nSlot]->GetString() : 0, bnd);
 
 	// Move: left stick. Movement is digital in this game, a light push walks.
 	const float kMoveThreshold = 0.25f;
@@ -1552,7 +1585,7 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 		cmd.AddAction(ACTION_WALK);
 
 	// Sprint: click the left stick, lasts until the stick is let go.
-	if (pad.Pressed(COOP_PAD_LTHUMB))
+	if (pad.Pressed(bnd[COOP_ACT_SPRINT]))
 		p.bSprint = !p.bSprint;
 	if (fMove < kMoveThreshold)
 		p.bSprint = false;
@@ -1585,9 +1618,9 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	}
 
 	// Buttons.
-	if (pad.Held(COOP_PAD_RT))       cmd.AddAction(ACTION_FIRE0);
-	if (pad.Pressed(COOP_PAD_LB))    cmd.AddAction(ACTION_FIRE_GRENADE);
-	if (pad.Pressed(COOP_PAD_A))     cmd.AddAction(ACTION_JUMP);
+	if (pad.Held(bnd[COOP_ACT_FIRE]))   cmd.AddAction(ACTION_FIRE0);
+	if (pad.Pressed(bnd[COOP_ACT_GRENADE])) cmd.AddAction(ACTION_FIRE_GRENADE);
+	if (pad.Pressed(bnd[COOP_ACT_JUMP])) cmd.AddAction(ACTION_JUMP);
 	// Crouch button (B / Circle): a tap crouches or stands up again (on release),
 	// holding it lies down until it is let go. In a vehicle a press re-centres
 	// the camera, as the crouch key does.
@@ -1595,12 +1628,12 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 		EntityId idMe = pPlayer->GetEntity()->GetId();
 		if (pPlayer->m_pVehicle || IsRiding(idMe) || p.bDowned)
 		{
-			if (pad.Pressed(COOP_PAD_B) && pPlayer->m_pVehicle)
+			if (pad.Pressed(bnd[COOP_ACT_CROUCH]) && pPlayer->m_pVehicle)
 				cmd.AddAction(ACTION_MOVEMODE_TOGGLE);
 			p.fBHeld = -1;
 			p.bBProne = false;
 		}
-		else if (pad.Held(COOP_PAD_B))
+		else if (pad.Held(bnd[COOP_ACT_CROUCH]))
 		{
 			float fHold = coop_prone_hold ? coop_prone_hold->GetFVal() : 0.35f;
 			if (p.fBHeld < 0)
@@ -1637,17 +1670,45 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 			p.bBProne = false;
 		}
 	}
-	if (pad.Pressed(COOP_PAD_X))     cmd.AddAction(ACTION_RELOAD);
-	if (pad.Pressed(COOP_PAD_RB))    cmd.AddAction(ACTION_USE);   // once per press, like the key (held = revive)
+	if (pad.Pressed(bnd[COOP_ACT_RELOAD])) cmd.AddAction(ACTION_RELOAD);
+	if (pad.Pressed(bnd[COOP_ACT_USE])) cmd.AddAction(ACTION_USE);   // once per press, like the key (held = revive)
 	if (pad.Pressed(COOP_PAD_START) && !pad.Held(COOP_PAD_BACK))
 		cmd.AddAction(ACTION_USE);   // Options / Menu button: use (hold it for the pause menu)
-	if (pad.Pressed(COOP_PAD_Y))     cmd.AddAction(ACTION_NEXT_WEAPON);
-	if (pad.Pressed(COOP_PAD_UP))    cmd.AddAction(ACTION_FLASHLIGHT);
-	if (pad.Pressed(COOP_PAD_DOWN))  cmd.AddAction(ACTION_CYCLE_GRENADE);
-	// D-pad left: binoculars, right: heat goggles (Vortex: no lean on the pad).
-	if (pad.Pressed(COOP_PAD_LEFT))  ToggleGadget(nSlot, pPlayer, 0);
-	if (pad.Pressed(COOP_PAD_RIGHT)) ToggleGadget(nSlot, pPlayer, 1);
-	if (pad.Pressed(COOP_PAD_RTHUMB)) cmd.AddAction(ACTION_FIREMODE);
+	// Weapon button (Y / Triangle): a tap (on release) takes the next weapon,
+	// holding it drops the weapon in hand (it does not switch weapon too).
+	if (pad.Held(bnd[COOP_ACT_WEAPON]) && !p.bDowned)
+	{
+		if (p.fWeaponHeld < 0)
+		{
+			p.fWeaponHeld = 0;
+			p.bWeaponDropped = false;
+		}
+		else
+			p.fWeaponHeld += fFrameTime;
+		float fDropHold = coop_drop_hold ? coop_drop_hold->GetFVal() : 0.6f;
+		if (!p.bWeaponDropped && p.fWeaponHeld >= fDropHold)
+		{
+			p.bWeaponDropped = true;
+			if (!pPlayer->m_pVehicle)
+			{
+				cmd.AddAction(ACTION_DROPWEAPON);
+				CoopTrack("P%d weapon button held: drop weapon", nSlot + 1);
+			}
+		}
+	}
+	else if (p.fWeaponHeld >= 0)
+	{
+		if (!p.bWeaponDropped && !p.bDowned)
+			cmd.AddAction(ACTION_NEXT_WEAPON);
+		p.fWeaponHeld = -1;
+		p.bWeaponDropped = false;
+	}
+	if (pad.Pressed(bnd[COOP_ACT_FLASHLIGHT]))     cmd.AddAction(ACTION_FLASHLIGHT);
+	if (pad.Pressed(bnd[COOP_ACT_CYCLE_GRENADE]))  cmd.AddAction(ACTION_CYCLE_GRENADE);
+	// Binoculars and heat goggles (Vortex: no lean on the pad).
+	if (pad.Pressed(bnd[COOP_ACT_BINOCULARS]))     ToggleGadget(nSlot, pPlayer, 0);
+	if (pad.Pressed(bnd[COOP_ACT_GOGGLES]))        ToggleGadget(nSlot, pPlayer, 1);
+	if (pad.Pressed(bnd[COOP_ACT_FIREMODE]))       cmd.AddAction(ACTION_FIREMODE);
 	if (pad.Held(COOP_PAD_BACK) && nSlot == 0) cmd.AddAction(ACTION_HOLDBREATH);
 
 	// Aim: hold the left trigger (zoom toggles on press and release).
@@ -1661,7 +1722,7 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 		cmd.RemoveAction(ACTION_FIRE0);
 		cmd.RemoveAction(ACTION_FIRE_GRENADE);
 	}
-	bool bAim = pad.Held(COOP_PAD_LT);
+	bool bAim = pad.Held(bnd[COOP_ACT_AIM]);
 	if (bAim != p.bAiming)
 	{
 		if (nSlot == 0)
@@ -3234,7 +3295,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			if (r.nPad >= 0)
 			{
 				const SCoopPadState &rp = m_input.GetPad(r.nPad);
-				if (rp.connected && rp.Held(COOP_PAD_RB))
+				if (rp.connected && rp.Held(PadBind(j, COOP_ACT_USE)))
 					bUse = true;
 			}
 			if (j == 0)

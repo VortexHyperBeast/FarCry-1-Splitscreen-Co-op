@@ -1,5 +1,22 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.23 (test build, UNTESTED in game)
+- Hold the weapon button (Y / Triangle) for 0.6 s to drop the weapon in hand
+  (`coop_drop_hold` changes the time). A short tap still takes the next weapon,
+  now on release, so a hold does not also switch. Only with more than one
+  weapon, not while downed or in a vehicle.
+- Per-player controls page: players settings > CONTROLS. Each player has
+  their own tab with a controller picture and a list of 14 actions (fire, aim,
+  grenade, jump, crouch, reload, use, weapon, flashlight, next grenade,
+  binoculars, heat goggles, sprint, fire mode). Pick an action (D-pad up/down
+  and A, or click), press the new button on the pad, done. A button already in
+  use swaps with the action that had it. X = default for that action,
+  Y = all defaults. START and BACK stay fixed.
+- The picture follows the pad: Xbox, PlayStation (Cross/Circle/Square/Triangle,
+  L1/R1/L2/R2/L3/R3, d-pad and stick swapped) or Switch names. XInput cannot
+  tell the brand, so it is chosen per player (LB/RB or the PAD button).
+- Saved per player in coop_settings.cfg: `coop_pN_binds`, `coop_pN_padtype`.
+
 ## v1.22 (test build)
 - Binoculars tag enemies again in a co-op game. The game's binoculars mark the
   enemies you look at on the radar; the co-op binoculars (one per view) skipped

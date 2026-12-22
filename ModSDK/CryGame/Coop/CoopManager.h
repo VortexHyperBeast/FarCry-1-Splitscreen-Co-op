@@ -85,6 +85,8 @@ struct SCoopPlayer
 	string      szRideAnim;      // the sitting animation that played
 	int         nRideAnimTries;  // times the sitting animation was started again
 	// Crouch button (pad B / Circle): a tap crouches, holding it lies down.
+	float       fWeaponHeld;     // weapon button: seconds held, -1 = not held (tap = next weapon, hold = drop)
+	bool        bWeaponDropped;  // this hold already dropped the weapon
 	float       fBHeld;          // seconds held, -1 = not held
 	bool        bBProne;         // this hold made them lie down
 	// Tracker: last logged values (coop_tracker.log).
@@ -317,6 +319,10 @@ private:
 	int  MenuTexture(const string &szName);   // texture id, 0 = not found
 	void DrawPicture(float x, float y, float w, float h, int nTex, const char *szMissing);
 	void MenuChangeSetting(int nSlot, int nSet, int nDir);
+	void MenuBindButton(int nSlot, int nAction, unsigned int nButton);   // swaps with the action that had it
+	void MenuControlsUpdate();           // controls page: controllers
+	bool MenuControlsClick();            // controls page: mouse, true = used the click
+	void DrawControlsPage();
 	void MenuSetCount(int nCount);
 	int  MenuDropTarget(float x, float y) const;
 	int  MenuButtonAt(float x, float y) const;
@@ -385,8 +391,14 @@ private:
 	int          m_menuLook[COOP_MAX_PLAYERS];
 	int          m_menuInvert[COOP_MAX_PLAYERS];
 	int          m_menuRumble[COOP_MAX_PLAYERS];
+	unsigned int m_menuBinds[COOP_MAX_PLAYERS][COOP_ACT_COUNT];   // controls page: button per action
+	int          m_menuPadType[COOP_MAX_PLAYERS];
+	int          m_ctlSlot;                        // controls page: the player shown (mouse tabs)
+	int          m_ctlRow[COOP_MAX_PLAYERS];       // controls page: selected action per player
+	bool         m_ctlListen[COOP_MAX_PLAYERS];    // controls page: waiting for the new button
+	unsigned int PadBind(int nSlot, int nAction) const;   // this player's button for an action
 	int          m_nMenuLayout;
-	int          m_nMenuPage;                      // 0 = players and skins, 1 = players settings, 2 = co-op game
+	int          m_nMenuPage;                      // 0 = players and skins, 1 = players settings, 2 = co-op game, 3 = controls
 	bool         m_bCountListOpen;                 // the PLAYERS 1-4 list is open
 	ICryCharInstance *m_pSkinModel[16];     // skin previews, loaded when first shown
 	bool         m_bSkinModelTried[16];
@@ -459,6 +471,9 @@ private:
 	ICVar *coop_invert[COOP_MAX_PLAYERS];
 	ICVar *coop_rumble[COOP_MAX_PLAYERS];
 	ICVar *coop_model[COOP_MAX_PLAYERS];  // coop_p1_model..: character model (skin) per player
+	ICVar *coop_binds[COOP_MAX_PLAYERS];  // coop_p1_binds..: button per action (hex numbers, see CoopParseBinds)
+	ICVar *coop_padtype[COOP_MAX_PLAYERS]; // coop_p1_padtype..: controller picture (0 Xbox, 1 PlayStation, 2 Switch)
+	ICVar *coop_drop_hold;                // seconds holding the weapon button to drop the weapon
 	ICVar *coop_difficulty;               // co-op games' difficulty, 0 easy .. 4 realistic
 	ICVar *coop_autobalance;              // co-op games' AI auto-balance
 	ICVar *coop_tracker;                  // 1 = coop_tracker.log (development)

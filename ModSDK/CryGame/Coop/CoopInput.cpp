@@ -54,6 +54,117 @@ namespace
 	}
 }
 
+//////////////////////////////////////////////////////////////////////
+// Button bindings.
+//////////////////////////////////////////////////////////////////////
+static const unsigned int s_defaultBind[COOP_ACT_COUNT] =
+{
+	COOP_PAD_RT,      // fire
+	COOP_PAD_LT,      // aim
+	COOP_PAD_LB,      // grenade
+	COOP_PAD_A,       // jump
+	COOP_PAD_B,       // crouch
+	COOP_PAD_X,       // reload
+	COOP_PAD_RB,      // use
+	COOP_PAD_Y,       // weapon
+	COOP_PAD_UP,      // flashlight
+	COOP_PAD_DOWN,    // next grenade
+	COOP_PAD_LEFT,    // binoculars
+	COOP_PAD_RIGHT,   // heat goggles
+	COOP_PAD_LTHUMB,  // sprint
+	COOP_PAD_RTHUMB,  // fire mode
+};
+
+static const char *s_actionName[COOP_ACT_COUNT] =
+{
+	"FIRE", "AIM / ZOOM", "THROW GRENADE", "JUMP", "CROUCH / PRONE", "RELOAD", "USE / REVIVE",
+	"WEAPON (HOLD: DROP)", "FLASHLIGHT", "NEXT GRENADE", "BINOCULARS", "HEAT GOGGLES", "SPRINT", "FIRE MODE"
+};
+
+const char *CoopActionName(int n) { return (n >= 0 && n < COOP_ACT_COUNT) ? s_actionName[n] : "?"; }
+unsigned int CoopDefaultBind(int n) { return (n >= 0 && n < COOP_ACT_COUNT) ? s_defaultBind[n] : 0; }
+
+unsigned int CoopMappableButtons()
+{
+	unsigned int m = 0;
+	for (int i = 0; i < COOP_ACT_COUNT; i++)
+		m |= s_defaultBind[i];
+	return m;
+}
+
+void CoopDefaultBinds(unsigned int *pOut)
+{
+	for (int i = 0; i < COOP_ACT_COUNT; i++)
+		pOut[i] = s_defaultBind[i];
+}
+
+// "1000 2000 ...": one hex number per action. Anything unusable (a button twice,
+// one that is not mappable, too few numbers) gives the defaults.
+void CoopParseBinds(const char *szText, unsigned int *pOut)
+{
+	CoopDefaultBinds(pOut);
+	if (!szText || !szText[0])
+		return;
+	unsigned int v[COOP_ACT_COUNT];
+	unsigned int nUsed = 0, nOk = CoopMappableButtons();
+	const char *p = szText;
+	for (int i = 0; i < COOP_ACT_COUNT; i++)
+	{
+		char *pEnd = 0;
+		unsigned long n = strtoul(p, &pEnd, 16);
+		if (pEnd == p || n == 0 || (n & (n - 1)) != 0 || (n & ~nOk) != 0 || (nUsed & n) != 0)
+			return;
+		v[i] = (unsigned int)n;
+		nUsed |= (unsigned int)n;
+		p = pEnd;
+	}
+	for (int i = 0; i < COOP_ACT_COUNT; i++)
+		pOut[i] = v[i];
+}
+
+void CoopFormatBinds(const unsigned int *pIn, char *szOut, int nSize)
+{
+	szOut[0] = 0;
+	for (int i = 0; i < COOP_ACT_COUNT; i++)
+	{
+		char sz[16];
+		_snprintf(sz, sizeof(sz), i ? " %X" : "%X", pIn[i]);
+		sz[sizeof(sz) - 1] = 0;
+		if ((int)(strlen(szOut) + strlen(sz)) < nSize)
+			strcat(szOut, sz);
+	}
+}
+
+const char *CoopPadTypeName(int t)
+{
+	static const char *s_n[COOP_PADTYPE_COUNT] = { "XBOX", "PLAYSTATION", "SWITCH" };
+	return (t >= 0 && t < COOP_PADTYPE_COUNT) ? s_n[t] : s_n[0];
+}
+
+const char *CoopButtonName(unsigned int b, int t)
+{
+	// Names as printed on each pad. (The Switch pad has A and B, X and Y swapped
+	// in place against the Xbox one: A is the right button.)
+	switch (b)
+	{
+	case COOP_PAD_A:      return t == COOP_PADTYPE_PLAYSTATION ? "CROSS"    : (t == COOP_PADTYPE_SWITCH ? "B" : "A");
+	case COOP_PAD_B:      return t == COOP_PADTYPE_PLAYSTATION ? "CIRCLE"   : (t == COOP_PADTYPE_SWITCH ? "A" : "B");
+	case COOP_PAD_X:      return t == COOP_PADTYPE_PLAYSTATION ? "SQUARE"   : (t == COOP_PADTYPE_SWITCH ? "Y" : "X");
+	case COOP_PAD_Y:      return t == COOP_PADTYPE_PLAYSTATION ? "TRIANGLE" : (t == COOP_PADTYPE_SWITCH ? "X" : "Y");
+	case COOP_PAD_LB:     return t == COOP_PADTYPE_PLAYSTATION ? "L1" : (t == COOP_PADTYPE_SWITCH ? "L" : "LB");
+	case COOP_PAD_RB:     return t == COOP_PADTYPE_PLAYSTATION ? "R1" : (t == COOP_PADTYPE_SWITCH ? "R" : "RB");
+	case COOP_PAD_LT:     return t == COOP_PADTYPE_PLAYSTATION ? "L2" : (t == COOP_PADTYPE_SWITCH ? "ZL" : "LT");
+	case COOP_PAD_RT:     return t == COOP_PADTYPE_PLAYSTATION ? "R2" : (t == COOP_PADTYPE_SWITCH ? "ZR" : "RT");
+	case COOP_PAD_LTHUMB: return t == COOP_PADTYPE_PLAYSTATION ? "L3" : "LEFT STICK CLICK";
+	case COOP_PAD_RTHUMB: return t == COOP_PADTYPE_PLAYSTATION ? "R3" : "RIGHT STICK CLICK";
+	case COOP_PAD_UP:     return "D-PAD UP";
+	case COOP_PAD_DOWN:   return "D-PAD DOWN";
+	case COOP_PAD_LEFT:   return "D-PAD LEFT";
+	case COOP_PAD_RIGHT:  return "D-PAD RIGHT";
+	}
+	return "?";
+}
+
 CCoopInput::CCoopInput()
 : m_hDll(0), m_pfnGetState(0), m_pfnSetState(0)
 {

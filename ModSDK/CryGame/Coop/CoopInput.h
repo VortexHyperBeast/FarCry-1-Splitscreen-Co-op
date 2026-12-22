@@ -31,6 +31,40 @@ enum ECoopPadButton
 	COOP_PAD_RT        = 0x20000,
 };
 
+// What a pad button can be set to do (the players' controls screen). Every
+// action has one button, every button at most one action: setting a button
+// that is taken swaps the two.
+enum ECoopAction
+{
+	COOP_ACT_FIRE = 0,
+	COOP_ACT_AIM,
+	COOP_ACT_GRENADE,
+	COOP_ACT_JUMP,
+	COOP_ACT_CROUCH,
+	COOP_ACT_RELOAD,
+	COOP_ACT_USE,
+	COOP_ACT_WEAPON,          // tap: next weapon, hold: drop the weapon
+	COOP_ACT_FLASHLIGHT,
+	COOP_ACT_CYCLE_GRENADE,
+	COOP_ACT_BINOCULARS,
+	COOP_ACT_GOGGLES,
+	COOP_ACT_SPRINT,
+	COOP_ACT_FIREMODE,
+	COOP_ACT_COUNT
+};
+
+// Controller picture and button names on the controls screen.
+enum { COOP_PADTYPE_XBOX = 0, COOP_PADTYPE_PLAYSTATION = 1, COOP_PADTYPE_SWITCH = 2, COOP_PADTYPE_COUNT = 3 };
+
+const char *CoopActionName(int nAction);
+unsigned int CoopDefaultBind(int nAction);
+unsigned int CoopMappableButtons();                                  // the 14 buttons an action can have
+void CoopDefaultBinds(unsigned int *pOut);                           // COOP_ACT_COUNT values
+void CoopParseBinds(const char *szText, unsigned int *pOut);         // bad or missing text = defaults
+void CoopFormatBinds(const unsigned int *pIn, char *szOut, int nSize);
+const char *CoopButtonName(unsigned int nButton, int nPadType);
+const char *CoopPadTypeName(int nPadType);
+
 struct SCoopPadState
 {
 	bool  connected;
