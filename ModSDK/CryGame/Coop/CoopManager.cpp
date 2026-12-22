@@ -999,6 +999,8 @@ void CCoopManager::Join(int nSlot, int nPad)
 		return;
 	if (nPad < 0)
 		nPad = p.nPad;
+	if (nPad < 0 && nSlot < COOP_MAX_PADS && GetSlotOfPad(nSlot, true) < 0)
+		nPad = nSlot;   // no saved controller (coop_join N): pad N when it is free
 	if (nPad >= 0)
 	{
 		// Take the controller away from whoever had it saved but is not playing.
