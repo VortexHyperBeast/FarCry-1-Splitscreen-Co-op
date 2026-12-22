@@ -24,6 +24,10 @@
   trigger when it is switched on ends the level (they had to walk out and in).
 - Catacombs charge: the reason the game's own countdown step fails is written
   to coop_tracker.log.
+- Level list in the real campaign order (Bunker, Steam, Regulator, Control,
+  Rebellion after Treehouse; Catacombs and River before Swamp; Factory before
+  Dam); "mangrove", which does not exist, is gone. Tester `levelend` follows the
+  same order, `levelend:real` runs the level's own ending.
 - Tester: `coop_event "Name Event@2"` fires an event as player 2; `levelend`
   saves the weapons as a real level end does.
 

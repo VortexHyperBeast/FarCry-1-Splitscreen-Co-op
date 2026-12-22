@@ -822,13 +822,13 @@ bool CCoopManager::IsGameRunning()
 
 //////////////////////////////////////////////////////////////////////
 // Level selector: the single-player levels found in the Levels folder,
-// in campaign order where the name is known, then the rest by name.
+// in campaign order (the order the levels start each other) where the name is known, then the rest by name.
 //////////////////////////////////////////////////////////////////////
 static const char *s_campaignOrder[] =
 {
-	"training", "carrier", "fort", "pier", "research", "treehouse", "rebellion", "steam",
-	"archive", "mangrove", "bunker", "control", "cooler", "boat", "swamp", "regulator",
-	"catacombs", "dam", "factory", "volcano"
+	"training", "carrier", "fort", "pier", "research", "treehouse", "bunker", "steam",
+	"regulator", "control", "rebellion", "archive", "cooler", "boat", "catacombs", "river",
+	"swamp", "factory", "dam", "volcano"
 };
 
 static int CampaignRank(const string &szName)

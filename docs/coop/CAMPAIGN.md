@@ -140,3 +140,5 @@ Final level, mutants, Krieger.
 - Swamp: Valerie in ProximityTrigger15 and a player in ProximityTrigger11.
 - River: jack_stands_on_crowe / val_search_crowe cutscene -> river.bik -> Swamp.
 - Factory: AreaTrigger3 -> factory1.bik -> Dam (weapons are taken away on purpose).
+- Order: Training, Carrier, Fort, Pier, Research, Treehouse, Bunker, Steam, Regulator,
+  Control, Rebellion, Archive, Cooler, Boat, Catacombs, River, Swamp, Factory, Dam, Volcano.

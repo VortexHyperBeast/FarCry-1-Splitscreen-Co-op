@@ -253,11 +253,23 @@ end
 -- Level end, tester: coop_event "levelend" (next level in campaign order) or
 -- "levelend:Name" goes on the way a finished level does (StartLevelFade), so the
 -- carry-over of all players can be tested without playing the level through.
-Coop_Order = { "training", "carrier", "fort", "pier", "research", "treehouse", "rebellion", "steam",
-	"archive", "mangrove", "bunker", "control", "cooler", "boat", "swamp", "regulator",
-	"catacombs", "dam", "factory", "volcano" };
+-- (the order the mission scripts start each other in)
+Coop_Order = {
+	"training", "carrier", "fort", "pier", "research", "treehouse", "bunker", "steam",
+	"regulator", "control", "rebellion", "archive", "cooler", "boat", "catacombs", "river",
+	"swamp", "factory", "dam", "volcano" };
 function Coop_LevelEnd(arg)
 	local lv = strlower(tostring(getglobal("g_LevelName")));
+	-- levelend:real = the level's own "mission finished", videos and all
+	if (arg == "real") then
+		if (type(Mission) == "table" and type(Mission.Event_MissionFinished) == "function") then
+			Coop_Log("level end (tester): '"..lv.."' -> its own mission finished");
+			Mission:Event_MissionFinished();
+		else
+			Coop_Log("level end: '"..lv.."' has no Mission:Event_MissionFinished");
+		end
+		return;
+	end
 	local nxt = arg;
 	if (nxt == nil or nxt == "" or nxt == "next") then
 		nxt = nil;

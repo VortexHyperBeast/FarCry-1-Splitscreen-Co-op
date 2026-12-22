@@ -26,7 +26,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - Logs to ask for: `coop_tracker.log` + `log.txt` (F7 = state snapshot into the tracker). Settings: `coop_settings.cfg`.
 - Cheats: F6 or TEST CHEATS button (god + ammo + 10x damage).
 - Freeze enemies for tests (e.g. tagging): `cvar.ai_systemupdate=0` and `cvar.ai_ignoreplayer=1` in coop_settings.cfg.
-- Tester cvars: `coop_warp` ("x y z" | name | class:C[:n]), `coop_warp_player "N target"`, `coop_event` ("Name Event", `down:N`, `levelend[:Level]`, `Name Event@2` = as player 2), `coop_find TEXT`, `coop_why`, `coop_markers 0`.
+- Tester cvars: `coop_warp` ("x y z" | name | class:C[:n]), `coop_warp_player "N target"`, `coop_event` ("Name Event", `down:N`, `levelend[:Level]` / `levelend:real` (level's own ending), `Name Event@2` = as player 2), `coop_find TEXT`, `coop_why`, `coop_markers 0`.
 - Tester without a real pad (v1.23): lines in coop_settings.cfg, `cvar.NAME=VALUE`; each line runs ONCE (to repeat the same line add a changing tag, e.g. ` #2`); several lines saved together all run, in order. One queue, steps split by `;`, each starts 0.25 s after the previous one ended:
   - `cvar.coop_pad_sim=N BUTTON[+BUTTON][+LS=x,y][+RS=x,y] SECONDS` holds buttons (A B X Y LB RB LT RT L3 R3 UP DOWN LEFT RIGHT START BACK) and/or pushes sticks on player N's pad, through the normal input path. A pad used this way counts as connected for the rest of the run. `1 Y 0.8` = hold Y (drop), `1 Y 0.1` = tap, `1 RS=0.8,0 0.5` = turn right.
   - `cvar.coop_ctl_open=N` (or step `open N`): the co-op screen on the CONTROLS page for player N (adds the player and pad N if needed). Remap: `open 2; 2 DOWN 0.1; 2 A 0.1; 2 X 0.1`.
