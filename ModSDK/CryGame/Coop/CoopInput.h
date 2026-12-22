@@ -89,6 +89,9 @@ public:
 	const SCoopPadState &GetPad(int nPad) const { return m_pads[nPad]; }
 	bool IsAvailable() const { return m_pfnGetState != 0; }
 	void SetRumble(int nPad, float fLow, float fHigh);
+	// Test tool (coop_pad_sim): holds buttons on a pad for a time, as if pressed
+	// on it. Works with no controller connected; goes through Update like a real pad.
+	void Simulate(int nPad, unsigned int nButtons, float fSeconds);
 	static bool SteamOverlayLoaded();   // Steam runs the game (Steam Input may hide the controllers)
 
 private:
@@ -101,6 +104,8 @@ private:
 	SCoopPadState m_pads[COOP_MAX_PADS];
 	float m_fNextPoll[COOP_MAX_PADS];   // disconnected pads are polled less often
 	int   m_nMissed[COOP_MAX_PADS];     // reads a connected pad did not answer
+	unsigned int m_nSimButtons[COOP_MAX_PADS];
+	float m_fSimUntil[COOP_MAX_PADS];   // seconds (GetTickCount time), 0 = none
 };
 
 #endif // FC_LOCAL_COOP

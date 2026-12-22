@@ -421,6 +421,32 @@ void CCoopManager::OpenMenu()
 	CryLogAlways("[Coop] players & inputs screen opened");
 }
 
+// Tester tool coop_ctl_open N: the co-op screen on the controls page for player N
+// (the player is added to the screen and given the same-numbered pad if they have none).
+void CCoopManager::OpenControlsPage(int nSlot)
+{
+	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS)
+		return;
+	if (!m_bMenuOpen)
+		OpenMenu();
+	if (!m_bMenuOpen)
+	{
+		CoopTrack("controls page: the co-op screen could not be opened now");
+		return;
+	}
+	if (m_nMenuCount <= nSlot)
+		MenuSetCount(nSlot + 1);
+	if (m_menuPads[nSlot] < 0)
+		MenuPlacePad(nSlot, nSlot);
+	m_nMenuPage = PAGE_CONTROLS;
+	m_ctlSlot = nSlot;
+	m_nDragPad = -1;
+	m_bCountListOpen = false;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		m_ctlListen[i] = false;
+	CoopTrack("controls page opened for player %d (pad %d)", nSlot + 1, m_menuPads[nSlot] + 1);
+}
+
 void CCoopManager::CloseMenu(bool bApply)
 {
 	if (!m_bMenuOpen)

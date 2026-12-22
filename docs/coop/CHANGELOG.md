@@ -16,6 +16,7 @@
   L1/R1/L2/R2/L3/R3, d-pad and stick swapped) or Switch names. XInput cannot
   tell the brand, so it is chosen per player (LB/RB or the PAD button).
 - Saved per player in coop_settings.cfg: `coop_pN_binds`, `coop_pN_padtype`.
+- Tester variables `coop_ctl_open` (open the controls page for player N) and `coop_pad_sim` (hold pad buttons without a controller), see CLAUDE.md.
 
 ## v1.22 (test build)
 - Binoculars tag enemies again in a co-op game. The game's binoculars mark the

@@ -173,7 +173,17 @@ CCoopInput::CCoopInput()
 	{
 		m_fNextPoll[i] = 0.0f;
 		m_nMissed[i] = 0;
+		m_nSimButtons[i] = 0;
+		m_fSimUntil[i] = 0.0f;
 	}
+}
+
+void CCoopInput::Simulate(int nPad, unsigned int nButtons, float fSeconds)
+{
+	if (nPad < 0 || nPad >= COOP_MAX_PADS)
+		return;
+	m_nSimButtons[nPad] = nButtons;
+	m_fSimUntil[nPad] = GetTickCount() * 0.001f + fSeconds;
 }
 
 CCoopInput::~CCoopInput()
@@ -213,9 +223,6 @@ bool CCoopInput::Init()
 
 void CCoopInput::Update()
 {
-	if (!m_pfnGetState)
-		return;
-
 	float fNow = GetTickCount() * 0.001f;
 
 	for (int i = 0; i < COOP_MAX_PADS; i++)
@@ -223,8 +230,17 @@ void CCoopInput::Update()
 		SCoopPadState &pad = m_pads[i];
 		unsigned int nPrev = pad.buttons;
 
+		// A simulated press (test tool) keeps the pad "connected" for a moment
+		// after it ends, so the release is seen like a real one.
+		bool bSim = m_fSimUntil[i] > 0.0f && fNow < m_fSimUntil[i] + 0.2f;
+		unsigned int nSim = (m_fSimUntil[i] > 0.0f && fNow < m_fSimUntil[i]) ? m_nSimButtons[i] : 0;
+		if (!bSim)
+			m_fSimUntil[i] = 0.0f;
+		if (!m_pfnGetState && !bSim)
+			continue;
+
 		// Polling an empty port is slow, so check those once a second.
-		if (!pad.connected && fNow < m_fNextPoll[i])
+		if (!pad.connected && !bSim && fNow < m_fNextPoll[i])
 		{
 			pad.pressed = pad.released = 0;
 			continue;
@@ -232,7 +248,10 @@ void CCoopInput::Update()
 
 		SXState st;
 		memset(&st, 0, sizeof(st));
-		if (m_pfnGetState(i, &st) != 0)
+		bool bRead = m_pfnGetState && m_pfnGetState(i, &st) == 0;
+		if (!bRead && bSim)
+			memset(&st, 0, sizeof(st));   // no real pad: the simulated one answers
+		else if (!bRead)
 		{
 			// A controller that was there and does not answer once (a virtual
 			// or Steam Input controller can miss a read) is asked again at
@@ -249,7 +268,7 @@ void CCoopInput::Update()
 		}
 
 		pad.connected = true;
-		unsigned int nButtons = st.Gamepad.wButtons;
+		unsigned int nButtons = st.Gamepad.wButtons | nSim;
 		pad.lt = st.Gamepad.bLeftTrigger / 255.0f;
 		pad.rt = st.Gamepad.bRightTrigger / 255.0f;
 		if (pad.lt > kTriggerThreshold) nButtons |= COOP_PAD_LT;

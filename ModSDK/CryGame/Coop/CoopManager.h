@@ -145,6 +145,7 @@ public:
 	// While it is open a single-player game is paused.
 	bool IsMenuOpen() const { return m_bMenuOpen; }
 	void OpenMenu();
+	void OpenControlsPage(int nSlot);   // tester tool coop_ctl_open
 	void CloseMenu(bool bApply);
 	void DrawMenu();
 

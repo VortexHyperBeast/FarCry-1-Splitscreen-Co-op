@@ -27,6 +27,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - Cheats: F6 or TEST CHEATS button (god + ammo + 10x damage).
 - Freeze enemies for tests (e.g. tagging): `cvar.ai_systemupdate=0` and `cvar.ai_ignoreplayer=1` in coop_settings.cfg.
 - Tester cvars: `coop_warp` ("x y z" | name | class:C[:n]), `coop_warp_player "N target"`, `coop_event` ("Name Event", `down:N`, `levelend[:Level]`), `coop_find TEXT`, `coop_why`, `coop_markers 0`.
+- Tester without a real pad (v1.23): `cvar.coop_ctl_open=N` opens the co-op screen on the CONTROLS page for player N (works from the main menu; adds the player and gives them pad N if they have none). `cvar.coop_pad_sim=N BUTTON[+BUTTON] SECONDS` holds buttons (A B X Y LB RB LT RT L3 R3 UP DOWN LEFT RIGHT START BACK) on player N's pad through the normal input path, no controller needed, e.g. `1 Y 0.8` (hold Y 0.8 s: drops weapon), `1 Y 0.1` (tap), `2 A 0.1` (A on the controls page = change the picked action; then `2 X 0.1` presses the new button). Both run when their line changes (or in a new level): to repeat the same line add a changing tag, e.g. `1 Y 0.8 #2`. Results in coop_tracker.log ("pad sim:", "controls:", "drop weapon").
 - Never start single-player on Vortex's PC (protects saves). A fix counts only with an outside screenshot.
 
 ## Conventions

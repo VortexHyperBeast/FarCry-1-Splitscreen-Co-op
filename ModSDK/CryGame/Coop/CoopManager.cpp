@@ -503,6 +503,8 @@ void CCoopManager::Init()
 	pConsole->CreateVariable("coop_join", "-1", 0, "Add player N (2-4) on their saved controller");
 	pConsole->CreateVariable("coop_leave", "-1", 0, "Remove player N (2-4)");
 	pConsole->CreateVariable("coop_status", "0", 0, "Set to 1 to print the co-op players to the console");
+	pConsole->CreateVariable("coop_pad_sim", "", 0, "Test: \"N BUTTON[+BUTTON] SECONDS [#tag]\" holds buttons (A B X Y LB RB LT RT L3 R3 UP DOWN LEFT RIGHT START BACK) on player N's pad, no controller needed. The #tag only makes a repeated line count as new");
+	pConsole->CreateVariable("coop_ctl_open", "0", 0, "Test: N (1-4) opens the co-op screen on the CONTROLS page for player N (give a new #tag value to repeat, e.g. \"2 #2\")");
 	pConsole->CreateVariable("coop_menu", "0", 0, "Set to 1 to open the players & inputs screen (same as F2)");
 	// Which controller each player uses, set on the players & inputs screen.
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -697,12 +699,12 @@ void CCoopManager::UpgradeCoopSettings()
 
 // coop_warp / coop_find lines already run (level, load and value), and
 // whether this read of the file had them (a removed line forgets its value).
-static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastEvent;
+static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastEvent, s_szLastSim, s_szLastCtl;
 // "cvar." lines other than the one-shot tools: the value before the file set
 // it, put back when the line is removed (ai_ignoreplayer stayed 1).
 static std::map<string, string> s_cvarOrig;
 static std::vector<string> s_cvarSeen;
-static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false, s_bEventLine = false;
+static bool s_bWarpLine = false, s_bFindLine = false, s_bWhyLine = false, s_bWarpPLine = false, s_bEventLine = false, s_bSimLine = false, s_bCtlLine = false;
 
 void CCoopManager::LoadCoopSettings()
 {
@@ -721,7 +723,7 @@ void CCoopManager::LoadCoopSettings()
 	char szLine[512];
 	int nRead = 0;
 	s_passLines.clear();
-	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = s_bEventLine = false;
+	s_bWarpLine = s_bFindLine = s_bWhyLine = s_bWarpPLine = s_bEventLine = s_bSimLine = s_bCtlLine = false;
 	s_cvarSeen.clear();
 	while (fgets(szLine, sizeof(szLine), f))
 	{
@@ -748,6 +750,8 @@ void CCoopManager::LoadCoopSettings()
 			else if (stricmp(szLine + 5, "coop_why") == 0) { pLast = &s_szLastWhy; s_bWhyLine = true; }
 			else if (stricmp(szLine + 5, "coop_warp_player") == 0) { pLast = &s_szLastWarpP; s_bWarpPLine = true; }
 			else if (stricmp(szLine + 5, "coop_event") == 0) { pLast = &s_szLastEvent; s_bEventLine = true; }
+			else if (stricmp(szLine + 5, "coop_pad_sim") == 0) { pLast = &s_szLastSim; s_bSimLine = true; }
+			else if (stricmp(szLine + 5, "coop_ctl_open") == 0) { pLast = &s_szLastCtl; s_bCtlLine = true; }
 			// (the same line counts again in another level or game)
 			char szCount[32];
 			_snprintf(szCount, sizeof(szCount), "|%d|%d|", m_nLevelCounter, m_nSpawnGen);
@@ -806,6 +810,8 @@ void CCoopManager::LoadCoopSettings()
 	if (!s_bWhyLine) s_szLastWhy = "";
 	if (!s_bWarpPLine) s_szLastWarpP = "";
 	if (!s_bEventLine) s_szLastEvent = "";
+	if (!s_bSimLine) s_szLastSim = "";
+	if (!s_bCtlLine) s_szLastCtl = "";
 	CryLogAlways("[Coop] %d co-op settings read from %s", nRead, s_szSettingsFile);
 	UpgradeCoopSettings();
 	CoopTrack("%d co-op settings read from %s (seat edge %s, height %s, back %s)", nRead, s_szSettingsFile,
@@ -1386,9 +1392,70 @@ void CCoopManager::OnLevelUnloaded()
 // coop_join / coop_leave / coop_status from the console: every frame, also
 // while the game is paused (the console pauses it).
 //////////////////////////////////////////////////////////////////////
+// coop_pad_sim "N BUTTON[+BUTTON] SECONDS [#tag]" (tester tool, see CLAUDE.md).
+static unsigned int CoopButtonFromName(const char *sz)
+{
+	static const struct { const char *n; unsigned int b; } s_t[] =
+	{
+		{ "A", COOP_PAD_A }, { "B", COOP_PAD_B }, { "X", COOP_PAD_X }, { "Y", COOP_PAD_Y },
+		{ "LB", COOP_PAD_LB }, { "RB", COOP_PAD_RB }, { "LT", COOP_PAD_LT }, { "RT", COOP_PAD_RT },
+		{ "L3", COOP_PAD_LTHUMB }, { "R3", COOP_PAD_RTHUMB }, { "UP", COOP_PAD_UP }, { "DOWN", COOP_PAD_DOWN },
+		{ "LEFT", COOP_PAD_LEFT }, { "RIGHT", COOP_PAD_RIGHT }, { "START", COOP_PAD_START }, { "BACK", COOP_PAD_BACK }, { 0, 0 }
+	};
+	for (int i = 0; s_t[i].n; i++)
+		if (stricmp(sz, s_t[i].n) == 0)
+			return s_t[i].b;
+	return 0;
+}
+
 void CCoopManager::HandleConsoleCommands()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	{
+		ICVar *pSim = pConsole->GetCVar("coop_pad_sim");
+		if (pSim && pSim->GetString() && pSim->GetString()[0])
+		{
+			char szBuf[128], szBtns[96] = "";
+			strncpy(szBuf, pSim->GetString(), sizeof(szBuf) - 1);
+			szBuf[sizeof(szBuf) - 1] = 0;
+			pSim->ForceSet("");
+			int nPlayer = 0;
+			float fSec = 0.2f;
+			if (sscanf(szBuf, "%d %95s %f", &nPlayer, szBtns, &fSec) >= 2 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS)
+			{
+				unsigned int nMask = 0;
+				bool bOk = true;
+				for (char *tok = strtok(szBtns, "+"); tok; tok = strtok(0, "+"))
+				{
+					unsigned int b = CoopButtonFromName(tok);
+					if (b)
+						nMask |= b;
+					else
+						bOk = false;
+				}
+				// The player's pad: the one chosen on the screen while it is open, else the player's own.
+				int nPad = m_bMenuOpen ? m_menuPads[nPlayer - 1] : m_players[nPlayer - 1].nPad;
+				if (nPad < 0 || nPad >= COOP_MAX_PADS)
+					nPad = nPlayer - 1;
+				if (bOk && nMask && fSec > 0.0f)
+				{
+					m_input.Simulate(nPad, nMask, fSec);
+					CoopTrack("pad sim: player %d (pad %d) holds %x for %.2f s", nPlayer, nPad + 1, nMask, fSec);
+				}
+				else
+					CoopTrack("pad sim: bad line '%s' (use \"N BUTTON[+BUTTON] SECONDS\")", pSim->GetString());
+			}
+			else
+				CoopTrack("pad sim: bad line (use \"N BUTTON[+BUTTON] SECONDS\")");
+		}
+		ICVar *pCtl = pConsole->GetCVar("coop_ctl_open");
+		if (pCtl && pCtl->GetString() && atoi(pCtl->GetString()) > 0)
+		{
+			int nPlayer = atoi(pCtl->GetString());
+			pCtl->ForceSet("0");
+			OpenControlsPage(nPlayer - 1);
+		}
+	}
 	ICVar *pJoin = pConsole->GetCVar("coop_join");
 	ICVar *pLeave = pConsole->GetCVar("coop_leave");
 	ICVar *pStatus = pConsole->GetCVar("coop_status");
