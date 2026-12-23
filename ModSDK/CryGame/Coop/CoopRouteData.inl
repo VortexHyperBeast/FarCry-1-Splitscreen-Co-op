@@ -26,7 +26,7 @@
 		"use P3 318.6 1137.6 88.9\n"
 		"wait 25\n" },
 	{ "boat",
-		"drive P1 Zodiac0 1595.0 1165.0 26.0 r=25 t=150\n"
+		"drive P1 Zodiac0 1595.0 1165.0 26.0 r=25 t=260\n"
 		"walk P3 1590.0 1155.0 26.5\n"
 		"team P3\n"
 		"pick P2 1592.5 1153.4 25.1\n"
@@ -125,6 +125,7 @@
 		"use P3 306.8 1054.8 71.2\n"
 		"wait 2\n"
 		"walk P4 345.2 1010.0 71.8\n"
+		"warp P4 404.4 1012.8 72.3\n"
 		"use P4 ProximityTrigger28\n"
 		"wait 2\n"
 		"use P3 346.2 974.8 72.1\n"
@@ -150,8 +151,6 @@
 		"wait 2\n"
 		"kill P4 Mutant_Aberration.Mutant_Aberration6\n"
 		"kill P2 Mutant_Aberration.Mutant_Aberration7\n"
-		"wait 6\n"
-		"walk P3 262.4 1051.0 61.4 opt\n"
 		"wait 45\n" },
 	{ "dam",
 		"walk P2 1017.4 797.9 11.4\n"

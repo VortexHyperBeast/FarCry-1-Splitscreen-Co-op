@@ -4,6 +4,7 @@ pick P2 290.6 1042.2 71.1
 use P3 306.8 1054.8 71.2
 wait 2
 walk P4 345.2 1010.0 71.8
+warp P4 404.4 1012.8 72.3
 use P4 ProximityTrigger28
 wait 2
 use P3 346.2 974.8 72.1
@@ -29,6 +30,4 @@ kill P3 Mutant_Aberration.Mutant_Aberration5
 wait 2
 kill P4 Mutant_Aberration.Mutant_Aberration6
 kill P2 Mutant_Aberration.Mutant_Aberration7
-wait 6
-walk P3 262.4 1051.0 61.4 opt
 wait 45

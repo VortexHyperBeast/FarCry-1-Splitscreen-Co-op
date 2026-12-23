@@ -1,4 +1,4 @@
-drive P1 Zodiac0 1595.0 1165.0 26.0 r=25 t=150
+drive P1 Zodiac0 1595.0 1165.0 26.0 r=25 t=260
 walk P3 1590.0 1155.0 26.5
 team P3
 pick P2 1592.5 1153.4 25.1
