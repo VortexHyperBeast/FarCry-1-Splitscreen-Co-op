@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.64
+## v1.64 (coop-run257)
 - Asked for by Vortex: the option BLED OUT is now called BLED-OUT RESPAWN (1 MIN): ON / OFF, off by default, on the co-op game page right below FRIENDLY FIRE (TEST CHEATS moved to the end of the list). On: who bleeds out comes back next to a teammate after 60 seconds (it was 8; `coop_respawn_time`, an old 8 in the settings file becomes 60 once). Off: everyone goes back to the checkpoint, as before.
 - While they wait, teammates see "P2 BACK IN 43 s" instead of a normal marker, their body stays held on slopes, and switching the option off meanwhile brings the checkpoint instead of leaving them out.
 - Self-test `respawn` (about 2.5 minutes): the default, the checkpoint with the option off, the 60 seconds for a partner and for player 1.
