@@ -2938,7 +2938,7 @@ void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
 	EntityId idMe = n == 0 ? GetP1Id() : (n > 0 ? m_players[n].id : 0);
 	CPlayer *pMe = (n >= 0 && m_players[n].bActive) ? GetPlayer(idMe) : 0;
 	IEntity *pEnt = pMe ? pMe->GetEntity() : 0;
-	char szCode[320];
+	char szCode[512];
 	switch (nCheck)
 	{
 	case CHK_AMMO:
