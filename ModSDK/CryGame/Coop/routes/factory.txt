@@ -18,7 +18,7 @@ walk P4 ProximityTrigger_LeadTo_3THREE
 wait P2 Valerie 150
 wait P2 Valerie see="trigger ProximityTrigger_OpenLaboratory entered" t=120 else="ProximityTrigger_OpenLaboratory Enter"
 wait 5
-walk P2 ProximityTrigger33
+walk P2 594.1 745 12.5 see="trigger ProximityTrigger33 entered" else="ProximityTrigger33 Enter@2"
 wait P2 Valerie see="trigger ProximityTrigger24 entered" t=90 else="ProximityTrigger24 Enter"
 wait 2
 warp P3 595.6 746.0 13.6

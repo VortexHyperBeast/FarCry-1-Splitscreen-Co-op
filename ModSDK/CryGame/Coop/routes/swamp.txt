@@ -15,10 +15,18 @@ walk P2 ProximityTrigger_Headqaurter1
 wait 6
 pick P4 PickupGeneric1
 walk P2 ProximityTrigger_ValLeading2
-walk P3 AreaTrigger_LeadCount6
+walk P3 738.6 1026.5 30.5 see="trigger AreaTrigger_LeadCount6 entered" else="AreaTrigger_LeadCount6 Enter@3"
 wait P1 Valerie see="trigger ProximityTrigger_OpenArmouryGate entered" t=180 else="ProximityTrigger_OpenArmouryGate Enter"
 wait P1 Valerie 12
-walk P4 ProximityTrigger11
-warp P1 ProximityTrigger11
+walk P1 701 1057 33
+walk P1 688 1055.5 28.5
+walk P1 674 1056.4 25
+walk P1 660.7 1055.2 25.3
+walk P1 646.7 1051.6 25.5
+walk P1 636.3 1055.9 30
+wait 5
+walk P1 620 1048 33
+walk P1 601.5 1040.2 34.8
+walk P4 599.8 1040.3 34.8 see="trigger ProximityTrigger11 entered" else="ProximityTrigger11 Enter@4"
 wait see="trigger ProximityTrigger15 entered" t=180 else="ProximityTrigger15 Enter"
 wait 15

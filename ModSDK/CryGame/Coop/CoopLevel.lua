@@ -2449,6 +2449,34 @@ end
 -- fighting for 15 s (40 s while she still aims at a living enemy) and the team
 -- near, she gets the game's own signal to carry on.
 g_CoopEscort = { quiet = 0, at = -100, said = -100, pushed = -100 };
+
+-- Following player 1 she can come to a stop on the way (b215, Swamp: at a house corner,
+-- 38 m short of the level's end, where both have to be). Standing still 25 to 80 m from
+-- player 1 with no fight: asked to follow again after 10 s, put behind them after 25 s
+-- (CCoopManager::UpdateLevelScripts).
+function Coop_EscortLost(e, w, dt, lead, beh)
+	local p = Coop_P1();
+	if (lead or beh ~= "SpecialFollow" or type(p) ~= "table" or not p.cnt or (p.cnt.health or 0) <= 1
+		or p.theVehicle or p.coop_riding == 1) then w.lost = 0; return; end
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	q = p:GetPos();
+	local d = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y));
+	local still = w.lx and (x - w.lx) * (x - w.lx) + (y - w.ly) * (y - w.ly) < 0.25;
+	w.lx = x; w.ly = y;
+	if (not still or d < 25 or d > 80) then w.lost = 0; return; end
+	local was = w.lost or 0;
+	w.lost = was + dt;
+	if (was < 10 and w.lost >= 10) then
+		Coop_Log(format("Valerie: follows player 1 but stands still, %.0f m away: asked again", d));
+		AI:Signal(0, 1, "SPECIAL_FOLLOW", e.id);
+	elseif (w.lost >= 25) then
+		w.lost = 0;
+		g_CoopEscortBring = 1;
+		Coop_Log(format("Valerie: cannot get to player 1, %.0f m away: brought to them", d));
+	end
+end
+
 function Coop_EscortFights(b)
 	return strfind(b, "^Cover") or strfind(b, "^Job_") or b == "DigIn" or b == "LeanFire" or b == "UnderFire"
 		or b == "HoldPosition" or b == "RunToFriend" or b == "RunToAlarm";
@@ -2470,6 +2498,7 @@ function Coop_EscortTick()
 	local hp = e.cnt.health;
 	local hurt = w.hp and hp < w.hp;
 	w.hp = hp;
+	Coop_EscortLost(e, w, dt, lead, beh);
 	local fights = Coop_EscortFights(beh);
 	if (not fights and not w.blind) then w.quiet = 0; return; end
 

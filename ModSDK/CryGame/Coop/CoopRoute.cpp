@@ -1389,6 +1389,14 @@ void CCoopManager::RouteStepTick()
 	{
 	case 0:
 	{
+		if (s_rt.vBox.z > 1.0f)
+		{
+			// (a high box: its middle is far above the floor)
+			float z;
+			RouteSolid(vAt);
+			if (WayFloor(m_pGame->GetSystem()->GetIPhysicalWorld(), vAt, 0.6f, s_rt.vBox.z + 1.0f, pEnt->GetPhysics(), z))
+				vAt.z = z;
+		}
 		s_rt.vGoal = vAt;
 		if (st.nKind == RS_PICK && !RoutePickThere(this, m_pGame, s_rt.idTarget))
 		{

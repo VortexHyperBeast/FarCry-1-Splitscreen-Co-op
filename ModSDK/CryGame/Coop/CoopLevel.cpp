@@ -118,7 +118,22 @@ void CCoopManager::UpdateLevelScripts()
 		s_fNextTick = fNow + 1.0f;
 		CoopLevelLibrary(pSS);
 		pSS->SetGlobalValue("g_CoopOn", 1);
-		RunScript("if (Coop_LevelTick) then Coop_LevelTick(); end");
+		RunScript("g_CoopEscortBring = 0; if (Coop_LevelTick) then Coop_LevelTick(); end");
+		int nBring = 0;
+		if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopEscortBring", nBring) && nBring)
+		{
+			// (Coop_EscortLost)
+			IEntity *pHer = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity("Valerie");
+			IEntity *pTo = GetEntity(GetP1Id());
+			Vec3 v;
+			if (pHer && pTo && FindFreeSpot(pTo, pHer, 180.0f, 2.2f, v) >= 0)
+			{
+				pHer->SetPos(v);
+				CoopTrack("Valerie: now at %.1f %.1f %.1f, behind player 1", v.x, v.y, v.z);
+			}
+			else
+				CoopTrack("Valerie: no free place near player 1");
+		}
 		UpdateGliders();
 	}
 	if (fNow >= s_fNextItems || fNow < s_fNextItems - 5.0f)
