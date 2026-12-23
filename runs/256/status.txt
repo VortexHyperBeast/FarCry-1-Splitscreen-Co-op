@@ -1,0 +1,7 @@
+run=256
+sha=e4d952b131411f4b8a460816c795d3fb183b9937
+ref=claude/project-thread-f4n0mx
+outcome=success
+error_lines=0
+release=success
+package=success
