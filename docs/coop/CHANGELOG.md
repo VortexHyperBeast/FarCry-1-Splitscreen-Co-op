@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.63 (test build)
+## v1.63 (coop-run251)
 Found by reading the mod's own code, not seen in a game yet:
 - Someone who joins (or comes back with a new body) while the team carries explosives no longer empties the whole team's pockets: their empty hands counted as "used up". That could block a level whose charges were picked up already.
 - A player who is down when a cutscene starts no longer counts as bled out because of its length (which sent everyone to the checkpoint); they are up again after it.
