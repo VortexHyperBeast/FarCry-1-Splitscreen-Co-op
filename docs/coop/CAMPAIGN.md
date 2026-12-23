@@ -168,7 +168,7 @@ Rules
 8. Pick up PickupGeneric1 (753.1 947.4 39.8). The key card is at 734.7 991.4 33.4.
 9. Player goes back to ProximityTrigger_ValLeading2 (772.5 1046.1 34): Val leads on. Then player enters AreaTrigger_LeadCount6 (750.1 1023.3 34.3).
 10. Val reaches ProximityTrigger_OpenArmouryGate (715.1 1058.7 34). After about 6 s door 35 opens and she follows.
-11. Go with Val through the armoury. END: Val in ProximityTrigger15 (599.1 1041.8 37.1) AND a player in ProximityTrigger11 (599.8 1040.3 37.1), in either order. Loads Factory.
+11. Go with Val through the armoury: in at door 46 (594.5 1119), 583 1103.5, then ProximityTrigger16 (585 1094): only Val opens door 38 there. On past 585.5 1072 to the end. END: Val in ProximityTrigger15 (599.1 1041.8 37.1) AND a player in ProximityTrigger11 (599.8 1040.3 37.1), in either order. Loads Factory.
 
 ### Factory
 1. Player enters ProximityTrigger31 (602.6 1018.3 35.2): start cutscene.

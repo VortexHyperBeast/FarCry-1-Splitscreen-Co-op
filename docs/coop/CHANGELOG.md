@@ -1,9 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.44 (next test build)
-- Valerie following player 1 who comes to a stop far behind (Swamp, before the level's end) is
-  asked to follow again after 10 seconds and put behind player 1 after 25, if nobody fights.
-- Route runner: the floor of a high trigger is found; Swamp's end is walked with Valerie.
+- Valerie following player 1 who has no way to them and stands still far behind is asked to follow again after 10 seconds and put behind player 1 after 25, if nobody fights.
+- Route runner: the floor of a high trigger is found; Swamp's end goes through the armoury with Valerie.
 
 ## v1.43 (test build)
 - The lever fix of v1.42 now also covers buttons the level turns on later (Factory: the lift

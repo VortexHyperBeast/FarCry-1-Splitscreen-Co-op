@@ -2450,8 +2450,8 @@ end
 -- near, she gets the game's own signal to carry on.
 g_CoopEscort = { quiet = 0, at = -100, said = -100, pushed = -100 };
 
--- Following player 1 she can come to a stop on the way (b215, Swamp: at a house corner,
--- 38 m short of the level's end, where both have to be). Standing still 25 to 80 m from
+-- Following player 1 she can come to a stop on the way where she has no path to them
+-- (b215 and b216, Swamp: P1 warped past the armoury). Standing still 25 to 80 m from
 -- player 1 with no fight: asked to follow again after 10 s, put behind them after 25 s
 -- (CCoopManager::UpdateLevelScripts).
 function Coop_EscortLost(e, w, dt, lead, beh)
