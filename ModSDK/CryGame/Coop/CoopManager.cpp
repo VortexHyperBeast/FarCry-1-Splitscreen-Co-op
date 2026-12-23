@@ -420,7 +420,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nFootWeapon = -1;
 		p.bBackCombo = false;
 		p.fNextTeleport = 0;
-		p.fWeaponRefreshAt = 0;
+		p.fWeaponRefreshAt = p.fWeaponCheckAt = 0;
 		p.bRagdoll = false;
 		p.bBledOut = false;
 		p.fStandUntil = 0;
@@ -769,6 +769,7 @@ static string s_szLastWarp, s_szLastFind, s_szLastWhy, s_szLastWarpP, s_szLastSi
 // "cvar." lines other than the one-shot tools: the value before the file set
 // it, put back when the line is removed (ai_ignoreplayer stayed 1).
 static std::vector<string> s_testDone, s_testSeen;   // test lines already run / present in this read of the file
+std::vector<string> g_coopEvents;       // coop_event lines of one read of the file, run one per frame
 static std::vector<string> s_fileCmds;   // "name=value" lines read from coop_settings.cfg, queued on the next frame
 static std::map<string, string> s_cvarOrig;
 static std::vector<string> s_cvarSeen;
@@ -838,8 +839,7 @@ void CCoopManager::LoadCoopSettings()
 				if (std::find(s_testDone.begin(), s_testDone.end(), szEKey) == s_testDone.end())
 				{
 					s_testDone.push_back(szEKey);
-					if (pAny)
-						pAny->ForceSet(pVal);
+					g_coopEvents.push_back(pVal);
 					CoopTrack("settings file: coop_event = %s (once)", pVal);
 				}
 				continue;
@@ -1686,7 +1686,7 @@ void CCoopManager::ResetTimers()
 		SCoopPlayer &p = m_players[i];
 		m_fTagScanAt[i] = 0;
 		p.fNextTeleport = 0;
-		p.fWeaponRefreshAt = 0;
+		p.fWeaponRefreshAt = p.fWeaponCheckAt = 0;
 		p.fSwapHintUntil = p.fSwapLabelUntil = 0;
 		p.fStandUntil = 0;
 		p.fSpawnCheck = 0;
@@ -2288,6 +2288,14 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
 	bool bEnemy = !szTarget || !szTarget[0] || stricmp(szTarget, "enemy") == 0 || stricmp(szTarget, "nearest") == 0;
 	EntityId idWant = (szTarget && strnicmp(szTarget, "id:", 3) == 0) ? (EntityId)atoi(szTarget + 3) : 0;
+	// a co-op player: P4 or CoopPlayer4 (a downed one: the body)
+	int nMate = -1;
+	if (szTarget && strnicmp(szTarget, "CoopPlayer", 10) == 0)
+		nMate = atoi(szTarget + 10) - 1;
+	else if (szTarget && (szTarget[0] == 'P' || szTarget[0] == 'p') && szTarget[1] >= '1' && szTarget[1] <= '4' && (!szTarget[2] || szTarget[2] == ' '))
+		nMate = szTarget[1] - '1';
+	if (nMate >= 0 && nMate < COOP_MAX_PLAYERS && m_players[nMate].bActive)
+		idWant = nMate == 0 ? GetP1Id() : m_players[nMate].id;
 	IEntityItPtr pIt = pES->GetEntityIterator();
 	IEntity *pE;
 	while ((pE = pIt->Next()) != 0)
@@ -2338,6 +2346,8 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		return;
 	}
 	float fChest = (bEnemy || IsTaggableEnemy(pBest)) ? 1.2f : (CoopContainsNoCase(pBest->GetEntityClassName(), "pickup") ? 0.1f : 0.5f);
+	if (nMate >= 0)
+		fChest = (nMate < COOP_MAX_PLAYERS && m_players[nMate].bDowned) ? 0.3f : 1.2f;
 	Vec3 vTo = pBest->GetPos() + Vec3(0, 0, fChest) - vEye;
 	float fYaw = RAD2DEG(atan2f(vTo.x, -vTo.y));   // forward = (sin yaw, -cos yaw)
 	float fPitch = CoopPitchTo(vTo);
@@ -2655,7 +2665,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 				if (nKind == 4)
 					SelfAddStep(7, n, CHK_BODY | (1 << 16) | nK, 0, 4.0f);
 				SelfAddStep(7, n, CHK_BODY | (2 << 16) | nK, 0, 1.5f);
-				SelfAddStep(7, n, CHK_BODY | (3 << 16) | nK, 0, 0.3f);
+				SelfAddStep(7, n, CHK_BODY | (3 << 16) | nK, 0, 0.1f);
+				SelfAddStep(6, n, COOP_ACT_FIRE, 0.4f, 0.7f);                 // they can shoot again
+				SelfAddStep(7, n, CHK_BODY | (5 << 16) | nK, 0, 0.2f);
 			}
 		for (int n = 1; n <= COOP_MAX_PLAYERS; n++)
 			if (m_players[n - 1].bActive)
@@ -2669,6 +2681,12 @@ void CCoopManager::StartSelfTest(const char *szMode)
 					SelfAddStep(7, n, CHK_BODY | (nStep << 16) | (5 << 20), 0, 0.02f);
 			SelfAddStep(7, 0, CHK_BODY | (15 << 16), 0, nStep == 0 ? 3.2f : 1.5f);      // (only the wait)
 		}
+		for (int n = nUp + 1; n <= COOP_MAX_PLAYERS; n++)
+			if (m_players[n - 1].bActive)
+			{
+				SelfAddStep(6, n, COOP_ACT_FIRE, 0.4f, 0.7f);
+				SelfAddStep(7, n, CHK_BODY | (5 << 16) | (5 << 20), 0, 0.1f);
+			}
 		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
 		return;
 	}
@@ -3097,7 +3115,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 	if ((nCheck & 0xffff) == CHK_BODY)
 	{
 		int nStep = (nCheck >> 16) & 15;
-		if (nStep > 4 || nPlayer < 1)
+		if (nStep > 5 || nPlayer < 1)
 			return;
 		char szText[400] = "";
 		int nR = BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1);
@@ -4804,6 +4822,8 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 		pPlayer->SelectWeapon(p.nLastWeapon);
 	else if (nSlot > 0)
 		p.fWeaponRefreshAt = Now();   // in their own turn, as them
+	p.fWeaponCheckAt = Now() + 0.6f;
+	p.nWeaponTries = 0;
 	CryLogAlways("[Coop] P%d back up (%s): health %d, weapon %d, dead state %s, body %s, %s", nSlot + 1, szHow,
 		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used",
 		bWasRagdoll ? "living again" : "was prone", bStood ? "standing" : "standing up soon");
@@ -6013,6 +6033,7 @@ bool CCoopManager::ReviveTargetNear(int nSlot)
 
 void CCoopManager::UpdateRevive(float fFrameTime)
 {
+	CheckRevivedWeapons();
 	// Each player helps one teammate at a time (two bodies side by side, USE revived both).
 	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
 		m_nReviveTarget[j] = PickReviveTarget(j);

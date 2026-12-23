@@ -964,7 +964,7 @@ void CCoopManager::UpdateLimpBody(int nSlot, CPlayer *pPlayer)
 		return;
 	}
 	// Still upright and not moving: it never fell. A push wakes it.
-	if (fHead > 1.1f && w.nStill >= 2 && p.nBodyFixes < 4)
+	if (fHead > 0.9f && w.nStill >= 2 && p.nBodyFixes < 4)
 	{
 		p.nBodyFixes++;
 		w.nStill = 0;
@@ -975,6 +975,49 @@ void CCoopManager::UpdateLimpBody(int nSlot, CPlayer *pPlayer)
 		float fA = DEG2RAD(pEnt->GetAngles().z + 90.0f * p.nBodyFixes);
 		sv.v = vectorf(Vec3(1.5f * cry_cosf(fA), 1.5f * cry_sinf(fA), 0.0f));
 		pPhys->Action(&sv);
+	}
+}
+
+// After a revive the weapon from before is taken out again. That can fail (on a ladder, or the
+// weapon is gone): tried again, else any other weapon they carry. Nobody stays empty-handed.
+void CCoopManager::CheckRevivedWeapons()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (p.fWeaponCheckAt <= 0 || Now() < p.fWeaponCheckAt)
+			continue;
+		CPlayer *pMe = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
+		if (!pMe || p.bDowned || !pMe->IsAlive() || pMe->m_pVehicle || p.idRide || pMe->m_pMountedWeapon)
+		{
+			p.fWeaponCheckAt = 0;    // (getting out brings their weapon back)
+			continue;
+		}
+		int nHand = pMe->GetSelectedWeaponId();
+		if (nHand >= 0 || CountHandWeapons(pMe) == 0 || p.nWeaponTries >= 10)
+		{
+			CoopTrack("P%d after the revive: weapon %d in hand (before: %d), %d carried, clip %d%s", i + 1, nHand, p.nLastWeapon, CountHandWeapons(pMe),
+				(int)pMe->m_stats.ammo_in_clip, nHand < 0 && p.nWeaponTries >= 10 ? ", given up: EMPTY HANDS" : "");
+			p.fWeaponCheckAt = 0;
+			continue;
+		}
+		p.fWeaponCheckAt = Now() + 0.6f;
+		if (pMe->m_stats.onLadder)
+			continue;                // (hands on the ladder)
+		int nWant = -1;
+		for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
+		{
+			int nW = pMe->m_vWeaponSlots[k];
+			if (IsHandWeapon(nW) && (nWant < 0 || nW == p.nLastWeapon))
+				nWant = nW;
+		}
+		p.nWeaponTries++;
+		CoopTrack("P%d has empty hands after the revive (before: weapon %d): takes out %d (try %d)", i + 1, p.nLastWeapon, nWant, p.nWeaponTries);
+		p.nLastWeapon = nWant;
+		if (i == 0)
+			pMe->SelectWeapon(nWant);
+		else
+			p.fWeaponRefreshAt = Now();   // in their own turn, as them
 	}
 }
 
@@ -1081,6 +1124,8 @@ int CCoopManager::PickReviveTarget(int nBy)
 // Every player goes down standing, running, crouched, in a jump and with the body shoved off the
 // spot; then all but one at once. Each body must lie, each player must stand again after it.
 static Vec3 s_bdHome[COOP_MAX_PLAYERS];
+static float s_bdShot[COOP_MAX_PLAYERS];     // their last shot and clip before the test shot
+static int s_bdClip[COOP_MAX_PLAYERS];
 static const char *s_bdKind[] = { "standing", "running", "crouched", "in a jump", "body shoved away", "all at once" };
 
 void CCoopManager::BodyTestDown(int nSlot)
@@ -1096,7 +1141,8 @@ void CCoopManager::BodyTestDown(int nSlot)
 }
 
 // Returns -2: not yet, ask again in half a second.
-// nStep 0: down, 1: shove the body, 2: does it lie (and revive), 3: up again?, 4: back to the start place
+// nStep 0: down, 1: shove the body, 2: does it lie (and revive), 3: up again?, 4: back to the start place,
+// 5: weapon back and does it fire
 int CCoopManager::BodyTestStep(int nStep, int nKind, int nSlot, char *szText, int nText)
 {
 	SCoopPlayer &p = m_players[nSlot];
@@ -1155,14 +1201,40 @@ int CCoopManager::BodyTestStep(int nStep, int nKind, int nSlot, char *szText, in
 				nR = 2, szIs = "in deep water, not judged";
 			else if (!BodyRests(nSlot))
 				nR = 2, szIs = "still moves, not judged";
+			else if (fHead > 1.0f && fHead < 1.4f && fBent >= 20.0f && p.nBodyFixes >= 2)
+				szIs = "limp, leans on something (pushed, it stays there)";
 			else if (fHead < 0 || fHead > 1.0f)
 				nR = 1, szIs = fBent >= 0 && fBent < 12.0f ? "is STIFF, not fallen" : "is limp but its head HANGS up there";
-			_snprintf(szText, nText, "%s: %s after %.1f s, head %.2f m over the ground, joints turned %.0f degrees, %.2f m/s, %s, %.1f m from the spot%s, pushed or remade %d times", szKind,
-				szIs, Now() - p.fBodyAt, fHead, fBent, s_bw[nSlot].fSpeed, bAwake ? "awake" : "asleep", sqrtf(dx * dx + dy * dy),
+			_snprintf(szText, nText, "%s: %s after %.1f s, head %.2f m over the ground, joints turned %.0f degrees, %.2f m/s, %s, %.1f m from the spot and %.1f m lower%s, pushed or remade %d times", szKind,
+				szIs, Now() - p.fBodyAt, fHead, fBent, s_bw[nSlot].fSpeed, bAwake ? "awake" : "asleep", sqrtf(dx * dx + dy * dy), p.vDownPos.z - vMin.z,
 				p.bSlideStopped ? ", held there" : "", p.nBodyFixes);
 		}
 		ReviveSlot(nSlot, pMe, "self-test");
 		return nR;
+	}
+	case 5:
+	{
+		// the weapon from before in hand, and it fires
+		int nWpn = pMe->GetSelectedWeaponId();
+		if (p.nLastWeapon < 0)
+		{
+			_snprintf(szText, nText, "%s: weapon after the revive: had none before (go where the players have weapons)", szKind);
+			return 2;
+		}
+		if (nWpn != p.nLastWeapon)
+		{
+			_snprintf(szText, nText, "%s: after the revive weapon %d in hand, before it was %d", szKind, nWpn, p.nLastWeapon);
+			return 1;
+		}
+		if (pMe->IsSwimming())
+		{
+			_snprintf(szText, nText, "%s: weapon %d back in hand, but in the water (nobody can shoot there)", szKind, nWpn);
+			return 2;
+		}
+		float fShot = pMe->GetWeaponInfo().fireLastShot;
+		bool bShot = fShot > s_bdShot[nSlot] || (int)pMe->m_stats.ammo_in_clip < s_bdClip[nSlot];
+		_snprintf(szText, nText, "%s: weapon %d back in hand after the revive, %s (clip %d -> %d)", szKind, nWpn, bShot ? "fires" : "does NOT fire", s_bdClip[nSlot], (int)pMe->m_stats.ammo_in_clip);
+		return bShot ? 0 : 1;
 	}
 	case 4:
 		// (every fall from the same place: running players ended up in the sea, b242)
@@ -1185,7 +1257,11 @@ int CCoopManager::BodyTestStep(int nStep, int nKind, int nSlot, char *szText, in
 		bool bSwims = OverWater(vPos, pEnt, fSurface);   // (Fort and Pier on b242: they swam, no fault)
 		bool bUp = !p.bDowned && pMe->IsAlive() && bLiving && (bFloor || bSwims);
 		if (bUp)
+		{
+			s_bdShot[nSlot] = pMe->GetSelectedWeaponId() >= 0 ? pMe->GetWeaponInfo().fireLastShot : 0;
+			s_bdClip[nSlot] = (int)pMe->m_stats.ammo_in_clip;
 			return -1;   // (only said when it went wrong)
+		}
 		float fDeep = FloorUnder(vPos + Vec3(0, 0, 0.6f), 200.0f, pEnt, fZ) ? vPos.z - fZ : -1.0f;
 		_snprintf(szText, nText, "%s: after the revive: %s, physics %s, at %.1f %.1f %.1f, ground %.1f m below", szKind, p.bDowned ? "still down" : "up", bLiving ? "living" : "NOT living", vPos.x, vPos.y, vPos.z, fDeep);
 		return 1;

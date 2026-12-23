@@ -26,6 +26,8 @@
 #include <IScriptSystem.h>
 #include <IMovieSystem.h>
 
+extern std::vector<string> g_coopEvents;     // CoopManager.cpp
+
 //////////////////////////////////////////////////////////////////////
 // Borderless window. The renderer puts its window frame and size back after
 // every device reset, and changing the window resets the device again, so
@@ -408,6 +410,11 @@ void CCoopManager::UpdateWarp()
 			nFound++;
 		}
 		CoopTrack("find '%s': %d found%s", szFind, nFound, nFound >= 80 ? " (first 80)" : "");
+	}
+	if (coop_event && !(coop_event->GetString() && coop_event->GetString()[0]) && !g_coopEvents.empty())
+	{
+		coop_event->Set(g_coopEvents.front().c_str());
+		g_coopEvents.erase(g_coopEvents.begin());
 	}
 	if (coop_event && coop_event->GetString() && coop_event->GetString()[0])
 	{

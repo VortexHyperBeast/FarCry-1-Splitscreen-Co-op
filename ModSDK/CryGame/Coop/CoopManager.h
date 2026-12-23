@@ -78,6 +78,8 @@ struct SCoopPlayer
 	float       fBodyAt;         // when the body went limp
 	int         nBodyFixes;      // times made limp again or pushed over
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
+	float       fWeaponCheckAt;  // after a revive: is the weapon back in their hands? (0 = no)
+	int         nWeaponTries;    // times it was taken out again
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
 	float       fNextTeleport;   // BACK tap teleports to player 1 again from this time
 	Vec3        vSpawnPos;       // where they were put at a spawn
@@ -268,6 +270,7 @@ private:
 	bool FloorUnder(const Vec3 &vFrom, float fDepth, IEntity *pSkip, float &fZ);
 	void MakeLimp(IEntity *pEnt, bool bAnew);
 	void UpdateLimpBody(int nSlot, CPlayer *pPlayer);
+	void CheckRevivedWeapons();                  // nobody stays empty-handed after a revive
 	float HeadOverGround(CPlayer *pPlayer);
 	Vec3 ReviveSpot(int nSlot, IEntity *pEnt, int nBy);
 	Vec3 ReviveSpotRaw(int nSlot, IEntity *pEnt, int nBy);
