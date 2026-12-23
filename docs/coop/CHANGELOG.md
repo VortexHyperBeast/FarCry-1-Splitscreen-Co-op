@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.52 (test build)
+- Binoculars and the flashlight picked up by players 2-4 leave the ground again and set off their level event. Since v1.38 the item was handed over in the middle of the game's own pickup step, which then took the player for somebody who had it already: the item stayed lying and its event never fired (Training: the "you have the binoculars" step; Fort and Steam: the hint at the flashlight).
+- Route runner: shoots Carrier's two chains instead of firing their event, aims at the middle of the body (small mutants), walks to the floor below a marker that hangs high, calls a level that ends during its last waits a real end. Routes of Carrier, Fort (ends at the satellite dish, 3.8 s after the trigger, as in the original), Pier, Treehouse and Steam corrected.
+
 ## v1.51 (test build)
 - Swamp can no longer get stuck at the armoury when the team is faster than Valerie: called to the forklift while she was still fighting far behind, she ran to a side of the building with no way in and stood there for good (build 223). Standing still for 12 seconds on the way to a vehicle, she is put next to the player closest to it and gets in; a trigger meant for her alone counts when she is put inside it.
 - Valerie, following, no longer stays in cover because a teammate fights somewhere far from her, and carries on when player 1 is far ahead.

@@ -74,8 +74,8 @@
 		"walk P2 Message_CutScene2\n"
 		"wait 3\n"
 		"warp P2 1285.86 939.48 40.4\n"
-		"event ChainSwing13 hit@2\n"
-		"event ChainSwing14 hit@2\n"
+		"kill P2 ChainSwing13 t=25 else=\"ChainSwing13 hit@2\"\n"
+		"kill P2 ChainSwing14 t=25 else=\"ChainSwing14 hit@2\"\n"
 		"wait 8\n"
 		"drive P2 Zodiac0 1290 1129.0 25 t=150 r=3 else=\"Area_Finish Enter@2\"\n"
 		"wait 20\n" },
@@ -223,12 +223,11 @@
 		"walk P2 729.5 1131.5 127.6\n"
 		"wait 8\n"
 		"warp P2 744.0 1131.5 128.2\n"
-		"walk P2 748.4 1131.7 127.6\n"
-		"end P3 799.1 1131.7 127.6\n" },
+		"end P2 748.4 1131.7 127.6\n" },
 	{ "pier",
 		"walk P2 805.2 1131.3 130.3\n"
 		"walk P3 1225.7 1267.5 78.0\n"
-		"walk P4 1335.9 1275.9 77.7\n"
+		"walk P4 1339.8 1273.3 77.7\n"
 		"team P4\n"
 		"pick P2 1513.5 1172.0 24.3\n"
 		"pick P3 1563.2 1152.1 24.1\n"
@@ -354,7 +353,7 @@
 		"walk P3 1276.8 633.2 43.2\n"
 		"walk P4 1416.6 610.5 51.8\n"
 		"walk P2 1617.8 606.0 56.6\n"
-		"walk P3 1677.2 614.1 50.7\n"
+		"walk P3 1678.2 602.0 50.7\n"
 		"team P3\n"
 		"kill P3 EvilWorkers_with_plans\n"
 		"wait 3\n"
@@ -430,7 +429,7 @@
 		"use P4 1293.6 1472.6 64.2\n"
 		"use P2 1283.1 1447.1 64.5\n"
 		"walk P3 1215.2 1431.8 67.2\n"
-		"walk P4 1130.8 1461.5 72.9\n"
+		"walk P4 1142.6 1497.6 72.9\n"
 		"pick P2 1032.9 1537.1 76.0\n"
 		"use P3 1018.0 1416.8 77.7 hold=6 see=\"charge placed at\"\n"
 		"warp P3 1037.0 1534.2 79.5\n"

@@ -6,7 +6,7 @@ wait 2
 walk P3 1276.8 633.2 43.2
 walk P4 1416.6 610.5 51.8
 walk P2 1617.8 606.0 56.6
-walk P3 1677.2 614.1 50.7
+walk P3 1678.2 602.0 50.7
 team P3
 kill P3 EvilWorkers_with_plans
 wait 3

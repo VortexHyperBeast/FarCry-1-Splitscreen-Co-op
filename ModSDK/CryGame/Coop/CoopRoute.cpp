@@ -1046,6 +1046,15 @@ static bool RouteLacks(CCoopManager *pMgr, CXGame *pGame, EntityId id, EntityId 
 	return n != 0;
 }
 
+// Nothing but waits from step n on (the level may end any moment)?
+static bool RouteOnlyWaits(int n)
+{
+	for (; n < (int)s_rt.steps.size(); n++)
+		if (s_rt.steps[n].nKind != RS_WAIT)
+			return false;
+	return true;
+}
+
 void CCoopManager::RouteForce(const SRouteStep &st, const string &szWhy)
 {
 	string szEv = st.szElse;
@@ -1068,7 +1077,7 @@ void CCoopManager::RouteForce(const SRouteStep &st, const string &szWhy)
 	}
 	if (szEv.empty() && st.nKind == RS_END)
 		szEv = "real";       // the level's own ending, by hand
-	if (st.nKind == RS_END && !st.bOpt)
+	if ((st.nKind == RS_END || (!szEv.empty() && RouteOnlyWaits(s_rt.nStep + 1))) && !st.bOpt)
 		s_rt.bEndForced = true;
 	if (st.bOpt || (szEv.empty() && !(st.nKind == RS_PICK && s_rt.idTarget)))
 	{
@@ -1353,6 +1362,11 @@ void CCoopManager::RouteStepTick()
 			RouteShootDown(n, pMe, st, pT, bLate);
 			return;
 		}
+		if (pT && !pEnemy && strstr(szC, "ChainSwing"))
+		{
+			RouteShootChain(n, pMe, st, vAt, bLate);
+			return;
+		}
 		if (pT && !pEnemy)
 		{
 			RouteForce(st, "not a person (a vehicle)");
@@ -1375,7 +1389,11 @@ void CCoopManager::RouteStepTick()
 			RouteForce(st, sz);
 			return;
 		}
-		Vec3 vChest = vAt + Vec3(0, 0, 1.15f), vEye = pEnt->GetPos() + Vec3(0, 0, 1.6f);
+		// (the middle of the body: small and crouching ones are lower)
+		Vec3 vLo, vHi;
+		pT->GetBBox(vLo, vHi);
+		float fMid = (vHi.z - vAt.z) * 0.62f;
+		Vec3 vChest = vAt + Vec3(0, 0, max(0.35f, min(1.15f, fMid))), vEye = pEnt->GetPos() + Vec3(0, 0, 1.6f);
 		IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
 		float fD = (vChest - vEye).Length();
 		bool bSight = fD < 40.0f && WayRay(pW, vEye, vChest, pEnt->GetPhysics()) == 0;
@@ -1445,6 +1463,19 @@ void CCoopManager::RouteStepTick()
 			RouteSolid(vAt);
 			if (WayFloor(m_pGame->GetSystem()->GetIPhysicalWorld(), vAt, 0.6f, s_rt.vBox.z + 1.0f, pEnt->GetPhysics(), z))
 				vAt.z = z;
+		}
+		else if (st.nKind == RS_WALK || st.nKind == RS_END)
+		{
+			// (a marker hanging in the air: the floor below it)
+			float z;
+			IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+			for (int i = 0; i < 4; i++)
+				RouteSolid(vAt - Vec3(0, 0, i * 4.0f));
+			if (!WayFloor(pW, vAt, 0.6f, 2.0f, pEnt->GetPhysics(), z) && WayFloor(pW, vAt, 0.6f, 12.0f, pEnt->GetPhysics(), z))
+			{
+				CoopTrack("route: the place is %.1f m above the floor, going to the floor below it", vAt.z - z);
+				vAt.z = z;
+			}
 		}
 		s_rt.vGoal = vAt;
 		if (st.nKind == RS_PICK && !RoutePickThere(this, m_pGame, s_rt.idTarget))
@@ -1611,6 +1642,33 @@ void CCoopManager::RouteGun(CPlayer *pMe, int nNot)
 	}
 	if (pMe->GetSelectedWeaponId() < 0)
 		pMe->SelectFirstWeapon();
+}
+
+// A hanging chain (Carrier's boat), from where the player stands: aims up and down along it.
+void CCoopManager::RouteShootChain(int n, CPlayer *pMe, const SRouteStep &st, const Vec3 &vTop, bool bLate)
+{
+	if (RouteAsk(this, m_pGame, "Coop_RouteChainCut", s_rt.idTarget, 0))
+	{
+		RouteResult(RES_PASS, s_rt.nPhase == 0 ? "was cut already" : "cut");
+		return;
+	}
+	if (bLate)
+	{
+		RouteForce(st, "the chain still holds");
+		return;
+	}
+	float fIn = s_rt.fClock - s_rt.fPhaseAt;
+	if (s_rt.nPhase == 0)
+	{
+		RouteGun(pMe);
+		RoutePhase(1);
+		return;
+	}
+	float f = fmodf(fIn, 4.0f);
+	RouteFace(n, vTop - Vec3(0, 0, 0.2f + 0.8f * (f < 2.0f ? f : 4.0f - f)), false);
+	float st4[4] = { 0, 0, 0, 0 };
+	if (fIn > 0.7f && fmodf(fIn, 0.5f) < 0.35f)
+		RoutePad(n, PadBind(n, COOP_ACT_FIRE), 0.1f, st4);
 }
 
 void CCoopManager::RouteShootDown(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pT, bool bLate)
@@ -1941,9 +1999,10 @@ void CCoopManager::RouteTick()
 		else if (!s_rt.szLevel.empty())
 		{
 			// the level before is over
-			if (s_rt.nStep < (int)s_rt.steps.size() && (s_rt.steps[s_rt.nStep].nKind == RS_END || s_rt.nStep + 1 == (int)s_rt.steps.size()) && !bForced)
+			bool bLast = s_rt.nStep >= (int)s_rt.steps.size() || s_rt.steps[s_rt.nStep].nKind == RS_END || RouteOnlyWaits(s_rt.nStep + 1);
+			if (s_rt.nStep < (int)s_rt.steps.size() && bLast && !bForced)
 				RouteResult(RES_PASS, "loads " + szNow);
-			const char *szEnd = bForced ? "end FORCED" : (s_rt.bEndForced ? "end FORCED (the ending event was fired)" : (s_rt.nStep < (int)s_rt.steps.size() ? "ended by itself BEFORE the last step" : "real end"));
+			const char *szEnd = bForced ? "end FORCED" : (s_rt.bEndForced ? "end FORCED (the ending event was fired)" : (!bLast ? "ended by itself BEFORE the last step" : "real end"));
 			while (s_rt.nStep < (int)s_rt.steps.size())
 			{
 				s_rt.fStepAt = s_rt.fClock;

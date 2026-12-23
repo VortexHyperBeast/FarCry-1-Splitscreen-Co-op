@@ -3,8 +3,8 @@ kill P2 Alex
 walk P2 Message_CutScene2
 wait 3
 warp P2 1285.86 939.48 40.4
-event ChainSwing13 hit@2
-event ChainSwing14 hit@2
+kill P2 ChainSwing13 t=25 else="ChainSwing13 hit@2"
+kill P2 ChainSwing14 t=25 else="ChainSwing14 hit@2"
 wait 8
 drive P2 Zodiac0 1290 1129.0 25 t=150 r=3 else="Area_Finish Enter@2"
 wait 20

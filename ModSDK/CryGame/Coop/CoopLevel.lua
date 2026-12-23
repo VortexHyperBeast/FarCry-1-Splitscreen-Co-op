@@ -31,10 +31,10 @@ end
 Coop_PickSlotStub = {
 	SendCommand = function(self, cmd)
 		-- "you got binoculars / flashlight / heat goggles" goes to player 1's client
-		-- only: a partner used up the item and got nothing
-		local p = nil; if (Coop_PickSlotFor) then p = System:GetEntity(Coop_PickSlotFor); end
-		if (type(p) ~= "table") then return; end
-		if (cmd == "GI B") then Coop_GiveGear(p, "B"); elseif (cmd == "GI F") then Coop_GiveGear(p, "F"); elseif (cmd == "GI C") then Coop_GiveGear(p, "C"); end
+		-- only: a partner used up the item and got nothing. Handed over after the pick
+		-- (Coop_PickupAttempt), as with player 1: the item's script asks right after this
+		-- whether the player had it already, and then leaves it lying without its level event.
+		if (cmd == "GI B") then Coop_PickGear = "B"; elseif (cmd == "GI F") then Coop_PickGear = "F"; elseif (cmd == "GI C") then Coop_PickGear = "C"; end
 	end,
 	SendText = function(self, msg, lifetime)
 		if (msg and Hud and type(Hud.AddMessage) == "function") then Hud:AddMessage(msg, lifetime); end
@@ -87,11 +87,13 @@ function Coop_PickupAttempt(self, collider, entering)
 	if (s and s > 1 and Server and type(Server.GetServerSlotByEntityId) == "function" and Server.GetServerSlotByEntityId ~= Coop_PickSlot) then
 		Coop_PickSlotOrig = Server.GetServerSlotByEntityId;
 		Coop_PickSlotFor = collider.id;
+		Coop_PickGear = nil;
 		Server.GetServerSlotByEntityId = Coop_PickSlot;
 		-- (an error in the game's script must not leave the stub in place)
 		r = call(Coop_PickupOrig, {self, collider, entering; n = 3}, "x", Coop_PickError);
 		Server.GetServerSlotByEntityId = Coop_PickSlotOrig;
 		Coop_PickSlotFor = nil;
+		if (Coop_PickGear) then Coop_GiveGear(collider, Coop_PickGear); Coop_PickGear = nil; end
 	else
 		r = Coop_PickupOrig(self, collider, entering);
 	end
@@ -3523,6 +3525,12 @@ function Coop_RouteDown(id)
 	local e = System:GetEntity(id);
 	if (type(e) ~= "table" or e.bExploded == 1) then return 1; end
 	return 0;
+end
+
+-- A chain of the level: cut already, or no chain at all (1), hanging (0)?
+function Coop_RouteChainCut(id)
+	if (Coop_ChainOf(id)) then return 0; end
+	return 1;
 end
 
 function Coop_RouteTrigDone(id)
