@@ -1,6 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
-## Next (v1.59)
+## v1.59 (coop-run242)
+- A downed player's body no longer stays standing in the pose of their last step. The mod's own rescue for bodies that slide away did it: hit while running, on a slope or in a jump, the body counted as "slid away", and putting it back turned all joints back to the walking pose and held it there. Now it is put back in the pose it has, falls on and is held still only once it lies. An ordinary fall no longer counts as sliding, somebody hit in the air falls to the floor below, and on a lift the body stays with the lift.
+- Safety check for the same: a downed body that is not limp, or that stands without moving, is made limp or pushed over (log lines "body is not limp", "body still stands").
+- The player gets up where they went down, or on the floor under the body when it lies further away.
+- Two downed players close together: the prompt shows the one you look at, else the nearest, and USE revives only that one (before, player 3 came first and both could be revived at once). Two helpers at one body both see the prompt.
+- Self-test `bodies`: every player goes down standing, running, crouched, in a jump and with the body shoved away, then all but the first at once.
+- Self-test `weapons`: on 239 the 31 (Training) and 11 (Pier) FAILs had one enemy each that the level itself makes invulnerable (REINF_ONE3, Merc_Cover.MercCover_M4_72; player 1's rocket didn't hurt it either). Such enemies are taken last and made vulnerable for the test.
 - New button PLAYERS CONTROLS at the top right of the co-op screen, below PLAYERS SETTINGS: opens the page where each player changes their buttons. With a controller: LB. Leaving the page (BACK, ESC, B, START) goes back to the screen it was opened from. The way through PLAYERS SETTINGS > CONTROLS stays. Self-test `pages` covers it.
 
 ## v1.58 (coop-run239)

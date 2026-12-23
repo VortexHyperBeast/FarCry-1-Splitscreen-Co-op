@@ -2074,6 +2074,16 @@ static float s_pinEnd = 0;
 static int s_fetchPose[COOP_MAX_PLAYERS];
 static const char *s_szPose[3] = { "level", "up", "down" };
 
+// Some enemies can't be hurt by anyone, by the level's own setting (Training's REINF_ONE*, Pier's
+// Merc_Cover.MercCover_M4_72 ...: b239's weapons test put one up as the target of 31 shots).
+static bool CoopInvulnerable(IScriptSystem *pSS, IEntity *pE)
+{
+	IScriptObject *pSO = pE->GetScriptObject();
+	_SmartScriptObject pProps(pSS, true);
+	int n = 0;
+	return pSO && pSO->GetValue("Properties", pProps) && pProps->GetValue("bInvulnerable", n) && n == 1;
+}
+
 // Tester: puts a living enemy in open view in front of player N, so the tagging code can be tested
 // without hunting for one. Only the enemy is moved (freeze the AI with ai_systemupdate=0 to keep it there).
 void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget, int nPose)
@@ -2110,6 +2120,8 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget, int nPose)
 		float d = (pE->GetPos() - vMe).len2();
 		if (std::find(m_binocTags.begin(), m_binocTags.end(), pE->GetId()) != m_binocTags.end())
 			d += (nPose >= 0) ? 0.0f : 1e9f;   // already tagged: only when no untagged one is left (the self-test takes the tag off)
+		if (bAny && CoopInvulnerable(m_pGame->GetSystem()->GetIScriptSystem(), pE))
+			d += 1e10f;   // (only when there is no other)
 		if (bSolo && nPose < 0 && std::find(m_gameRadarSeen.begin(), m_gameRadarSeen.end(), pE->GetId()) != m_gameRadarSeen.end())
 			d += 1e9f;
 		if (d < fBest)
@@ -2123,6 +2135,16 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget, int nPose)
 		CoopTrack("fetch: player %d: no living enemy found for '%s'", nPlayer, bAny ? "enemy" : szTarget);
 		return;
 	}
+	if (fBest > 9e9f && strcmp(s_stMode, "weapons") == 0)
+	{
+		char szCode[160];
+		_snprintf(szCode, sizeof(szCode), "local e = System:GetEntity(%d); if (e and e.Properties) then e.Properties.bInvulnerable = 0; end", (int)pBest->GetId());
+		szCode[sizeof(szCode) - 1] = 0;
+		RunScript(szCode);
+		CoopTrack("fetch: %s can't be hurt in this level (bInvulnerable), taken off for the test", pBest->GetName());
+	}
+	if (fBest > 9e9f)
+		fBest -= 1e10f;
 	s_pSightGame = m_pGame;
 	Vec3 vLook = (nSlot == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[nSlot].cmd.GetDeltaAngles();
 	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
