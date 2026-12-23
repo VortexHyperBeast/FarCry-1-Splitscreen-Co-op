@@ -1085,6 +1085,18 @@ static bool RouteLacks(CCoopManager *pMgr, CXGame *pGame, EntityId id, EntityId 
 	return n != 0;
 }
 
+// Does this player carry the weapon of this pickup already?
+static bool RouteOwns(CCoopManager *pMgr, CXGame *pGame, EntityId id, EntityId idWho)
+{
+	char sz[160];
+	_snprintf(sz, sizeof(sz), "g_CoopRoutePick = 0; if (Coop_RouteOwns) then g_CoopRoutePick = Coop_RouteOwns(%d, %d); end", (int)id, (int)idWho);
+	sz[sizeof(sz) - 1] = 0;
+	pMgr->RunScript(sz);
+	int n = 0;
+	CoopGetNumber(pGame->GetSystem()->GetIScriptSystem(), "g_CoopRoutePick", n);
+	return n != 0;
+}
+
 // Nothing but waits from step n on (the level may end any moment)?
 static bool RouteOnlyWaits(int n)
 {
@@ -1560,6 +1572,13 @@ void CCoopManager::RouteStepTick()
 		RouteForce(st, s_walk.szWhy.empty() ? "time is up" : s_walk.szWhy);
 		return;
 	}
+	if ((s_rt.nPhase == 2 || s_rt.nPhase == 3 || s_rt.nPhase == 5) && (pEnt->GetPos() - s_rt.vGoal).Length() > 45.0f)
+	{
+		// (a cutscene or the rescue took them away on the way there, Steam and Control on 251)
+		CoopTrack("route: P%d was taken %.0f m away from it, from the start again", n + 1, (pEnt->GetPos() - s_rt.vGoal).Length());
+		RoutePhase(0);
+		return;
+	}
 	float fR = st.fR > 0 ? st.fR : (st.nKind == RS_USE ? 0.55f : (st.nKind == RS_PICK ? 0.45f : 0.6f));
 	switch (s_rt.nPhase)
 	{
@@ -1674,6 +1693,12 @@ void CCoopManager::RouteStepTick()
 				RouteResult(RES_PASS, "a trigger answered");
 				return;
 			}
+		}
+		if (st.nKind == RS_PICK && s_rt.idTarget && RouteOwns(this, m_pGame, s_rt.idTarget, pEnt->GetId()))
+		{
+			// (it stays lying for the others when they have one and their pockets are full, Boat b251)
+			RouteResult(RES_PASS, "has one already, only its ammo could be taken");
+			return;
 		}
 		if (st.nKind == RS_PICK && s_rt.nTries == 0 && strncmp(szC ? szC : "", "Pickup", 6) == 0 && pMe->CountAvaliableWeapons() >= 4)
 		{

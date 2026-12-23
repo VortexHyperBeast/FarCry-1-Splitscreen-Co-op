@@ -111,16 +111,16 @@ function Coop_PickupAttempt(self, collider, entering)
 			self.coop_whyAt = _time;
 			local why = "only its ammo (full)";
 			local ws = nil; if (collider.cnt.GetWeaponsSlots) then ws = collider.cnt:GetWeaponsSlots(); end
-			local n = 0;
+			local n, has = 0, nil;
 			if (type(ws) == "table") then
 				for i, val in ws do
 					if (val ~= 0) then
 						n = n + 1;
-						if (type(val) == "table" and val.name == self.weapon) then why = "already has "..self.weapon..", only its ammo"; end
+						if (type(val) == "table" and val.name == self.weapon) then has = 1; why = "already has "..self.weapon..", only its ammo"; end
 					end
 				end
 			end
-			if (n >= 4) then why = "weapon slots full (4)"; end
+			if (n >= 4 and (not has)) then why = "weapon slots full (4)"; end
 			if (collider.theVehicle) then why = "in a vehicle"; end
 			if (GameRules and GameRules.IsInteractionPossible and GameRules:IsInteractionPossible(collider, self) == nil) then why = "the game says no interaction"; end
 			Game:CoopTrack("P"..s.." at "..tostring(self:GetName()).." ("..tostring(self.weapon).."): not taken, "..why);
@@ -3662,6 +3662,15 @@ function Coop_RouteLacks(id, pid)
 	local n, own = Coop_Weapons(p);
 	if (own[e.weapon]) then return 0; end
 	return 1;
+end
+
+-- Does the player carry the weapon this pickup holds?
+function Coop_RouteOwns(id, pid)
+	local e, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(e) ~= "table" or type(p) ~= "table" or type(e.weapon) ~= "string") then return 0; end
+	local n, own = Coop_Weapons(p);
+	if (own[e.weapon]) then return 1; end
+	return 0;
 end
 
 -- A helicopter shot down?
