@@ -1,0 +1,29 @@
+walk P2 ProximityTrigger31
+wait see="trigger ProximityTrigger13 entered" t=90 else="ProximityTrigger13 Enter"
+use P3 Elevator1_CallElevatorUpTrigger
+wait see="trigger ProximityTrigger16 entered" t=150 else="ProximityTrigger16 Enter"
+warp P4 599.0 872.5 34.0
+team P4
+use P4 Elevator1_MoveElevatorDown
+wait 20
+team P4
+use P2 ProximityTrigger11
+wait see="trigger ProximityTrigger17 entered" t=90 else="ProximityTrigger17 Enter"
+wait see="trigger ProximityTrigger_ValOpenReactorGate entered" t=60 else="ProximityTrigger_ValOpenReactorGate Enter"
+wait see="trigger ProximityTrigger_ValOpenChamber1 entered" t=90 else="ProximityTrigger_ValOpenChamber1 Enter"
+wait 12
+warp P3 619.0 782.5 12.3
+walk P3 622.4 782.5 12.1 see="trigger cutscene_Trigger1 entered" else="cutscene_Trigger1 Enter@3"
+wait 4
+walk P4 ProximityTrigger_LeadTo_3THREE
+wait 150
+wait see="trigger ProximityTrigger_OpenLaboratory entered" t=120 else="ProximityTrigger_OpenLaboratory Enter"
+wait 5
+walk P2 ProximityTrigger33
+wait 15
+warp P3 595.6 746.0 13.6
+team P3
+use P3 Elevator1_MoveElevatorDown02
+wait 25
+team P3
+end P4 595.6 715.6 34.4

@@ -401,8 +401,29 @@ void CCoopManager::UpdateWarp()
 		char *pTag = strstr(szEv, " #");
 		if (pTag)
 			*pTag = 0;
+		// Tester: walk:N TARGET, do:N use|pick|kill|drive TARGET (CoopRoute.cpp)
+		if (strnicmp(szEv, "walk:", 5) == 0 || strnicmp(szEv, "do:", 3) == 0)
+		{
+			bool bWalk = szEv[0] == 'w' || szEv[0] == 'W';
+			int nP = atoi(szEv + (bWalk ? 5 : 3));
+			char *pRest = strchr(szEv, ' ');
+			char szKind[16] = "walk", szStep[200];
+			if (pRest && !bWalk)
+			{
+				while (*pRest == ' ') pRest++;
+				int k = 0;
+				for (; *pRest && *pRest != ' ' && k < 15; k++) szKind[k] = *pRest++;
+				szKind[k] = 0;
+			}
+			_snprintf(szStep, sizeof(szStep), "%s P%d%s%s", szKind, nP, pRest && *pRest ? " " : "", pRest ? pRest : "");
+			szStep[sizeof(szStep) - 1] = 0;
+			RouteOne(szStep);
+			szEv[0] = 0;
+		}
 		char *pSp = strchr(szEv, ' ');
-		if (!pSp && strnicmp(szEv, "levelend", 8) == 0 && !strchr(szEv, '"'))
+		if (!szEv[0])
+			;   // (done above)
+		else if (!pSp && strnicmp(szEv, "levelend", 8) == 0 && !strchr(szEv, '"'))
 		{
 			char szCode[160];
 			_snprintf(szCode, sizeof(szCode), "if (Coop_LevelEnd) then Coop_LevelEnd(\"%s\"); end", szEv[8] == ':' ? szEv + 9 : "next");

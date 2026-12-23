@@ -2466,8 +2466,19 @@ static IEntity *CoopNewPickup(CXGame *pGame, IEntity *pMe, int nWeapon, const st
 	return 0;
 }
 
+void CCoopManager::RouteEye(int nSlot, Vec3 &vEye) const
+{
+	if (s_dwLastCamAt[nSlot] && GetTickCount() - s_dwLastCamAt[nSlot] < 500)
+		vEye = s_vLastCam[nSlot];
+}
+
 void CCoopManager::StartSelfTest(const char *szMode)
 {
+	if (szMode && strnicmp(szMode, "route", 5) == 0 && (!szMode[5] || szMode[5] == ':'))
+	{
+		RouteStart(szMode[5] ? szMode + 6 : "");
+		return;
+	}
 	s_stPass = s_stFail = s_stSkip = 0;
 	s_stTagged = 0;
 	_snprintf(s_stMode, sizeof(s_stMode), "%s", szMode ? szMode : "");
@@ -3329,6 +3340,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 
 void CCoopManager::HandleConsoleCommands()
 {
+	RouteTick();
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
 	{
 		ICVar *pFake = pConsole->GetCVar("coop_fakepad");
@@ -3998,6 +4010,8 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	}
 }
 
+static DWORD s_dwUseAsk[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+
 void CCoopManager::UpdateAfterClient()
 {
 	LogModules();
@@ -4007,6 +4021,7 @@ void CCoopManager::UpdateAfterClient()
 	UpdateLevelScripts();
 	UpdateStory();
 	TrackPlayers();
+	TrackSpeed();
 
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
 
@@ -4220,8 +4235,17 @@ void CCoopManager::UpdateAfterClient()
 			}
 			CryLogAlways("[Coop] P%d use: game %s, nearby %s", i + 1, bGameUsed ? "used" : "nothing",
 				bGameUsed ? "-" : (nUsed > 0 ? "used" : (nUsed == 0 ? "nothing usable" : "refused")));
-			CoopTrack("P%d use pressed: game %s, nearby %s", i + 1, bGameUsed ? "used something" : "nothing",
-				bGameUsed ? "-" : (nUsed > 0 ? "used" : (nUsed == 0 ? "nothing usable" : "refused")));
+			if (!bGameUsed && nUsed == 0)
+				s_dwUseAsk[i] = GetTickCount() | 1;     // a lever or button of the level may still answer
+			else
+				CoopTrack("P%d use pressed: %s", i + 1, bGameUsed ? "the game used something" : (nUsed > 0 ? "used something nearby" : "refused"));
+		}
+		if (s_dwUseAsk[i] && GetTickCount() - s_dwUseAsk[i] > 500)
+		{
+			s_dwUseAsk[i] = 0;
+			char szAsk[80];
+			_snprintf(szAsk, sizeof(szAsk), "if (Coop_UseAnswer) then Coop_UseAnswer(%d); end", i + 1);
+			RunScript(szAsk);
 		}
 		p.szNearLabel = "";
 		if (pPlayer->IsAlive() && !p.bDowned && p.idRide)

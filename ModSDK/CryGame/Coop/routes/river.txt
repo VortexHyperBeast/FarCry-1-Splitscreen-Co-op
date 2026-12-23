@@ -1,0 +1,21 @@
+walk P2 283.4 422.0 67.5
+walk P3 268.3 568.2 35.7
+drive P2 Zodiac1 645 699 28 r=25 t=150 opt
+walk P4 1189.8 1168.8 30.1
+walk P3 1854.4 1809.2 30.6
+team P3
+kill P2 Crowe
+kill P3 Swamp_Patrol_one_M4_1_
+kill P4 Swamp_Patrol_one_M4_1_2
+kill P2 Swamp_Patrol_one_M4_1_3
+kill P3 Swamp_Patrol_one_M4_1_4
+kill P4 SwampPatrolGuyA
+kill P2 SwampPatrolGuyA2
+kill P3 SwampPatrolGuyA3
+kill P4 SwampPatrolGuyA5
+kill P2 SwampPatrolGuyC
+kill P3 SwampPatrolGuyC2
+kill P4 Merc_Specialists.MercSniper1
+wait 8
+use P3 1852.8 1870.9 34.8
+wait 60

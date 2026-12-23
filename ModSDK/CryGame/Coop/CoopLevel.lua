@@ -1183,9 +1183,18 @@ function Coop_PatchClass(name)
 		end
 	end
 	if (AIBehaviour) then Coop_PatchAILog(); end
+	if (type(c.Event_Open) == "function" and type(c.Event_Close) == "function") then
+		local evs = { "Open", "Close", "Unlocked", "Activate", "Deactivate" };
+		if (strfind(name, "levator")) then evs = { "Open", "Close", "Opened", "Closed", "Activate", "Deactivate" }; end
+		for i = 1, getn(evs) do
+			local k = "Event_"..evs[i];
+			if (type(c[k]) == "function") then c[k] = Coop_MakeDoorLog(c[k], evs[i]); end
+		end
+	end
 	if (Coop_TriggerClasses[name]) then
 		Coop_PatchStates(c);
 		if (type(c.Event_Enter) == "function") then c.Event_Enter = Coop_MakeTrigLog(c.Event_Enter); end
+		if (type(c.Event_Unlocked) == "function") then c.Event_Unlocked = Coop_MakeUnlockLog(c.Event_Unlocked); end
 		if (type(c.Event_Enable) == "function") then c.Event_Enable = Coop_MakeEnable(c.Event_Enable, c); end
 		what = "triggers: any player, left only when the last one leaves";
 	end
@@ -2615,6 +2624,9 @@ function Coop_LogTrigger(self, sender)
 	if (not Game.CoopTrack or not self.GetName) then return; end
 	local nm = tostring(self:GetName());
 	local now = _time; if (type(now) ~= "number") then now = 0; end
+	if (type(sender) == "table" and sender.id and g_CoopSlots and g_CoopSlots[sender.id] and not Coop_TriggerOff(self)) then
+		g_CoopTrigBy[g_CoopSlots[sender.id]] = { nm = nm, at = now };
+	end
 	if (Coop_TrigLogAt[nm] and now < Coop_TrigLogAt[nm]) then return; end
 	Coop_TrigLogAt[nm] = now + 5;
 	local who = "?";
@@ -2623,6 +2635,43 @@ function Coop_LogTrigger(self, sender)
 	local off = "";
 	if (Coop_TriggerOff(self)) then off = ", but it is switched off (the level turns it on later): nothing happens"; end
 	Game:CoopTrack("trigger "..nm.." entered by "..who..off);
+end
+-- Half a second after USE found nothing by itself: levers, buttons and card slots
+-- are triggers of the level, they look at the button on their own.
+g_CoopTrigBy = {};
+function Coop_UseAnswer(slot)
+	local t = g_CoopTrigBy[slot];
+	local now = _time; if (type(now) ~= "number") then now = 0; end
+	if (t and now >= t.at and now - t.at < 1) then
+		Game:CoopTrack("P"..slot.." use pressed: the level's trigger "..t.nm.." answered");
+	else
+		Game:CoopTrack("P"..slot.." use pressed: nothing here to use");
+	end
+end
+-- Doors and lifts: what the level's events (levers, scenes) do to them.
+Coop_DoorLogAt = {};
+function Coop_MakeDoorLog(f, what)
+	return function(self, sender)
+		if (g_CoopOn == 1 and Game.CoopTrack and self.GetName) then
+			local nm = tostring(self:GetName()).." "..%what;
+			local now = _time; if (type(now) ~= "number") then now = 0; end
+			if (not Coop_DoorLogAt[nm] or now >= Coop_DoorLogAt[nm] or now + 20 < Coop_DoorLogAt[nm]) then
+				Coop_DoorLogAt[nm] = now + 10;
+				local st = ""; if (self.GetState) then st = " (was "..tostring(self:GetState())..")"; end
+				local by = ""; if (type(sender) == "table" and sender ~= self and sender.GetName) then by = ", by "..tostring(sender:GetName()); end
+				Game:CoopTrack("door/lift "..nm..st..by);
+			end
+		end
+		return %f(self, sender);
+	end
+end
+function Coop_MakeUnlockLog(f)
+	return function(self, sender)
+		local who = "?";
+		if (type(self.Who) == "table" and self.Who.id and g_CoopSlots and g_CoopSlots[self.Who.id]) then who = "P"..g_CoopSlots[self.Who.id]; end
+		if (Game.CoopTrack and self.GetName) then Game:CoopTrack("trigger "..tostring(self:GetName()).." unlocked by "..who); end
+		return %f(self, sender);
+	end
 end
 
 -- A driver got in while the trigger their boat fires was still switched off (Carrier:
@@ -2661,6 +2710,9 @@ g_CoopTouch = {};
 -- A level or save loads (ForgetBodies): ids and times of the level before mean
 -- nothing now. An id is used again for something else, and _time starts again.
 function Coop_ResetLevel()
+	g_CoopTrigBy = {};
+	Coop_DoorLogAt = {};
+	Coop_TrigLogAt = {};
 	g_CoopSwaps = {};
 	g_CoopNoPick = {};
 	g_CoopOwnDrop = {};
@@ -3014,4 +3066,16 @@ function Coop_TestGunFree()
 	if (not g_CoopTestGun) then Coop_TR(2, "no gun was used"); return; end
 	if (g_CoopTestGun.user) then Coop_TR(1, tostring(g_CoopTestGun:GetName()).." still holds its gunner"); return; end
 	Coop_TR(0, tostring(g_CoopTestGun:GetName()).." is free again");
+end
+
+-- Test driver (CoopRoute.cpp): is the pickup still lying there; hand it over.
+function Coop_RoutePickThere(id)
+	local e = System:GetEntity(id);
+	if (type(e) ~= "table") then return 0; end
+	if (e.GetState and e:GetState() ~= "Active" and e:GetState() ~= "Dropped") then return 0; end
+	return 1;
+end
+function Coop_RoutePick(id, pid)
+	local e, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(e) == "table" and type(p) == "table" and type(BasePickup) == "table") then BasePickup.AttemptPick(e, p, 1); end
 end

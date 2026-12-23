@@ -1,0 +1,24 @@
+walk P2 805.2 1131.3 130.3
+walk P3 1225.7 1267.5 78.0
+walk P4 1335.9 1275.9 77.7
+team P4
+pick P2 1513.5 1172.0 24.3
+pick P3 1563.2 1152.1 24.1
+use P4 1545.5 1133.7 24.5
+use P2 1541.2 1131.8 24.7 hold=6 see="charge placed at"
+warp P2 1562.1 1103.1 23.3
+wait 9
+drive P2 Buggy2 1654.0 739.4 25.0 opt
+walk P3 1735.0 412.9 30.6
+walk P4 1805 381 30 opt
+warp P4 1662.2 288.8 16.9
+team P4
+kill P2 pier_guy
+kill P3 pier_guy_aa
+kill P4 pier_guy_cc
+kill P2 Merc_Rear.MercRear_M4_17
+kill P3 Merc_Scout.MercScout_M4_10
+kill P4 Boat.Boat_Gunner3
+kill P2 Boat.Boat_Driver3
+wait 3
+end P3 1613.9 260.6 16.6

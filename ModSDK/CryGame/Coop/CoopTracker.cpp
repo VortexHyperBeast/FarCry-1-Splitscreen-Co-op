@@ -33,6 +33,7 @@ void CoopTrack(const char *szFormat, ...)
 	if (nLen < 0)
 		nLen = sizeof(szText) - 1;
 	szText[nLen] = 0;
+	CoopRouteSeen(szText);
 
 #ifdef _WIN32
 	HANDLE h = CreateFileA("coop_tracker.log", s_bTrackerOpened ? FILE_APPEND_DATA : GENERIC_WRITE,

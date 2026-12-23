@@ -39,6 +39,8 @@ struct SCoopRect
 	int x, y, w, h;
 };
 
+struct SRouteStep;
+
 struct SCoopPlayer
 {
 	bool        bActive;         // slot is in the game
@@ -397,7 +399,9 @@ private:
 	void MenuPressButton(int nButton);
 	void MenuStartGame(bool bLoad);
 	void ScanCoopSaves();
+public:
 	void RunScript(const char *szCode);
+private:
 	int  FindSkin(const char *szModel) const;
 	void MenuOutline(float x, float y, float w, float h, float t, float r, float g, float b, float a);
 	void MenuRect(float x, float y, float w, float h, float r, float g, float b, float a);
@@ -492,6 +496,29 @@ private:
 	void SelfTestCheck(int nCheck, int nPlayer);
 	void TeamTestAdd(const char *szPart);          // coop_selftest=ammo|hud|gun|pads|join|team
 	void TeamTestCheck(int nCheck, int nPlayer);
+	// Test driver (CoopRoute.cpp): players walk, use, pick up, shoot and drive by themselves.
+	void RouteStart(const char *szArg);
+	void RouteOne(const char *szLine);
+	void RouteStop(const char *szWhy);
+	void RouteTick();
+	void RouteStepTick();
+	void RoutePhase(int n);
+	void RouteResult(int nRes, const string &szNote);
+	void RouteLevelDone();
+	void RouteForce(const SRouteStep &st, const string &szWhy);
+	void RouteFire(const string &szEv);
+	IEntity *RouteTarget(const SRouteStep &st, Vec3 &vAt);
+	void RouteWalkBegin(int nSlot, const Vec3 &vGoal, float fR);
+	int  RouteWalkTick(int nSlot);
+	void RouteSolid(const Vec3 &v);
+	bool RouteSpot(IEntity *pMe, const Vec3 &vAt, float fMin, Vec3 &vOut);
+	bool RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy);
+	void RouteBeside(int i, int n);
+	void RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pV, bool bLate);
+	void RouteFace(int nSlot, const Vec3 &vAt, bool bLevel);
+	void RoutePad(int nSlot, unsigned int nButtons, float fSec, const float *pSticks);
+	void RouteEye(int nSlot, Vec3 &vEye) const;   // the camera that rendered this player's view
+	void TrackSpeed();
 	int  LuaTestResult(const char *szTest, int nPlayer, const char *szCall, bool bSayPass = true);
 	int PadTypeOf(int nSlot);   // 0 Xbox, 1 PlayStation, 2 Switch (own choice, else detected)
 	void PadHintText(int nSlot, const char *szIn, string &szOut);   // "Press USE" hints in this player's own button names   // this player's button for an action
@@ -607,6 +634,7 @@ void CoopBootLog(const char *szText);
 // Development tracker: coop_tracker.log (see CoopTracker.cpp), on while coop_tracker is 1.
 void CoopTrack(const char *szFormat, ...);
 extern bool g_bCoopTracker;
+void CoopRouteSeen(const char *szText);   // every tracker line (CoopRoute.cpp)
 
 #endif // FC_LOCAL_COOP
 #endif // COOP_MANAGER_H

@@ -1,0 +1,16 @@
+walk P2 1279.9 959.0 47.6
+walk P3 1275.0 849.2 51.7
+walk P4 1334.4 775.5 53.1
+pick P2 1311.1 790.1 52.8
+wait 2
+walk P3 1276.8 633.2 43.2
+walk P4 1416.6 610.5 51.8
+walk P2 1617.8 606.0 56.6
+walk P3 1677.2 614.1 50.7
+team P3
+kill P3 EvilWorkers_with_plans
+wait 3
+walk P4 1617.7 753.4 51.1
+wait 4
+walk P2 1617.9 785.2 53.5
+end P2 1616.2 792.0 54.9

@@ -1,0 +1,1781 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry splitscreen co-op: test driver (tester tool, off unless a test
+// line starts it).
+//
+// Plays a level's steps with the players themselves: they walk (their own
+// left stick, so triggers fire as they do for players), press their use
+// button, pick things up, shoot and drive. One step per line:
+//
+//   walk  P2 TARGET            walk there (a trigger's name: it has to fire)
+//   use   P2 TARGET [hold=S]   walk there and press USE
+//   pick  P2 TARGET            walk onto a pickup until it is taken
+//   kill  P2 NAME              shoot until dead
+//   drive P2 VEHICLE x y z     get in as the driver and drive there
+//   end   P2 TARGET            as walk, then the next level has to load
+//   warp  P2|ALL TARGET        put them there
+//   team  P2                   the others next to player 2
+//   wait  SECONDS, or: wait see="TEXT"
+//   event ENTITY EVENT[@N]     a level event by hand (counts as FORCED)
+//
+// TARGET: "x y z" or an entity's name. Options after it: t=SECONDS (time limit),
+// r=METRES (how close), see="TEXT" (this text has to come up in the tracker),
+// else="ENTITY EVENT@N" (fired when the step fails: FORCED), opt (may fail).
+//
+// Started with coop_selftest=route[:LEVEL[:STEP]] (all levels from there on),
+// coop_event=walk:N TARGET and coop_event=do:N use|pick|kill|drive TARGET.
+// The steps come from coop_route_LEVEL.txt in the game folder, else from
+// CoopRouteData.inl.
+//////////////////////////////////////////////////////////////////////
+#include "stdafx.h"
+
+#ifdef FC_LOCAL_COOP
+
+#include "CoopManager.h"
+#include "Game.h"
+#include "GameShared.h"
+#include "XServer.h"
+#include "XPlayer.h"
+#include "XVehicle.h"
+#include <IEntitySystem.h>
+#include <IScriptSystem.h>
+#include <I3DEngine.h>
+#include <IPhysics.h>
+#include <vector>
+#include <map>
+#include <algorithm>
+
+static const struct { const char *szLevel; const char *szSteps; } s_routes[] =
+{
+#include "CoopRouteData.inl"
+	{ 0, 0 }
+};
+
+enum { RS_WALK, RS_USE, RS_PICK, RS_KILL, RS_DRIVE, RS_END, RS_WARP, RS_TEAM, RS_WAIT, RS_EVENT };
+static const char *s_kindName[] = { "walk", "use", "pick", "kill", "drive", "end", "warp", "team", "wait", "event", 0 };
+enum { RES_PASS, RES_FAIL, RES_FORCED, RES_SKIPPED };
+static const char *s_resName[] = { "PASS", "FAIL", "FORCED", "SKIPPED" };
+
+struct SRouteStep
+{
+	int nKind;
+	int nPlayer;          // 0-3, -1 = everybody
+	string szTarget;      // name, or "" with vPos
+	Vec3 vPos;
+	Vec3 vTo;             // drive
+	float fTime, fR, fHold, fWait;
+	string szSee, szElse, szLine;
+	bool bOpt;
+	SRouteStep() : nKind(0), nPlayer(1), vPos(0, 0, 0), vTo(0, 0, 0), fTime(0), fR(0), fHold(0), fWait(0), bOpt(false) {}
+};
+
+struct SRouteRun
+{
+	bool bOn, bWhole, bChain;
+	string szLevel;             // whose steps these are ("" = one step by hand)
+	string szWant;              // the level still to be started
+	std::vector<SRouteStep> steps;
+	int nStep, nFirst;
+	int nLevel;                 // level counter the steps belong to
+	int nPhase;
+	float fClock, fLast;        // seconds of play, menus, videos and loading left out
+	float fStepAt, fPhaseAt, fLevelAt;
+	int nTries, nReloads;
+	int nCount[4], nAll[4];
+	bool bCheats, bWarped, bForcedOff, bBegun;
+	string szNote;
+	EntityId idTarget;
+	Vec3 vGoal;
+	float fRealStart, fPausedAt, fSkipAt, fSaidAt;
+	int nSkipPad;
+	size_t nSeenFrom;
+};
+static SRouteRun s_rt;
+static std::vector<string> s_seen;       // tracker lines since the step began
+static std::vector<string> s_trigSeen;   // "trigger ..." lines of the whole level
+
+//--------------------------------------------------------------------
+// The way: a search over the floor in 0.6 m steps, a little each frame.
+//--------------------------------------------------------------------
+static const float kCell = 0.6f;
+static const int kWallMask = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+static const int kRayFlags = rwi_stop_at_pierceable | rwi_ignore_noncolliding;
+
+struct SWayNode { Vec3 v; float g, f; int nParent; int ix, iy; bool bDone; };
+struct SWayKey
+{
+	int x, y, z;
+	bool operator<(const SWayKey &o) const { return x != o.x ? x < o.x : (y != o.y ? y < o.y : z < o.z); }
+};
+struct SWalk
+{
+	bool bOn, bPlanning, bNear;
+	Vec3 vGoal, vOrigin;
+	float fR;
+	std::vector<SWayNode> nodes;
+	std::map<SWayKey, int> index;
+	std::vector<std::pair<float, int> > open;
+	std::map<SWayKey, int> solid;       // 4 m blocks whose scenery is loaded into the physics
+	std::vector<Vec3> path;
+	size_t nAt;
+	int nBest;
+	float fBest;
+	Vec3 vLast;
+	float fLastAt, fDodgeUntil;
+	int nStuck;
+	float fDodge;
+	string szWhy;
+};
+static SWalk s_walk;       // one player walks at a time
+
+static bool WayDoor(IPhysicalEntity *pHit)
+{
+	IEntity *pE = pHit ? (IEntity *)pHit->GetForeignData(OT_ENTITY) : 0;
+	const char *sz = pE ? pE->GetEntityClassName() : 0;
+	return sz && (strstr(sz, "Door") || strstr(sz, "door"));
+}
+
+// 0 = clear, 1 = a door in the way (it opens, or a lever opened it), 2 = blocked
+static int WayRay(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe)
+{
+	ray_hit hit;
+	if (pW->RayWorldIntersection(vectorf(a), vectorf(b - a), kWallMask, kRayFlags, &hit, 1, pMe) <= 0)
+		return 0;
+	return (!hit.bTerrain && WayDoor(hit.pCollider)) ? 1 : 2;
+}
+
+static bool WayFloor(IPhysicalWorld *pW, const Vec3 &v, float fUp, float fDown, IPhysicalEntity *pMe, float &z)
+{
+	ray_hit hit;
+	if (pW->RayWorldIntersection(vectorf(v + Vec3(0, 0, fUp)), vectorf(Vec3(0, 0, -(fUp + fDown))), kWallMask, kRayFlags, &hit, 1, pMe) <= 0)
+		return false;
+	z = hit.pt.z;
+	return true;
+}
+
+// From the floor at a to the floor at b (z filled in). 0 = no way, 1 = free, 2 = through a door.
+static int WayStep(IPhysicalWorld *pW, I3DEngine *p3D, const Vec3 &a, Vec3 &b, IPhysicalEntity *pMe)
+{
+	float z;
+	b.z = a.z;
+	if (!WayFloor(pW, b, 0.95f, 2.6f, pMe, z) || z - a.z > 0.7f)
+		return 0;
+	b.z = z;
+	if (p3D)
+	{
+		Vec3 vB = b;
+		if (p3D->GetWaterLevel(&vB) > z + 1.3f)
+			return 0;
+	}
+	Vec3 d(b.x - a.x, b.y - a.y, 0);
+	float fLen = sqrtf(d.x * d.x + d.y * d.y);
+	if (fLen < 0.01f)
+		return 1;
+	d = d * (1.0f / fLen);
+	Vec3 s(d.y * 0.27f, -d.x * 0.27f, 0);
+	float zTop = max(a.z, z);
+	Vec3 a1(a.x, a.y, zTop), b1(b.x + d.x * 0.25f, b.y + d.y * 0.25f, zTop);
+	int nDoor = 0;
+	for (int k = 0; k < 4; k++)
+	{
+		Vec3 vUp(0, 0, k == 3 ? 1.5f : (k == 0 ? 0.45f : 0.8f));
+		Vec3 vSide = k == 1 ? s : (k == 2 ? s * -1.0f : Vec3(0, 0, 0));
+		int n = WayRay(pW, a1 + vUp + vSide, b1 + vUp + vSide, pMe);
+		if (n == 2)
+			return 0;
+		nDoor |= n;
+	}
+	if (WayRay(pW, Vec3(b.x, b.y, z + 0.4f), Vec3(b.x, b.y, z + 1.7f), pMe) == 2)
+		return 0;
+	return nDoor ? 2 : 1;
+}
+
+static bool WayAtGoal(IPhysicalWorld *pW, const Vec3 &v, const Vec3 &vGoal, float fR, IPhysicalEntity *pMe)
+{
+	float dx = vGoal.x - v.x, dy = vGoal.y - v.y, dz = vGoal.z - v.z;
+	float d2 = dx * dx + dy * dy;
+	if (d2 > fR * fR || dz < -1.0f || dz > 2.0f)
+		return false;
+	// not from the other side of a wall (a lever's own wall is behind it)
+	float d = sqrtf(d2);
+	if (d < 0.45f)
+		return true;
+	float f = (d - 0.35f) / d;
+	return WayRay(pW, v + Vec3(0, 0, 1.1f), v + Vec3(dx * f, dy * f, 1.1f), pMe) != 2;
+}
+
+static void WayPush(int n, float f)
+{
+	s_walk.open.push_back(std::make_pair(-f, n));
+	std::push_heap(s_walk.open.begin(), s_walk.open.end());
+}
+
+void CCoopManager::RouteWalkBegin(int nSlot, const Vec3 &vGoal, float fR)
+{
+	SWalk &w = s_walk;
+	w.bOn = w.bPlanning = true;
+	w.bNear = false;
+	w.vGoal = vGoal;
+	w.fR = fR;
+	w.nodes.clear();
+	w.index.clear();
+	w.open.clear();
+	w.solid.clear();
+	w.path.clear();
+	w.nAt = 0;
+	w.nBest = -1;
+	w.fBest = 1e9f;
+	w.nStuck = 0;
+	w.fDodgeUntil = 0;
+	w.szWhy = "";
+	IEntity *pMe = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+	if (!pMe || !pW)
+	{
+		w.bOn = false;
+		w.szWhy = "player not there";
+		return;
+	}
+	Vec3 v = pMe->GetPos();
+	float z;
+	if (WayFloor(pW, v, 0.6f, 2.0f, pMe->GetPhysics(), z))
+		v.z = z;
+	w.vOrigin = v;
+	w.vLast = pMe->GetPos();
+	w.fLastAt = s_rt.fClock;
+	SWayNode n0;
+	n0.v = v; n0.g = 0; n0.f = (vGoal - v).Length(); n0.nParent = -1; n0.ix = n0.iy = 0; n0.bDone = false;
+	w.nodes.push_back(n0);
+	WayPush(0, n0.f);
+}
+
+// The scenery is loaded into the physics only near the views: load it where the way goes.
+void CCoopManager::RouteSolid(const Vec3 &v)
+{
+	SWayKey k;
+	k.x = (int)floorf(v.x / 4.0f); k.y = (int)floorf(v.y / 4.0f); k.z = (int)floorf(v.z / 4.0f);
+	if (s_walk.solid.find(k) != s_walk.solid.end())
+		return;
+	s_walk.solid[k] = 1;
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (p3D)
+		p3D->CheckPhysicalized(Vec3(k.x * 4.0f - 1.5f, k.y * 4.0f - 1.5f, k.z * 4.0f - 3.0f), Vec3(k.x * 4.0f + 5.5f, k.y * 4.0f + 5.5f, k.z * 4.0f + 6.5f));
+}
+
+static void WayFinish(int n)
+{
+	SWalk &w = s_walk;
+	w.path.clear();
+	for (int i = n; i >= 0; i = w.nodes[i].nParent)
+		w.path.push_back(w.nodes[i].v);
+	std::reverse(w.path.begin(), w.path.end());
+	w.nAt = w.path.size() > 1 ? 1 : 0;
+	w.bPlanning = false;
+	w.nodes.clear();
+	w.index.clear();
+	w.open.clear();
+}
+
+// 0 = still walking, 1 = there, 2 = no way or stuck (s_walk.szWhy)
+int CCoopManager::RouteWalkTick(int nSlot)
+{
+	SWalk &w = s_walk;
+	if (!w.bOn)
+		return 2;
+	IEntity *pMe = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!pMe || !pW)
+	{
+		w.bOn = false;
+		w.szWhy = "player not there";
+		return 2;
+	}
+	IPhysicalEntity *pPhys = pMe->GetPhysics();
+	char sz[200];
+	if (w.bPlanning)
+	{
+		static const int s_dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, s_dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+		for (int it = 0; it < 90; it++)
+		{
+			if (w.open.empty() || w.nodes.size() > 9000)
+			{
+				// no way all through: as near as it gets, if that is near enough
+				float fNear = w.nBest >= 0 ? sqrtf((w.nodes[w.nBest].v.x - w.vGoal.x) * (w.nodes[w.nBest].v.x - w.vGoal.x) + (w.nodes[w.nBest].v.y - w.vGoal.y) * (w.nodes[w.nBest].v.y - w.vGoal.y)) : 1e9f;
+				if (w.nBest >= 0 && fNear < w.fR + 0.7f && fabsf(w.nodes[w.nBest].v.z - w.vGoal.z) < 2.0f)
+				{
+					w.bNear = true;
+					WayFinish(w.nBest);
+					break;
+				}
+				_snprintf(sz, sizeof(sz), "no way found (%s, nearest place %.1f m away)", w.open.empty() ? "all tried" : "too far", w.fBest);
+				sz[sizeof(sz) - 1] = 0;
+				w.szWhy = sz;
+				w.bOn = false;
+				return 2;
+			}
+			std::pop_heap(w.open.begin(), w.open.end());
+			int n = w.open.back().second;
+			w.open.pop_back();
+			if (w.nodes[n].bDone)
+				continue;
+			w.nodes[n].bDone = true;
+			SWayNode cur = w.nodes[n];
+			RouteSolid(cur.v);
+			float fD = (cur.v - w.vGoal).Length();
+			if (fD < w.fBest)
+			{
+				w.fBest = fD;
+				w.nBest = n;
+			}
+			if (WayAtGoal(pW, cur.v, w.vGoal, w.fR, pPhys))
+			{
+				WayFinish(n);
+				break;
+			}
+			for (int k = 0; k < 8; k++)
+			{
+				SWayNode nx;
+				nx.ix = cur.ix + s_dx[k];
+				nx.iy = cur.iy + s_dy[k];
+				nx.v = Vec3(w.vOrigin.x + nx.ix * kCell, w.vOrigin.y + nx.iy * kCell, cur.v.z);
+				SWayKey key;
+				key.x = nx.ix; key.y = nx.iy;
+				int nWay = WayStep(pW, p3D, cur.v, nx.v, pPhys);
+				if (!nWay)
+					continue;
+				key.z = (int)floorf(nx.v.z / 1.2f + 0.5f);
+				nx.g = cur.g + kCell * (k < 4 ? 1.0f : 1.41f) + (nWay == 2 ? 2.0f : 0.0f) + 0.5f * fabsf(nx.v.z - cur.v.z);
+				std::map<SWayKey, int>::iterator itI = w.index.find(key);
+				if (itI != w.index.end() && w.nodes[itI->second].g <= nx.g + 0.01f)
+					continue;
+				nx.f = nx.g + 1.3f * (nx.v - w.vGoal).Length();
+				nx.nParent = n;
+				nx.bDone = false;
+				w.nodes.push_back(nx);
+				w.index[key] = (int)w.nodes.size() - 1;
+				WayPush((int)w.nodes.size() - 1, nx.f);
+			}
+		}
+		if (w.bPlanning)
+			return 0;
+		w.vLast = pMe->GetPos();
+		w.fLastAt = s_rt.fClock;
+	}
+
+	Vec3 vMe = pMe->GetPos();
+	// on to the next place of the way
+	while (w.nAt + 1 < w.path.size())
+	{
+		float dx = w.path[w.nAt].x - vMe.x, dy = w.path[w.nAt].y - vMe.y;
+		if (dx * dx + dy * dy > 0.4f * 0.4f)
+			break;
+		w.nAt++;
+	}
+	// straight across the bends while there is nothing in between
+	size_t nAim = w.nAt;
+	for (size_t k = w.nAt + 1; k < w.path.size() && k <= w.nAt + 5; k++)
+	{
+		Vec3 vA(vMe.x, vMe.y, w.path[w.nAt].z);
+		if (fabsf(w.path[k].z - vA.z) > 0.25f)
+			break;
+		Vec3 vMid = (vA + w.path[k]) * 0.5f, vM = vMid, vB = w.path[k];
+		if (WayStep(pW, p3D, vA, vM, pPhys) != 1 || fabsf(vM.z - vMid.z) > 0.3f || WayStep(pW, p3D, vM, vB, pPhys) != 1)
+			break;
+		nAim = k;
+	}
+	if (nAim > w.nAt)
+		w.nAt = nAim;
+	Vec3 vEnd = w.path.empty() ? w.vGoal : w.path.back();
+	float ex = vEnd.x - vMe.x, ey = vEnd.y - vMe.y;
+	float fEnd = sqrtf(ex * ex + ey * ey);
+	float gx = w.vGoal.x - vMe.x, gy = w.vGoal.y - vMe.y;
+	float fGoal = sqrtf(gx * gx + gy * gy);
+	if (w.nAt + 1 >= w.path.size() && (fEnd < 0.35f || fGoal < min(0.35f, w.fR)))
+	{
+		w.bOn = false;
+		return 1;
+	}
+	Vec3 vTo = w.nAt < w.path.size() ? w.path[w.nAt] : w.vGoal;
+	unsigned int nBtn = 0;
+	float st[4] = { 0, fEnd < 1.6f ? 0.5f : 1.0f, 0, 0 };
+	// not getting on: jump, step aside, then look for another way
+	if (s_rt.fClock - w.fLastAt > 1.2f)
+	{
+		if ((vMe - w.vLast).Length() < 0.35f)
+		{
+			w.nStuck++;
+			if (w.nStuck == 4 || w.nStuck == 8)
+			{
+				int nS = w.nStuck;
+				RouteWalkBegin(nSlot, w.vGoal, w.fR);
+				w.nStuck = nS;
+				return 0;
+			}
+			if (w.nStuck > 11)
+			{
+				_snprintf(sz, sizeof(sz), "stuck at %.1f %.1f %.1f, %.1f m to go", vMe.x, vMe.y, vMe.z, fGoal);
+				sz[sizeof(sz) - 1] = 0;
+				w.szWhy = sz;
+				w.bOn = false;
+				return 2;
+			}
+			nBtn = PadBind(nSlot, COOP_ACT_JUMP);
+			w.fDodge = (w.nStuck & 1) ? 1.0f : -1.0f;
+			w.fDodgeUntil = w.nStuck % 4 == 1 ? 0.0f : s_rt.fClock + 0.45f;
+		}
+		w.vLast = vMe;
+		w.fLastAt = s_rt.fClock;
+	}
+	if (s_rt.fClock < w.fDodgeUntil)
+		st[0] = w.fDodge;
+	RouteFace(nSlot, vTo + Vec3(0, 0, 1.6f), true);
+	RoutePad(nSlot, nBtn, nBtn ? 0.2f : 0.12f, st);
+	return 0;
+}
+
+//--------------------------------------------------------------------
+// Hands and eyes.
+//--------------------------------------------------------------------
+void CCoopManager::RoutePad(int nSlot, unsigned int nButtons, float fSec, const float *pSticks)
+{
+	int nPad = m_players[nSlot].nPad >= 0 ? m_players[nSlot].nPad : nSlot;
+	// (a press that is still held is not cut short by the walking)
+	static DWORD s_dwUntil[COOP_MAX_PADS] = { 0, 0, 0, 0 };
+	static unsigned int s_nHeld[COOP_MAX_PADS] = { 0, 0, 0, 0 };
+	DWORD dwNow = GetTickCount();
+	if (nPad < 0 || nPad >= COOP_MAX_PADS)
+		return;
+	if (nButtons)
+	{
+		s_dwUntil[nPad] = dwNow + (DWORD)(fSec * 1000.0f);
+		s_nHeld[nPad] = nButtons;
+	}
+	else if ((int)(s_dwUntil[nPad] - dwNow) > 0 && (int)(s_dwUntil[nPad] - dwNow) < 20000)
+		nButtons = s_nHeld[nPad];
+	m_input.Simulate(nPad, nButtons, fSec, pSticks);
+}
+
+void CCoopManager::RouteFace(int nSlot, const Vec3 &vAt, bool bLevel)
+{
+	IEntity *pMe = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	CXEntityProcessingCmd *pC = nSlot == 0 ? (m_pGame->m_pClient ? &m_pGame->m_pClient->m_PlayerProcessingCmd : 0) : &m_players[nSlot].cmd;
+	if (!pMe || !pC)
+		return;
+	Vec3 vEye = pMe->GetPos() + Vec3(0, 0, 1.6f);
+	RouteEye(nSlot, vEye);
+	Vec3 v = vAt - vEye;
+	if (v.x * v.x + v.y * v.y < 0.0025f)
+		return;
+	float fPitch = bLevel ? 0.0f : -RAD2DEG(atan2f(v.z, sqrtf(v.x * v.x + v.y * v.y)));
+	pC->SetDeltaAngles(Vec3(fPitch < -75.0f ? -75.0f : (fPitch > 75.0f ? 75.0f : fPitch), 0, RAD2DEG(atan2f(v.x, -v.y))));
+}
+
+// A free place near vAt with nothing between, for a short warp: from there they walk.
+bool CCoopManager::RouteSpot(IEntity *pMe, const Vec3 &vAt, float fMin, Vec3 &vOut)
+{
+	static const float s_d[] = { 4.0f, 3.0f, 2.2f, 1.5f, 1.1f, 0 };
+	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!pW || !pMe)
+		return false;
+	s_walk.solid.clear();
+	for (int x = -1; x <= 1; x++)
+		for (int y = -1; y <= 1; y++)
+			RouteSolid(vAt + Vec3(x * 4.0f, y * 4.0f, 0));
+	for (int i = 0; s_d[i] > 0; i++)
+	{
+		if (s_d[i] < fMin)
+			break;
+		for (int k = 0; k < 16; k++)
+		{
+			float a = k * gf_PI / 8.0f;
+			Vec3 v = vAt + Vec3(cosf(a) * s_d[i], sinf(a) * s_d[i], 0);
+			float z;
+			if (!WayFloor(pW, v, 0.6f, 2.4f, pMe->GetPhysics(), z))
+				continue;
+			v.z = z;
+			// all the way to it, on foot
+			Vec3 vCur = v;
+			int nParts = (int)(s_d[i] / kCell);
+			bool bOk = true;
+			for (int n = 1; n <= nParts && bOk; n++)
+			{
+				Vec3 vNext = v + Vec3(vAt.x - v.x, vAt.y - v.y, 0) * ((float)n / (float)(nParts + 1));
+				if (WayStep(pW, p3D, vCur, vNext, pMe->GetPhysics()) != 1)
+					bOk = false;
+				vCur = vNext;
+			}
+			if (!bOk || !WayAtGoal(pW, vCur, vAt, kCell * 2.0f, pMe->GetPhysics()) || BodyBlockedAt(v, pMe, pMe) || InBadZone(v))
+				continue;
+			vOut = v;
+			return true;
+		}
+	}
+	return false;
+}
+
+//--------------------------------------------------------------------
+// Reading the steps.
+//--------------------------------------------------------------------
+static string RouteLower(const char *sz)
+{
+	string s = sz ? sz : "";
+	for (size_t i = 0; i < s.size(); i++)
+		s[i] = (char)tolower((unsigned char)s[i]);
+	return s;
+}
+
+static bool RouteParse(const char *szLine, SRouteStep &st, string &szBad)
+{
+	st = SRouteStep();
+	std::vector<string> tok;
+	const char *p = szLine;
+	while (*p)
+	{
+		while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+		if (!*p || *p == '#')
+			break;
+		string s;
+		bool bQuote = false;
+		for (; *p && (bQuote || (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n')); p++)
+		{
+			if (*p == '"')
+				bQuote = !bQuote;
+			else
+				s += *p;
+		}
+		tok.push_back(s);
+	}
+	if (tok.empty())
+	{
+		szBad = "";
+		return false;
+	}
+	for (size_t i = 0; i < tok.size(); i++)
+		st.szLine += (i ? " " : "") + tok[i];
+	st.nKind = -1;
+	for (int k = 0; s_kindName[k]; k++)
+		if (stricmp(tok[0].c_str(), s_kindName[k]) == 0)
+			st.nKind = k;
+	if (st.nKind < 0)
+	{
+		szBad = "unknown step '" + tok[0] + "'";
+		return false;
+	}
+	size_t i = 1;
+	if (st.nKind != RS_WAIT && st.nKind != RS_EVENT)
+	{
+		if (i >= tok.size())
+		{
+			szBad = "no player";
+			return false;
+		}
+		if (stricmp(tok[i].c_str(), "all") == 0)
+			st.nPlayer = -1;
+		else
+		{
+			const char *q = tok[i].c_str();
+			if (*q == 'P' || *q == 'p') q++;
+			st.nPlayer = atoi(q) - 1;
+			if (st.nPlayer < 0 || st.nPlayer >= COOP_MAX_PLAYERS)
+			{
+				szBad = "no player '" + tok[i] + "'";
+				return false;
+			}
+		}
+		i++;
+	}
+	std::vector<string> plain;
+	for (; i < tok.size(); i++)
+	{
+		const string &s = tok[i];
+		if (strnicmp(s.c_str(), "t=", 2) == 0) st.fTime = (float)atof(s.c_str() + 2);
+		else if (strnicmp(s.c_str(), "r=", 2) == 0) st.fR = (float)atof(s.c_str() + 2);
+		else if (strnicmp(s.c_str(), "hold=", 5) == 0) st.fHold = (float)atof(s.c_str() + 5);
+		else if (strnicmp(s.c_str(), "see=", 4) == 0) st.szSee = s.substr(4);
+		else if (strnicmp(s.c_str(), "else=", 5) == 0) st.szElse = s.substr(5);
+		else if (stricmp(s.c_str(), "opt") == 0) st.bOpt = true;
+		else plain.push_back(s);
+	}
+	size_t n = 0;
+	if (st.nKind == RS_WAIT)
+	{
+		st.fWait = plain.empty() ? 0.0f : (float)atof(plain[0].c_str());
+		if (st.fWait <= 0 && st.szSee.empty())
+		{
+			szBad = "wait for what?";
+			return false;
+		}
+		return true;
+	}
+	if (st.nKind == RS_EVENT)
+	{
+		for (; n < plain.size(); n++)
+			st.szTarget += (n ? " " : "") + plain[n];
+		szBad = "no event";
+		return !st.szTarget.empty();
+	}
+	if (st.nKind == RS_TEAM)
+		return st.nPlayer >= 0;
+	float x, y, z;
+	if (plain.size() >= 3 && sscanf(plain[0].c_str(), "%f", &x) == 1 && sscanf(plain[1].c_str(), "%f", &y) == 1 && sscanf(plain[2].c_str(), "%f", &z) == 1)
+	{
+		st.vPos = Vec3(x, y, z);
+		n = 3;
+	}
+	else if (!plain.empty())
+	{
+		st.szTarget = plain[0];
+		n = 1;
+	}
+	else
+	{
+		szBad = "no target";
+		return false;
+	}
+	if (st.nKind == RS_DRIVE)
+	{
+		if (st.szTarget.empty() || plain.size() < n + 3)
+		{
+			szBad = "drive needs a vehicle's name and x y z";
+			return false;
+		}
+		st.vTo = Vec3((float)atof(plain[n].c_str()), (float)atof(plain[n + 1].c_str()), (float)atof(plain[n + 2].c_str()));
+	}
+	if (st.nPlayer < 0 && st.nKind != RS_WARP)
+	{
+		szBad = "ALL only with warp";
+		return false;
+	}
+	return true;
+}
+
+// The steps of a level: the text file in the game folder first, then the built-in ones.
+static bool RouteRead(const string &szLevel, std::vector<SRouteStep> &out)
+{
+	out.clear();
+	string szText, szFrom;
+	string szFile = "coop_route_" + RouteLower(szLevel.c_str()) + ".txt";
+	FILE *f = fopen(szFile.c_str(), "rb");
+	if (f)
+	{
+		char buf[1024];
+		size_t n;
+		while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+			szText.append(buf, n);
+		fclose(f);
+		szFrom = szFile;
+	}
+	else
+		for (int i = 0; s_routes[i].szLevel; i++)
+			if (stricmp(s_routes[i].szLevel, szLevel.c_str()) == 0)
+			{
+				szText = s_routes[i].szSteps;
+				szFrom = "the built-in steps";
+			}
+	size_t nPos = 0;
+	int nLine = 0;
+	while (nPos < szText.size())
+	{
+		size_t nEnd = szText.find('\n', nPos);
+		if (nEnd == string::npos)
+			nEnd = szText.size();
+		string szLine = szText.substr(nPos, nEnd - nPos), szBad;
+		nPos = nEnd + 1;
+		nLine++;
+		SRouteStep st;
+		if (RouteParse(szLine.c_str(), st, szBad))
+			out.push_back(st);
+		else if (!szBad.empty())
+			CoopTrack("ROUTE %s: line %d of %s left out: %s", szLevel.c_str(), nLine, szFrom.c_str(), szBad.c_str());
+	}
+	if (!out.empty())
+		CoopTrack("ROUTE %s: %d steps from %s", szLevel.c_str(), (int)out.size(), szFrom.c_str());
+	return !out.empty();
+}
+
+//--------------------------------------------------------------------
+// The runner.
+//--------------------------------------------------------------------
+void CoopRouteSeen(const char *szText)
+{
+	if (s_rt.bOn && strncmp(szText, "ROUTE", 5) != 0 && s_seen.size() < 4000)
+	{
+		s_seen.push_back(szText);
+		if (strncmp(szText, "trigger ", 8) == 0 && !strstr(szText, "switched off"))
+			s_trigSeen.push_back(szText);
+	}
+}
+
+// The triggers that went off during the step, for its result line.
+static string RouteFired()
+{
+	string sz;
+	int n = 0;
+	for (size_t i = 0; i < s_seen.size() && n < 4; i++)
+		if (strncmp(s_seen[i].c_str(), "trigger ", 8) == 0 && !strstr(s_seen[i].c_str(), "switched off"))
+		{
+			sz += (n++ ? ", " : "fired: ") + s_seen[i].substr(8);
+		}
+	return sz;
+}
+
+static bool RouteSaw(const string &szSee, size_t nFrom)
+{
+	for (size_t i = nFrom; i < s_seen.size(); i++)
+		if (strstr(s_seen[i].c_str(), szSee.c_str()) && !strstr(s_seen[i].c_str(), "switched off"))
+			return true;
+	return false;
+}
+
+static bool RouteSawTrigger(const char *szBy, size_t nFrom)
+{
+	for (size_t i = nFrom; i < s_seen.size(); i++)
+		if (strncmp(s_seen[i].c_str(), "trigger ", 8) == 0 && strstr(s_seen[i].c_str(), szBy) && !strstr(s_seen[i].c_str(), "switched off"))
+			return true;
+	return false;
+}
+
+static void RouteFileLine(const char *sz)
+{
+	FILE *f = fopen("coop_route_results.txt", "at");
+	if (!f)
+		return;
+	SYSTEMTIME t;
+	GetLocalTime(&t);
+	fprintf(f, "%04d-%02d-%02d %02d:%02d:%02d %s\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, sz);
+	fclose(f);
+}
+
+static string RouteLevelName(IScriptSystem *pSS)
+{
+	const char *sz = 0;
+	if (!pSS || !pSS->GetGlobalValue("g_LevelName", sz) || !sz)
+		return "";
+	return RouteLower(sz);
+}
+
+void CCoopManager::RouteStop(const char *szWhy)
+{
+	if (!s_rt.bOn)
+		return;
+	s_rt.bOn = false;
+	s_walk.bOn = false;
+	if (s_rt.bWhole)
+	{
+		char sz[300];
+		_snprintf(sz, sizeof(sz), "ROUTE: DONE (%s) - all levels: %d PASS, %d FAIL, %d FORCED, %d SKIPPED, %.0f s", szWhy,
+			s_rt.nAll[0], s_rt.nAll[1], s_rt.nAll[2], s_rt.nAll[3], GetTickCount() * 0.001f - s_rt.fRealStart);
+		sz[sizeof(sz) - 1] = 0;
+		CoopTrack("%s", sz);
+		RouteFileLine(sz);
+	}
+	if (s_rt.bCheats && coop_test_cheats)
+	{
+		coop_test_cheats->Set(0);
+		CoopTrack("ROUTE: test cheats off again");
+	}
+	s_seen.clear();
+}
+
+// coop_selftest=route, route:LEVEL, route:LEVEL:STEP, route:one (this level only), route:stop
+void CCoopManager::RouteStart(const char *szArg)
+{
+	string szLevel = szArg ? szArg : "";
+	if (stricmp(szLevel.c_str(), "stop") == 0)
+	{
+		RouteStop("stopped by a test line");
+		return;
+	}
+	RouteStop("another run started");
+	s_rt = SRouteRun();
+	s_rt.bOn = s_rt.bWhole = s_rt.bChain = true;
+	size_t nCol = szLevel.find(':');
+	if (nCol != string::npos)
+	{
+		s_rt.nFirst = atoi(szLevel.c_str() + nCol + 1) - 1;
+		if (s_rt.nFirst < 0)
+			s_rt.nFirst = 0;
+		szLevel = szLevel.substr(0, nCol);
+	}
+	if (stricmp(szLevel.c_str(), "one") == 0)
+	{
+		s_rt.bChain = false;
+		szLevel = "";
+	}
+	s_rt.szWant = RouteLower(szLevel.c_str());
+	s_rt.nLevel = -1;
+	s_rt.fLast = s_rt.fRealStart = GetTickCount() * 0.001f;
+	s_seen.clear();
+	if (coop_test_cheats && !coop_test_cheats->GetIVal())
+	{
+		coop_test_cheats->Set(1);
+		s_rt.bCheats = true;
+	}
+	CoopTrack("ROUTE: started%s%s, test cheats on, %d player(s)", szLevel.empty() ? "" : " with ", szLevel.c_str(), GetPlayerCount());
+}
+
+// coop_event=walk:N TARGET, do:N KIND TARGET: one step by hand
+void CCoopManager::RouteOne(const char *szLine)
+{
+	SRouteStep st;
+	string szBad;
+	if (!RouteParse(szLine, st, szBad))
+	{
+		CoopTrack("ROUTE step '%s': %s", szLine, szBad.empty() ? "empty" : szBad.c_str());
+		return;
+	}
+	if (s_rt.bOn && !s_rt.bWhole)
+	{
+		s_rt.steps.push_back(st);     // after the ones before it
+		return;
+	}
+	RouteStop("a single step started");
+	s_rt = SRouteRun();
+	s_rt.bOn = true;
+	s_rt.bBegun = true;
+	s_rt.nLevel = m_nLevelCounter;
+	s_rt.fLast = s_rt.fRealStart = GetTickCount() * 0.001f;
+	s_rt.steps.push_back(st);
+	s_seen.clear();
+}
+
+void CCoopManager::RouteResult(int nRes, const string &szNote)
+{
+	if (s_rt.nStep >= (int)s_rt.steps.size())
+		return;
+	const SRouteStep &st = s_rt.steps[s_rt.nStep];
+	if (nRes == RES_FAIL && st.bOpt)
+		nRes = RES_SKIPPED;
+	s_rt.nCount[nRes]++;
+	s_rt.nAll[nRes]++;
+	string szAll = s_rt.szNote;
+	if (!szNote.empty())
+		szAll += (szAll.empty() ? "" : "; ") + szNote;
+	string szFired = RouteFired();
+	if (!szFired.empty())
+		szAll += (szAll.empty() ? "" : "; ") + szFired;
+	char sz[600];
+	_snprintf(sz, sizeof(sz), "ROUTE %s %d/%d [%s]: %s after %.0f s%s%s", s_rt.szLevel.empty() ? "step" : s_rt.szLevel.c_str(), s_rt.nStep + 1, (int)s_rt.steps.size(),
+		st.szLine.c_str(), s_resName[nRes], s_rt.fClock - s_rt.fStepAt, szAll.empty() ? "" : " - ", szAll.c_str());
+	sz[sizeof(sz) - 1] = 0;
+	CoopTrack("%s", sz);
+	if (s_rt.bWhole)
+		RouteFileLine(sz);
+	s_walk.bOn = false;
+	s_rt.nReloads = 0;
+	s_rt.szNote = "";
+	s_seen.clear();
+	s_rt.nStep++;
+	s_rt.bBegun = false;
+}
+
+void CCoopManager::RouteLevelDone()
+{
+	if (!s_rt.bWhole)
+		return;
+	char sz[300];
+	_snprintf(sz, sizeof(sz), "ROUTE %s: LEVEL DONE - %d PASS, %d FAIL, %d FORCED, %d SKIPPED, %.0f s of play", s_rt.szLevel.c_str(),
+		s_rt.nCount[0], s_rt.nCount[1], s_rt.nCount[2], s_rt.nCount[3], s_rt.fClock - s_rt.fLevelAt);
+	sz[sizeof(sz) - 1] = 0;
+	CoopTrack("%s", sz);
+	RouteFileLine(sz);
+	memset(s_rt.nCount, 0, sizeof(s_rt.nCount));
+	s_rt.steps.clear();
+	s_rt.nStep = 0;
+	s_rt.nFirst = 0;
+	s_rt.szLevel = "";
+	s_trigSeen.clear();
+}
+
+IEntity *CCoopManager::RouteTarget(const SRouteStep &st, Vec3 &vAt)
+{
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	IEntity *pE = 0;
+	if (!st.szTarget.empty())
+		pE = pES->GetEntity(st.szTarget.c_str());
+	else
+	{
+		vAt = st.vPos;
+		if (st.nKind != RS_PICK)
+			return 0;
+		if (s_rt.idTarget)
+			return pES->GetEntity(s_rt.idTarget);
+		// the pickup lying there
+		float fBest = 2.5f * 2.5f;
+		IEntityItPtr pIt = pES->GetEntityIterator();
+		IEntity *pI;
+		while ((pI = pIt->Next()) != 0)
+		{
+			const char *szC = pI->GetEntityClassName();
+			if (pI->IsGarbage() || !szC || !(strstr(szC, "ickup") || strstr(szC, "KeyCard") || strstr(szC, "Ammo") || strstr(szC, "ealth") || strstr(szC, "rmor")))
+				continue;
+			float d = (pI->GetPos() - vAt).len2();
+			if (d < fBest)
+			{
+				fBest = d;
+				pE = pI;
+			}
+		}
+	}
+	if (pE && pE->IsGarbage())
+		pE = 0;
+	if (pE)
+		vAt = pE->GetPos();
+	return pE;
+}
+
+// A pickup: still lying there? (Lua: its state)
+static bool RoutePickThere(CCoopManager *pMgr, CXGame *pGame, EntityId id)
+{
+	IEntity *pE = pGame->GetSystem()->GetIEntitySystem()->GetEntity(id);
+	if (!pE || pE->IsGarbage() || pE->IsHidden())
+		return false;
+	char sz[160];
+	_snprintf(sz, sizeof(sz), "g_CoopRoutePick = 1; if (Coop_RoutePickThere) then g_CoopRoutePick = Coop_RoutePickThere(%d); end", (int)id);
+	pMgr->RunScript(sz);
+	int n = 1;
+	CoopGetNumber(pGame->GetSystem()->GetIScriptSystem(), "g_CoopRoutePick", n);
+	return n != 0;
+}
+
+void CCoopManager::RouteForce(const SRouteStep &st, const string &szWhy)
+{
+	string szEv = st.szElse;
+	int nP = st.nPlayer < 0 ? 0 : st.nPlayer;
+	char sz[300];
+	if (szEv.empty() && !st.szTarget.empty() && (st.nKind == RS_WALK || st.nKind == RS_USE || st.nKind == RS_END))
+	{
+		IEntity *pE = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(st.szTarget.c_str());
+		const char *szC = pE ? pE->GetEntityClassName() : 0;
+		if (szC && strstr(szC, "Trigger"))
+		{
+			_snprintf(sz, sizeof(sz), "%s %s@%d", st.szTarget.c_str(), strstr(szC, "KeyTrigger") ? "Unlocked" : "Enter", nP + 1);
+			szEv = sz;
+		}
+	}
+	if (szEv.empty() && st.nKind == RS_KILL)
+	{
+		_snprintf(sz, sizeof(sz), "%s kill@%d", st.szTarget.c_str(), nP + 1);
+		szEv = sz;
+	}
+	if (szEv.empty() && st.nKind == RS_END)
+		szEv = "real";       // the level's own ending, by hand
+	if (st.bOpt || (szEv.empty() && !(st.nKind == RS_PICK && s_rt.idTarget)))
+	{
+		RouteResult(RES_FAIL, szWhy);
+		return;
+	}
+	if (szEv.empty())
+	{
+		_snprintf(sz, sizeof(sz), "if (Coop_RoutePick) then Coop_RoutePick(%d, %d); end", (int)s_rt.idTarget, (int)(nP == 0 ? GetP1Id() : m_players[nP].id));
+		RunScript(sz);
+		RouteResult(RES_FORCED, szWhy + "; handed to them by the test");
+		return;
+	}
+	RouteFire(szEv);
+	RouteResult(RES_FORCED, szWhy + "; fired " + szEv);
+}
+
+void CCoopManager::RouteFire(const string &szEv)
+{
+	size_t nSp = szEv.find(' ');
+	char sz[300];
+	if (nSp == string::npos)
+		_snprintf(sz, sizeof(sz), "if (Coop_LevelEnd) then Coop_LevelEnd(\"%s\"); end", szEv.c_str());
+	else
+		_snprintf(sz, sizeof(sz), "if (Coop_FireEvent) then Coop_FireEvent(\"%s\", \"%s\"); end", szEv.substr(0, nSp).c_str(), szEv.substr(nSp + 1).c_str());
+	sz[sizeof(sz) - 1] = 0;
+	RunScript(sz);
+}
+
+// Near the target by a short warp, ready to walk the last part. False: no place found.
+bool CCoopManager::RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy)
+{
+	IEntity *pMe = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	Vec3 v;
+	char sz[160];
+	if (!RouteSpot(pMe, vAt, 1.0f, v))
+		return false;
+	float fFar = pMe ? (pMe->GetPos() - vAt).Length() : 0.0f;
+	_snprintf(sz, sizeof(sz), "%.2f %.2f %.2f", v.x, v.y, v.z);
+	if (!WarpOne(nSlot, sz, 1))
+		return false;
+	_snprintf(sz, sizeof(sz), "%swarped to %.1f m from it (%s, %.0f m away)", s_rt.szNote.empty() ? "" : "; ", (v - vAt).Length(), szWhy, fFar);
+	sz[sizeof(sz) - 1] = 0;
+	s_rt.szNote += sz;
+	return true;
+}
+
+void CCoopManager::RoutePhase(int n)
+{
+	s_rt.nPhase = n;
+	s_rt.fPhaseAt = s_rt.fClock;
+}
+
+// One step, called every frame of play.
+void CCoopManager::RouteStepTick()
+{
+	SRouteStep &st = s_rt.steps[s_rt.nStep];
+	float fIn = 0, fNow = s_rt.fClock;
+	char sz[400];
+	if (!s_rt.bBegun)
+	{
+		s_rt.bBegun = true;
+		s_rt.fStepAt = fNow;
+		s_rt.nTries = 0;
+		s_rt.szNote = "";
+		s_rt.bWarped = false;
+		s_rt.idTarget = 0;
+		s_rt.nSeenFrom = 0;
+		s_seen.clear();
+		RoutePhase(0);
+	}
+	fIn = fNow - s_rt.fPhaseAt;
+	float fLimit = st.fTime > 0 ? st.fTime : (st.nKind == RS_DRIVE ? 120.0f : (st.nKind == RS_WAIT ? st.fWait + 60.0f : 75.0f));
+	bool bLate = fNow - s_rt.fStepAt > fLimit;
+
+	// Steps without a player of their own.
+	if (st.nKind == RS_WAIT)
+	{
+		if (st.szSee.empty() ? fNow - s_rt.fStepAt >= st.fWait : RouteSaw(st.szSee, 0))
+			RouteResult(RES_PASS, "");
+		else if (!st.szSee.empty() && bLate)
+			RouteForce(st, "'" + st.szSee + "' did not come up");
+		return;
+	}
+	if (st.nKind == RS_EVENT)
+	{
+		RouteFire(st.szTarget);
+		RouteResult(RES_FORCED, "fired by the route");
+		return;
+	}
+	Vec3 vAt(0, 0, 0);
+	if (st.nKind == RS_WARP)
+	{
+		IEntity *pT = RouteTarget(st, vAt);
+		if (!st.szTarget.empty() && !pT)
+		{
+			RouteResult(RES_FAIL, "no such entity");
+			return;
+		}
+		int nDone = 0;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && (st.nPlayer < 0 || st.nPlayer == i))
+			{
+				if (st.nPlayer < 0 && nDone > 0)
+				{
+					RouteBeside(i, st.nPlayer < 0 ? 0 : st.nPlayer);
+					nDone++;
+					continue;
+				}
+				_snprintf(sz, sizeof(sz), "%.2f %.2f %.2f", vAt.x, vAt.y, vAt.z);
+				if (!st.szTarget.empty())
+					_snprintf(sz, sizeof(sz), "%s", st.szTarget.c_str());
+				if (WarpOne(i, sz, 1))
+					nDone++;
+			}
+		RouteResult(nDone ? RES_PASS : RES_FAIL, nDone ? "" : "nobody could be moved");
+		return;
+	}
+
+	int n = st.nPlayer;
+	CPlayer *pMe = m_players[n].bActive ? GetPlayer(n == 0 ? GetP1Id() : m_players[n].id) : 0;
+	if (!pMe && n > 0)
+	{
+		// (a route for 4 players played by fewer)
+		int nWho = n;
+		while (nWho > 0 && !m_players[nWho].bActive)
+			nWho--;
+		pMe = GetPlayer(nWho == 0 ? GetP1Id() : m_players[nWho].id);
+		if (pMe && !m_players[n].bActive)
+		{
+			st.nPlayer = n = nWho;
+			_snprintf(sz, sizeof(sz), "by P%d", nWho + 1);
+			s_rt.szNote = sz;
+		}
+	}
+	if (!pMe || !pMe->GetEntity())
+	{
+		if (bLate)
+			RouteResult(RES_FAIL, "player not there");
+		return;
+	}
+	IEntity *pEnt = pMe->GetEntity();
+	if (m_players[n].bDowned)
+	{
+		if (!pMe->IsAlive() || fIn > 2.0f)
+			ReviveSlot(n, pMe, "route");
+		return;
+	}
+	if (st.nKind == RS_TEAM)
+	{
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (i != n && m_players[i].bActive)
+				RouteBeside(i, n);
+		RouteResult(RES_PASS, "");
+		return;
+	}
+
+	IEntity *pT = RouteTarget(st, vAt);
+	const char *szC = pT ? pT->GetEntityClassName() : 0;
+	bool bTrig = szC && strstr(szC, "Trigger") != 0;
+	if (s_rt.nPhase == 0 && s_rt.idTarget == 0)
+	{
+		if (!pT && (!st.szTarget.empty() || st.nKind == RS_PICK))
+		{
+			if (bLate || fIn > 8.0f)   // (a body or an item may only just appear)
+				RouteForce(st, st.nKind == RS_KILL ? "no such entity (dead and gone already?)" : "no such entity there");
+			return;
+		}
+		if (pT)
+			s_rt.idTarget = pT->GetId();
+	}
+	string szSee = st.szSee;
+	if (szSee.empty() && bTrig && st.nKind != RS_END)
+	{
+		szSee = "trigger " + st.szTarget + (strstr(szC, "KeyTrigger") ? " unlocked" : " entered");
+	}
+
+	// (walked through on the way already: it does not go off twice)
+	if (st.nKind == RS_WALK && bTrig && s_rt.nPhase == 0)
+		for (size_t i = 0; i < s_trigSeen.size(); i++)
+			if (s_trigSeen[i].find(szSee) == 0)
+			{
+				RouteResult(RES_PASS, "went off earlier");
+				return;
+			}
+
+	if (st.nKind == RS_KILL)
+	{
+		CPlayer *pEnemy = s_rt.idTarget ? GetPlayer(s_rt.idTarget) : 0;
+		if (!pEnemy || !pT || !pEnemy->IsAlive() || RouteSaw("KILL: " + st.szTarget + " ", 0))
+		{
+			RouteResult(RES_PASS, "dead");
+			return;
+		}
+		if (bLate)
+		{
+			RouteForce(st, "still alive");
+			return;
+		}
+		Vec3 vChest = vAt + Vec3(0, 0, 1.15f), vEye = pEnt->GetPos() + Vec3(0, 0, 1.6f);
+		IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+		float fD = (vChest - vEye).Length();
+		bool bSight = fD < 40.0f && WayRay(pW, vEye, vChest, pEnt->GetPhysics()) == 0;
+		if (!bSight && (s_rt.nPhase == 0 || fIn > 4.0f))
+		{
+			if (!RouteWarpNear(n, vAt, "no sight of him") && s_rt.nTries++ > 5)
+			{
+				RouteForce(st, "no place to shoot him from");
+				return;
+			}
+			RoutePhase(1);
+			return;
+		}
+		if (pMe->GetSelectedWeaponId() < 0)
+			pMe->SelectFirstWeapon();
+		RouteFace(n, vChest, false);
+		// bursts, so one-shot weapons fire again too
+		float st4[4] = { 0, 0, 0, 0 };
+		if (bSight && fmodf(fNow, 0.5f) < 0.35f)
+			RoutePad(n, PadBind(n, COOP_ACT_FIRE), 0.1f, st4);
+		if (s_rt.nPhase == 0)
+			RoutePhase(1);
+		return;
+	}
+
+	if (st.nKind == RS_DRIVE)
+	{
+		RouteDrive(n, pMe, st, pT, bLate);
+		return;
+	}
+
+	// walk, use, pick, end: there first.
+	if (st.nKind == RS_PICK && s_rt.idTarget && s_rt.nPhase > 0 && !RoutePickThere(this, m_pGame, s_rt.idTarget))
+	{
+		RouteResult(RES_PASS, "taken");
+		return;
+	}
+	if (st.nKind != RS_END && !szSee.empty() && s_rt.nPhase > 0 && RouteSaw(szSee, 0))
+	{
+		RouteResult(RES_PASS, "");
+		return;
+	}
+	if (bLate && s_rt.nPhase != 9)
+	{
+		RouteForce(st, s_walk.szWhy.empty() ? "time is up" : s_walk.szWhy);
+		return;
+	}
+	float fR = st.fR > 0 ? st.fR : (st.nKind == RS_USE ? 0.55f : (st.nKind == RS_PICK ? 0.45f : 0.6f));
+	switch (s_rt.nPhase)
+	{
+	case 0:
+	{
+		s_rt.vGoal = vAt;
+		if (st.nKind == RS_PICK && !RoutePickThere(this, m_pGame, s_rt.idTarget))
+		{
+			if (fIn > 6.0f)
+				RouteResult(RES_FAIL, "not there to take (taken already, or the level has not brought it yet)");
+			return;
+		}
+		bool bSeat = pMe->m_pVehicle || m_players[n].idRide;
+		LeaveMountedGun(n, pMe, "route");
+		if (bSeat || (pEnt->GetPos() - vAt).Length() > 32.0f)
+		{
+			s_rt.bWarped = true;
+			if (!RouteWarpNear(n, vAt, bSeat ? "was in a vehicle" : "far"))
+			{
+				RouteForce(st, "no free place near it");
+				return;
+			}
+			RoutePhase(1);
+			return;
+		}
+		RouteWalkBegin(n, vAt, fR);
+		RoutePhase(2);
+		break;
+	}
+	case 1:        // just warped: on the ground first
+		if (fIn > 0.7f)
+		{
+			RouteWalkBegin(n, s_rt.vGoal, fR);
+			RoutePhase(2);
+		}
+		break;
+	case 2:
+	{
+		int nW = RouteWalkTick(n);
+		if (nW == 1)
+		{
+			if (st.nKind == RS_WALK && szSee.empty())
+			{
+				RouteResult(RES_PASS, "arrived");
+				return;
+			}
+			RoutePhase(st.nKind == RS_USE ? 3 : 4);
+		}
+		else if (nW == 2)
+		{
+			if (!s_rt.szNote.empty())
+				s_rt.szNote += "; ";
+			s_rt.szNote += s_walk.szWhy;
+			if (s_rt.bWarped || !RouteWarpNear(n, s_rt.vGoal, "no way"))
+			{
+				// straight at it, for what the search cannot see (a narrow gap, a step)
+				RoutePhase(5);
+				return;
+			}
+			s_rt.bWarped = true;
+			RoutePhase(1);
+		}
+		break;
+	}
+	case 3:        // use: look at it, press, wait for it
+		RouteFace(n, s_rt.vGoal, false);
+		if (fIn > 0.35f)
+		{
+			float st4[4] = { 0, 0, 0, 0 };
+			s_rt.nSeenFrom = s_seen.size();
+			RoutePad(n, PadBind(n, COOP_ACT_USE), st.fHold > 0 ? st.fHold : 0.2f, st4);
+			RoutePhase(4);
+		}
+		break;
+	case 4:
+	{
+		float fWait = (st.nKind == RS_USE ? 1.6f + st.fHold : (st.nKind == RS_END ? 12.0f : 2.0f));
+		if (fIn < fWait)
+		{
+			if (st.nKind == RS_USE && st.fHold > 0 && fIn < st.fHold)
+				RouteFace(n, s_rt.vGoal, false);
+			break;
+		}
+		if (st.nKind == RS_USE && szSee.empty())
+		{
+			// nothing to check it by: the trigger that answered
+			char szP[40];
+			_snprintf(szP, sizeof(szP), " by P%d", n + 1);
+			if (RouteSawTrigger(szP, s_rt.nSeenFrom))
+			{
+				RouteResult(RES_PASS, "a trigger answered");
+				return;
+			}
+		}
+		if (++s_rt.nTries >= 5)
+		{
+			RouteForce(st, st.nKind == RS_PICK ? "on it, but it is not taken" : (st.nKind == RS_END ? "in it, but no level change" : "there, but nothing answered"));
+			return;
+		}
+		// closer, from another side, or out and in again
+		RoutePhase(s_rt.nTries == 3 ? 6 : 5);
+		break;
+	}
+	case 5:        // straight at it for a moment
+	{
+		float st4[4] = { 0, 0.5f, 0, 0 };
+		float dx = pEnt->GetPos().x - s_rt.vGoal.x, dy = pEnt->GetPos().y - s_rt.vGoal.y;
+		if (fIn < 1.0f && dx * dx + dy * dy > 0.02f)
+		{
+			RouteFace(n, s_rt.vGoal + Vec3(0, 0, 1.6f), true);
+			RoutePad(n, 0, 0.12f, st4);
+		}
+		else
+		{
+			if (st.nKind == RS_WALK && szSee.empty())
+			{
+				if (dx * dx + dy * dy < (fR + 0.5f) * (fR + 0.5f))
+					RouteResult(RES_PASS, "arrived");
+				else
+					RouteForce(st, "did not get there");
+				return;
+			}
+			RoutePhase(st.nKind == RS_USE ? 3 : 4);
+		}
+		break;
+	}
+	case 6:        // backwards, out of it, and in again
+	{
+		float st4[4] = { 0, -1.0f, 0, 0 };
+		if (fIn < 0.7f)
+		{
+			RouteFace(n, s_rt.vGoal + Vec3(0, 0, 1.6f), true);
+			RoutePad(n, 0, 0.12f, st4);
+		}
+		else
+			RoutePhase(5);
+		break;
+	}
+	}
+}
+
+// Get in as the driver and drive to a place: by the way they really move, as
+// vehicles and boats turn differently.
+void CCoopManager::RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pV, bool bLate)
+{
+	static Vec3 s_vWas, s_vDir;
+	static float s_fWasAt, s_fBackUntil;
+	static float s_fMoved;
+	float fIn = s_rt.fClock - s_rt.fPhaseAt;
+	float st4[4] = { 0, 0, 0, 0 };
+	char sz[200];
+	if (!st.szSee.empty() && RouteSaw(st.szSee, 0))
+	{
+		RouteResult(RES_PASS, "");
+		return;
+	}
+	if (!pV)
+	{
+		RouteResult(RES_FAIL, "the vehicle is gone");
+		return;
+	}
+	if (s_rt.nPhase < 3)
+	{
+		if (pMe->m_pVehicle)
+		{
+			s_vWas = pV->GetPos();
+			s_vDir = Vec3(0, 0, 0);
+			s_fWasAt = s_rt.fClock;
+			s_fBackUntil = 0;
+			s_fMoved = 0;
+			RoutePhase(3);
+			return;
+		}
+		if (bLate || s_rt.nTries > 4)
+		{
+			RouteForce(st, "could not get in");
+			return;
+		}
+		if (s_rt.nPhase == 0)
+		{
+			WarpOne(n, st.szTarget.c_str(), 1);
+			RoutePhase(1);
+		}
+		else if (s_rt.nPhase == 1 && fIn > 0.9f)
+		{
+			RouteFace(n, pV->GetPos() + Vec3(0, 0, 0.8f), false);
+			RoutePad(n, PadBind(n, COOP_ACT_USE), 0.2f, st4);
+			s_rt.nTries++;
+			RoutePhase(2);
+		}
+		else if (s_rt.nPhase == 2 && fIn > 2.5f)
+			RoutePhase(0);
+		return;
+	}
+	if (!pMe->m_pVehicle)
+	{
+		_snprintf(sz, sizeof(sz), "out of the vehicle after %.0f m", s_fMoved);
+		RouteForce(st, sz);
+		return;
+	}
+	Vec3 vNow = pV->GetPos();
+	Vec3 vTo = st.vTo - vNow;
+	vTo.z = 0;
+	float fLeft = vTo.Length();
+	float fR = st.fR > 0 ? st.fR : 7.0f;
+	if (s_rt.nPhase == 4)
+	{
+		if (fIn > 1.5f)
+		{
+			_snprintf(sz, sizeof(sz), "drove %.0f m", s_fMoved);
+			RouteResult(RES_PASS, sz);
+		}
+		return;
+	}
+	if (fLeft < fR && st.szSee.empty())
+	{
+		RoutePhase(4);     // (rolls out; the next step gets them off)
+		return;
+	}
+	if (bLate)
+	{
+		_snprintf(sz, sizeof(sz), "%.0f m driven, still %.0f m to go", s_fMoved, fLeft);
+		RouteForce(st, sz);
+		return;
+	}
+	if (s_rt.fClock - s_fWasAt > 0.35f)
+	{
+		Vec3 d = vNow - s_vWas;
+		d.z = 0;
+		float f = d.Length();
+		s_fMoved += f;
+		if (s_rt.fClock >= s_fBackUntil)
+		{
+			if (f > 0.25f)
+			{
+				s_vDir = d * (1.0f / f);
+				s_rt.nTries = 0;
+			}
+			else if (++s_rt.nTries > 9)
+			{
+				s_fBackUntil = s_rt.fClock + 1.8f;     // against something: back, the other way round
+				s_rt.nTries = 0;
+			}
+		}
+		s_vWas = vNow;
+		s_fWasAt = s_rt.fClock;
+	}
+	st4[1] = 1.0f;
+	if (s_rt.fClock < s_fBackUntil)
+	{
+		st4[0] = 0.8f;
+		st4[1] = -1.0f;
+	}
+	else if (s_vDir.x != 0 || s_vDir.y != 0)
+	{
+		float fSide = (s_vDir.x * vTo.y - s_vDir.y * vTo.x) / (fLeft > 0.1f ? fLeft : 0.1f);   // + = to the left
+		float fAhead = (s_vDir.x * vTo.x + s_vDir.y * vTo.y);
+		if (fAhead < 0 || fabsf(fSide) > 0.12f)
+			st4[0] = fSide > 0 ? -1.0f : 1.0f;
+	}
+	RoutePad(n, 0, 0.15f, st4);
+}
+
+// Player i next to player n.
+void CCoopManager::RouteBeside(int i, int n)
+{
+	CPlayer *pI = GetPlayer(i == 0 ? GetP1Id() : m_players[i].id);
+	IEntity *pN = GetEntity(n == 0 ? GetP1Id() : m_players[n].id);
+	if (!pI || !pI->GetEntity() || !pN || m_players[i].bDowned)
+		return;
+	if (pI->m_pVehicle)
+	{
+		char sz[96];
+		_snprintf(sz, sizeof(sz), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)pI->GetEntity()->GetId());
+		RunScript(sz);
+	}
+	if (m_players[i].idRide)
+		EndRide(i, pI, "route");
+	if (i == 0)
+	{
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 2.0f;
+	}
+	Vec3 v;
+	PlaceNextTo(pI, pN, v);
+}
+
+// Every frame (HandleConsoleCommands).
+void CCoopManager::RouteTick()
+{
+	if (!s_rt.bOn)
+		return;
+	float fReal = GetTickCount() * 0.001f;
+	float fDt = fReal - s_rt.fLast;
+	s_rt.fLast = fReal;
+	fDt = fDt < 0 ? 0 : (fDt > 0.25f ? 0.25f : fDt);
+	bool bVideo = IsVideoUp();
+	bool bGame = IsGameRunning() && GetPlayer(GetP1Id()) != 0;
+	bool bCut = bGame && IsCutscene();
+
+	// The level to begin with.
+	if (!s_rt.szWant.empty() && !bVideo && !m_pGame->IsLoadingLevelFromFile())
+	{
+		if (bGame && RouteLevelName(m_pGame->GetSystem()->GetIScriptSystem()) == s_rt.szWant)
+			s_rt.szWant = "";
+		else if (bGame)
+		{
+			CoopTrack("ROUTE: going to %s", s_rt.szWant.c_str());
+			RouteFire(s_rt.szWant);
+			s_rt.fSaidAt = fReal;
+			s_rt.nLevel = m_nLevelCounter;
+			s_rt.szWant = "";
+			s_rt.bForcedOff = true;     // (wait for the level to change)
+		}
+		else if (fReal - s_rt.fRealStart > 3.0f && fReal - s_rt.fSaidAt > 20.0f)
+		{
+			s_rt.fSaidAt = fReal;
+			OpenMenu();
+			for (size_t i = 0; m_bMenuOpen && i < m_levels.size(); i++)
+				if (stricmp(m_levels[i].c_str(), s_rt.szWant.c_str()) == 0)
+				{
+					CoopTrack("ROUTE: new co-op game in %s with %d players", s_rt.szWant.c_str(), m_nMenuCount);
+					m_nMenuLevel = (int)i;
+					MenuStartGame(false);
+					break;
+				}
+			if (m_bMenuOpen)
+			{
+				CloseMenu(false);
+				RouteStop("no such level");
+				return;
+			}
+		}
+	}
+
+	// Videos, cutscenes: watched for 3 s, then skipped with A by another player each time.
+	if (bVideo || bCut)
+	{
+		if (s_rt.fPausedAt <= 0)
+			s_rt.fPausedAt = s_rt.fSkipAt = fReal;
+		if (fReal - s_rt.fSkipAt > 3.0f)
+		{
+			s_rt.fSkipAt = fReal;
+			int nPad = -1;
+			for (int k = 0; k < COOP_MAX_PLAYERS && nPad < 0; k++)
+			{
+				s_rt.nSkipPad = (s_rt.nSkipPad + 1) % COOP_MAX_PLAYERS;
+				if (m_players[s_rt.nSkipPad].bActive)
+					nPad = m_players[s_rt.nSkipPad].nPad >= 0 ? m_players[s_rt.nSkipPad].nPad : s_rt.nSkipPad;
+			}
+			m_input.Simulate(nPad < 0 ? 0 : nPad, COOP_PAD_A, 1.3f, 0);
+		}
+		return;
+	}
+	s_rt.fPausedAt = 0;
+	if (!bGame || m_pGame->m_bMenuOverlay || m_bMenuOpen)
+	{
+		// The campaign's end: back in the main menu.
+		if (s_rt.bWhole && s_rt.szWant.empty() && s_rt.nLevel >= 0 && !bGame && m_pGame->m_bMenuOverlay && !m_pGame->IsLoadingLevelFromFile())
+		{
+			if (s_rt.szLevel == "volcano")
+			{
+				if (s_rt.nStep < (int)s_rt.steps.size())
+					RouteResult(RES_PASS, "the campaign is over: main menu");
+				RouteLevelDone();
+				RouteStop("the campaign is over");
+			}
+		}
+		return;
+	}
+	s_rt.fClock += fDt;
+
+	// A new level or load.
+	if (m_nLevelCounter != s_rt.nLevel)
+	{
+		string szNow = RouteLevelName(m_pGame->GetSystem()->GetIScriptSystem());
+		if (!s_rt.bWhole)
+		{
+			if (!s_rt.steps.empty() && s_rt.nStep < (int)s_rt.steps.size())
+				RouteResult(s_rt.steps[s_rt.nStep].nKind == RS_END ? RES_PASS : RES_FAIL, "the level is now " + szNow);
+			RouteStop("");
+			return;
+		}
+		s_rt.nLevel = m_nLevelCounter;
+		bool bForced = s_rt.bForcedOff;
+		s_rt.bForcedOff = false;
+		s_walk.bOn = false;
+		s_rt.nPhase = -1;
+		s_rt.fPhaseAt = s_rt.fClock;
+		if (!s_rt.szLevel.empty() && szNow == s_rt.szLevel)
+		{
+			CoopTrack("ROUTE %s: the level was loaded again at step %d", szNow.c_str(), s_rt.nStep + 1);
+			if (++s_rt.nReloads > 2)
+				RouteResult(RES_FAIL, "the level was loaded again three times");
+			s_rt.fStepAt = s_rt.fClock + 6.0f;
+		}
+		else if (!s_rt.szLevel.empty())
+		{
+			// the level before is over
+			if (s_rt.nStep < (int)s_rt.steps.size() && (s_rt.steps[s_rt.nStep].nKind == RS_END || s_rt.nStep + 1 == (int)s_rt.steps.size()) && !bForced)
+				RouteResult(RES_PASS, "loads " + szNow);
+			while (s_rt.nStep < (int)s_rt.steps.size())
+			{
+				s_rt.fStepAt = s_rt.fClock;
+				s_rt.szNote = "";
+				RouteResult(RES_SKIPPED, "the level ended before it (" + szNow + " loaded)");
+			}
+			RouteLevelDone();
+			if (!s_rt.bChain)
+			{
+				RouteStop("one level played");
+				return;
+			}
+		}
+		return;
+	}
+	if (s_rt.bForcedOff)
+	{
+		// (a level end was fired: its fade and video come first)
+		if (fReal - s_rt.fSaidAt > 90.0f)
+		{
+			RouteFire("next");
+			s_rt.fSaidAt = fReal;
+		}
+		return;
+	}
+
+	// The first seconds of a level: everybody there, the intro over.
+	if (s_rt.nPhase == -1)
+	{
+		bool bAll = true;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && !GetPlayer(i == 0 ? GetP1Id() : m_players[i].id))
+				bAll = false;
+		float fIn = s_rt.fClock - s_rt.fPhaseAt;
+		if (fIn < 6.0f || (!bAll && fIn < 30.0f))
+			return;
+		s_rt.nPhase = 0;
+		if (!s_rt.szLevel.empty())
+		{
+			s_rt.bBegun = false;    // the same level again: this step from its beginning
+			return;
+		}
+		s_rt.szLevel = RouteLevelName(m_pGame->GetSystem()->GetIScriptSystem());
+		s_rt.fLevelAt = s_rt.fClock;
+		s_rt.nStep = 0;
+		s_rt.bBegun = false;
+		if (!RouteRead(s_rt.szLevel, s_rt.steps))
+		{
+			SRouteStep st;
+			string szBad;
+			RouteParse("wait 1", st, szBad);
+			st.szLine = "no steps for this level";
+			s_rt.steps.clear();
+			s_rt.steps.push_back(st);
+			s_rt.nFirst = 0;
+		}
+		else if (s_rt.nFirst > 0 && s_rt.nFirst < (int)s_rt.steps.size())
+			s_rt.nStep = s_rt.nFirst;
+		CoopTrack("ROUTE %s: LEVEL STARTED, %d player(s), step %d first", s_rt.szLevel.c_str(), GetPlayerCount(), s_rt.nStep + 1);
+	}
+	if (s_rt.nStep < (int)s_rt.steps.size())
+	{
+		int nBefore = s_rt.nStep;
+		RouteStepTick();
+		if (s_rt.nStep != nBefore)
+			s_rt.fPhaseAt = s_rt.fClock;
+		return;
+	}
+	if (!s_rt.bWhole)
+	{
+		RouteStop("");
+		return;
+	}
+	// All steps played, but the level goes on: a little patience, then on by hand.
+	if (s_rt.fClock - s_rt.fPhaseAt < 25.0f)
+		return;
+	CoopTrack("ROUTE %s: the level did not end by itself, forced to its end", s_rt.szLevel.c_str());
+	RouteFileLine(("ROUTE " + s_rt.szLevel + ": the level did not end by itself, FORCED to its end").c_str());
+	s_rt.nCount[RES_FORCED]++;
+	s_rt.nAll[RES_FORCED]++;
+	if (!s_rt.bChain)
+	{
+		RouteLevelDone();
+		RouteStop("one level played, its end did not come");
+		return;
+	}
+	s_rt.fSaidAt = fReal;
+	s_rt.bForcedOff = true;
+	RouteFire("next");
+}
+
+//--------------------------------------------------------------------
+// Tracker, every 10 s: frames per second and how fast each player really
+// walks while their stick is pushed all the way.
+//--------------------------------------------------------------------
+void CCoopManager::TrackSpeed()
+{
+	static DWORD s_dwLast = 0;
+	static float s_fSum = 0, s_fWorst = 0;
+	static int s_nFrames = 0, s_nLevel = -1;
+	static Vec3 s_vWas[COOP_MAX_PLAYERS];
+	static bool s_bWas[COOP_MAX_PLAYERS];
+	static float s_fWalk[COOP_MAX_PLAYERS], s_fTime[COOP_MAX_PLAYERS], s_fStood[COOP_MAX_PLAYERS];
+	DWORD dwNow = GetTickCount();
+	float fDt = (dwNow - s_dwLast) * 0.001f;
+	s_dwLast = dwNow;
+	if (!g_bCoopTracker)
+		return;
+	if (s_nLevel != m_nLevelCounter || fDt > 2.0f)
+	{
+		// a level start or a pause: not counted
+		s_nLevel = m_nLevelCounter;
+		s_fSum = s_fWorst = 0;
+		s_nFrames = 0;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			s_bWas[i] = false;
+			s_fWalk[i] = s_fTime[i] = s_fStood[i] = 0;
+		}
+		return;
+	}
+	s_fSum += fDt;
+	s_nFrames++;
+	if (fDt > s_fWorst)
+		s_fWorst = fDt;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *p = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		int nPad = m_players[i].nPad;
+		bool bWalk = p && nPad >= 0 && nPad < COOP_MAX_PADS && !p->m_pVehicle && !m_players[i].idRide && !m_players[i].bDowned && !m_players[i].bAiming;
+		if (bWalk)
+		{
+			const SCoopPadState &pad = m_input.GetPad(nPad);
+			bWalk = pad.lx * pad.lx + pad.ly * pad.ly > 0.8f * 0.8f;
+		}
+		Vec3 v = p ? p->GetEntity()->GetPos() : Vec3(0, 0, 0);
+		if (bWalk && s_bWas[i])
+		{
+			float dx = v.x - s_vWas[i].x, dy = v.y - s_vWas[i].y;
+			float d = sqrtf(dx * dx + dy * dy);
+			if (d < 3.0f)      // (not a teleport)
+			{
+				s_fWalk[i] += d;
+				s_fTime[i] += fDt;
+				if (d < 0.3f * fDt)
+					s_fStood[i] += fDt;
+			}
+		}
+		s_bWas[i] = bWalk;
+		s_vWas[i] = v;
+	}
+	if (s_fSum < 10.0f)
+		return;
+	string szWalk;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (s_fTime[i] > 0.5f)
+		{
+			char sz[120];
+			_snprintf(sz, sizeof(sz), "; P%d walked %.1f m in %.1f s (%.1f m/s, %.1f s of it against something)", i + 1, s_fWalk[i], s_fTime[i], s_fWalk[i] / s_fTime[i], s_fStood[i]);
+			sz[sizeof(sz) - 1] = 0;
+			szWalk += sz;
+		}
+		s_fWalk[i] = s_fTime[i] = s_fStood[i] = 0;
+	}
+	CoopTrack("speed: %.0f fps on average, slowest frame %.0f fps%s", s_nFrames / s_fSum, s_fWorst > 0 ? 1.0f / s_fWorst : 0.0f, szWalk.c_str());
+	s_fSum = s_fWorst = 0;
+	s_nFrames = 0;
+}
+
+#endif // FC_LOCAL_COOP

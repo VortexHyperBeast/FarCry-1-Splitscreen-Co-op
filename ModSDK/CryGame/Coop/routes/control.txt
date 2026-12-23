@@ -1,0 +1,26 @@
+walk P2 Message_Trigger1
+walk P3 Message_Trigger2
+use P2 ProximityTrigger53
+walk P4 818.4 628.6 131.6
+use P3 ProximityTrigger4
+walk P2 810.4 663.1 131.4
+use P4 ProximityTrigger5
+wait 2
+use P2 ProximityTrigger60
+wait 3
+warp P3 852.4 648.9 132.7
+team P3
+use P3 ProximityTrigger43
+wait 12
+team P3
+use P4 ProximityTrigger6
+wait 2
+walk P2 857.3 689.0 121.9 opt
+walk P3 865.6 666.4 121.0
+walk P4 902.1 665.6 119.5
+walk P2 AiActivation_ProximityTrigger57
+walk P3 940.4 622.5 118.4
+walk P4 959.8 671.0 118.7
+walk P2 921.8 677.0 116.2
+team P2
+end P3 ProximityTrigger16
