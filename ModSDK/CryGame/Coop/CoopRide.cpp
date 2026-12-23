@@ -817,7 +817,10 @@ void CCoopManager::OnGrenadeThrown(IEntity *pThrower)
 {
 	if (!pThrower || !IsCoopOn() || GetSlotOfEntity(pThrower->GetId()) < 0)
 		return;
-	CoopTrack("P%d threw a grenade", GetSlotOfEntity(pThrower->GetId()) + 1);
+	static const char *s_kind[] = { "?", "rock", "hand grenade", "smoke grenade", "flare", "flashbang", "glow stick" };
+	CPlayer *pPlayer = GetPlayer(pThrower->GetId());
+	int nKind = pPlayer ? (int)pPlayer->m_stats.grenadetype : 0;
+	CoopTrack("P%d threw a grenade (%s)", GetSlotOfEntity(pThrower->GetId()) + 1, s_kind[nKind > 0 && nKind < 7 ? nKind : 0]);
 }
 
 // What co-op players fire that flies (rockets, launched grenades): when it left,

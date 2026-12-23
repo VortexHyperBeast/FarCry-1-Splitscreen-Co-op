@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## Next (not released, test tools only)
+- Self-test `ff`: everybody is whole again before every hit. On build 229 the friendly fire ON hits of player 1's round added up on the others and put them down, so their rounds were skipped; nothing got through with friendly fire off. New: a real hand grenade of every player.
+- Tracker: "P1 threw a grenade (rock)" names what was thrown; Training starts with rocks, which don't explode.
+
 ## v1.53 (test build, coop-run230)
 - Swamp, armoury: Valerie comes to the forklift however far behind she is. The level calls her once, and she only hears it within 100 m. On build 227 she was 112 m behind, was never called, and fought on for minutes at the wrong side of the building while the team stood before a door only she opens. The call now counts until she has heard it: she comes as soon as she is within 100 m, after 45 seconds from anywhere. The help of v1.51 (put next to a player when she finds no way) starts from there; on 227 it never could, because it waits for her to be on her way to the vehicle.
 

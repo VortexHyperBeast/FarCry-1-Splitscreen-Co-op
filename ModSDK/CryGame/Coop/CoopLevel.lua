@@ -3398,11 +3398,25 @@ end
 -- Friendly fire: blasts beside player n, made like those of the game's rockets and
 -- grenades (only the shooter's id), and bullets, from every other player. Off: no
 -- damage; on: damage. An enemy's blast and the player's own hurt either way.
-function Coop_FFHit(p, q, how, by)
-	p.cnt.health = p.cnt.max_health; p.cnt.armor = 0;
+function Coop_FFHit(p, q, how, by, all)
+	-- (a blast reaches everybody close by: all of them whole again before each one,
+	-- or the first player's round puts the others down and theirs are skipped)
+	for id, w in all do
+		local o = System:GetEntity(id);
+		o.cnt.health = o.cnt.max_health; o.cnt.armor = 0;
+	end
 	if (how == "bullet") then
 		GameRules:OnDamage({ target = p, shooter = by, damage = 20, damage_type = "normal", landed = 1, ipart = -1,
 			dir = { x = 1, y = 0, z = 0 }, pos = p:GetPos(), target_material = Game:GetMaterialBySurfaceID(Game:GetMaterialIDByName("mat_flesh")) });
+	elseif (how == "nade") then
+		-- a real hand grenade of theirs, set off at once and weaker
+		local g = Server:SpawnEntity("HandGrenade");
+		if (type(g) ~= "table" or not g.Launch) then return 0; end
+		g:Launch(nil, by, q, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = -1 });
+		g.ExplosionParams.damage = 60;
+		g.ExplosionParams.impulsive_pressure = 1;
+		g.deform_terrain = nil;
+		g:GotoState("Exploding");
 	else
 		local e = { pos = q, damage = 60, rmin = 1, rmax = 3, radius = 3, impulsive_pressure = 1, shake_factor = 0,
 			rmin_occlusion = 0.2, occlusion_res = 32, occlusion_inflate = 2, iImpactForceMul = 0, iImpactForceMulFinal = 0, iImpactForceMulFinalTorso = 0 };
@@ -3433,7 +3447,7 @@ function Coop_TestFF(n)
 		if (not at) then
 			local g = p:GetPos();
 			local q = { x = g.x + sides[i][1], y = g.y + sides[i][2], z = g.z + 1 };
-			first = Coop_FFHit(p, q, "id", nil);
+			first = Coop_FFHit(p, q, "id", nil, was);
 			if (first > 0) then at = q; end
 		end
 	end
@@ -3441,17 +3455,17 @@ function Coop_TestFF(n)
 	local all = "";
 	local cnt = 0;
 	if (at) then
-		if (Coop_FFHit(p, at, "id", p) <= 0) then bad = bad.." their own blast did nothing;"; end
-		local kinds = { "id", "table", "bullet" };
-		local names = { "rocket/grenade", "blast with a shooter", "bullet" };
+		if (Coop_FFHit(p, at, "id", p, was) <= 0) then bad = bad.." their own blast did nothing;"; end
+		local kinds = { "id", "table", "bullet", "nade" };
+		local names = { "rocket/grenade", "blast with a shooter", "bullet", "hand grenade" };
 		for id, w in was do
 			if (id ~= p.id) then
 				local o = System:GetEntity(id);
-				for k = 1, 3 do
+				for k = 1, 4 do
 					g_CoopFriendlyFire = 0;
-					local off = Coop_FFHit(p, at, kinds[k], o);
+					local off = Coop_FFHit(p, at, kinds[k], o, was);
 					g_CoopFriendlyFire = 1;
-					local on = Coop_FFHit(p, at, kinds[k], o);
+					local on = Coop_FFHit(p, at, kinds[k], o, was);
 					cnt = cnt + 1;
 					if (k == 1) then all = all.." P"..g_CoopSlots[id].." off "..format("%.0f", off).." on "..format("%.0f", on)..","; end
 					if (off > 0) then bad = bad.." P"..g_CoopSlots[id].."'s "..names[k].." took "..format("%.0f", off).." with friendly fire off;"; end
