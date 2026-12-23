@@ -1329,6 +1329,15 @@ void CCoopManager::RouteStepTick()
 			RouteResult(RES_FAIL, "no such entity");
 			return;
 		}
+		if (st.nPlayer > 0 && !m_players[st.nPlayer].bActive)
+		{
+			// (a route for 4 played by fewer: whoever does this player's other steps goes there; on 251
+			// nobody was moved and P2 had to do the next step from far away)
+			while (st.nPlayer > 0 && !m_players[st.nPlayer].bActive)
+				st.nPlayer--;
+			_snprintf(sz, sizeof(sz), "by P%d", st.nPlayer + 1);
+			s_rt.szNote = sz;
+		}
 		int nDone = 0;
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 			if (m_players[i].bActive && (st.nPlayer < 0 || st.nPlayer == i))

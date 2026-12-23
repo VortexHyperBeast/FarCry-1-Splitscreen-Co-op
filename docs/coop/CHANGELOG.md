@@ -3,6 +3,7 @@
 ## after v1.63 (not published yet)
 - New option HEALTH PACKS on the co-op game page (`coop_share_health`, off by default): one pack heals every teammate who is up. Self-test `heal` (part of `team`), tester `option:health=1`.
 - Archive start: players 2 and 3 stand 0.3 m further ahead (a thin strip of the red banners was left on 251). Volcano start: players 2 and 4 a little nearer to the middle and turned to the door.
+- Route test with fewer than 4 players: `warp` steps of a missing player go to whoever does their other steps (21 FAILs of the 2-player run on 251); a player a cutscene or the rescue took away starts the step again; picking up a weapon they already carry counts as done.
 - Tests only: `weapons` puts a player back where the test began before each weapon (Pier on 251: enemy bullets had pushed player 2 off the cliff into the sea, where nobody can shoot; a swimmer is SKIPPED now); `hint` no longer lays the pickup behind something low, and puts it at the player's feet when they are stopped before it.
 
 ## v1.63 (coop-run251)
