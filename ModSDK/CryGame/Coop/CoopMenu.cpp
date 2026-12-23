@@ -191,6 +191,7 @@ void CCoopManager::PreUpdate()
 	VideoSkip();
 	KeepPartnersAwake();
 	CheckVehicleExits();
+	UpdateShells();
 	UpdateWarp();
 	CheckSpawnPlaces();
 	HandleConsoleCommands();

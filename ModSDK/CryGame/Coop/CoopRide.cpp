@@ -828,6 +828,89 @@ void CCoopManager::OnGrenadeThrown(IEntity *pThrower)
 	CoopTrack("P%d threw a grenade", GetSlotOfEntity(t.id) + 1);
 }
 
+// What co-op players fire that flies (rockets, launched grenades): when it left,
+// where it is a moment later, where it went off, or why nothing left.
+struct SCoopShell { EntityId id; int nSlot; float fAt; int nSaid; Vec3 vFrom; };
+static SCoopShell s_shells[8];
+static int s_nShell = 0;
+
+void CCoopManager::NoteLaunch(IEntity *pShooter, IEntity *pShell, const Vec3 &vDir)
+{
+	int n = pShooter && IsCoopOn() ? GetSlotOfEntity(pShooter->GetId()) : -1;
+	if (n < 0 || !pShell)
+		return;
+	SCoopShell &s = s_shells[s_nShell];
+	s_nShell = (s_nShell + 1) % 8;
+	s.id = pShell->GetId();
+	s.nSlot = n;
+	s.fAt = Now();
+	s.nSaid = 0;
+	s.vFrom = pShell->GetPos();
+	CoopTrack("shot: P%d launched a %s from %.1f %.1f %.1f, direction %.2f %.2f %.2f", n + 1, pShell->GetEntityClassName(),
+		s.vFrom.x, s.vFrom.y, s.vFrom.z, vDir.x, vDir.y, vDir.z);
+}
+
+void CCoopManager::NoteNoLaunch(CPlayer *pPlayer, const WeaponInfo &wi, const WeaponParams &wp)
+{
+	static float s_fSaid[COOP_MAX_PLAYERS];
+	int n = IsCoopOn() ? GetSlotOfEntity(pPlayer->GetEntity()->GetId()) : -1;
+	float fNow = Now();
+	if (n < 0 || (fNow >= s_fSaid[n] && fNow - s_fSaid[n] < 2.0f))
+		return;
+	const auto &t = pPlayer->m_stats;
+	if (fNow >= wi.fireLastShot && fNow - wi.fireLastShot < wp.fFireRate)
+		return;     // (between two shots)
+	s_fSaid[n] = fNow;
+	CoopTrack("shot: P%d holds fire, nothing launched: weapon %d, clip %d, spare %d, busy %.2f s, reloading %d, can fire %d, fire state %d (weapon wants %d), last shot %.1f s ago (rate %.2f / tap %.2f), swimming %d, shell '%s'",
+		n + 1, (int)pPlayer->GetSelectedWeaponId(), (int)t.ammo_in_clip, (int)t.ammo, (float)t.weapon_busy, t.reloading ? 1 : 0, t.canfire ? 1 : 0,
+		(int)t.FiringType, wp.fire_activation, fNow - wi.fireLastShot, wp.fFireRate, wp.fTapFireRate, pPlayer->IsSwimming() ? 1 : 0, wp.sProjectileClass.c_str());
+}
+
+void CCoopManager::NoteBlast(IEntity *pShooter, IEntity *pShell, const Vec3 &vPos)
+{
+	int n = pShooter && IsCoopOn() ? GetSlotOfEntity(pShooter->GetId()) : -1;
+	if (n < 0)
+		return;
+	for (int i = 0; pShell && i < 8; i++)
+		if (s_shells[i].id == pShell->GetId())
+		{
+			CoopTrack("shot: P%d's %s went off at %.1f %.1f %.1f, %.1f m from where it left, after %.2f s", n + 1, pShell->GetEntityClassName(),
+				vPos.x, vPos.y, vPos.z, (vPos - s_shells[i].vFrom).Length(), Now() - s_shells[i].fAt);
+			s_shells[i].id = 0;
+			return;
+		}
+	CoopTrack("shot: a blast of P%d's at %.1f %.1f %.1f", n + 1, vPos.x, vPos.y, vPos.z);
+}
+
+void CCoopManager::UpdateShells()
+{
+	static const float s_when[] = { 0.3f, 1.5f, 4.0f };
+	float fNow = Now();
+	for (int i = 0; i < 8; i++)
+	{
+		SCoopShell &s = s_shells[i];
+		if (!s.id)
+			continue;
+		if (fNow < s.fAt || s.nSaid >= 3)     // (another level, or told enough)
+		{
+			s.id = 0;
+			continue;
+		}
+		if (fNow - s.fAt < s_when[s.nSaid])
+			continue;
+		s.nSaid++;
+		IEntity *pE = GetEntity(s.id);
+		if (!pE)
+		{
+			CoopTrack("shot: P%d's shell is gone after %.1f s without a blast", s.nSlot + 1, fNow - s.fAt);
+			s.id = 0;
+			continue;
+		}
+		Vec3 v = pE->GetPos();
+		CoopTrack("shot: P%d's shell after %.1f s: at %.1f %.1f %.1f, %.1f m on its way", s.nSlot + 1, fNow - s.fAt, v.x, v.y, v.z, (v - s.vFrom).Length());
+	}
+}
+
 IEntity *CCoopManager::GuessExplosionOwner(const Vec3 &vPos)
 {
 	if (!IsCoopOn())

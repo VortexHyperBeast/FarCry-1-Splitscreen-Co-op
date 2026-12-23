@@ -1052,6 +1052,10 @@ int CWeaponClass::Fire(const Vec3d &origin, const Vec3d &angles, CPlayer *pPlaye
 				m_pScriptSystem->PushFuncParam(m_ssoHitNormVec); // angles
 				m_pScriptSystem->PushFuncParam(m_ssoHitDirVec); // direction
 				m_pScriptSystem->EndCall(bWeaponReady);
+#ifdef FC_LOCAL_COOP
+				if (g_pCoop)
+					g_pCoop->NoteLaunch(pIShooter, pEntity, m_ssoHitDirVec.Get());
+#endif
 			}
 		}
 

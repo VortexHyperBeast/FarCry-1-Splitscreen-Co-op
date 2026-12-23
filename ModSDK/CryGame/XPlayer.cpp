@@ -2796,6 +2796,10 @@ void CPlayer::UpdateWeapon()
 	}
 
 	WeaponInfo &wi=GetWeaponInfo();
+#ifdef FC_LOCAL_COOP
+	bool bCoopWants = g_pCoop && !m_bIsAI && m_stats.firing && wp.iFireModeType == FireMode_Projectile;
+	float fCoopShotWas = wi.fireLastShot;
+#endif
 
 	if(m_stats.weapon_busy>0)
 	{
@@ -2947,6 +2951,10 @@ void CPlayer::UpdateWeapon()
 				m_pVehicle->WeaponState( m_pEntity->GetId(), false );
 		}
 	}
+#ifdef FC_LOCAL_COOP
+	if (bCoopWants && wi.fireLastShot == fCoopShotWas)
+		g_pCoop->NoteNoLaunch(this, wi, wp);
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////

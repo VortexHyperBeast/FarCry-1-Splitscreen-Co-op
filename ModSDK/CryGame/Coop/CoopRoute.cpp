@@ -1368,8 +1368,8 @@ void CCoopManager::RouteStepTick()
 			RoutePhase(1);
 			return;
 		}
-		if (pMe->GetSelectedWeaponId() < 0)
-			pMe->SelectFirstWeapon();
+		if (fIn < 0.15f || pMe->GetSelectedWeaponId() < 0)
+			RouteGun(pMe);
 		RouteFace(n, vChest, false);
 		// bursts, so one-shot weapons fire again too
 		float st4[4] = { 0, 0, 0, 0 };
@@ -1565,6 +1565,24 @@ void CCoopManager::RouteStepTick()
 // Get in as the driver and drive to a place: by the way they really move, as
 // vehicles and boats turn differently.
 // A helicopter: from where the player stands, aimed ahead of it for a rocket.
+// A gun that shoots bullets in hand, for a step that shoots people: with their own
+// weapons from the last level players stood there with a machete or a launcher.
+void CCoopManager::RouteGun(CPlayer *pMe)
+{
+	static const char *s_guns[] = { "AG36", "M4", "OICW", "MP5", "P90", "M249", "Falcon", "Shotgun", "SniperRifle", 0 };
+	for (int i = 0; s_guns[i]; i++)
+	{
+		int nId = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(s_guns[i]);
+		if (nId < 0 || !CoopCarries(pMe, nId))
+			continue;
+		if (pMe->GetSelectedWeaponId() != nId)
+			pMe->SelectWeapon(nId);
+		return;
+	}
+	if (pMe->GetSelectedWeaponId() < 0)
+		pMe->SelectFirstWeapon();
+}
+
 void CCoopManager::RouteShootDown(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pT, bool bLate)
 {
 	static Vec3 s_vLast(0, 0, 0), s_vSpeed(0, 0, 0);
@@ -1618,6 +1636,14 @@ void CCoopManager::RouteShootDown(int n, CPlayer *pMe, const SRouteStep &st, IEn
 	RouteFace(n, vAim, false);
 	// (the last metres are the helicopter itself)
 	bool bSight = fD > 12.0f && fD < 130.0f && WayRay(m_pGame->GetSystem()->GetIPhysicalWorld(), vEye, vEye + (vAt - vEye) * ((fD - 9.0f) / fD), pEnt->GetPhysics()) == 0;
+	static float s_fSaid = 0;
+	if (fNow < s_fSaid || fNow - s_fSaid > 10.0f)
+	{
+		s_fSaid = fNow;
+		CoopTrack("route: P%d at %.1f %.1f %.1f aims at %s, %.0f m away at %.1f %.1f %.1f, flying %.1f m/s, %s; weapon %d, clip %d, spare %d", n + 1,
+			vEye.x, vEye.y, vEye.z - 1.6f, pT->GetName(), fD, vAt.x, vAt.y, vAt.z, s_vSpeed.Length(), bSight ? "clear shot" : "no clear shot",
+			(int)pMe->GetSelectedWeaponId(), (int)pMe->m_stats.ammo_in_clip, (int)pMe->m_stats.ammo);
+	}
 	float st4[4] = { 0, 0, 0, 0 };
 	if (bSight && fNow - s_rt.fPhaseAt > 1.0f && fmodf(fNow, 0.5f) < 0.35f)
 		RoutePad(n, PadBind(n, COOP_ACT_FIRE), 0.1f, st4);

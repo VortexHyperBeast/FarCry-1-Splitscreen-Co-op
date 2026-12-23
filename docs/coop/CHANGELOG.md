@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.47 (test build)
+## v1.48 (test build)
+- Tracker: everything a co-op player launches is followed ("shot:" lines): left from where, where it is a moment later, where it went off, or why nothing left the launcher (clip, reload, fire state). On build 220 player 2 pulled the trigger of the rocket launcher for four minutes on Boat and no rocket came near anything; the cause is not known yet.
+- Route runner: takes a gun with bullets in hand before it shoots people. On build 220 River's guards stood unharmed because players 3 and 4 carried their machete and player 2 the launcher over from Boat.
+
+## v1.47 (test build, coop-run221)
 - Boat can always be finished: when nobody has a rocket launcher with rockets, bullets do ten times their damage to the last helicopter. The only launcher on the ship is gone after the blast.
 - Route runner: a weapon counts as picked up only when the player carries it (with full slots only its ammo was taken); Boat's landing place and the front of the ship corrected.
 

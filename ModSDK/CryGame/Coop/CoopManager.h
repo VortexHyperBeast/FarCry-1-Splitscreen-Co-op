@@ -40,6 +40,8 @@ struct SCoopRect
 };
 
 struct SRouteStep;
+struct WeaponInfo;
+struct WeaponParams;
 
 struct SCoopPlayer
 {
@@ -295,6 +297,11 @@ public:
 	bool IsRiding(EntityId id) const;          // player 2-4 riding along in a vehicle
 	void ShotNearChain(IEntity *pShooter, const Vec3 &vFrom, const Vec3 &vDir, float fDist);   // Coop_ShotNearChain in CoopLevel.lua
 	void BlastNearChain(IEntity *pShooter, const Vec3 &vPos, float fRadius);
+	// Rockets and launched grenades of co-op players, for the tracker.
+	void NoteLaunch(IEntity *pShooter, IEntity *pShell, const Vec3 &vDir);
+	void NoteNoLaunch(CPlayer *pPlayer, const WeaponInfo &wi, const WeaponParams &wp);
+	void NoteBlast(IEntity *pShooter, IEntity *pShell, const Vec3 &vPos);
+	void UpdateShells();
 	void TrackAIShot(IEntity *pShooter, IEntity *pHit, float fDist, int nHits);   // tracker: an enemy's shot
 	void TrackHit(IEntity *pShooter, IEntity *pTarget, float fDamage);          // tracker: a bullet reached a player
 	void OnGrenadeThrown(IEntity *pThrower);                                   // a co-op player threw a grenade
@@ -518,6 +525,7 @@ private:
 	bool RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy);
 	void RouteBeside(int i, int n);
 	void RouteBesideEnt(int i, IEntity *pN);
+	void RouteGun(CPlayer *pMe);
 	void RouteShootDown(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pT, bool bLate);
 	void RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pV, bool bLate);
 	void RouteFace(int nSlot, const Vec3 &vAt, bool bLevel);
