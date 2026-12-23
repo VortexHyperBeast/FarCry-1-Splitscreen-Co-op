@@ -1916,7 +1916,7 @@ static string s_rmBinds;
 
 static void QueueTestSteps(const string &szAll)
 {
-	float fNowT = GetTickCount() * 0.001f;
+	float fNowT = CoopSeconds();
 	size_t nPos = 0;
 	while (nPos <= szAll.size())
 	{
@@ -2246,7 +2246,7 @@ void CCoopManager::TestFetchEnemy(int nPlayer, const char *szTarget, int nPose)
 		}
 		s_pinId = pBest->GetId();
 		s_pinPos = vPos;
-		s_pinEnd = GetTickCount() * 0.001f + 8.0f;
+		s_pinEnd = CoopSeconds() + 8.0f;
 	}
 	pBest->SetPos(vPos);
 	Vec3 vA = pBest->GetAngles();
@@ -2360,7 +2360,7 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS)
 	{
 		s_lkId[nSlot] = pBest->GetId();
-		s_lkEnd[nSlot] = GetTickCount() * 0.001f + 4.0f;
+		s_lkEnd[nSlot] = CoopSeconds() + 4.0f;
 		s_lkChest[nSlot] = fChest;
 		s_lkZ0[nSlot] = pBest->GetPos().z;
 		s_lkPrevErr[nSlot] = 999.0f;
@@ -2368,7 +2368,7 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		s_lkAng[nSlot] = vAng;
 	}
 	s_lookLogSlot = nSlot;
-	s_lookLogAt = GetTickCount() * 0.001f + 0.5f;
+	s_lookLogAt = CoopSeconds() + 0.5f;
 	if (nSlot == 0 && m_pGame->m_pClient)
 		m_pGame->m_pClient->m_PlayerProcessingCmd.SetDeltaAngles(vAng);
 	else if (nSlot > 0)
@@ -2515,7 +2515,7 @@ void CCoopManager::TestPlace(int nPlayer)
 // tester queue; the buttons go through the normal pad path with each player's own binding.
 static void SelfAddStep(int nKind, int nPlayer, unsigned int nMask, float fSec, float fWait, const char *szText = 0)
 {
-	float fNowT = GetTickCount() * 0.001f;
+	float fNowT = CoopSeconds();
 	SSimStep st;
 	memset(&st, 0, sizeof(st));
 	st.fAt = s_fSimEnd > fNowT ? s_fSimEnd : fNowT;
@@ -2528,7 +2528,7 @@ static void SelfAddStep(int nKind, int nPlayer, unsigned int nMask, float fSec, 
 
 static void SelfAddStepStick(int nPlayer, float lx, float ly, float fSec, float fWait)
 {
-	float fNowT = GetTickCount() * 0.001f;
+	float fNowT = CoopSeconds();
 	SSimStep st;
 	memset(&st, 0, sizeof(st));
 	st.fAt = s_fSimEnd > fNowT ? s_fSimEnd : fNowT;
@@ -3124,7 +3124,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			// the body still falls: this step again in half a second, everything after it later
 			SSimStep st;
 			memset(&st, 0, sizeof(st));
-			st.fAt = GetTickCount() * 0.001f + 0.5f;
+			st.fAt = CoopSeconds() + 0.5f;
 			st.nKind = 7; st.nPlayer = nPlayer; st.nMask = (unsigned int)nCheck;
 			for (size_t i = 0; i < s_sim.size(); i++)
 				s_sim[i].fAt += 0.5f;
@@ -3157,7 +3157,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		if (!pE)
 			break;
 		s_pinId = s_fetchId[n];                              // (held for the next shots)
-		s_pinEnd = GetTickCount() * 0.001f + 8.0f;
+		s_pinEnd = CoopSeconds() + 8.0f;
 		if (pE->m_stats.health <= 0)
 		{
 			// (killed since the fetch, Pier b244: by another enemy's grenade. Healed, the dead
@@ -3650,7 +3650,7 @@ void CCoopManager::HandleConsoleCommands()
 	if (s_pinId)
 	{
 		IEntity *pPin = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_pinId);
-		if (!pPin || GetTickCount() * 0.001f > s_pinEnd)
+		if (!pPin || CoopSeconds() > s_pinEnd)
 			s_pinId = 0;
 		else
 			pPin->SetPos(s_pinPos);
@@ -3662,7 +3662,7 @@ void CCoopManager::HandleConsoleCommands()
 		EntityId idK = (k == 0) ? GetP1Id() : m_players[k].id;
 		IEntity *pK = idK ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(idK) : 0;
 		IEntity *pT = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_wkId[k]);
-		float fT = GetTickCount() * 0.001f;
+		float fT = CoopSeconds();
 		float fD = (pK && pT) ? sqrtf((pK->GetPos().x - pT->GetPos().x) * (pK->GetPos().x - pT->GetPos().x) + (pK->GetPos().y - pT->GetPos().y) * (pK->GetPos().y - pT->GetPos().y)) : 0.0f;
 		if (fD < 1.5f)
 			s_lkId[k] = 0;   // near it the view stays as it is
@@ -3676,7 +3676,7 @@ void CCoopManager::HandleConsoleCommands()
 		int nPad = m_players[k].nPad >= 0 ? m_players[k].nPad : k;
 		m_input.Simulate(nPad, 0, 0.12f, st);
 	}
-	if (s_lookLogSlot >= 0 && GetTickCount() * 0.001f >= s_lookLogAt)
+	if (s_lookLogSlot >= 0 && CoopSeconds() >= s_lookLogAt)
 	{
 		int n = s_lookLogSlot;
 		s_lookLogSlot = -1;
@@ -3694,7 +3694,7 @@ void CCoopManager::HandleConsoleCommands()
 	{
 		if (!s_lkId[k])
 			continue;
-		float fT = GetTickCount() * 0.001f;
+		float fT = CoopSeconds();
 		IEntity *pTg = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(s_lkId[k]);
 		if (fT >= s_lkEnd[k] || !pTg || !s_dwLastCamAt[k] || GetTickCount() - s_dwLastCamAt[k] > 500)
 		{
@@ -3775,7 +3775,7 @@ void CCoopManager::HandleConsoleCommands()
 			pLook->ForceSet("");
 			QueueTestSteps(szLook);
 		}
-		float fNowT = GetTickCount() * 0.001f;
+		float fNowT = CoopSeconds();
 		while (!s_sim.empty() && fNowT >= s_sim[0].fAt)
 		{
 			SSimStep st = s_sim[0];
@@ -3795,7 +3795,7 @@ void CCoopManager::HandleConsoleCommands()
 			else if (st.nKind == 13)
 			{
 				s_wkId[st.nPlayer - 1] = s_plEnt[st.nPlayer - 1];
-				s_wkEnd[st.nPlayer - 1] = GetTickCount() * 0.001f + 4.0f;
+				s_wkEnd[st.nPlayer - 1] = CoopSeconds() + 4.0f;
 			}
 			else if (st.nKind == 12)
 			{

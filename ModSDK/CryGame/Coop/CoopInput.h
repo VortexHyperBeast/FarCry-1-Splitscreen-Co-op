@@ -78,6 +78,10 @@ struct SCoopPadState
 	bool Pressed(unsigned int b) const { return (pressed & b) != 0; }
 };
 
+// Real seconds for tests and simulated pads. Never GetTickCount() * 0.001f: after three days of
+// Windows uptime a float is only exact to 16 ms and sums of frame times run up to twice too fast.
+float CoopSeconds();
+
 class CCoopInput
 {
 public:

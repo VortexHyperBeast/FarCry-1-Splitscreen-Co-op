@@ -194,7 +194,7 @@ void CCoopInput::Simulate(int nPad, unsigned int nButtons, float fSeconds, const
 	for (int k = 0; k < 4; k++)
 		m_fSimSticks[nPad][k] = pSticks ? pSticks[k] : 0.0f;
 	m_nSimButtons[nPad] = nButtons;
-	m_fSimUntil[nPad] = GetTickCount() * 0.001f + fSeconds;
+	m_fSimUntil[nPad] = CoopSeconds() + fSeconds;
 }
 
 CCoopInput::~CCoopInput()
@@ -232,12 +232,18 @@ bool CCoopInput::Init()
 	return m_pfnGetState != 0;
 }
 
+float CoopSeconds()
+{
+	static const DWORD s_dwBase = GetTickCount();
+	return 1000.0f + (float)(GetTickCount() - s_dwBase) * 0.001f;     // (over 1000: a time of 0 is long ago)
+}
+
 // Stand-in for XInputGetState (test tool, see SetFake): returns 0 when the pad is "plugged in".
 unsigned long CCoopInput::FakeRead(int nPad, void *pState)
 {
 	SXState *st = (SXState *)pState;
 	memset(st, 0, sizeof(*st));
-	float fNow = GetTickCount() * 0.001f;
+	float fNow = CoopSeconds();
 	if (fNow >= m_fFileAt)
 	{
 		m_fFileAt = fNow + 0.1f;
@@ -291,7 +297,7 @@ unsigned long CCoopInput::FakeRead(int nPad, void *pState)
 
 void CCoopInput::Update()
 {
-	float fNow = GetTickCount() * 0.001f;
+	float fNow = CoopSeconds();
 
 	for (int i = 0; i < COOP_MAX_PADS; i++)
 	{

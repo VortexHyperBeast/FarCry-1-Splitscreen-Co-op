@@ -873,7 +873,7 @@ void CCoopManager::RouteStop(const char *szWhy)
 	{
 		char sz[300];
 		_snprintf(sz, sizeof(sz), "ROUTE: DONE (%s) - all levels: %d PASS, %d FAIL, %d FORCED, %d SKIPPED, %.0f s", szWhy,
-			s_rt.nAll[0], s_rt.nAll[1], s_rt.nAll[2], s_rt.nAll[3], GetTickCount() * 0.001f - s_rt.fRealStart);
+			s_rt.nAll[0], s_rt.nAll[1], s_rt.nAll[2], s_rt.nAll[3], CoopSeconds() - s_rt.fRealStart);
 		sz[sizeof(sz) - 1] = 0;
 		CoopTrack("%s", sz);
 		RouteFileLine(sz);
@@ -932,7 +932,7 @@ void CCoopManager::RouteStart(const char *szArg)
 	}
 	s_rt.szWant = RouteLower(szLevel.c_str());
 	s_rt.nLevel = -1;
-	s_rt.fLast = s_rt.fRealStart = GetTickCount() * 0.001f;
+	s_rt.fLast = s_rt.fRealStart = CoopSeconds();
 	s_seen.clear();
 	s_rt.nGod = coop_god ? coop_god->GetIVal() : 0;
 	s_rt.nAmmo = coop_test_ammo ? coop_test_ammo->GetIVal() : 0;
@@ -961,7 +961,7 @@ void CCoopManager::RouteOne(const char *szLine)
 	s_rt.bOn = true;
 	s_rt.bBegun = true;
 	s_rt.nLevel = m_nLevelCounter;
-	s_rt.fLast = s_rt.fRealStart = GetTickCount() * 0.001f;
+	s_rt.fLast = s_rt.fRealStart = CoopSeconds();
 	s_rt.steps.push_back(st);
 	s_seen.clear();
 }
@@ -1690,6 +1690,20 @@ void CCoopManager::RouteStepTick()
 						CoopTrack("route:   P%d stands %.1f m beside them", k + 1, (pMate->GetEntity()->GetPos() - vMe).Length());
 				}
 			}
+			if (st.nKind == RS_END)
+			{
+				// (the tries also run out for one who never got there, Research b246)
+				Vec3 vMe = pMe->GetEntity()->GetPos();
+				float fOff = (vMe - s_rt.vGoal).Length();
+				CoopTrack("route: P%d ends at %.1f %.1f %.1f, the place is %.1f %.1f %.1f (%.1f m)", n + 1, vMe.x, vMe.y, vMe.z, s_rt.vGoal.x, s_rt.vGoal.y, s_rt.vGoal.z, fOff);
+				if (fOff > 2.0f)
+				{
+					char szOff[64];
+					_snprintf(szOff, sizeof(szOff), "never got to it (%.1f m away)", fOff);
+					RouteForce(st, szOff);
+					return;
+				}
+			}
 			RouteForce(st, st.nKind == RS_PICK ? "on it, but it is not taken" : (st.nKind == RS_END ? "in it, but no level change" : "there, but nothing answered"));
 			return;
 		}
@@ -2009,7 +2023,7 @@ void CCoopManager::RouteTick()
 {
 	if (!s_rt.bOn)
 		return;
-	float fReal = GetTickCount() * 0.001f;
+	float fReal = CoopSeconds();
 	float fDt = fReal - s_rt.fLast;
 	s_rt.fLast = fReal;
 	fDt = fDt < 0 ? 0 : (fDt > 0.25f ? 0.25f : fDt);

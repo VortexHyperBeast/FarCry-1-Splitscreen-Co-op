@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
-## after v1.62 (test tool only)
+## after v1.62 (test tools only)
+- Route runner and simulated controllers: their clock ran up to 1.5 times too fast on a PC that had been on for three days (seen in the campaign run on 246: a lift not waited for in Research, a time limit too short in Boat). The mod itself never used that clock.
+- Route runner: "in it, but no level change" is only said for a player who is there; else how far away they stopped.
 - Self-test `weapons`: an enemy killed by someone else between being fetched and the shot is SKIPPED. On 244 in Pier an enemy grenade did that; the test healed the dead body, which then passed for a living enemy nothing can hurt (28 FAILs).
 
 ## v1.62 (coop-run246)
