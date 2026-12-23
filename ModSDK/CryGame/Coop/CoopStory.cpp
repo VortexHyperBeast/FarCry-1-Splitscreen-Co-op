@@ -238,7 +238,8 @@ void CCoopManager::OnCutscene(bool bStart)
 		CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
 		if (!pPlayer || !pPlayer->IsAlive())
 			continue;
-		if (p.bDowned && !p.bBledOut)
+		// (bled out with BACK WITH TEAM set: they would come back in a moment anyway)
+		if (p.bDowned && (!p.bBledOut || !coop_death_restart->GetIVal()))
 			ReviveSlot(i, pPlayer, "after the cutscene");
 		pPlayer->m_stats.stamina = 100;   // (the game does this for its player)
 	}
@@ -251,8 +252,24 @@ void CCoopManager::OnCutscene(bool bStart)
 	{
 		SCoopPlayer &p = m_players[i];
 		CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
-		if (!pMe || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle)
+		if (!pMe || !pMe->IsAlive() || p.bDowned)
 			continue;
+		if (p.idRide || pMe->m_pVehicle)
+		{
+			// In a vehicle: only when player 1 was taken far away, else they drive there.
+			if (fMoved < 30.0f || (pMe->GetEntity()->GetPos() - vP1).Length() < 60.0f)
+				continue;
+			if (p.idRide)
+				EndRide(i, pMe, "the cutscene moved the team");
+			else
+			{
+				char szOut[96];
+				_snprintf(szOut, sizeof(szOut), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)p.id);
+				RunScript(szOut);
+			}
+			if (pMe->m_pVehicle)
+				continue;
+		}
 		if ((pMe->GetEntity()->GetPos() - vP1).Length() < 8.0f && SameRoom(pMe->GetEntity(), pP1Ent))
 			continue;
 		Vec3 vTo;
@@ -1133,9 +1150,9 @@ void CCoopManager::BodyTestDown(int nSlot)
 	EntityId id = m_players[nSlot].bActive ? (nSlot == 0 ? GetP1Id() : m_players[nSlot].id) : 0;
 	if (!id)
 		return;
-	char szCode[320];
+	char szCode[512];
 	_snprintf(szCode, sizeof(szCode), "local p = System:GetEntity(%d); if (p and p.cnt and GameRules and GameRules.ApplyDamage) then"
-		" local g = g_CoopGod; g_CoopGod = 0; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopGod = g; end", (int)id);
+		" local g = g_CoopGod; g_CoopGod = 0; g_CoopTestHit = 1; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopTestHit = 0; g_CoopGod = g; end", (int)id);
 	szCode[sizeof(szCode) - 1] = 0;
 	RunScript(szCode);
 }

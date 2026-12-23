@@ -420,7 +420,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nFootWeapon = -1;
 		p.bBackCombo = false;
 		p.fNextTeleport = 0;
-		p.fWeaponRefreshAt = p.fWeaponCheckAt = 0;
+		p.fWeaponRefreshAt = p.fWeaponCheckAt = p.fProtectUntil = 0;
 		p.bRagdoll = false;
 		p.bBledOut = false;
 		p.fStandUntil = 0;
@@ -485,6 +485,7 @@ void CCoopManager::Init()
 	coop_revive        = pConsole->CreateVariable("coop_revive", "1", VF_DUMPTODISK, "Downed/revive: 0 = off, 1 = on (player 1 too, so the game only ends when everyone is down)");
 	coop_down_ragdoll  = pConsole->CreateVariable("coop_down_ragdoll", "1", VF_DUMPTODISK, "Downed players fall like a body (1) or lie prone (0)");
 	coop_revive_time   = pConsole->CreateVariable("coop_revive_time", "4", VF_DUMPTODISK, "Seconds holding USE to revive");
+	coop_revive_protect = pConsole->CreateVariable("coop_revive_protect", "2.5", VF_DUMPTODISK, "Seconds a revived player takes no damage (0 = off)");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_tracker       = pConsole->CreateVariable("coop_tracker", "1", VF_DUMPTODISK, "1: write coop_tracker.log (players' state, damage, use, vehicles; for development)");
 	coop_seat_edge     = pConsole->CreateVariable("coop_seat_edge", "0.15", VF_DUMPTODISK, "Boat riders: metres in from the boat's side");
@@ -620,7 +621,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_bleedout_time", "coop_text_size", "coop_share_ammo", "coop_stats", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_revive_protect", "coop_bleedout_time", "coop_text_size", "coop_share_ammo", "coop_stats", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -644,7 +645,7 @@ static const char *CoopCheckedValue(const char *szName, const char *szVal, char 
 	static const SLimit s_limits[] = {
 		{ "coop_count", 1, 4, "2" }, { "coop_difficulty", 0, 4, "1" }, { "coop_autobalance", 0, 1, "0" }, { "coop_layout", 0, 1, "0" },
 		{ "coop_enemy_health", 0, 2, "0" }, { "coop_death_restart", 0, 1, "1" }, { "coop_respawn_time", 1, 120, "8" },
-		{ "coop_revive_time", 0.5f, 30, "4" }, { "coop_bleedout_time", 0, 600, "25" }, { "coop_text_size", 0, 1, "0" },
+		{ "coop_revive_time", 0.5f, 30, "4" }, { "coop_bleedout_time", 0, 600, "25" }, { "coop_revive_protect", 0, 10, "2.5" }, { "coop_text_size", 0, 1, "0" },
 		{ "coop_share_ammo", 0, 1, "1" }, { "coop_stats", 0, 1, "1" },
 		{ "coop_markers", 0, 1, "1" }, { "coop_dropin", 0, 1, "1" }, { "coop_p1_pad", 0, 1, "1" }, { "coop_friendly_fire", 0, 1, "1" },
 		{ "coop_view_lights", 0, 1, "1" }, { "coop_view_first", 0, 3, "0" }, { "coop_light_vis", 0, 1, "1" }, { "coop_light_scissor", 0, 1, "1" },
@@ -1162,6 +1163,12 @@ void CCoopManager::RemovePlayerEntity(int nSlot)
 		m_pGame->m_pServer->m_pISystem->RemoveEntity(p.id);
 	p.id = INVALID_WID;
 	p.bDowned = false; p.bBledOut = false;
+	// (nothing of the old body for the next one)
+	p.bRagdoll = p.bSlideStopped = false;
+	p.fReviveProgress = 0;
+	p.nReviver = p.nHelperNear = -1;
+	p.fStandUntil = p.fWeaponRefreshAt = p.fWeaponCheckAt = p.fProtectUntil = 0;
+	p.nLastWeapon = p.nFootWeapon = p.nRideWeapon = -1;
 	p.idRide = 0;
 }
 
@@ -1233,10 +1240,15 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	int nSpot = -1;
 	// Level starts with a fixed place per player (scenery without collision
 	// around player 1, see s_badZones).
-	struct SStartSpots { const char *szLevel; float x, y, r; float p[3][3]; };
+	// (turn: degrees added to the teammate's facing, + = to the left)
+	struct SStartSpots { const char *szLevel; float x, y, r; float p[3][3]; float turn[3]; };
 	static const SStartSpots s_starts[] = {
 		// Volcano: pillar rows around player 1; open floor 7 m ahead (b111)
-		{ "volcano", 714.5f, 1420.0f, 3.0f, { { 707.6f, 1419.2f, 51.1f }, { 707.6f, 1421.8f, 51.1f }, { 707.6f, 1418.0f, 51.1f } } },
+		// Two pillars 3 m ahead leave a gap from y 1417.6 to 1421.8: everyone within
+		// it, the outer two turned to the door (b146: half their view was pillar).
+		// Second line: player 1 is on the open floor already.
+		{ "volcano", 714.5f, 1420.0f, 3.0f, { { 707.6f, 1419.4f, 51.1f }, { 707.6f, 1421.35f, 51.1f }, { 707.6f, 1418.4f, 51.1f } }, { 0.0f, 19.0f, -11.0f } },
+		{ "volcano", 707.6f, 1420.4f, 1.0f, { { 707.6f, 1419.4f, 51.1f }, { 707.6f, 1421.35f, 51.1f }, { 707.6f, 1418.4f, 51.1f } }, { 0.0f, 19.0f, -11.0f } },
 		// Pier start on the cliff: 807.6 1129.3 (P3's old place) is at the edge
 		// and they fell after a load (b130); the two clean places seen there and
 		// the middle between them, behind player 1.
@@ -1246,10 +1258,12 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		// River: start in a 3 m tunnel, x 282.1 is its left wall with no
 		// collision (b149: P4 at 280.9 looked into the wall); P2/P3 behind player 1,
 		// P4 beside them (b150: 283.4 419.7 had a wall 1.05 m from the camera)
-		{ "river", 283.4f, 422.0f, 1.5f, { { 282.6f, 420.9f, 66.4f }, { 284.2f, 420.9f, 66.4f }, { 284.85f, 422.0f, 66.4f } } },
-		{ "archive", 644.25f, 1034.0f, 1.5f, { { 644.25f, 1032.70f, 131.2f }, { 644.25f, 1035.30f, 131.2f }, { 645.40f, 1033.25f, 131.2f } } },
-		{ "pier", 805.2f, 1131.3f, 1.5f, { { 806.86f, 1129.91f, 128.79f }, { 803.11f, 1128.87f, 128.98f }, { 804.99f, 1129.39f, 129.2f } } },
-		{ 0, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } }
+		{ "river", 283.4f, 422.0f, 1.5f, { { 282.6f, 420.9f, 66.4f }, { 284.2f, 420.9f, 66.4f }, { 284.85f, 422.0f, 66.4f } }, { 0, 0, 0 } },
+		// P2 and P3 have a red banner 1.6 m ahead at the outer edge of their view (b145):
+		// turned to the middle a little, to the door.
+		{ "archive", 644.25f, 1034.0f, 1.5f, { { 644.25f, 1032.70f, 131.2f }, { 644.25f, 1035.30f, 131.2f }, { 645.40f, 1033.25f, 131.2f } }, { -17.0f, 17.0f, 0.0f } },
+		{ "pier", 805.2f, 1131.3f, 1.5f, { { 806.86f, 1129.91f, 128.79f }, { 803.11f, 1128.87f, 128.98f }, { 804.99f, 1129.39f, 129.2f } }, { 0, 0, 0 } },
+		{ 0, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }, { 0, 0, 0 } }
 	};
 	{
 		char szLow[64] = "";
@@ -1262,13 +1276,14 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 				const float *q = s_starts[k].p[nSlot - 1];
 				vFree = Vec3(q[0], q[1], q[2] + 0.1f);
 				nSpot = 900;
+				pEnt->SetAngles(Vec3(0, 0, vAng.z + s_starts[k].turn[nSlot - 1]));
 				// Volcano: player 1 joins the others on the open floor (b145: the
 				// group stood 7 m apart, player 1 among the pillars)
 				IEntity *pP1e = GetEntity(GetP1Id());
 				if (nSlot == 1 && pP1e && strcmp(s_starts[k].szLevel, "volcano") == 0 && (pP1e->GetPos() - Vec3(714.5f, 1420.0f, pP1e->GetPos().z)).GetLength() < 1.5f)
 				{
-					pP1e->SetPos(Vec3(707.6f, 1420.5f, 51.2f));
-					CoopTrack("Volcano start: player 1 moved to the open floor with the others (707.6 1420.5)");
+					pP1e->SetPos(Vec3(707.6f, 1420.4f, 51.2f));
+					CoopTrack("Volcano start: player 1 moved to the open floor with the others (707.6 1420.4)");
 				}
 			}
 	}
@@ -1401,7 +1416,8 @@ void CCoopManager::CheckPlayers()
 		m_players[0].id = idP1;
 		m_players[0].bDowned = false; m_players[0].bBledOut = false;
 		m_players[0].fJoinTime = Now();
-		m_players[0].fWeaponRefreshAt = 0;
+		m_players[0].fWeaponRefreshAt = m_players[0].fWeaponCheckAt = m_players[0].fProtectUntil = 0;
+		m_players[0].bRagdoll = m_players[0].bSlideStopped = false;
 	}
 	// Everyone down or dead: back to the last checkpoint for everyone. Player 1
 	// dead for real (not down) also restarts: the single-player game cannot go on
@@ -1503,7 +1519,13 @@ void CCoopManager::CheckPlayers()
 
 		CPlayer *pPlayer = GetPlayer(p.id);
 		if (pPlayer && !pPlayer->IsAlive() && !p.bDowned && coop_death_restart->GetIVal())
-			continue;   // dead: stays so until everyone is down (restart above)
+		{
+			// Dead for real (revive off, or something the revive does not catch): as
+			// after bleeding out. Before, they lay there until everyone was down.
+			CoopTrack("P%d is dead, not down: back to the last checkpoint", i + 1);
+			RestartAfterDeath(i);
+			return;
+		}
 		if (pPlayer && !pPlayer->IsAlive() && !p.bDowned)
 		{
 			// Dead: come back next to a living teammate after a while.
@@ -1686,7 +1708,7 @@ void CCoopManager::ResetTimers()
 		SCoopPlayer &p = m_players[i];
 		m_fTagScanAt[i] = 0;
 		p.fNextTeleport = 0;
-		p.fWeaponRefreshAt = p.fWeaponCheckAt = 0;
+		p.fWeaponRefreshAt = p.fWeaponCheckAt = p.fProtectUntil = 0;
 		p.fSwapHintUntil = p.fSwapLabelUntil = 0;
 		p.fStandUntil = 0;
 		p.fSpawnCheck = 0;
@@ -2959,7 +2981,7 @@ void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
 		if (!s_tmOk || !pMe)
 			break;
 		_snprintf(szCode, sizeof(szCode), "local p = System:GetEntity(%d); if (p and p.cnt and GameRules and GameRules.ApplyDamage) then"
-			" local g = g_CoopGod; g_CoopGod = 0; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopGod = g; end", (int)idMe);
+			" local g = g_CoopGod; g_CoopGod = 0; g_CoopTestHit = 1; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopTestHit = 0; g_CoopGod = g; end", (int)idMe);
 		szCode[sizeof(szCode) - 1] = 0;
 		RunScript(szCode);
 		break;
@@ -4021,6 +4043,38 @@ void CCoopManager::UpdateBeforeClient()
 		}
 	}
 
+	// Player 1 has the T key for a teleport to the closest teammate; on the controller
+	// BACK (held: steady the scope) tapped twice does it.
+	if (bCoop && m_players[0].nPad >= 0 && coop_p1_pad->GetIVal())
+	{
+		static float s_fTap = -1.0f;    // seconds since the first tap (-1: none)
+		SCoopPlayer &p = m_players[0];
+		const SCoopPadState &pad = m_input.GetPad(p.nPad);
+		if (s_fTap >= 0 && (s_fTap += fFrameTime) > 0.6f)
+			s_fTap = -1.0f;
+		if (pad.connected && pad.Held(COOP_PAD_BACK))
+		{
+			if (pad.pressed & ~COOP_PAD_BACK)
+				p.bBackCombo = true;
+			p.fBackHeld += fFrameTime;
+		}
+		else
+		{
+			if (pad.connected && p.fBackHeld > 0 && p.fBackHeld < 0.35f && !p.bBackCombo && bInGame && !m_bMenuOpen && !bMenuJustClosed && GetPlayerCount() > 1)
+			{
+				if (s_fTap >= 0)
+				{
+					s_fTap = -1.0f;
+					TeleportP1ToTeammate();
+				}
+				else
+					s_fTap = 0;
+			}
+			p.fBackHeld = 0;
+			p.bBackCombo = false;
+		}
+	}
+
 	if (bCoop && (m_fLastSpawnCheck + 0.25f < fNow || m_fLastSpawnCheck > fNow))
 	{
 		m_fLastSpawnCheck = fNow;
@@ -4852,6 +4906,7 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 		p.fWeaponRefreshAt = Now();   // in their own turn, as them
 	p.fWeaponCheckAt = Now() + 0.6f;
 	p.nWeaponTries = 0;
+	p.fProtectUntil = coop_revive_protect->GetFVal() > 0 ? Now() + coop_revive_protect->GetFVal() : 0;
 	CryLogAlways("[Coop] P%d back up (%s): health %d, weapon %d, dead state %s, body %s, %s", nSlot + 1, szHow,
 		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used",
 		bWasRagdoll ? "living again" : "was prone", bStood ? "standing" : "standing up soon");
@@ -4942,6 +4997,8 @@ static const char *s_szDamageHook =
 	" if (g_CoopDownable and target and target.id) then slot = g_CoopDownable[target.id]; end;"
 	" if (not slot) then return Coop_OrigApplyDamage(self, target, damage, dtype); end;"
 	" if (slot == 0) then return; end;"
+	// (minus their number: just revived, nothing hurts them for a moment, only a self-test's hit)
+	" if (slot < 0) then if (g_CoopTestHit ~= 1) then return; end; slot = 0 - slot; end;"
 	" if (g_CoopGod == 1 and damage and damage < 999) then return; end;"
 	" local td = self.TimeDied; local dp = self.player_death_pos;"
 	" Coop_RealGotoState = target.GotoState; Coop_WentDead = nil;"
@@ -5029,7 +5086,7 @@ static const char *s_szDamageHook =
 	" if (hit.explosion) then mat = mat..\", explosion\"; end;"
 	" if (Game.CoopTrack) then Game:CoopTrack(\"P\"..slot..\" damage from \"..shn..ai..\": \"..tostring(hit.damage)..\", type \"..tostring(hit.damage_type)..\", body part \"..mat..\", health \"..tostring(h0)..\" -> \"..tostring(h1)..\", armor \"..tostring(a0)..\" -> \"..tostring(a1)..why); end;"
 	" if (g_CoopHitFix == 1 and slot > 1 and sh and sh.ai and hit.damage and hit.damage > 0 and h0 and h0 > 0 and h1 == h0 and a1 == a0"
-	"     and (not hit.explosion) and (not hit.target_material) and g_CoopDownable and g_CoopDownable[t.id] ~= 0) then"
+	"     and (not hit.explosion) and (not hit.target_material) and g_CoopDownable and (g_CoopDownable[t.id] or 1) > 0) then"
 	"  local f = 1;"
 	"  if (GameRules.ai_to_player_damage and GameRules.ai_to_player_damage[3]) then f = GameRules.ai_to_player_damage[3]; end;"
 	"  GameRules:ApplyDamage(t, hit.damage * f, hit.damage_type);"
@@ -5058,6 +5115,11 @@ void CCoopManager::UpdateDamageHook()
 			CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
 			if (!pPlayer || !pPlayer->IsAlive())
 				continue;
+			if (p.fProtectUntil > 0 && Now() >= p.fProtectUntil)
+			{
+				p.fProtectUntil = 0;
+				CoopTrack("P%d can be hurt again", i + 1);
+			}
 			if (p.bDowned || m_bHiddenForCutscene)
 			{
 				// In a cutscene: no damage, nobody can do anything about it.
@@ -5074,10 +5136,11 @@ void CCoopManager::UpdateDamageHook()
 				if (pj && pj->IsAlive())
 					bOtherUp = true;
 			}
-			if (!bOtherUp)
+			// Just revived: a moment to get into cover (the enemy that shot them is often still there).
+			if (!bOtherUp && p.fProtectUntil <= 0)
 				continue;
 			char sz[32];
-			_snprintf(sz, sizeof(sz), "[%d]=%d,", (int)pPlayer->GetEntity()->GetId(), i + 1);
+			_snprintf(sz, sizeof(sz), "[%d]=%d,", (int)pPlayer->GetEntity()->GetId(), p.fProtectUntil > 0 ? -(i + 1) : i + 1);
 			szList += sz;
 		}
 	}
@@ -5525,8 +5588,26 @@ bool CCoopManager::TeleportP1ToTeammate()
 				nBest = j;
 			}
 		}
+		// All in a vehicle: beside it.
+		for (int j = 1; j < COOP_MAX_PLAYERS && nBest < 0; j++)
+		{
+			CPlayer *pj = (m_players[j].bActive && !m_players[j].bDowned) ? GetPlayer(m_players[j].id) : 0;
+			IEntity *pV = (pj && pj->IsAlive()) ? (pj->m_pVehicle ? pj->m_pVehicle->GetEntity() : GetEntity(m_players[j].idRide)) : 0;
+			Vec3 vOut;
+			if (!pV || stricmp(pV->GetEntityClassName(), "Paraglider") == 0 ||
+				(FindFreeSpot(pV, pMe->GetEntity(), 90.0f, 2.6f, vOut) < 0 && FindFreeSpot(pV, pMe->GetEntity(), -90.0f, 2.6f, vOut) < 0))
+				continue;
+			LeaveMountedGun(0, pMe, "moved");
+			pMe->GetEntity()->SetPos(vOut);
+			p.fNextTeleport = Now() + 3.0f;
+			m_nP1PosLevel = -1;
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1 teleported to player %d's vehicle", j + 1);
+			m_fNoticeTime = Now(); m_nNoticeSlot = 0;
+			CoopTrack("P1 teleported beside P%d's %s (%.1f %.1f %.1f)", j + 1, pV->GetName(), vOut.x, vOut.y, vOut.z);
+			return true;
+		}
 		if (nBest < 0)
-			szWhy = "no teammate up on foot";
+			szWhy = "no teammate up within reach";
 	}
 	if (szWhy)
 	{
@@ -5618,10 +5699,13 @@ void CCoopManager::FollowP1Teleport(CPlayer *pP1)
 	{
 		SCoopPlayer &p = m_players[i];
 		CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
-		if (!pMe || !pMe->IsAlive() || p.bDowned || !pMe->GetEntity() || (!nLevelMove && (p.idRide || pMe->m_pVehicle)))
+		if (!pMe || !pMe->IsAlive() || (p.bDowned && (!nLevelMove || p.bBledOut)) || !pMe->GetEntity() || (!nLevelMove && (p.idRide || pMe->m_pVehicle)))
 			continue;
 		if ((pMe->GetEntity()->GetPos() - vNow).len2() < kFar * kFar && (!nLevelMove || SameRoom(pMe->GetEntity(), pP1Ent)))
 			continue;
+		// (down, and the team goes where they can't be reached from any more)
+		if (p.bDowned)
+			ReviveSlot(i, pMe, "the level moved the team");
 		if (p.idRide)
 			EndRide(i, pMe, "the level moved the team");
 		else if (pMe->m_pVehicle)
@@ -5896,9 +5980,14 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 	}
 	if (!p.bDowned)
 		return;
+	// The clock ran on in a cutscene nobody could revive them in: OnCutscene gets them
+	// up at its end, before that they would count as bled out.
+	if (m_bHiddenForCutscene)
+		return;
 	if (!pPlayer->IsAlive())
 	{
 		p.bDowned = false; p.bBledOut = false;
+		p.bRagdoll = false;
 		p.fDownedTime = Now();
 		return;
 	}
@@ -7651,7 +7740,10 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 			}
 		}
 		char sz[48];
-		if (bDown)
+		int nLeft = (int)(coop_bleedout_time->GetFVal() - (Now() - m.fDownedTime) + 0.99f);
+		if (bDown && !m.bBledOut && m.nReviver < 0 && coop_bleedout_time->GetFVal() > 0 && nLeft > 0)
+			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm  %d s", j + 1, fDist, nLeft);
+		else if (bDown)
 			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm", j + 1, fDist);
 		else if (fDist >= 10.0f)
 			_snprintf(sz, sizeof(sz), "P%d %.0fm", j + 1, fDist);

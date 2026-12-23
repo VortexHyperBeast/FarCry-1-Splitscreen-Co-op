@@ -79,6 +79,7 @@ struct SCoopPlayer
 	int         nBodyFixes;      // times made limp again or pushed over
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
 	float       fWeaponCheckAt;  // after a revive: is the weapon back in their hands? (0 = no)
+	float       fProtectUntil;   // just revived: takes no damage until then (0 = no)
 	int         nWeaponTries;    // times it was taken out again
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
 	float       fNextTeleport;   // BACK tap teleports to player 1 again from this time
@@ -603,6 +604,7 @@ private:
 	ICVar *coop_revive;            // downed/revive on
 	ICVar *coop_down_ragdoll;      // downed players fall like a body (ragdoll)
 	ICVar *coop_revive_time;       // seconds to revive
+	ICVar *coop_revive_protect;    // seconds without damage after a revive
 	ICVar *coop_bleedout_time;     // seconds until a downed player dies
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
 	ICVar *coop_death_restart;     // 1: a player's death restarts everyone from the last checkpoint

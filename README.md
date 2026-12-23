@@ -115,7 +115,7 @@ Single player stays the game's own: **SINGLEPLAYER** is plain single player with
 - While a teammate is still up, a lethal hit **downs** a player instead of killing them.
 - A downed player falls limp, can only look around, takes no more damage and can't shoot or move.
 - Stand next to them and hold **USE** (RB on a controller, F on the keyboard). A bar shows the progress in both views.
-- A revived player stands up with their weapon and all controls back.
+- A revived player stands up with their weapon and all controls back, and takes no damage for the first 2.5 seconds.
 - A red ring shows the **25-second bleed-out**. A bleed-out, or the whole team going down, sends everyone back to the last checkpoint.
 
 ### Teammate markers
@@ -175,7 +175,7 @@ The co-op game page shows the value in effect, for example **200% (250% FOR 4)**
 - **Ammo for the whole team:** ammo and grenades one player picks up go to every teammate too (AMMO PICKUPS on the co-op game page turns it off).
 - **Level results:** each player's kills, revives and downs are shown when the next level starts.
 - **Empty battery?** Press **START** on another controller and it takes over the player whose controller is gone.
-- Stuck? Tap **BACK** to teleport to player 1, or press **T** on the keyboard to go to the nearest teammate.
+- Stuck? Tap **BACK** to teleport to player 1, or, as player 1, press **T** (tap **BACK** twice on a controller) to go to the nearest teammate.
 - Borderless window mode for a clean split on one monitor.
 
 ---
@@ -228,7 +228,7 @@ These are the default buttons. Every player can change theirs on the co-op scree
 | D-pad up | Flashlight | D-pad down | Change grenade |
 | D-pad left | Binoculars | D-pad right | Heat goggles |
 | START (tap) | Use; a free controller joins | START (hold) | Pause menu (player 1) |
-| BACK (tap) | Teleport to player 1 (players 2–4) | BACK (hold 2 s) | Leave the game (players 2–4) |
+| BACK (tap) | Teleport to player 1 (players 2–4); tap twice for player 1: to the nearest teammate | BACK (hold 2 s) | Leave the game (players 2–4) |
 | BACK + START | Open the Splitscreen Co-op screen | | |
 
 ### Keyboard and mouse (player 1)

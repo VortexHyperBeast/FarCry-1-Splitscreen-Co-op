@@ -1,6 +1,20 @@
 # Far Cry splitscreen co-op: changelog
 
-## after v1.62 (test tools only)
+## v1.63 (test build)
+Found by reading the mod's own code, not seen in a game yet:
+- Someone who joins (or comes back with a new body) while the team carries explosives no longer empties the whole team's pockets: their empty hands counted as "used up". That could block a level whose charges were picked up already.
+- A player who is down when a cutscene starts no longer counts as bled out because of its length (which sent everyone to the checkpoint); they are up again after it.
+- A partner who is dead for real, not down, lay there until everyone was down. Now the team goes back to the checkpoint, as after bleeding out.
+- The level moves the team (Swamp, Factory, cutscene ends): a downed partner is brought along and gets up; a partner in a vehicle is brought along when player 1 was taken far away (over 60 m).
+- Nothing of a player's old body (limp, revive progress, weapon checks) stays for the new one after leaving, joining or respawning.
+- Player 1's teleport also works when all teammates sit in a vehicle: beside it.
+- Archive start: players 2 and 3 are turned a little to the middle, so the red banner at the edge of their view is out of it. Volcano start: all four stand in the gap between the two pillars, the outer two turned to the door.
+Improvements:
+- 2.5 seconds without damage after a revive (`coop_revive_protect`, 0 = off).
+- The marker of a downed teammate says how many seconds are left.
+- Player 1 on a controller: BACK tapped twice = to the nearest teammate (as the T key).
+- Tester: `coop_event=explosives:N`. Self-test hits go through the protection.
+Test tools (runs 247 to 249):
 - Route runner and simulated controllers: their clock ran up to 1.5 times too fast on a PC that had been on for three days (seen in the campaign run on 246: a lift not waited for in Research, a time limit too short in Boat). The mod itself never used that clock.
 - Self-test `hint`: the player has a weapon in hand, and the pickup is laid on level ground they can walk to (on 246 it lay on a roof for player 4, and player 1 stood there with empty hands).
 - Route runner: "in it, but no level change" is only said for a player who is there; else how far away they stopped.

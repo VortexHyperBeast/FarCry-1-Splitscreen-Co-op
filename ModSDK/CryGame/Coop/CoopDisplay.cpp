@@ -455,6 +455,16 @@ void CCoopManager::UpdateWarp()
 			szCode[sizeof(szCode) - 1] = 0;
 			RunScript(szCode);
 		}
+		else if (!pSp && strnicmp(szEv, "explosives:", 11) == 0)
+		{
+			// Tester: player 1 carries N explosives (shared with the team within a second).
+			char szCode[256];
+			_snprintf(szCode, sizeof(szCode), "local p = System:GetEntity(%d); if (p) then p.explosives = {}; for i = 1, %d do p.explosives[i] = 1; end end",
+				(int)GetP1Id(), CLAMP(atoi(szEv + 11), 0, 4));
+			szCode[sizeof(szCode) - 1] = 0;
+			RunScript(szCode);
+			CoopTrack("event '%s': set for player 1", szEv);
+		}
 		else if (!pSp && strnicmp(szEv, "down:", 5) == 0)
 		{
 			// Tester: player N goes down (revive test without enemies), through the
@@ -465,9 +475,9 @@ void CCoopManager::UpdateWarp()
 				CoopTrack("event '%s': no player %d", szEv, n + 1);
 			else
 			{
-				char szCode[320];
+				char szCode[512];
 				_snprintf(szCode, sizeof(szCode), "local p = System:GetEntity(%d); if (p and p.cnt and GameRules and GameRules.ApplyDamage) then"
-					" local g = g_CoopGod; g_CoopGod = 0; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopGod = g; end", (int)id);
+					" local g = g_CoopGod; g_CoopGod = 0; g_CoopTestHit = 1; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopTestHit = 0; g_CoopGod = g; end", (int)id);
 				szCode[sizeof(szCode) - 1] = 0;
 				RunScript(szCode);
 				CoopTrack("event '%s': player %d downed for a test", szEv, n + 1);

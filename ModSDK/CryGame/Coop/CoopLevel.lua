@@ -1803,10 +1803,26 @@ function Coop_SyncItems()
 	if (g_CoopInvReset == 1 or type(g_CoopInv) ~= "table") then
 		-- a start, load or join: everybody gets player 1's items
 		g_CoopInvReset = 0;
+		g_CoopInvSeen = {};
 		local src = p1;
 		if (not src) then src = ps[1]; end
 		g_CoopInv = { keycards = Coop_CopyFlags(src.keycards), objects = Coop_CopyFlags(src.objects), expl = Coop_CountExpl(src.explosives) };
 	else
+		-- someone new (joined, or came back with a new body) has empty pockets: that
+		-- is nothing the team used up, they are given what the team has (and keep what
+		-- they picked up in their first second)
+		if (type(g_CoopInvSeen) ~= "table") then g_CoopInvSeen = {}; end
+		for i = 1, n do
+			local p = ps[i];
+			if (not g_CoopInvSeen[p.id]) then
+				for k, v in g_CoopInv.keycards do if (not p.keycards[k]) then p.keycards[k] = v; end end
+				for k, v in g_CoopInv.objects do if (not p.objects[k]) then p.objects[k] = v; end end
+				local e = {};
+				for j = 1, g_CoopInv.expl + Coop_CountExpl(p.explosives) do e[j] = 1; end
+				p.explosives = e;
+				Coop_Log("team items: P"..tostring(Coop_Slot(p)).." is new, given the team's ("..g_CoopInv.expl.." explosives)");
+			end
+		end
 		Coop_SyncFlags(ps, n, "keycards", g_CoopInv.keycards);
 		Coop_SyncFlags(ps, n, "objects", g_CoopInv.objects);
 		local t = g_CoopInv.expl;
@@ -1826,6 +1842,8 @@ function Coop_SyncItems()
 			p.explosives = e;
 		end
 	end
+	g_CoopInvSeen = {};
+	for i = 1, n do g_CoopInvSeen[ps[i].id] = 1; end
 	Coop_SyncGear(ps, n);
 end
 
@@ -3438,7 +3456,7 @@ function Coop_TestFF(n)
 	end
 	if (not p) then Coop_TR(2, "player "..n.." is not up on foot"); return; end
 	local god, ff = g_CoopGod, g_CoopFriendlyFire;
-	g_CoopGod = 0; g_CoopFriendlyFire = 0;
+	g_CoopGod = 0; g_CoopFriendlyFire = 0; g_CoopTestHit = 1;
 	-- a side the blast reaches them from (no wall between); nobody's blast, like an enemy's
 	local at = nil;
 	local first = 0;
@@ -3474,7 +3492,7 @@ function Coop_TestFF(n)
 			end
 		end
 	end
-	g_CoopGod = god; g_CoopFriendlyFire = ff;
+	g_CoopGod = god; g_CoopFriendlyFire = ff; g_CoopTestHit = 0;
 	for id, w in was do
 		local o = System:GetEntity(id);
 		o.cnt.health = w.h; o.cnt.armor = w.a;
