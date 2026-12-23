@@ -1,7 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.50 (not published yet)
-- Test tools only: the route runner keeps god mode and endless ammo on for the whole run and leaves the damage as in a real game. Up to now every reading of coop_settings.cfg switched its cheats off again, so all runs so far were played with normal damage and normal ammo: on River (build 222) player 2 emptied the MP5 on Crowe, who takes a quarter of the damage, and stood in front of the next three guards with an empty gun. An empty gun is now swapped for the next one, and a forced kill names weapon, clip and spare ammo.
+## v1.50 (test build)
+- Friendly fire off now also covers player 1's rockets, launched and hand grenades. v1.49 gave these blasts an owner for players 2-4 only: player 1's rocket still took 74 health from player 2. Player 1's blasts count for kills and hits too.
+- Self-test `coop_selftest=ff` (also part of `team`): every player's blasts and bullets against every other, with friendly fire off and on; an enemy's blast must hurt either way.
+- Route runner: the route runner keeps god mode and endless ammo on for the whole run and leaves the damage as in a real game. Up to now every reading of coop_settings.cfg switched its cheats off again, so all runs so far were played with normal damage and normal ammo: on River (build 222) player 2 emptied the MP5 on Crowe, who takes a quarter of the damage, and stood in front of the next three guards with an empty gun. An empty gun is now swapped for the next one, and a forced kill names weapon, clip and spare ammo.
 - `route:boat #2` repeats Boat (the tag was read as part of the level's name).
 
 ## v1.49 (test build, coop-run223)

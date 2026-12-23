@@ -1841,7 +1841,7 @@ static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
 enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY,
 	CHK_TEAM = 100, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
-	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN };
+	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF };
 static int s_stPass, s_stFail, s_stSkip;
 static EntityId s_stTagged = 0;
 static int s_stBefore[COOP_MAX_PLAYERS], s_stPickBefore[COOP_MAX_PLAYERS];
@@ -2514,9 +2514,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
-		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
+		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, hud, gun, pads, join or team = the last five)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -2525,7 +2525,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		return;
 	}
 	{
-		static const char *s_parts[] = { "ammo", "hud", "gun", "pads", "join", 0 };
+		static const char *s_parts[] = { "ammo", "ff", "hud", "gun", "pads", "join", 0 };
 		bool bAny = false;
 		for (int i = 0; s_parts[i]; i++)
 			if (strcmp(s_stMode, "team") == 0 || strcmp(s_stMode, s_parts[i]) == 0)
@@ -2668,6 +2668,8 @@ void CCoopManager::TeamTestAdd(const char *szPart)
 		nLast = n;
 		if (strcmp(szPart, "ammo") == 0)
 			SelfAddStep(7, n, CHK_AMMO, 0, 0.3f);
+		else if (strcmp(szPart, "ff") == 0)
+			SelfAddStep(7, n, CHK_FF, 0, 0.3f);
 		else if (strcmp(szPart, "hud") == 0)
 			SelfAddStep(7, n, CHK_HUD, 0, 0.05f);
 		else if (strcmp(szPart, "gun") == 0)
@@ -2727,6 +2729,10 @@ void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
 	case CHK_AMMO:
 		_snprintf(szCode, sizeof(szCode), "Coop_TestShare(%d);", nPlayer);
 		LuaTestResult("ammo", nPlayer, szCode);
+		break;
+	case CHK_FF:
+		_snprintf(szCode, sizeof(szCode), "Coop_TestFF(%d);", nPlayer);
+		LuaTestResult("ff", nPlayer, szCode);
 		break;
 	case CHK_HUD_SET:
 		RunScript("if (Coop_TestHudSet) then Coop_TestHudSet(); end");

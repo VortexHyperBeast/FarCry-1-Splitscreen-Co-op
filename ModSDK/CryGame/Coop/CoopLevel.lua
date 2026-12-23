@@ -3212,7 +3212,7 @@ function Coop_InVehicleUse(id)
 end
 
 ---------------------------------------------------------------------------
--- Self-tests (coop_selftest=ammo|hud|gun|pads|join|team, CCoopManager::SelfTestCheck).
+-- Self-tests (coop_selftest=ammo|ff|hud|gun|pads|join|team, CCoopManager::SelfTestCheck).
 -- Each leaves its result in g_CoopTR (0 pass, 1 fail, 2 skipped) and g_CoopTRText.
 function Coop_TR(r, s) g_CoopTR = r; g_CoopTRText = s; end
 
@@ -3260,6 +3260,82 @@ function Coop_TestShare(n)
 	for id, a in was do Coop_SetAmmo(System:GetEntity(id), "SMG", a); end
 	Server:RemoveEntity(e.id);
 	if (bad == "") then Coop_TR(0, "one ammo pickup:"..all.."; nothing from a dropped weapon"); else Coop_TR(1, "ammo pickup:"..all.." -"..bad); end
+end
+
+-- Friendly fire: blasts beside player n, made like those of the game's rockets and
+-- grenades (only the shooter's id), and bullets, from every other player. Off: no
+-- damage; on: damage. An enemy's blast and the player's own hurt either way.
+function Coop_FFHit(p, q, how, by)
+	p.cnt.health = p.cnt.max_health; p.cnt.armor = 0;
+	if (how == "bullet") then
+		GameRules:OnDamage({ target = p, shooter = by, damage = 20, damage_type = "normal", landed = 1, ipart = -1,
+			dir = { x = 1, y = 0, z = 0 }, pos = p:GetPos(), target_material = Game:GetMaterialBySurfaceID(Game:GetMaterialIDByName("mat_flesh")) });
+	else
+		local e = { pos = q, damage = 60, rmin = 1, rmax = 3, radius = 3, impulsive_pressure = 1, shake_factor = 0,
+			rmin_occlusion = 0.2, occlusion_res = 32, occlusion_inflate = 2, iImpactForceMul = 0, iImpactForceMulFinal = 0, iImpactForceMulFinalTorso = 0 };
+		if (how == "table") then e.shooter = by; elseif (by) then e.shooterid = by.id; end
+		Game:CreateExplosion(e);
+	end
+	return p.cnt.max_health - p.cnt.health;
+end
+function Coop_TestFF(n)
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then Coop_TR(2, "needs two players"); return; end
+	local p = nil;
+	local was = {};
+	for id, slot in g_CoopSlots do
+		local o = System:GetEntity(id);
+		if (type(o) == "table" and o.cnt and o.cnt.health > 1) then
+			was[id] = { h = o.cnt.health, a = o.cnt.armor };
+			if (slot == n and not o.theVehicle and (type(g_CoopDownable) ~= "table" or g_CoopDownable[id] ~= 0)) then p = o; end
+		end
+	end
+	if (not p) then Coop_TR(2, "player "..n.." is not up on foot"); return; end
+	local god, ff = g_CoopGod, g_CoopFriendlyFire;
+	g_CoopGod = 0; g_CoopFriendlyFire = 0;
+	-- a side the blast reaches them from (no wall between); nobody's blast, like an enemy's
+	local at = nil;
+	local first = 0;
+	local sides = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	for i = 1, 4 do
+		if (not at) then
+			local g = p:GetPos();
+			local q = { x = g.x + sides[i][1], y = g.y + sides[i][2], z = g.z + 1 };
+			first = Coop_FFHit(p, q, "id", nil);
+			if (first > 0) then at = q; end
+		end
+	end
+	local bad = "";
+	local all = "";
+	local cnt = 0;
+	if (at) then
+		if (Coop_FFHit(p, at, "id", p) <= 0) then bad = bad.." their own blast did nothing;"; end
+		local kinds = { "id", "table", "bullet" };
+		local names = { "rocket/grenade", "blast with a shooter", "bullet" };
+		for id, w in was do
+			if (id ~= p.id) then
+				local o = System:GetEntity(id);
+				for k = 1, 3 do
+					g_CoopFriendlyFire = 0;
+					local off = Coop_FFHit(p, at, kinds[k], o);
+					g_CoopFriendlyFire = 1;
+					local on = Coop_FFHit(p, at, kinds[k], o);
+					cnt = cnt + 1;
+					if (k == 1) then all = all.." P"..g_CoopSlots[id].." off "..format("%.0f", off).." on "..format("%.0f", on)..","; end
+					if (off > 0) then bad = bad.." P"..g_CoopSlots[id].."'s "..names[k].." took "..format("%.0f", off).." with friendly fire off;"; end
+					if (on <= 0) then bad = bad.." P"..g_CoopSlots[id].."'s "..names[k].." did nothing with friendly fire on;"; end
+				end
+			end
+		end
+	end
+	g_CoopGod = god; g_CoopFriendlyFire = ff;
+	for id, w in was do
+		local o = System:GetEntity(id);
+		o.cnt.health = w.h; o.cnt.armor = w.a;
+	end
+	if (not at) then Coop_TR(2, "no blast reaches them here (walls close by)"); return; end
+	if (cnt == 0) then Coop_TR(2, "nobody else is up"); return; end
+	local t = "an enemy's blast "..format("%.0f", first)..", teammates' blasts:"..all.." "..cnt.." kinds of hits tried";
+	if (bad == "") then Coop_TR(0, t); else Coop_TR(1, t.." -"..bad); end
 end
 
 -- Different health and armor for every player; a few seconds later each view's

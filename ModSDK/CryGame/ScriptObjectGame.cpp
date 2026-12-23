@@ -3058,7 +3058,7 @@ int CScriptObjectGame::CreateExplosion(IFunctionHandler *pH)
 	nID = 0;
 	if (pObj->GetValue("shooter", *pTempObj) && pTempObj->GetValue("id", nID))
 		shooter = m_pEntitySystem->GetEntity(nID);
-	else if (pObj->GetValue("shooterid", nID) && g_pCoop && g_pCoop->IsCoopSession() && g_pCoop->IsLocalPlayer(nID))
+	else if (pObj->GetValue("shooterid", nID) && g_pCoop && g_pCoop->IsCoopSession() && g_pCoop->GetSlotOfEntity(nID) >= 0)     // (IsLocalPlayer: 2-4 only)
 		shooter = m_pEntitySystem->GetEntity(nID);
 #else
 	pObj->GetValue( "shooter",*pTempObj );		// it gets the EntityId from the Entity
