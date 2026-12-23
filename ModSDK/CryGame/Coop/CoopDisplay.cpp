@@ -54,7 +54,8 @@ static void CoopActivateWindow(HWND hWnd, IInput *pInput)
 	{
 		// Windows only lets the foreground thread give the focus away: borrow its input.
 		DWORD nFg = hFg ? GetWindowThreadProcessId(hFg, 0) : 0, nMe = GetCurrentThreadId();
-		bool bAttached = nFg && nFg != nMe && AttachThreadInput(nMe, nFg, TRUE);
+		// (never a window that does not answer: the game would wait with it)
+		bool bAttached = nFg && nFg != nMe && !IsHungAppWindow(hFg) && AttachThreadInput(nMe, nFg, TRUE);
 		SetForegroundWindow(hWnd);
 		BringWindowToTop(hWnd);
 		if (bAttached)
@@ -425,6 +426,14 @@ void CCoopManager::UpdateWarp()
 				RunScript(szCode);
 				CoopTrack("event '%s': player %d downed for a test", szEv, n + 1);
 			}
+		}
+		else if (!pSp && strnicmp(szEv, "freeze:", 7) == 0)
+		{
+			// Tester: the game stands still for N seconds (the freeze notes, CoopWatchdog.cpp).
+			int n = atoi(szEv + 7);
+			n = n < 1 ? 1 : (n > 90 ? 90 : n);
+			CoopTrack("event '%s': the game stands still for %d s", szEv, n);
+			Sleep(n * 1000);
 		}
 		else if (!pSp)
 			CoopTrack("event '%s': give \"EntityName EventName\", levelend[:Level] or down:N", szEv);

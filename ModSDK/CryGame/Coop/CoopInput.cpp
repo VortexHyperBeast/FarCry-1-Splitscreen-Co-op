@@ -176,6 +176,7 @@ CCoopInput::CCoopInput()
 	{
 		m_fNextPoll[i] = 0.0f;
 		m_nMissed[i] = 0;
+		m_fLostAt[i] = -100.0f;
 		m_nSimButtons[i] = 0;
 		m_fSimUntil[i] = 0.0f;
 		m_bSimUsed[i] = false;
@@ -327,9 +328,10 @@ void CCoopInput::Update()
 			if (bWas)
 			{
 				m_nMissed[i]++;
+				m_fLostAt[i] = fNow;
 				CoopTrack("controller %d (XInput slot %d) did not answer (%d times so far)", i + 1, i + 1, m_nMissed[i]);
 			}
-			m_fNextPoll[i] = fNow + ((bWas || m_nMissed[i] > 0 || bFake) ? 0.05f : 1.0f);
+			m_fNextPoll[i] = fNow + ((bFake || (m_nMissed[i] > 0 && fNow - m_fLostAt[i] < 10.0f)) ? 0.05f : 1.0f);   // (an empty port is slow to ask)
 			continue;
 		}
 

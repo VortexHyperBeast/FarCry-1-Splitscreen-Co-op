@@ -21,6 +21,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopWatchdog.h"
 #include "Game.h"
 #include "UISystem.h"
 #include "UIButton.h"
@@ -87,6 +88,8 @@ enum
 	MENU_BTN_CTL_BACK,        // controls page: back to players settings
 	MENU_BTN_CTL_RESET,       // controls page: this player's buttons back to the defaults
 	MENU_BTN_CTL_TYPE,        // controls page: controller picture (Xbox / PlayStation / Switch)
+	MENU_BTN_RESPAWN,         // co-op game page: what happens to who bleeds out
+	MENU_BTN_TEXT,            // co-op game page: size of the co-op texts
 	MENU_BTN_COUNT
 };
 
@@ -123,6 +126,8 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_CONTROLS, 230, 552, 160, 34 },       // back
 	{ PAGE_CONTROLS, 410, 552, 160, 34 },       // reset this player
 	{ PAGE_CONTROLS, 590, 66, 170, 24 },        // controller picture
+	{ PAGE_GAME, kOptX, 264, kOptW, 30 },       // bled out: checkpoint or respawn
+	{ PAGE_GAME, kOptX, 300, kOptW, 30 },       // text size
 };
 
 // Players settings: one box per player.
@@ -148,6 +153,8 @@ static const float s_playerColor[COOP_MAX_PLAYERS][3] =
 	{ 1.00f, 0.42f, 0.72f },   // P4 pink
 };
 
+const float *CoopPlayerColor(int nSlot) { return s_playerColor[nSlot & 3]; }
+
 static bool InRect(float x, float y, float rx, float ry, float rw, float rh)
 {
 	return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
@@ -170,6 +177,9 @@ static float RealTime(CXGame *pGame)
 //////////////////////////////////////////////////////////////////////
 void CCoopManager::PreUpdate()
 {
+	CoopWatchdogFrame();
+	CheckClock();
+	UpdateRumble();
 	m_nFrame++;
 	InstallViewportHook();
 	BeginLightFrame();
@@ -453,6 +463,8 @@ void CCoopManager::OpenMenu()
 	m_nMenuLayout = coop_layout->GetIVal() ? 1 : 0;
 	m_nMenuEnemy = CLAMP(coop_enemy_health->GetIVal(), 0, 2);
 	m_nMenuFriendly = coop_friendly_fire && coop_friendly_fire->GetIVal() ? 1 : 0;
+	m_nMenuRespawn = coop_death_restart && !coop_death_restart->GetIVal() ? 1 : 0;
+	m_nMenuText = coop_text_size && coop_text_size->GetIVal() ? 1 : 0;
 	m_nMenuCheats = coop_test_cheats && coop_test_cheats->GetIVal() ? 1 : 0;
 	m_nDragPad = -1;
 	m_fCursorX = 400;
@@ -585,6 +597,8 @@ void CCoopManager::CloseMenu(bool bApply)
 	coop_autobalance->Set(m_nMenuAutoBalance);
 	if (coop_friendly_fire) coop_friendly_fire->Set(m_nMenuFriendly);
 	if (coop_test_cheats) coop_test_cheats->Set(m_nMenuCheats);
+	if (coop_death_restart) coop_death_restart->Set(m_nMenuRespawn ? 0 : 1);
+	if (coop_text_size) coop_text_size->Set(m_nMenuText);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		if (coop_model[i] && m_menuSkin[i] >= 0)
@@ -1180,6 +1194,8 @@ void CCoopManager::MenuPressButton(int nButton)
 	case MENU_BTN_ENEMY:      m_nMenuEnemy = (m_nMenuEnemy + 1) % 3; break;
 	case MENU_BTN_FRIENDLY:   m_nMenuFriendly = !m_nMenuFriendly; break;
 	case MENU_BTN_CHEATS:     m_nMenuCheats = !m_nMenuCheats; break;
+	case MENU_BTN_RESPAWN:    m_nMenuRespawn = !m_nMenuRespawn; break;
+	case MENU_BTN_TEXT:       m_nMenuText = !m_nMenuText; break;
 	case MENU_BTN_SAVE_PREV:
 		if (!m_saves.empty())
 			m_nMenuSave = (m_nMenuSave + (int)m_saves.size() - 1) % (int)m_saves.size();
@@ -1268,6 +1284,8 @@ void CCoopManager::MenuPressButton(int nButton)
 		m_nMenuEnemy = 0;
 		m_nMenuFriendly = 1;
 		m_nMenuCheats = 0;
+		m_nMenuRespawn = 0;
+		m_nMenuText = 0;
 		break;
 	}
 }
@@ -1928,6 +1946,12 @@ void CCoopManager::DrawMenu()
 		case MENU_BTN_CHEATS:
 			_snprintf(szLabel, sizeof(szLabel), "TEST CHEATS: %s", m_nMenuCheats ? "ON" : "OFF");
 			break;
+		case MENU_BTN_RESPAWN:
+			_snprintf(szLabel, sizeof(szLabel), "BLED OUT: %s", m_nMenuRespawn ? "BACK WITH TEAM" : "CHECKPOINT");
+			break;
+		case MENU_BTN_TEXT:
+			_snprintf(szLabel, sizeof(szLabel), "CO-OP TEXT: %s", m_nMenuText ? "LARGE" : "NORMAL");
+			break;
 		case MENU_BTN_LEVEL_PREV: strcpy(szLabel, "<"); break;
 		case MENU_BTN_LEVEL:
 			_snprintf(szLabel, sizeof(szLabel), "%s  >", m_levels.empty() ? "(none)" : m_levels[m_nMenuLevel].c_str());
@@ -2505,31 +2529,21 @@ void CCoopManager::OnStartOrLoad(bool bStartLevel)
 	// 0 and old levels' use triggers were kept). Player bodies and ids are left
 	// to the spawn code, which already handles level changes and loads.
 	m_nLevelCounter++;
-	m_szNotice[0] = 0;   // ("Player 2 is back up" stayed up after a level change: its timer is the level clock)
-	m_fNoticeTime = 0;
 	m_useTriggers.clear();
-	m_fNextTriggerScan = 0;
 	// (team items: everybody gets player 1's started or loaded key cards and explosives)
 	RunScript("g_CoopInvReset = 1; g_CoopFlash1 = 0; g_CoopFlash2 = 0; g_CoopFlash3 = 0; g_CoopFlash4 = 0;");
-	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-	{
-		m_players[i].bDowned = false; m_players[i].bBledOut = false;
-		m_players[i].fDownedTime = 0;
-	}
+	CoopWatchdogLoading();
+	bool bLeave = m_nPendingSession == 0;   // to single player: partners go (their bodies are still known here)
+	for (int i = 1; i < COOP_MAX_PLAYERS && bLeave; i++)
+		if (m_players[i].bActive)
+			Leave(i);
+	ForgetBodies();
 	if (m_nPendingSession < 0)
 		return;   // a level change or a checkpoint reload: the same kind of game
 	bool bCoop = m_nPendingSession == 1;
 	m_nPendingSession = -1;
 	m_bCoopSession = bCoop;
 	ClearCarried();   // a new game: nothing from the game before
-	if (!bCoop)
-	{
-		// Single player: partners go.
-		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
-			if (m_players[i].bActive)
-				Leave(i);
-		m_szNotice[0] = 0;
-	}
 	CryLogAlways("[Coop] %s %s game", bStartLevel ? "starting a" : "loading a", bCoop ? "co-op" : "single-player");
 }
 
@@ -2973,7 +2987,10 @@ void CCoopManager::RunScript(const char *szCode)
 {
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	if (pSS)
+	{
+		CoopWatchdogScript(szCode);
 		pSS->ExecuteBuffer(szCode, strlen(szCode));
+	}
 }
 
 // Co-op saves, newest first.

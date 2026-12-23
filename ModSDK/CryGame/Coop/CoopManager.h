@@ -25,6 +25,9 @@ bool CoopGetNumber(IScriptSystem *pSS, const char *szName, int &nVal);
 #define COOP_MENU_BUTTON_NAME "CoopSplitscreenButton"      // one per menu screen: the screen name follows
 #define COOP_DISPLAY_BUTTON_NAME "CoopDisplayModeButton"
 
+float CoopAngle180(float f);   // degrees into -180..180
+const float *CoopPlayerColor(int nSlot);   // r, g, b of a player's number, markers and menu parts
+
 class CXGame;
 class CPlayer;
 struct IEntity;
@@ -116,7 +119,6 @@ public:
 	// Game loop hooks.
 	void UpdateBeforeClient();     // pads, drop-in/out, P1 pad input
 	void UpdateAfterClient();      // players 2-4 movement and actions
-	void OnLevelUnloaded();        // ids are gone, players come back at the next spawn point
 
 	// Rendering. Render() replaces ISystem::Render() and the HUD update for the frame.
 	bool IsSplitActive();
@@ -410,6 +412,19 @@ private:
 	float        m_fRestartAt;                     // death: restart from the last checkpoint at this time (0 = no)
 	void         RestartAfterDeath(int nSlot);
 	void         UpdateRestart();
+	void         RespawnBledOut(int nSlot, CPlayer *pPlayer);   // coop_death_restart 0
+	float        CoopTextScale() const;
+	void         ResetTimers();                    // the level clock started again
+	void         CheckClock();
+	void         ForgetBodies();                   // before a level or save loads
+	void         UpdateRumble();
+	float        m_fLastClock;                     // the level clock last frame
+	float        m_fRumbleEnd[COOP_MAX_PLAYERS];   // real time, 0 = still
+	int          m_nRumblePad[COOP_MAX_PLAYERS];
+	float        m_fPadLost[COOP_MAX_PLAYERS];     // real time their controller went away, 0 = it is there (or never was)
+	bool         m_bPadSeen[COOP_MAX_PLAYERS];
+	int          m_nMenuRespawn;                   // co-op game page: bled out = 0 checkpoint, 1 back next to a teammate
+	int          m_nMenuText;                      // co-op game page: large co-op texts
 	int          m_nFrame;
 	int          m_nLevelCounter;                  // +1 at each level unload (load, checkpoint, level change)
 	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
@@ -512,6 +527,7 @@ private:
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
 	ICVar *coop_death_restart;     // 1: a player's death restarts everyone from the last checkpoint
 	ICVar *coop_respawn_time;      // seconds before a dead player 2-4 respawns next to a teammate
+	ICVar *coop_text_size;         // co-op texts in the views: 0 normal, 1 large
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
 	ICVar *coop_level;             // last level started from the co-op screen
 	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor

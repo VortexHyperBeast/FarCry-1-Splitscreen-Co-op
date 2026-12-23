@@ -550,21 +550,18 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			Vec3 &a = p.cmd.GetDeltaAngles();
 			float fYaw = pVehicle->GetAngles().z;
 			float fTurn = fYaw - p.fRideYaw;
-			while (fTurn > 180.0f) fTurn -= 360.0f;
-			while (fTurn < -180.0f) fTurn += 360.0f;
+			fTurn = CoopAngle180(fTurn);
 			a.z += fTurn;
 			p.fRideYaw = fYaw;
 			// The head turns, the seated body does not: the look stays within
 			// what a seated person can see by turning their head (110 degrees
 			// either side of the front, 70 up and down).
 			float fRel = a.z - (fYaw + 180.0f);
-			while (fRel > 180.0f) fRel -= 360.0f;
-			while (fRel < -180.0f) fRel += 360.0f;
+			fRel = CoopAngle180(fRel);
 			if (fRel > 110.0f) fRel = 110.0f;
 			if (fRel < -110.0f) fRel = -110.0f;
 			a.z = fYaw + 180.0f + fRel;
-			while (a.x > 180.0f) a.x -= 360.0f;
-			while (a.x < -180.0f) a.x += 360.0f;
+			a.x = CoopAngle180(a.x);
 			if (a.x > 70.0f) a.x = 70.0f;
 			if (a.x < -70.0f) a.x = -70.0f;
 		}

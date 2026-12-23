@@ -11,6 +11,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopWatchdog.h"
 #include <ctype.h>
 #include <stdarg.h>
 #include <sys/types.h>
@@ -346,6 +347,14 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		m_bGameBinoc = false;
 		m_fGameBinocAt = 0;
 	}
+	for (int r = 0; r < COOP_MAX_PLAYERS; r++)
+	{
+		m_fRumbleEnd[r] = m_fPadLost[r] = 0;
+		m_nRumblePad[r] = -1;
+		m_bPadSeen[r] = false;
+	}
+	m_fLastClock = 0;
+	m_nMenuRespawn = m_nMenuText = 0;
 	m_bFinalEnd = false;
 	m_vP1LastPos = Vec3(0, 0, 0);
 	m_bSpotNoFront = false;
@@ -447,6 +456,7 @@ CCoopManager::~CCoopManager()
 {
 	if (g_pCoop == this)
 		g_pCoop = 0;
+	CoopWatchdogStop();
 }
 
 void CCoopManager::Init()
@@ -505,6 +515,7 @@ void CCoopManager::Init()
 	pConsole->CreateVariable("coop_menu_outline", "1", VF_DUMPTODISK, "1: dark outline on menu text over the mod's background");
 	coop_death_restart = pConsole->CreateVariable("coop_death_restart", "1", VF_DUMPTODISK, "1: when a player dies (not revived in time) everyone restarts from the last checkpoint; 0: players 2-4 respawn next to a teammate");
 	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
+	coop_text_size     = pConsole->CreateVariable("coop_text_size", "0", VF_DUMPTODISK, "Co-op texts in the views (messages, revive, teammate markers): 0 = normal, 1 = large");
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");
 	coop_borderless    = pConsole->CreateVariable("coop_borderless", "1", VF_DUMPTODISK, "Windowed mode (r_Fullscreen 0) becomes a borderless window covering the whole monitor");
 	coop_light_scissor = pConsole->CreateVariable("coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the renderer's scissor (r_Scissor): it clips lamp light to the top-left view's rectangle in every view");
@@ -604,7 +615,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_bleedout_time", "coop_text_size", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -618,6 +629,42 @@ static void CoopSettingNames(std::vector<string> &names)
 		_snprintf(sz, sizeof(sz), "coop_p%d_binds", i);   names.push_back(sz);
 		_snprintf(sz, sizeof(sz), "coop_p%d_padtype", i); names.push_back(sz);
 	}
+}
+
+// The file is made to be edited by hand: a number that is missing, no number or
+// far off (a revive time of 0, a look speed of "fast") becomes one that works.
+static const char *CoopCheckedValue(const char *szName, const char *szVal, char *szOut, int nOut)
+{
+	struct SLimit { const char *szName; float fMin, fMax; const char *szDefault; };
+	static const SLimit s_limits[] = {
+		{ "coop_count", 1, 4, "2" }, { "coop_difficulty", 0, 4, "1" }, { "coop_autobalance", 0, 1, "0" }, { "coop_layout", 0, 1, "0" },
+		{ "coop_enemy_health", 0, 2, "0" }, { "coop_death_restart", 0, 1, "1" }, { "coop_respawn_time", 1, 120, "8" },
+		{ "coop_revive_time", 0.5f, 30, "4" }, { "coop_bleedout_time", 0, 600, "25" }, { "coop_text_size", 0, 1, "0" },
+		{ "coop_markers", 0, 1, "1" }, { "coop_dropin", 0, 1, "1" }, { "coop_p1_pad", 0, 1, "1" }, { "coop_friendly_fire", 0, 1, "1" },
+		{ "coop_view_lights", 0, 1, "1" }, { "coop_view_first", 0, 3, "0" }, { "coop_light_vis", 0, 1, "1" }, { "coop_light_scissor", 0, 1, "1" },
+		{ "coop_split_unfocused", 0, 1, "0" }, { "coop_drop_hold", 0.2f, 3, "0.6" },
+		{ "coop_seat_edge", -3, 3, "0.15" }, { "coop_seat_height", -3, 3, "-0.15" }, { "coop_seat_back", -3, 5, "0.85" },
+		{ "coop_p1_look", 40, 400, "160" }, { "coop_p2_look", 40, 400, "160" }, { "coop_p3_look", 40, 400, "160" }, { "coop_p4_look", 40, 400, "160" },
+		{ "coop_pad_p1", 0, 4, "1" }, { "coop_pad_p2", 0, 4, "2" }, { "coop_pad_p3", 0, 4, "3" }, { "coop_pad_p4", 0, 4, "4" },
+		{ 0, 0, 0, 0 } };
+	for (int i = 0; s_limits[i].szName; i++)
+	{
+		const SLimit &l = s_limits[i];
+		if (stricmp(l.szName, szName) != 0)
+			continue;
+		char *pEnd = 0;
+		double f = strtod(szVal, &pEnd);
+		if (pEnd == szVal || !(f > -1e9 && f < 1e9))
+			_snprintf(szOut, nOut, "%s", l.szDefault);
+		else if (f < l.fMin || f > l.fMax)
+			_snprintf(szOut, nOut, "%g", f < l.fMin ? l.fMin : l.fMax);
+		else
+			return szVal;
+		szOut[nOut - 1] = 0;
+		CoopTrack("settings file: %s=%s does not work, %s is used", szName, szVal, szOut);
+		return szOut;
+	}
+	return szVal;
 }
 
 // Lines "cvar.NAME=VALUE" in coop_settings.cfg set any console variable (also
@@ -842,7 +889,8 @@ void CCoopManager::LoadCoopSettings()
 		ICVar *pVar = bKnown ? pConsole->GetCVar(szLine) : 0;
 		if (pVar)
 		{
-			pVar->Set(pVal);
+			char szGood[32];
+			pVar->Set((char *)CoopCheckedValue(szLine, pVal, szGood, sizeof(szGood)));
 			nRead++;
 		}
 		else if (strstr(szLine, "coop_"))
@@ -886,6 +934,23 @@ void CCoopManager::ShutDown()
 	ReleaseSkinModels();
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		m_players[i].bActive = false;
+}
+
+float CCoopManager::CoopTextScale() const
+{
+	return coop_text_size && coop_text_size->GetIVal() ? 1.35f : 1.0f;
+}
+
+// Degrees into -180..180. (A value that is no number or far out, from a broken
+// physics state, must not keep a loop going for ever.)
+float CoopAngle180(float f)
+{
+	if (!(f > -1e6f && f < 1e6f))
+		return 0;
+	f = fmodf(f, 360.0f);
+	if (f > 180.0f) f -= 360.0f;
+	if (f < -180.0f) f += 360.0f;
+	return f;
 }
 
 float CCoopManager::Now() const
@@ -1260,11 +1325,14 @@ void CCoopManager::CheckPlayers()
 		m_players[0].id = idP1;
 		m_players[0].bDowned = false; m_players[0].bBledOut = false;
 		m_players[0].fJoinTime = Now();
+		m_players[0].fWeaponRefreshAt = 0;
 	}
 	// Everyone down or dead: back to the last checkpoint for everyone. Player 1
 	// dead for real (not down) also restarts: the single-player game cannot go on
 	// without them.
-	if (coop_death_restart->GetIVal() && GetPlayerCount() > 1 && m_fRestartAt <= 0 && InGameNow())
+	// (Whatever coop_death_restart says: with nobody up there is nobody to come
+	// back to. Also with one player left who is down: the others left the game.)
+	if ((GetPlayerCount() > 1 || m_players[0].bDowned) && m_fRestartAt <= 0 && InGameNow())
 	{
 		int nUp = 0, nKnown = 0;
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -1439,6 +1507,12 @@ void CCoopManager::CheckPlayers()
 		// (where they last went down is from before the load: b186 stood a limp
 		// body up there, in the sea, far from the team)
 		p.vDownPos = pEnt->GetPos();
+		// A body from before a load that failed can still be held in a boat seat.
+		if (bBroughtBack && pNew && !pNew->m_pVehicle && !pNew->m_pMountedWeapon)
+		{
+			pNew->m_AnimationSystemEnabled = 1;
+			pEnt->ActivatePhysics(true);
+		}
 		// A body saved while down comes back limp: it stands up as after a revive.
 		if (bBroughtBack && pNew && pEnt->GetPhysics() && pEnt->GetPhysics()->GetType() != PE_LIVING)
 		{
@@ -1455,34 +1529,122 @@ void CCoopManager::CheckPlayers()
 }
 
 void CoopResetHudWeapons();
-void CCoopManager::OnLevelUnloaded()
+// A level or save loads now (OnStartOrLoad): nothing of the level before stays.
+// The bodies are found or made again by CheckPlayers. (With the old ids kept, a
+// save loaded while someone rode in a boat could find the same ids again and
+// leave them riding in it.)
+void CCoopManager::ForgetBodies()
 {
 	CoopResetHudWeapons();
-	m_nLevelCounter++;
-	RunScript("g_CoopInvReset = 1; g_CoopFlash1 = 0; g_CoopFlash2 = 0; g_CoopFlash3 = 0; g_CoopFlash4 = 0;");
-	m_useTriggers.clear();
-	m_fNextTriggerScan = 0;
+	ResetTimers();
 	m_binocTags.clear();
 	m_gameRadarSeen.clear();
-	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-	{
-		// nobody starts a level (or a loaded checkpoint) with the binoculars or goggles up
-		m_players[i].bBinoc = m_players[i].bHeat = false;
-		m_players[i].bAiming = false;
-		m_players[i].fZoom = 1.0f;
-	}
+	m_bGameBinoc = false;
+	m_aiTargetShooter.clear();
+	m_aiTargetLast.clear();
 	m_szDownable = "";
-	RunScript("g_CoopDownable = {};");
+	RunScript("g_CoopDownable = {}; g_CoopScriptedKill = 0; g_CoopLevelMove = 0; g_CoopPullBack = 0; if (Coop_ResetLevel) then Coop_ResetLevel(); end");
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
-		m_players[i].id = INVALID_WID;
-		m_players[i].bDowned = false; m_players[i].bBledOut = false;
-		m_players[i].fDownedTime = 0;
-		m_players[i].idRide = 0;
-		m_players[i].nTrkHealth = m_players[i].nTrkArmor = m_players[i].nTrkStance = -999;
-		m_players[i].nTrkLight = m_players[i].nTrkVehicle = m_players[i].nTrkAlive = -999;
+		SCoopPlayer &p = m_players[i];
+		p.id = INVALID_WID;
+		p.bDowned = p.bBledOut = p.bRagdoll = false;
+		p.fDownedTime = 0;
+		p.fReviveProgress = 0;
+		p.nReviver = p.nHelperNear = -1;
+		p.idRide = 0;
+		p.nRideWeapon = -1;
+		p.idInVehicle = p.idExitVehicle = 0;
+		p.szSwapHint = p.szSwapLabel = p.szNearLabel = "";
+		// nobody starts a level (or a loaded checkpoint) with the binoculars or goggles up
+		p.bBinoc = p.bHeat = p.bAiming = p.bSprint = false;
+		p.nZoomEvent = -1;
+		p.fZoom = 1.0f;
+		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = -999;
+		p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
+		char szVar[32];
+		_snprintf(szVar, sizeof(szVar), "g_CoopWentDown%d", i + 1);
+		m_pGame->GetSystem()->GetIScriptSystem()->SetGlobalValue(szVar, 0);
 	}
-	CoopTrack("level unloaded (load, checkpoint or level change)");
+}
+
+// Times kept in the level clock, which starts again with every level and load: a
+// time from the level before would be minutes ahead (a restart that never comes
+// and keeps players 2-4 from spawning, a teleport refused for a quarter of an hour).
+void CCoopManager::ResetTimers()
+{
+	m_fRestartAt = 0;
+	m_fNoFollowUntil = 0;
+	m_fWarpRetryAt = 0;
+	m_fNextHookCheck = 0;
+	m_fNextTriggerScan = 0;
+	m_fLastSpawnCheck = 0;
+	m_fWakeAt = m_fWakeLogAt = 0;
+	m_fGameBinocAt = 0;
+	m_szNotice[0] = 0;
+	m_fNoticeTime = 0;
+	for (int i = 0; i < 8; i++)
+		m_throws[i].bUsed = true;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		m_fTagScanAt[i] = 0;
+		p.fNextTeleport = 0;
+		p.fWeaponRefreshAt = 0;
+		p.fSwapHintUntil = p.fSwapLabelUntil = 0;
+		p.fStandUntil = 0;
+		p.fSpawnCheck = 0;
+		p.fExitCheckAt = 0;
+		p.fRideCheckAt = 0;
+		p.fAutoRideUntil = 0;
+		p.fRideSince = 0;
+		p.fDropLogAt = 0;
+		if (p.bDowned)
+			p.fDownedTime = Now();
+	}
+}
+
+void CCoopManager::CheckClock()
+{
+	float fNow = Now();
+	if (fNow < m_fLastClock - 0.5f)
+	{
+		CoopTrack("the level clock started again (%.1f -> %.1f)", m_fLastClock, fNow);
+		ResetTimers();
+	}
+	m_fLastClock = fNow;
+}
+
+// Rumble ends by real time, also when the game pauses, loads or a cutscene
+// starts right after the hit (the pad kept shaking behind the pause menu).
+void CCoopManager::UpdateRumble()
+{
+	float fNow = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (m_fRumbleEnd[i] > 0 && (fNow >= m_fRumbleEnd[i] || m_fRumbleEnd[i] > fNow + 1.0f || m_bMenuOpen || m_pGame->m_bMenuOverlay))
+		{
+			m_input.SetRumble(m_nRumblePad[i], 0, 0);
+			m_fRumbleEnd[i] = 0;
+		}
+		// A controller that went away in the middle of the game: said in that
+		// player's view (Render) until it is back.
+		SCoopPlayer &p = m_players[i];
+		bool bThere = p.nPad >= 0 && m_input.GetPad(p.nPad).connected;
+		if (bThere || p.nPad < 0 || !p.bActive)
+		{
+			if (bThere && m_fPadLost[i] > 0)
+				CoopTrack("P%d controller %d is back", i + 1, p.nPad + 1);
+			m_bPadSeen[i] = bThere;
+			m_fPadLost[i] = 0;
+		}
+		else if (m_bPadSeen[i] && m_fPadLost[i] <= 0)
+		{
+			m_fPadLost[i] = fNow > 0 ? fNow : 0.001f;
+			p.bAiming = p.bSprint = false;
+			CoopTrack("P%d controller %d went away", i + 1, p.nPad + 1);
+		}
+	}
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -2451,8 +2613,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		bool bIn = bSolo ? (nBy == 0) : bOurs;
 		float fD = (pE->GetPos() - pMe->GetEntity()->GetPos()).Length();
 		float fElev = -s_vLastCamAng[n].x;   // up is positive here
-		while (fElev > 180.0f) fElev -= 360.0f;
-		while (fElev < -180.0f) fElev += 360.0f;
+		fElev = CoopAngle180(fElev);
 		if (bIn && nBy == n)
 		{
 			SelfResult("tag", nPlayer, 0, "looking %s (%+.0f deg): %s tagged by this player at %.0f m%s", szPose, fElev, pE->GetName(), fD, bSolo ? (bOurs ? " (one player: co-op scan)" : " (one player: the game's own tracker)") : "");
@@ -2928,8 +3089,7 @@ void CCoopManager::HandleConsoleCommands()
 		float fWantY = RAD2DEG(atan2f(vD.x, -vD.y));
 		float fWantP = CoopPitchTo(vD);
 		float fEY = fWantY - s_vLastCamAng[k].z, fEP = fWantP - s_vLastCamAng[k].x;
-		while (fEY > 180.0f) fEY -= 360.0f;
-		while (fEY < -180.0f) fEY += 360.0f;
+		fEY = CoopAngle180(fEY);
 		float fErr = fabsf(fEY) + fabsf(fEP);
 		if (fErr > s_lkPrevErr[k] + 0.5f)
 		{
@@ -3763,7 +3923,7 @@ void CCoopManager::UpdateAfterClient()
 
 	UpdateRevive(fFrameTime);
 
-	// Rumble when hurt.
+	// Rumble when hurt (UpdateRumble ends it).
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &p = m_players[i];
@@ -3771,18 +3931,13 @@ void CCoopManager::UpdateAfterClient()
 			continue;
 		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : p.id);
 		static int s_lastHealth[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
-		static float s_rumbleEnd[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
 		int nHealth = pPlayer ? pPlayer->m_stats.health : 0;
 		if (pPlayer && nHealth < s_lastHealth[i] && coop_rumble[i]->GetIVal())
 		{
 			float fHit = (s_lastHealth[i] - nHealth) / 40.0f;
 			m_input.SetRumble(p.nPad, fHit, fHit * 0.6f);
-			s_rumbleEnd[i] = Now() + 0.25f;
-		}
-		else if (s_rumbleEnd[i] && Now() > s_rumbleEnd[i])
-		{
-			m_input.SetRumble(p.nPad, 0, 0);
-			s_rumbleEnd[i] = 0;
+			m_nRumblePad[i] = p.nPad;
+			m_fRumbleEnd[i] = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime() + 0.25f;   // (UpdateRumble)
 		}
 		s_lastHealth[i] = nHealth;
 	}
@@ -5041,8 +5196,7 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		if (pCmd)
 		{
 			Vec3 &a = pCmd->GetDeltaAngles();
-			while (a.x > 180.0f) a.x -= 360.0f;
-			while (a.x < -180.0f) a.x += 360.0f;
+			a.x = CoopAngle180(a.x);
 			if (a.x > 80.0f) a.x = 80.0f;
 			if (a.x < -80.0f) a.x = -80.0f;
 		}
@@ -5052,7 +5206,11 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 	// comes when nobody is left standing (CheckPlayers). The body stays as it is:
 	// no death in the game's own sense, so its death screen never comes up.
 	if (p.bBledOut)
+	{
+		if (!coop_death_restart->GetIVal())
+			RespawnBledOut(nSlot, pPlayer);
 		return;
+	}
 	if (p.nReviver >= 0)
 		p.fDownedTime += fFrameTime;
 	else if (coop_bleedout_time->GetFVal() > 0 && Now() - p.fDownedTime > coop_bleedout_time->GetFVal())
@@ -5066,7 +5224,49 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		// A bled-out player means the checkpoint again, for everyone.
 		if (coop_death_restart->GetIVal())
 			RestartAfterDeath(nSlot);
+		else
+			p.fDownedTime = Now();   // from here to the respawn
 	}
+}
+
+// coop_death_restart 0 (as in many co-op campaigns): who bled out comes back next
+// to a teammate after coop_respawn_time seconds, as long as one is up.
+void CCoopManager::RespawnBledOut(int nSlot, CPlayer *pPlayer)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	if (Now() - p.fDownedTime < coop_respawn_time->GetFVal() || m_fRestartAt > 0)
+		return;
+	// on foot if possible, player 1 first
+	int nTo = -1;
+	bool bToRides = false;
+	for (int nPass = 0; nPass < 2 && nTo < 0; nPass++)
+		for (int j = 0; j < COOP_MAX_PLAYERS && nTo < 0; j++)
+		{
+			CPlayer *pj = (j != nSlot && m_players[j].bActive && !m_players[j].bDowned) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (!pj || !pj->GetEntity() || !pj->IsAlive())
+				continue;
+			bToRides = pj->m_pVehicle || m_players[j].idRide;
+			if (nPass == 1 || !bToRides)
+				nTo = j;
+		}
+	if (nTo < 0)
+		return;   // (nobody up: the checkpoint, CheckPlayers)
+	ReviveSlot(nSlot, pPlayer, "respawn after bleeding out");
+	IEntity *pMate = GetEntity(nTo == 0 ? GetP1Id() : m_players[nTo].id);
+	Vec3 vTo;
+	PlaceNextTo(pPlayer, pMate, vTo);
+	p.vDownPos = vTo;
+	if (nSlot == 0)
+		m_nP1PosLevel = -1;   // the others stay where they are
+	else
+	{
+		p.cmd.SetDeltaAngles(Vec3(0, 0, pMate->GetAngles().z));
+		if (nTo == 0 && bToRides)
+			p.fAutoRideUntil = Now() + 3.0f;
+	}
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back, next to player %d", nSlot + 1, nTo + 1);
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+	CoopTrack("P%d back after bleeding out: next to P%d at %.1f %.1f %.1f", nSlot + 1, nTo + 1, vTo.x, vTo.y, vTo.z);
 }
 
 // Deep water below (or around) a place, with no deck, pier or boat in between.
@@ -5514,6 +5714,8 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 	if (!pEnt)
 		return;
 
+	static const char *s_szStep[COOP_MAX_PLAYERS] = { "drawing player 1's view", "drawing player 2's view", "drawing player 3's view", "drawing player 4's view" };
+	COOP_STEP(s_szStep[nSlot & 3]);
 	SetActiveLocalPlayer(id);
 
 	// The first-person weapon shown for this player is their own copy. A partner
@@ -5583,8 +5785,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 			Vec3 vLook = (nSlot == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles()
 				: m_players[nSlot].cmd.GetDeltaAngles();
 			float fPitch = vLook.x;
-			while (fPitch > 180.0f) fPitch -= 360.0f;
-			while (fPitch < -180.0f) fPitch += 360.0f;
+			fPitch = CoopAngle180(fPitch);
 			vLook.x = fPitch < -80.0f ? -80.0f : (fPitch > 80.0f ? 80.0f : fPitch);
 			vLook.y = 0;
 			cam.SetAngle(vLook);
@@ -5912,15 +6113,26 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			if (p.bDowned)
 			{
 				float fColor[4] = { 1, 0.3f, 0.2f, 1 };
-				float fLeft = coop_bleedout_time->GetFVal() - (Now() - p.fDownedTime);
-				(void)fLeft;
-				pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.4f, 2.0f, fColor, true, p.bBledOut ? "OUT" : "DOWN");
+				pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.4f, 2.0f * CoopTextScale(), fColor, true, p.bBledOut ? "OUT" : "DOWN");
 			}
 			if (nViews > 1)
 			{
-				float fColor[4] = { 1, 1, 1, 0.6f };
-				pRenderer->Draw2dLabel(rc.x + 8.0f, rc.y + 6.0f, 1.2f, fColor, false, "P%d", slots[v] + 1);
+				const float *c = CoopPlayerColor(slots[v]);
+				float fColor[4] = { c[0], c[1], c[2], 0.8f };
+				pRenderer->Draw2dLabel(rc.x + 8.0f, rc.y + 6.0f, 1.2f * CoopTextScale(), fColor, false, "P%d", slots[v] + 1);
 			}
+		}
+		// (player 1 has the keyboard as well: said for a few seconds only)
+		for (int v = 0; v < nViews; v++)
+		{
+			int s = slots[v];
+			float fLost = pSystem->GetITimer()->GetAsyncCurTime() - m_fPadLost[s];
+			if (m_fPadLost[s] <= 0 || fLost < 1.0f || (s == 0 && fLost > 7.0f))   // (one missed read is nothing)
+				continue;
+			SCoopRect rc;
+			GetViewRect(v, nViews, rc);
+			float fColor[4] = { 1, 0.75f, 0.2f, 1 };
+			pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.2f, (nViews > 2 ? 1.2f : 1.5f) * CoopTextScale(), fColor, true, "Controller %d is not connected", m_players[s].nPad + 1);
 		}
 		DrawReviveBars(nViews, slots);
 		// Co-op messages: top left of each player's own view, under the P1-P4 tag.
@@ -5933,7 +6145,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 					continue;
 				SCoopRect rc;
 				GetViewRect(v, nViews, rc);
-				pRenderer->Draw2dLabel(rc.x + 10.0f, rc.y + 26.0f, nViews > 2 ? 1.2f : 1.4f, fColor, false, "%s", m_szNotice);
+				pRenderer->Draw2dLabel(rc.x + 10.0f, rc.y + (coop_text_size && coop_text_size->GetIVal() ? 34.0f : 26.0f), (nViews > 2 ? 1.2f : 1.4f) * CoopTextScale(), fColor, false, "%s", m_szNotice);
 			}
 		}
 	}
@@ -6013,8 +6225,17 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 		}
 
 		char szText[96];
-		const char *szKey = (s == 0 && me.nPad < 0) ? "F" : (s == 0 ? "RB / F" : "RB");
-		if (me.bDowned && me.bBledOut)
+		// their own use button, by its name on their controller
+		string szKey = "F";
+		if (me.nPad >= 0 && (s > 0 || m_input.GetPad(me.nPad).connected))
+		{
+			szKey = CoopButtonName(PadBind(s, COOP_ACT_USE), PadTypeOf(s));
+			if (s == 0)
+				szKey += " / F";
+		}
+		if (me.bDowned && me.bBledOut && !coop_death_restart->GetIVal() && m_fRestartAt <= 0)
+			_snprintf(szText, sizeof(szText), "You bled out - back with the team in %d s", max(1, (int)(coop_respawn_time->GetFVal() - (Now() - me.fDownedTime) + 1.0f)));
+		else if (me.bDowned && me.bBledOut)
 			_snprintf(szText, sizeof(szText), "You bled out - back to the last checkpoint");
 		else if (me.bDowned)
 		{
@@ -6028,7 +6249,7 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 		else if (bActive)
 			_snprintf(szText, sizeof(szText), "Reviving player %d", nOther + 1);
 		else
-			_snprintf(szText, sizeof(szText), "Hold %s to revive player %d", szKey, nOther + 1);
+			_snprintf(szText, sizeof(szText), "Hold %s to revive player %d", szKey.c_str(), nOther + 1);
 
 		// Bar in the middle of the view, a little below the centre (800x600 units).
 		float sx = 800.0f / W, sy = 600.0f / H;
@@ -6036,7 +6257,7 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 		float bw = vw * 0.32f, bh = max(5.0f, vh * 0.025f);
 		float bx = rc.x * sx + (vw - bw) * 0.5f, by = rc.y * sy + vh * 0.58f;
 		float fColor[4] = { 1, 1, 1, 0.95f };
-		pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, by / sy - 28.0f, nViews > 2 ? 1.2f : 1.5f,
+		pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, by / sy - (coop_text_size && coop_text_size->GetIVal() ? 38.0f : 28.0f), (nViews > 2 ? 1.2f : 1.5f) * CoopTextScale(),
 			fColor, true, "%s", szText);
 		if (bActive || fProgress > 0)
 		{
@@ -6615,7 +6836,6 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 	if (!(fHalfX > 0) || !(fHalfZ > 0) || !(edge.y > 0))
 		return;
 	float fAspect = (s_viewport.w > 0 && s_viewport.h > 0) ? (float)s_viewport.w / (float)s_viewport.h : 4.0f / 3.0f;
-	static const float s_col[COOP_MAX_PLAYERS][3] = { { 0.35f, 0.65f, 1.0f }, { 1.0f, 0.55f, 0.2f }, { 0.4f, 1.0f, 0.4f }, { 1.0f, 0.9f, 0.3f } };
 	// The font places text with the whole screen's size but draws it into the
 	// view (as UIHud's CoopFitText): positions scaled to land in the view
 	// (b136: labels at twice the marker's place).
@@ -6682,10 +6902,33 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		if (x > 776) x = 776;
 		if (y < 24) y = 24;
 		if (y > 560) y = 560;
-		float r = bDown ? 1.0f : s_col[j][0], g = bDown ? 0.2f : s_col[j][1], b = bDown ? 0.15f : s_col[j][2];
+		const float *c = CoopPlayerColor(j);
+		float r = bDown ? 1.0f : c[0], g = bDown ? 0.2f : c[1], b = bDown ? 0.15f : c[2];
 		float a = bDown ? (0.65f + 0.35f * cry_sinf(Now() * 6.0f)) : (fDist < 10.0f ? 0.35f + 0.08f * (fDist - 5.0f) : 0.75f);
 		// a small diamond-ish block over the head, the text above it
 		MenuRect(x - 3, y - 3, 6, 6, r, g, b, a);
+		// Hurt, or down: a small bar under it with their health, or the time left
+		// to reach them (it grows back while they are revived).
+		{
+			float fPart = 1.0f, fBleed = coop_bleedout_time->GetFVal();
+			int nMax = pMate->m_stats.maxHealth > 0 ? pMate->m_stats.maxHealth : 255;
+			if (!bDown)
+				fPart = (float)pMate->m_stats.health / (float)nMax;
+			else if (m.nReviver >= 0)
+				fPart = m.fReviveProgress;
+			else if (fBleed > 0)
+				fPart = 1.0f - (Now() - m.fDownedTime) / fBleed;
+			fPart = fPart < 0 ? 0 : (fPart > 1 ? 1 : fPart);
+			if (bDown || fPart < 0.75f)
+			{
+				const float fW = 26.0f, fH = 3.0f;
+				MenuRect(x - fW * 0.5f - 1, y + 5, fW + 2, fH + 2, 0, 0, 0, a * 0.7f);
+				if (bDown && m.nReviver >= 0)
+					MenuRect(x - fW * 0.5f, y + 6, fW * fPart, fH, 0.3f, 0.9f, 0.3f, a);
+				else
+					MenuRect(x - fW * 0.5f, y + 6, fW * fPart, fH, bDown || fPart < 0.35f ? 1.0f : 0.95f, bDown || fPart < 0.35f ? 0.2f : 0.8f, 0.15f, a);
+			}
+		}
 		char sz[48];
 		if (bDown)
 			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm", j + 1, fDist);
@@ -6698,7 +6941,7 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		// the font's whole-screen placing)
 		float ty = (x < 30 || x > 770) && bDown ? y + 16 : y - 13;
 		float tx = x < 70 ? 70 : (x > 730 ? 730 : x);
-		MenuText(tx * kx, ty * ky, 0, 0, sz, bDown ? 12.0f : 10.0f, r, g, b, a, 1);
+		MenuText(tx * kx, ty * ky, 0, 0, sz, (bDown ? 12.0f : 10.0f) * CoopTextScale(), r, g, b, a, 1);
 	}
 	s_bSizeOverride = bOldSize;
 }
@@ -6921,7 +7164,21 @@ void CCoopManager::UpdateRestart()
 	ScanCoopSaves();
 	if (m_saves.empty())
 	{
-		CryLogAlways("[Coop] no co-op checkpoint to go back to");
+		// (a full disk, saves deleted meanwhile) the level from its start
+		const char *szLevel = m_pGame->GetLevelName();
+		CryLogAlways("[Coop] no co-op checkpoint to go back to: level %s again", szLevel ? szLevel : "?");
+		CoopTrack("no co-op checkpoint to go back to: level %s from its start", szLevel ? szLevel : "?");
+		if (!szLevel || !szLevel[0])
+			return;
+		m_nPendingSession = 1;
+		char szStart[512];
+		_snprintf(szStart, sizeof(szStart),
+			"local l = \"%s\"; local s = l;"
+			"if (DEFIANT) then for i, t in DEFIANT do if (strlower(t[1]) == strlower(l)) then s = t[1]..\" \"..t[2]; end; end; end;"
+			"UI:TerminateGame(); setglobal(\"g_LevelStated\", 0); setglobal(\"g_GameType\", \"Default\");"
+			"Game:SendMessage(\"StartLevel \"..s);", szLevel);
+		szStart[sizeof(szStart) - 1] = 0;
+		RunScript(szStart);
 		return;
 	}
 	string szSave = m_saves[0].szFile;

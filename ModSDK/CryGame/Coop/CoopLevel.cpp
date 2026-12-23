@@ -193,7 +193,7 @@ void CCoopManager::UpdateGliders()
 		// (turned too: on the slope a held copy tipped over, 28-37 degrees, and
 		// the game refuses a "flipped" vehicle, b138)
 		Vec3 dA = pC->GetAngles() - pk->second.vAng;
-		for (int c = 0; c < 3; c++) { while (dA[c] > 180.0f) dA[c] -= 360.0f; while (dA[c] < -180.0f) dA[c] += 360.0f; }
+		for (int c = 0; c < 3; c++) { dA[c] = CoopAngle180(dA[c]); }
 		if ((pC->GetPos() - pk->second.vPos).Length() > 0.2f || fabsf(dA.x) > 5.0f || fabsf(dA.y) > 5.0f)
 		{
 			pC->SetPos(pk->second.vPos);

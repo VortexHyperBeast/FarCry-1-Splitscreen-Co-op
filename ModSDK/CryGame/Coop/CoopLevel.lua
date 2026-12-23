@@ -2371,6 +2371,31 @@ end
 -- b197). Whoever touches something when they get in stays in until the boat was
 -- clear of it once; after that, only a touch of more than a second counts.
 g_CoopTouch = {};
+
+-- A level or save loads (ForgetBodies): ids and times of the level before mean
+-- nothing now. An id is used again for something else, and _time starts again.
+function Coop_ResetLevel()
+	g_CoopSwaps = {};
+	g_CoopNoPick = {};
+	g_CoopWpnPickups = {};
+	g_CoopWpnPickupsAt = -100;
+	g_CoopCharges = {};
+	g_CoopFpOut = {};
+	g_CoopDmgPending = {};
+	g_CoopOutside = {};
+	g_CoopProbed = {};
+	g_CoopEarlyDriver = {};
+	g_CoopTouch = {};
+	g_CoopChains = {};
+	g_CoopChainsAt = -100;
+	g_CoopChainSaidAt = -100;
+	g_CoopTrigGrace = nil;
+	Coop_TrigLogAt = {};
+	for name, w in g_CoopWatch do
+		w.at = -100;
+		w.said = -100;
+	end
+end
 function Coop_UpdateCollisions(self)
 	local s = Coop_Slot(self);
 	local v = self.theVehicle;

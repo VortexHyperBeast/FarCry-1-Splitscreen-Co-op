@@ -1,5 +1,26 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.35 (test build)
+- New option on the co-op game page, BLED OUT: CHECKPOINT (as before) or BACK WITH TEAM:
+  a player who bleeds out comes back next to a teammate after 8 seconds
+  (`coop_respawn_time`). When everybody is down it is the checkpoint either way.
+- New option CO-OP TEXT: NORMAL or LARGE, for the messages, revive texts and teammate markers.
+- Teammate markers show a small health bar when the teammate is hurt, and over a downed
+  one the time left to reach them (green while being revived). They now have the
+  colours of the players screen.
+- The revive text names the player's own button (their controller, their controls page).
+- "Controller N is not connected" in the view of a player whose controller went away.
+- Loading a save or a level forgets everything of the level before: a restart that was
+  due at that moment no longer keeps players 2-4 from spawning, nobody stays "riding"
+  in a boat that is gone, tags, timers and binoculars start clean.
+- Rumble ends in time also when the game pauses, loads or a cutscene starts.
+- No checkpoint to go back to (saves deleted, disk full): the level starts again.
+- The settings file keeps the revive, bleed-out and respawn times; values that are
+  missing, no number or far off are replaced by ones that work.
+- A broken angle from the physics can no longer keep the mod in an endless loop.
+- Tracker: when the game stands still for 10 seconds, "freeze:" lines say what it was
+  doing, which windows are open and where the main thread is; errors get an "error" line.
+
 ## v1.34 (test build)
 - Carrier: a player's shot within 0.6 m of a chain that holds the boat cuts it, also with
   a railing or the edge of the deck just in front of it. Explosions near a chain cut it too.

@@ -112,6 +112,7 @@ private:
 	SCoopPadState m_pads[COOP_MAX_PADS];
 	float m_fNextPoll[COOP_MAX_PADS];   // disconnected pads are polled less often
 	int   m_nMissed[COOP_MAX_PADS];     // reads a connected pad did not answer
+	float   m_fLostAt[COOP_MAX_PADS];     // when a controller stopped answering
 	unsigned int m_nSimButtons[COOP_MAX_PADS];
 	float m_fSimUntil[COOP_MAX_PADS];   // seconds (GetTickCount time), 0 = none
 	float m_fSimSticks[COOP_MAX_PADS][4];
