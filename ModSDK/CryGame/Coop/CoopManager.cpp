@@ -462,6 +462,7 @@ CCoopManager::~CCoopManager()
 {
 	if (g_pCoop == this)
 		g_pCoop = 0;
+	CoopGammaStop();
 	CoopWatchdogStop();
 }
 

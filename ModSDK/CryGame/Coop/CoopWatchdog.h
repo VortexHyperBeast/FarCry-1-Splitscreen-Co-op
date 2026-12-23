@@ -17,6 +17,10 @@ void CoopWatchdogLoading();                    // a level or save loads now: tha
 void CoopWatchdogScript(const char *szCode);   // the co-op script that runs now
 void CoopWatchdogStop();                       // the game is shutting down
 
+void CoopGammaFrame();                         // CoopGamma.cpp: the screen's gamma beside the main thread
+void CoopGammaTestHang(int nSeconds);
+void CoopGammaStop();
+
 #else
 
 #define COOP_STEP(sz)

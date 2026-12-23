@@ -14,6 +14,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopWatchdog.h"
 #include <map>
 #include "Game.h"
 #include "XClient.h"
@@ -452,6 +453,8 @@ void CCoopManager::UpdateWarp()
 			TestMenuOption(szEv + 7);
 		else if (!pSp && (stricmp(szEv, "load") == 0 || strnicmp(szEv, "load:", 5) == 0))
 			TestLoadSave(szEv[4] ? szEv + 5 : "");
+		else if (!pSp && strnicmp(szEv, "gammahang:", 10) == 0)
+			CoopGammaTestHang(atoi(szEv + 10));
 		else if (!pSp && strnicmp(szEv, "freeze:", 7) == 0)
 		{
 			// Tester: the game stands still for N seconds (the freeze notes, CoopWatchdog.cpp).
