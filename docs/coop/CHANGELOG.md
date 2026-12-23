@@ -1,5 +1,15 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.36 (test build)
+- Valerie (Swamp, Factory) no longer stays in cover for good after a fight. The game
+  sends her on only when an enemy dies within 30 m of her or one she knows of does; an
+  enemy killed farther away, lost from sight or only heard left her there. Now she
+  carries on when nobody has fought for 15 seconds and a player is near (40 seconds
+  while she still aims at a living enemy). An enemy aiming at her or a player keeps her
+  in the fight as before.
+- Tracker: "Valerie stays in ...: target, reason" every 10 s, "Valerie: nobody fights
+  any more, she carries on".
+
 ## v1.35 (test build)
 - New option on the co-op game page, BLED OUT: CHECKPOINT (as before) or BACK WITH TEAM:
   a player who bleeds out comes back next to a teammate after 8 seconds

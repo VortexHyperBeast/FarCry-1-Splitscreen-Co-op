@@ -1645,6 +1645,8 @@ function Coop_LevelTick()
 	Coop_PatchClass("Player");
 	Coop_WatchTick();
 	Coop_LeadTick();
+	Coop_EscortBlind();
+	Coop_EscortTick();
 	Coop_ProbeTick();
 	Coop_PatchBoatTouch();
 	Coop_OutsideTick();
@@ -2220,6 +2222,123 @@ function Coop_LeadTick()
 	end
 end
 
+-- Valerie after a fight. She goes back to leading or following only when an enemy
+-- dies within 30 m, or one she knows of does; having killed them all farther away,
+-- lost sight of the last one, or only heard a noise, she stays in cover for good
+-- (Swamp, fence gate: 3 minutes with the team waiting at the gate). With nobody
+-- fighting for 15 s (40 s while she still aims at a living enemy) and the team
+-- near, she gets the game's own signal to carry on.
+g_CoopEscort = { quiet = 0, at = -100, said = -100, pushed = -100 };
+function Coop_EscortFights(b)
+	return strfind(b, "^Cover") or strfind(b, "^Job_") or b == "DigIn" or b == "LeanFire" or b == "UnderFire"
+		or b == "HoldPosition" or b == "RunToFriend" or b == "RunToAlarm";
+end
+
+function Coop_EscortTick()
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table" or type(_time) ~= "number") then return; end
+	local w = g_CoopEscort;
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) ~= "table" or type(e.Behaviour) ~= "table" or type(e.Properties) ~= "table" or not e.cnt
+		or (e.cnt.health or 0) <= 0 or e.theVehicle) then w.quiet = 0; return; end
+	local dt = _time - w.at;
+	if (dt < 0 or dt > 3) then dt = 0; w.said = -100; w.pushed = -100; end
+	w.at = _time;
+	local sb = e.AI_SpecialBehaviour;
+	local lead = nil;
+	if (sb == "SPECIAL_LEAD") then lead = 1; elseif (sb ~= "SPECIAL_FOLLOW") then w.quiet = 0; w.blind = nil; return; end
+	local beh = tostring(e.Behaviour.Name);
+	local hp = e.cnt.health;
+	local hurt = w.hp and hp < w.hp;
+	w.hp = hp;
+	local fights = Coop_EscortFights(beh);
+	if (not fights and not w.blind) then w.quiet = 0; return; end
+
+	-- where everybody is
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	local tp = nil;
+	if (lead) then tp = Game:GetTagPoint("Valerie_LEAD"..tostring(e.Properties.LEADING_COUNT)); end
+	local tx = nil; local ty = nil;
+	if (type(tp) == "table" and tp.x) then tx = tp.x; ty = tp.y; end
+	local near = nil;
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.GetPos and p.cnt and (p.cnt.health or 0) > 1) then
+			q = p:GetPos();
+			if ((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) < 625) then near = 1; end
+			if (tx and (q.x - tx) * (q.x - tx) + (q.y - ty) * (q.y - ty) < 225) then near = 1; end
+		end
+	end
+
+	-- who still fights: a living enemy near her or near a player, aiming at one of us
+	local foe = nil;
+	local list = System:GetEntities();
+	if (type(list) == "table") then
+		for i, o in list do
+			if (not foe and type(o) == "table" and o ~= e and type(o.Behaviour) == "table" and type(o.Properties) == "table" and o.id
+				and o.Properties.species and o.Properties.species ~= e.Properties.species and type(o.cnt) ~= "nil"
+				and o.GetPos and (o.cnt.health or 0) > 0) then
+				local t = AI:GetAttentionTargetOf(o.id);
+				if (type(t) == "table" and t.id and (t == e or g_CoopSlots[t.id])) then
+					q = o:GetPos();
+					local d = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y));
+					local ox = q.x; local oy = q.y;
+					q = t:GetPos();
+					local d2 = sqrt((q.x - ox) * (q.x - ox) + (q.y - oy) * (q.y - oy));
+					if (d < 40 or d2 < 25) then foe = tostring(o:GetName())..format(" (%.0f m from her) aims at ", d)..tostring(t:GetName()); end
+				end
+			end
+		end
+	end
+
+	-- on her way again after a second push: she does not look for enemies until she
+	-- is there, at most 12 s, and never with a fight on
+	if (w.blind) then
+		if (foe or hurt or _time > w.blind or (lead and not e.LEADING and _time > w.pushed + 3)) then
+			AI:MakePuppetIgnorant(e.id, 0);
+			w.blind = nil;
+		end
+		if (not fights) then w.quiet = 0; return; end
+	end
+
+	local need = 15;
+	local t = AI:GetAttentionTargetOf(e.id);
+	local ts = "none";
+	if (type(t) == "table" and t.GetName) then
+		ts = tostring(t:GetName());
+		if (t.GetPos) then q = t:GetPos(); ts = ts..format(" (%.0f m)", sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y))); end
+		if (type(t.cnt) ~= "nil" and (t.cnt.health or 0) > 0) then need = 40; else ts = ts.." dead"; end
+	elseif (t) then ts = "a place she remembers or a sound"; end
+	if (foe or hurt) then w.quiet = 0; else w.quiet = w.quiet + dt; end
+	if (_time > w.said + 10) then
+		w.said = _time;
+		local why = format("quiet for %.0f of %d s", w.quiet, need);
+		if (foe) then why = "a fight: "..foe; elseif (hurt) then why = "she was hit"; elseif (not near) then why = why..", no player near her or the next point"; end
+		Coop_Log("Valerie stays in "..beh.." ("..sb.."), target "..ts..", "..why);
+	end
+	if (w.quiet < need or not near) then return; end
+	w.quiet = 0;
+	Coop_Log("Valerie: nobody fights any more, she carries on ("..sb.." from "..beh..", target "..ts..")");
+	e:TriggerEvent(AIEVENT_CLEAR);
+	e:TriggerEvent(AIEVENT_CLEARSOUNDEVENTS);
+	AI:Signal(0, 1, sb, e.id);
+	-- back in cover soon after the last time: something she sees keeps her there
+	if (_time - w.pushed < 90) then w.blindNext = 1; end
+	w.pushed = _time;
+end
+
+-- The signal's own handler makes her look for enemies again, so this comes after it.
+function Coop_EscortBlind()
+	local w = g_CoopEscort;
+	if (g_CoopOn ~= 1 or not w.blindNext or type(_time) ~= "number" or _time < w.pushed + 0.5) then return; end
+	w.blindNext = nil;
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) ~= "table" or not e.cnt or (e.cnt.health or 0) <= 0) then return; end
+	AI:MakePuppetIgnorant(e.id, 1);
+	w.blind = _time + 12;
+	Coop_Log("Valerie: ignores enemies who are not fighting for up to 12 s, to get to the next point");
+end
+
 -- Tester's god mode only: a player within 3 m of a trigger's marker who has not
 -- entered it is written to the tracker once, with the reason (switched off, or
 -- where its area really is).
@@ -2386,6 +2505,7 @@ function Coop_ResetLevel()
 	g_CoopProbed = {};
 	g_CoopEarlyDriver = {};
 	g_CoopTouch = {};
+	g_CoopEscort = { quiet = 0, at = -100, said = -100, pushed = -100 };
 	g_CoopChains = {};
 	g_CoopChainsAt = -100;
 	g_CoopChainSaidAt = -100;
