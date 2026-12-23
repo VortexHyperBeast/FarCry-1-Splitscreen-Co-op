@@ -6,6 +6,14 @@
   ended by itself because Valerie shot the last two mutants before anybody got there.
 - USE at a lever, button or card slot works it, also with a vehicle standing near it (on
   Regulator a partner got onto the forklift 4 m away instead).
+- Valerie leading (Swamp stairs, Factory chamber): a teammate walking through the first of
+  two triggers after another player had passed the second sent her back to the point before
+  for good, and the mission could not go on.
+- Swamp: a player at the computer before Valerie arrived with the car used up the trigger
+  that makes her come in; she does now once she is there.
+- Route runner: `wait P1 Valerie ...` (a player stays with her and keeps the fighting enemies
+  away, as she follows player 1 and waits for somebody near when she leads), corrected Swamp
+  and Factory steps, goes closer when shots miss.
 - Route runner: stands inside a trigger's own box, shoots who blocks the way, says how each
   level ended (real end / by itself before the last step / forced), corrected steps.
 

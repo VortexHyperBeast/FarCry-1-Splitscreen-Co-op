@@ -15,6 +15,8 @@
 //   warp  P2|ALL TARGET        put them there
 //   team  P2                   the others next to player 2
 //   wait  SECONDS, or: wait see="TEXT"
+//   wait  P1 NAME see="TEXT"   the same, player 1 stays with NAME (an escort) and
+//                              keeps those who fight away
 //   event ENTITY EVENT[@N]     a level event by hand (counts as FORCED)
 //
 // TARGET: "x y z" or an entity's name. Options after it: t=SECONDS (time limit),
@@ -80,7 +82,7 @@ struct SRouteRun
 	int nLevel;                 // level counter the steps belong to
 	int nPhase;
 	float fClock, fLast;        // seconds of play, menus, videos and loading left out
-	float fStepAt, fPhaseAt, fLevelAt;
+	float fStepAt, fPhaseAt, fLevelAt, fGuardAt;
 	int nTries, nReloads;
 	int nCount[4], nAll[4], nPushed;
 	bool bEndForced;
@@ -662,6 +664,13 @@ static bool RouteParse(const char *szLine, SRouteStep &st, string &szBad)
 	size_t n = 0;
 	if (st.nKind == RS_WAIT)
 	{
+		int nWho = 0;
+		if (plain.size() >= 2 && sscanf(plain[0].c_str(), "P%d", &nWho) == 1 && nWho >= 1 && nWho <= COOP_MAX_PLAYERS)
+		{
+			st.nPlayer = nWho - 1;
+			st.szTarget = plain[1];
+			plain.erase(plain.begin(), plain.begin() + 2);
+		}
 		st.fWait = plain.empty() ? 0.0f : (float)atof(plain[0].c_str());
 		if (st.fWait <= 0 && st.szSee.empty())
 		{
@@ -1082,6 +1091,70 @@ void CCoopManager::RoutePhase(int n)
 	s_rt.fPhaseAt = s_rt.fClock;
 }
 
+// Player st.nPlayer keeps close to st.szTarget, who walks by themselves.
+void CCoopManager::RouteStay(const SRouteStep &st)
+{
+	int n = m_players[st.nPlayer].bActive ? st.nPlayer : 0;
+	CPlayer *pMe = GetPlayer(n == 0 ? GetP1Id() : m_players[n].id);
+	Vec3 vAt(0, 0, 0);
+	IEntity *pT = RouteTarget(st, vAt);
+	CPlayer *pHer = pT ? GetPlayer(pT->GetId()) : 0;
+	if (!pMe || !pMe->GetEntity() || !pT || !pHer || !pHer->IsAlive())
+		return;
+	if (m_players[n].bDowned)
+	{
+		if (s_rt.fClock - s_rt.fPhaseAt > 2.0f)
+		{
+			ReviveSlot(n, pMe, "route");
+			RoutePhase(0);
+		}
+		return;
+	}
+	if (s_rt.fClock > s_rt.fGuardAt + 1.0f || s_rt.fClock < s_rt.fGuardAt)
+	{
+		s_rt.fGuardAt = s_rt.fClock;
+		char sz[120];
+		_snprintf(sz, sizeof(sz), "if (Coop_RouteGuard) then Coop_RouteGuard(%d, %d); end", (int)pT->GetId(), n + 1);
+		RunScript(sz);
+	}
+	// (she drives: wait until she is out)
+	if (pHer->m_pVehicle)
+	{
+		s_walk.bOn = false;
+		RoutePhase(0);
+		return;
+	}
+	float fIn = s_rt.fClock - s_rt.fPhaseAt;
+	float fD = (pMe->GetEntity()->GetPos() - vAt).Length();
+	if (s_rt.nPhase == 1)
+	{
+		int nW = RouteWalkTick(n);
+		if (nW == 2)
+		{
+			if (fD > 6.0f)
+				RouteBesideEnt(n, pT);
+			RoutePhase(0);
+		}
+		else if (nW == 1 || fIn > 5.0f)     // (she walks on: a new way every 5 s)
+		{
+			s_walk.bOn = false;
+			RoutePhase(0);
+		}
+		return;
+	}
+	if (fD > 3.0f && fIn > 0.7f)
+	{
+		if (fD > 30.0f || pMe->m_pVehicle || m_players[n].idRide)
+		{
+			RouteBesideEnt(n, pT);
+			RoutePhase(0);
+			return;
+		}
+		RouteWalkBegin(n, vAt, 1.6f);
+		RoutePhase(1);
+	}
+}
+
 // One step, called every frame of play.
 void CCoopManager::RouteStepTick()
 {
@@ -1108,10 +1181,26 @@ void CCoopManager::RouteStepTick()
 	// Steps without a player of their own.
 	if (st.nKind == RS_WAIT)
 	{
+		if (fNow == s_rt.fStepAt && st.szSee.length() > 16 && strnicmp(st.szSee.c_str(), "trigger ", 8) == 0)
+		{
+			// (it went off while the step before was still on)
+			string szT = st.szSee.substr(8);
+			size_t nSp = szT.find(' ');
+			if (nSp != string::npos)
+				szT = szT.substr(0, nSp);
+			IEntity *pTr = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(szT.c_str());
+			if (pTr && RouteAsk(this, m_pGame, "Coop_RouteTrigDone", pTr->GetId(), 0))
+			{
+				RouteResult(RES_PASS, "went off earlier");
+				return;
+			}
+		}
 		if (st.szSee.empty() ? fNow - s_rt.fStepAt >= st.fWait : RouteSaw(st.szSee, 0))
 			RouteResult(RES_PASS, "");
 		else if (!st.szSee.empty() && bLate)
 			RouteForce(st, "'" + st.szSee + "' did not come up");
+		else if (!st.szTarget.empty())
+			RouteStay(st);
 		return;
 	}
 	if (st.nKind == RS_EVENT)
@@ -1250,9 +1339,10 @@ void CCoopManager::RouteStepTick()
 		IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
 		float fD = (vChest - vEye).Length();
 		bool bSight = fD < 40.0f && WayRay(pW, vEye, vChest, pEnt->GetPhysics()) == 0;
-		if (!bSight && (s_rt.nPhase == 0 || fIn > 4.0f))
+		bool bFar = bSight && fD > 8.0f && fIn > 12.0f;     // (shoots and misses: closer)
+		if (bFar || (!bSight && (s_rt.nPhase == 0 || fIn > 4.0f)))
 		{
-			if (!RouteWarpNear(n, vAt, "no sight of him") && s_rt.nTries++ > 5)
+			if (!RouteWarpNear(n, vAt, bFar ? "too far to hit him" : "no sight of him") && s_rt.nTries++ > 5)
 			{
 				RouteForce(st, "no place to shoot him from");
 				return;
@@ -1560,8 +1650,12 @@ void CCoopManager::RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity
 // Player i next to player n.
 void CCoopManager::RouteBeside(int i, int n)
 {
+	RouteBesideEnt(i, GetEntity(n == 0 ? GetP1Id() : m_players[n].id));
+}
+
+void CCoopManager::RouteBesideEnt(int i, IEntity *pN)
+{
 	CPlayer *pI = GetPlayer(i == 0 ? GetP1Id() : m_players[i].id);
-	IEntity *pN = GetEntity(n == 0 ? GetP1Id() : m_players[n].id);
 	if (!pI || !pI->GetEntity() || !pN || m_players[i].bDowned)
 		return;
 	if (pI->m_pVehicle)

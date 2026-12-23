@@ -177,7 +177,7 @@ Rules
 4. Val must be in the lift: ProximityTrigger16 (600.1 871 35.1). 1 s later player USE Elevator1_MoveElevatorDown (597.3 871.4 33.5).
 5. Below, Val holds. Player USE ProximityTrigger11 (595.1 826.9 13.3): opens door 47.
 6. Val reaches ProximityTrigger17 (591.9 790.5) and ProximityTrigger_ValOpenReactorGate (596.8 788.4 13.3): door 48 opens after 4 s.
-7. Val at ProximityTrigger_ValOpenChamber1 (624.9 784.1 13.3): door 53 opens after 11 s.
+7. Val holds at the gate (nothing sends her on; ProximityTrigger_ValOpenChamber1 is a leftover, not part of the way).
 8. Player enters cutscene_Trigger1 (620 782 14.9): video. Val is moved for it.
 9. Player enters ProximityTrigger_LeadTo_3THREE (628.4 785.3 13.5): Val goes to ProximityTrigger_MakeHerArm (641.8 793.5) and arms the bomb.
 10. Four waves. Each moves on when killed, or by itself after 30 s. 5 s after wave 4 Val leaves.

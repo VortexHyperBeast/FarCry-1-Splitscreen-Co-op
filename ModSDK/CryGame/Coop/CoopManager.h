@@ -503,6 +503,7 @@ private:
 	void RouteOne(const char *szLine);
 	void RouteStop(const char *szWhy);
 	void RouteTick();
+	void RouteStay(const SRouteStep &st);
 	void RouteStepTick();
 	void RoutePhase(int n);
 	void RouteResult(int nRes, const string &szNote);
@@ -516,6 +517,7 @@ private:
 	bool RouteSpot(IEntity *pMe, const Vec3 &vAt, float fMin, Vec3 &vOut);
 	bool RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy);
 	void RouteBeside(int i, int n);
+	void RouteBesideEnt(int i, IEntity *pN);
 	void RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pV, bool bLate);
 	void RouteFace(int nSlot, const Vec3 &vAt, bool bLevel);
 	void RoutePad(int nSlot, unsigned int nButtons, float fSec, const float *pSticks);

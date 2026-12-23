@@ -728,6 +728,7 @@ end
 
 function Coop_Broadcast(sender, ev)
 	if (g_CoopOn ~= 1) then return Coop_BroadcastOrig(sender, ev); end
+	if (ev == "Lead" or ev == "Follow") then Coop_EscortNote(sender, ev); end
 	return Coop_AsP1(Coop_BroadcastOrig, {sender, ev; n = 2});
 end
 
@@ -800,6 +801,7 @@ function Coop_MissionEvent(f, name)
 		local p1 = nil;
 		if (g_CoopOn == 1) then p1 = Coop_P1(); end
 		if (not p1 or not p1.cnt) then return %f(a, b, c); end
+		if (%name == "Event_JumpLeadTo_2TWO" and Coop_LeadBack()) then return; end
 		local q = p1:GetPos();
 		local x = q.x; local y = q.y; local z = q.z;
 		local h = p1.cnt.health;
@@ -1820,6 +1822,7 @@ function Coop_LevelTick()
 	Coop_PatchClass("Player");
 	Coop_WatchTick();
 	Coop_LeadTick();
+	Coop_LeadLate();
 	Coop_EscortBlind();
 	Coop_EscortTick();
 	Coop_ProbeTick();
@@ -2373,6 +2376,47 @@ end
 -- Escorts (Valerie by herself, others with "NAME watch"): place, health and
 -- goal every 3 s while something changes, else every 30 s.
 g_CoopWatch = { Valerie = { at = -100, said = -100 } };
+
+-- Swamp and Factory: "she leads to point 2" and "to point 3" are two triggers on the
+-- same way, each works once. With several players point 3 can go off first, and a
+-- teammate coming later through the other one sent her back to point 2 for good.
+function Coop_LeadBack()
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) == "table" and type(e.Properties) == "table" and e.Properties.LEADING_COUNT == 3) then
+		Coop_Log("Valerie: already on her way to point 3, not sent back to point 2");
+		return 1;
+	end
+	return nil;
+end
+
+-- "Lead" while she is still in her car (Swamp: a player reaches the computer before
+-- she arrives with the others) is lost, the trigger works once: the event at the end
+-- of the drive makes her follow. She gets it again after that.
+function Coop_EscortNote(e, ev)
+	if (type(e) ~= "table" or not e.GetName or e:GetName() ~= "Valerie") then return; end
+	local w = g_CoopEscort;
+	w.leadAt = nil;
+	if (ev == "Lead") then
+		w.leadLater = nil;
+		if (e.theVehicle) then
+			w.leadLater = 1;
+			Coop_Log("Valerie: asked to lead while in a vehicle, done when she is out and follows");
+		end
+	elseif (w.leadLater and type(_time) == "number") then
+		w.leadLater = nil;
+		w.leadAt = _time + 2;
+	end
+end
+
+function Coop_LeadLate()
+	local w = g_CoopEscort;
+	if (not w.leadAt or type(_time) ~= "number" or _time < w.leadAt) then return; end
+	w.leadAt = nil;
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) ~= "table" or not e.cnt or (e.cnt.health or 0) <= 0 or type(e.Event_Lead) ~= "function") then return; end
+	Coop_Log("Valerie: leads now, as asked while she was in the vehicle");
+	e:Event_Lead(e);
+end
 
 -- Valerie leading the way (Swamp, Factory) stops at each point until a player
 -- comes close; whether the game counts players 2-4 there is not known, so they
@@ -3080,6 +3124,31 @@ function Coop_RoutePick(id, pid)
 	if (type(e) == "table" and type(p) == "table" and type(BasePickup) == "table") then BasePickup.AttemptPick(e, p, 1); end
 end
 -- a trigger that works once and has gone off
+-- The runner's escort: the nearest enemy who fights a player or the one being
+-- escorted, within 60 m of her, dies by player slot's hand.
+function Coop_RouteGuard(id, slot)
+	local v = System:GetEntity(id);
+	if (type(v) ~= "table" or not v.GetPos or type(g_CoopSlots) ~= "table") then return; end
+	local q = v:GetPos();
+	local x = q.x; local y = q.y;
+	local best = nil; local bd = 3600;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	for i, o in list do
+		if (type(o) == "table" and o ~= v and o.id and not g_CoopSlots[o.id] and type(o.Behaviour) == "table" and type(o.Properties) == "table"
+			and o.Properties.species and type(v.Properties) == "table" and o.Properties.species ~= v.Properties.species
+			and type(o.cnt) ~= "nil" and o.GetPos and (o.cnt.health or 0) > 0 and o.Properties.bInvulnerable ~= 1) then
+			local t = AI:GetAttentionTargetOf(o.id);
+			if (type(t) == "table" and t.id and (t == v or g_CoopSlots[t.id])) then
+				q = o:GetPos();
+				local d = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y);
+				if (d < bd) then bd = d; best = o; end
+			end
+		end
+	end
+	if (best) then Coop_KillNamed(best, tostring(best:GetName()), slot); end
+end
+
 function Coop_RouteTrigDone(id)
 	local e = System:GetEntity(id);
 	if (type(e) == "table" and type(e.Properties) == "table" and e.Properties.bTriggerOnce == 1 and e.bTriggered == 1) then return 1; end
