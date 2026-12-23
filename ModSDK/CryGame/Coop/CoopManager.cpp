@@ -2442,6 +2442,10 @@ void CCoopManager::TestFill(int nPlayer)
 		if (nId >= 0)
 			pP->MakeWeaponAvailable(nId, true);
 	}
+	// (a player with weapons has one in hand; P1 stood there with empty hands and full slots, b246)
+	for (int i = 0; i < PLAYER_MAX_WEAPONS && pP->GetSelectedWeaponId() < 0; i++)
+		if (pP->m_vWeaponSlots[i])
+			pP->SelectWeapon(pP->m_vWeaponSlots[i]);
 	CoopTrack("fill: player %d carries %d weapon(s) (the limit is 4)", nPlayer, pP->CountAvaliableWeapons());
 }
 
@@ -2487,15 +2491,26 @@ void CCoopManager::TestPlace(int nPlayer)
 	}
 	Vec3 vA = (n == 0 && m_pGame->m_pClient) ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[n].cmd.GetDeltaAngles();
 	float fY = DEG2RAD(vA.z);
-	Vec3 vPos = vMe + Vec3(sinf(fY) * 4.0f, -cosf(fY) * 4.0f, 0.0f);
+	Vec3 vPos;
+	// Lying on the ground 4 m ahead (the player walks onto it, as in the game), or in the next
+	// direction with level ground and a free way (b246: it landed on a roof 2 m up).
+	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+	for (int k = 0; k <= 8; k++)
 	{
-		// lying on the ground 4 m ahead (the player walks onto it, as in the game)
+		float fA = fY + (k < 8 ? ((k & 1) ? 1.0f : -1.0f) * ((k + 1) / 2) * DEG2RAD(45.0f) : 0.0f);
+		Vec3 vDir(sinf(fA), -cosf(fA), 0.0f);
+		vPos = vMe + vDir * 4.0f;
+		vPos.z = vMe.z + 0.2f;
+		if (k == 8 || !pW)
+			break;      // (nothing better: straight ahead)
+		const int nTypes = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
 		ray_hit hit;
-		IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
-		if (pW && pW->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 3.0f)), vectorf(Vec3(0, 0, -8.0f)), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics()))
-			vPos.z = hit.pt.z + 0.2f;
-		else
-			vPos.z = vMe.z + 0.2f;
+		if (pW->RayWorldIntersection(vectorf(vMe + Vec3(0, 0, 1.0f)), vectorf(vDir * 4.3f), nTypes, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics()))
+			continue;
+		if (!pW->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 0.8f)), vectorf(Vec3(0, 0, -2.0f)), nTypes, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics()))
+			continue;
+		vPos.z = hit.pt.z + 0.2f;
+		break;
 	}
 	{
 		// one that was taken before lies there again (it is hidden and cannot be picked otherwise)
