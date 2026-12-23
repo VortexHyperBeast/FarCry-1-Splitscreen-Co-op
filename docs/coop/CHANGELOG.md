@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.67 (coop-run265)
+## v1.67 (coop-run266)
 - Test driver: real conditions, `coop_selftest=route:LEVEL:real` (also `route:LEVEL:one:real` = only that level, `route:real`): no god mode, normal ammo, enemy health 100%. The players shoot at enemies within 40 m they can hit, reload, change guns, fetch ammo or another gun (within 40 m) and health; the nearest teammate walks to who is down and holds USE; who bled out with the respawn option on is replaced in the steps until they are back; after a checkpoint restart the route goes on from the step at that checkpoint. Help it needs is counted: ammo from the test when none is near for 15 s, rescuers over 25 m away are moved closer, god mode after 4 restarts at one checkpoint until the next.
 - At the end of a level two lines "ROUTE LEVEL: REAL CONDITIONS ..." (tracker and coop_route_results.txt): downs per player, revives, bled out, respawns, restarts, out of ammo, play time, longest stuck, longest step, help from the test.
 - Self-test `seats`: the FAILs on 262 were the test. The settings file, read again during the run, put the 25 s / 60 s back, so nobody had bled out yet when the test gave up; and players still sat in the vehicle of the level's start or of the last case. Its settings are kept up now, and everybody gets out before each case.

@@ -2293,11 +2293,11 @@ bool CCoopManager::RouteRealWarp(int n, const Vec3 &vAt, IEntity *pBeside)
 	return bOk;
 }
 
-static void RealWalk(CCoopManager *pMgr, int n, const Vec3 &vAt, float fR)
+void CCoopManager::RouteRealWalk(int n, const Vec3 &vAt, float fR)
 {
 	Vec3 vBox = s_rt.vBox;
 	s_rt.vBox = Vec3(0, 0, 0);
-	pMgr->RouteWalkBegin(n, vAt, fR);
+	RouteWalkBegin(n, vAt, fR);
 	s_rt.vBox = vBox;
 	s_real.bHijack = true;
 }
@@ -2526,7 +2526,7 @@ bool CCoopManager::RouteReal(float fDt)
 				}
 				else
 				{
-					RealWalk(this, h, vAt, 1.0f);
+					RouteRealWalk(h, vAt, 1.0f);
 					r.nHelpPhase = 2;
 				}
 				r.nHelpTries++;
@@ -2534,7 +2534,7 @@ bool CCoopManager::RouteReal(float fDt)
 			}
 			else if (r.nHelpPhase == 1 && fIn > 0.7f)
 			{
-				RealWalk(this, h, vAt, 1.0f);
+				RouteRealWalk(h, vAt, 1.0f);
 				r.nHelpPhase = 2;
 				r.fHelpAt = fNow;
 			}
@@ -2589,7 +2589,7 @@ bool CCoopManager::RouteReal(float fDt)
 				r.nQuestPhase = 0;
 				r.fQuestFrom = fNow;
 				CoopTrack("route: P%d goes to %s (%s), %.0f m away", i + 1, pES->GetEntity(id)->GetName(), m.bDry ? "no bullets" : "badly hurt", fBest);
-				RealWalk(this, i, pES->GetEntity(id)->GetPos(), 0.45f);
+				RouteRealWalk(i, pES->GetEntity(id)->GetPos(), 0.45f);
 			}
 			else
 			{
