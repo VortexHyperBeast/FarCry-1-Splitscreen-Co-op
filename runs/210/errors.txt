@@ -1,0 +1,1 @@
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\Coop\CoopRoute.cpp(132,55): error C2065: 'OT_ENTITY': undeclared identifier [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
