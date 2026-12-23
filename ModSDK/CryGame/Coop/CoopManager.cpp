@@ -1249,8 +1249,8 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		// Two pillars 3 m ahead leave a gap from y 1417.6 to 1421.8: everyone within
 		// it, the outer two turned to the door (b146: half their view was pillar).
 		// Second line: player 1 is on the open floor already.
-		{ "volcano", 714.5f, 1420.0f, 3.0f, { { 707.6f, 1419.4f, 51.1f }, { 707.6f, 1421.35f, 51.1f }, { 707.6f, 1418.4f, 51.1f } }, { 0.0f, 19.0f, -11.0f } },
-		{ "volcano", 707.6f, 1420.4f, 1.0f, { { 707.6f, 1419.4f, 51.1f }, { 707.6f, 1421.35f, 51.1f }, { 707.6f, 1418.4f, 51.1f } }, { 0.0f, 19.0f, -11.0f } },
+		{ "volcano", 714.5f, 1420.0f, 3.0f, { { 707.6f, 1419.5f, 51.1f }, { 707.6f, 1421.35f, 51.1f }, { 707.6f, 1418.65f, 51.1f } }, { -4.0f, 19.0f, -15.0f } },
+		{ "volcano", 707.6f, 1420.4f, 1.0f, { { 707.6f, 1419.5f, 51.1f }, { 707.6f, 1421.35f, 51.1f }, { 707.6f, 1418.65f, 51.1f } }, { -4.0f, 19.0f, -15.0f } },
 		// Pier start on the cliff: 807.6 1129.3 (P3's old place) is at the edge
 		// and they fell after a load (b130); the two clean places seen there and
 		// the middle between them, behind player 1.
@@ -1262,8 +1262,9 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		// P4 beside them (b150: 283.4 419.7 had a wall 1.05 m from the camera)
 		{ "river", 283.4f, 422.0f, 1.5f, { { 282.6f, 420.9f, 66.4f }, { 284.2f, 420.9f, 66.4f }, { 284.85f, 422.0f, 66.4f } }, { 0, 0, 0 } },
 		// P2 and P3 have a red banner 1.6 m ahead at the outer edge of their view (b145):
-		// turned to the middle a little, to the door.
-		{ "archive", 644.25f, 1034.0f, 1.5f, { { 644.25f, 1032.70f, 131.2f }, { 644.25f, 1035.30f, 131.2f }, { 645.40f, 1033.25f, 131.2f } }, { -17.0f, 17.0f, 0.0f } },
+		// turned to the middle a little, to the door, and 0.3 m ahead of player 1 (b251: a thin
+		// strip was left at both edges of their views, more turning only swaps the sides).
+		{ "archive", 644.25f, 1034.0f, 1.5f, { { 643.95f, 1032.70f, 131.2f }, { 643.95f, 1035.30f, 131.2f }, { 645.40f, 1033.25f, 131.2f } }, { -17.0f, 17.0f, 0.0f } },
 		{ "pier", 805.2f, 1131.3f, 1.5f, { { 806.86f, 1129.91f, 128.79f }, { 803.11f, 1128.87f, 128.98f }, { 804.99f, 1129.39f, 129.2f } }, { 0, 0, 0 } },
 		{ 0, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }, { 0, 0, 0 } }
 	};
@@ -1917,6 +1918,7 @@ static float s_plAt = 0;
 static EntityId s_plEnt[COOP_MAX_PLAYERS];          // the pickup placed for each player
 static EntityId s_wkId[COOP_MAX_PLAYERS];           // walking onto it
 static float s_wkEnd[COOP_MAX_PLAYERS];
+static bool s_wkMoved[COOP_MAX_PLAYERS];
 static Vec3 s_stSwapPos[COOP_MAX_PLAYERS];
 static int s_placedW[COOP_MAX_PLAYERS];            // weapon id of the pickup the last place put in front of each player
 static EntityId s_lastTagId[COOP_MAX_PLAYERS];     // what each player tagged last (0 = nothing since their fetch)
@@ -1924,7 +1926,8 @@ static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
 enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY,
 	CHK_TEAM = 100, CHK_HEAL, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
-	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN, CHK_BODY };
+	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN, CHK_BODY, CHK_WPN_HOME };
+static Vec3 s_wpHome[COOP_MAX_PLAYERS];
 bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat);   // CoopRoute.cpp
 bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);   // CoopStory.cpp: the space a limp body takes
 static const char *s_wpNames[] = { "Falcon", "AG36", "MP5", "Shotgun", "SniperRifle", "OICW", "P90", "M4", "M249", "RL", 0 };
@@ -2531,6 +2534,9 @@ void CCoopManager::TestPlace(int nPlayer)
 		ray_hit hit;
 		if (pW->RayWorldIntersection(vectorf(vMe + Vec3(0, 0, 1.0f)), vectorf(vDir * 4.3f), nTypes, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics()))
 			continue;
+		// (and nothing low to walk against: player 4 stopped 2 m before it, b251)
+		if (pW->RayWorldIntersection(vectorf(vMe + Vec3(0, 0, 0.45f)), vectorf(vDir * 4.3f), nTypes, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics()))
+			continue;
 		if (!pW->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 0.8f)), vectorf(Vec3(0, 0, -2.0f)), nTypes, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics()))
 			continue;
 		vPos.z = hit.pt.z + 0.2f;
@@ -2736,8 +2742,10 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		{
 			if (!GetPlayer(n == 1 ? GetP1Id() : (m_players[n - 1].bActive ? m_players[n - 1].id : 0)))
 				continue;
+			s_wpHome[n - 1] = GetPlayer(n == 1 ? GetP1Id() : m_players[n - 1].id)->GetEntity()->GetPos();
 			for (int w = 0; s_wpNames[w]; w++)
 			{
+				SelfAddStep(7, n, CHK_WPN_HOME, 0, 0.3f);
 				SelfAddStep(3, n, 1, 0, 0.3f);               // (a living one each time)
 				SelfAddStep(9, n, 0, 0, 1.3f, s_wpNames[w]);
 				SelfAddStep(12, n, 0, 0, 0.5f);
@@ -3182,7 +3190,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		return;
 	}
 	// (the weapon checks carry the weapon's number above bit 16)
-	if (nCheck > CHK_TEAM && (nCheck & 0xffff) != CHK_WPN && nCheck != CHK_WPN_PRE)
+	if (nCheck > CHK_TEAM && (nCheck & 0xffff) != CHK_WPN && nCheck != CHK_WPN_PRE && nCheck != CHK_WPN_HOME)
 	{
 		TeamTestCheck(nCheck, nPlayer);
 		return;
@@ -3196,6 +3204,22 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 	CPlayer *pMe = (n >= 0 && idMe) ? GetPlayer(idMe) : 0;
 	switch (nCheck)
 	{
+	case CHK_WPN_HOME:
+	{
+		// The enemies' bullets push players (as in the original game): on Pier's cliff player 2 was
+		// pushed into the sea before their turn, and nobody can shoot while swimming (b251).
+		if (pMe && pMe->GetEntity())
+		{
+			Vec3 vAt = pMe->GetEntity()->GetPos();
+			if (pMe->IsSwimming() || (vAt - s_wpHome[n]).len2() > 2.0f * 2.0f)
+			{
+				CoopTrack("weapons: P%d is at %.1f %.1f %.1f%s, back to where the test began (%.1f %.1f %.1f)", nPlayer, vAt.x, vAt.y, vAt.z,
+					pMe->IsSwimming() ? ", swimming" : "", s_wpHome[n].x, s_wpHome[n].y, s_wpHome[n].z);
+				pMe->GetEntity()->SetPos(s_wpHome[n] + Vec3(0, 0, 0.1f));
+			}
+		}
+		break;
+	}
 	case CHK_WPN_PRE:
 	{
 		CPlayer *pE = (pMe && s_fetchId[n]) ? GetPlayer(s_fetchId[n]) : 0;
@@ -3235,6 +3259,8 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		int nId = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(szW);
 		if (pMe->GetSelectedWeaponId() != nId)
 			SelfResult("weapons", nPlayer, 2, "%s: not in hand (weapon %d is), this level may not have it", szW, (int)pMe->GetSelectedWeaponId());
+		else if (nHurt <= 0 && pMe->IsSwimming())
+			SelfResult("weapons", nPlayer, 2, "%s: they are swimming, nobody can shoot there", szW);
 		else if (nHurt > 0)
 			SelfResult("weapons", nPlayer, 0, "%s: %d damage%s, clip %d -> %d", szW, nHurt, pE->m_stats.health <= 0 ? " (dead)" : "", s_wpClip, (int)pMe->m_stats.ammo_in_clip);
 		else
@@ -3713,6 +3739,17 @@ void CCoopManager::HandleConsoleCommands()
 			s_lkId[k] = 0;   // near it the view stays as it is
 		if (!pK || !pT || fD < 0.6f || fT >= s_wkEnd[k])
 		{
+			if (pK && pT && fT >= s_wkEnd[k] && fD >= 0.6f && !s_wkMoved[k])
+			{
+				// something is in the way: it lies in front of their feet now, the last steps are still walked
+				Vec3 vTo = pT->GetPos() - pK->GetPos();
+				vTo.z = 0;
+				pT->SetPos(pK->GetPos() + vTo * (0.7f / fD) + Vec3(0, 0, 0.2f));
+				CoopTrack("walk: player %d is stopped %.1f m before the pickup, it was put in front of their feet", k + 1, fD);
+				s_wkMoved[k] = true;
+				s_wkEnd[k] = fT + 0.8f;
+				continue;
+			}
 			CoopTrack("walk: player %d %s the pickup (%.1f m left)", k + 1, (pK && pT && fD < 0.6f) ? "reached" : "did not reach", fD);
 			s_wkId[k] = 0;
 			continue;
@@ -3840,7 +3877,8 @@ void CCoopManager::HandleConsoleCommands()
 			else if (st.nKind == 13)
 			{
 				s_wkId[st.nPlayer - 1] = s_plEnt[st.nPlayer - 1];
-				s_wkEnd[st.nPlayer - 1] = CoopSeconds() + 4.0f;
+				s_wkEnd[st.nPlayer - 1] = CoopSeconds() + 3.4f;
+				s_wkMoved[st.nPlayer - 1] = false;
 			}
 			else if (st.nKind == 12)
 			{
