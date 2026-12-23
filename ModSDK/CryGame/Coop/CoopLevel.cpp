@@ -118,21 +118,27 @@ void CCoopManager::UpdateLevelScripts()
 		s_fNextTick = fNow + 1.0f;
 		CoopLevelLibrary(pSS);
 		pSS->SetGlobalValue("g_CoopOn", 1);
-		RunScript("g_CoopEscortBring = 0; if (Coop_LevelTick) then Coop_LevelTick(); end");
+		RunScript("g_CoopEscortBring = 0; g_CoopEscortX = 0; g_CoopEscortY = 0; if (Coop_LevelTick) then Coop_LevelTick(); end");
 		int nBring = 0;
 		if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopEscortBring", nBring) && nBring)
 		{
-			// (Coop_EscortLost)
+			// (Coop_EscortLost, Coop_LeadStuck: the number is the player to put her next to)
+			int nTo = (nBring >= 1 && nBring <= COOP_MAX_PLAYERS) ? nBring - 1 : 0;
 			IEntity *pHer = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity("Valerie");
-			IEntity *pTo = GetEntity(GetP1Id());
+			IEntity *pTo = GetEntity(nTo == 0 ? GetP1Id() : m_players[nTo].id);
 			Vec3 v;
-			if (pHer && pTo && FindFreeSpot(pTo, pHer, 180.0f, 2.2f, v) >= 0)
+			float fDeg = 180.0f, fX = 0, fY = 0;
+			IScriptSystem *pS = m_pGame->GetSystem()->GetIScriptSystem();
+			// (leading: on the side of the point she walks to)
+			if (pTo && CoopGetNumber(pS, "g_CoopEscortX", fX) && CoopGetNumber(pS, "g_CoopEscortY", fY) && (fX != 0 || fY != 0))
+				fDeg = CoopAngle180(RAD2DEG(atan2f(fY - pTo->GetPos().y, fX - pTo->GetPos().x)) - pTo->GetAngles().z + 90.0f);
+			if (pHer && pTo && FindFreeSpot(pTo, pHer, fDeg, 1.6f, v) >= 0)
 			{
 				pHer->SetPos(v);
-				CoopTrack("Valerie: now at %.1f %.1f %.1f, behind player 1", v.x, v.y, v.z);
+				CoopTrack("Valerie: now at %.1f %.1f %.1f, next to player %d", v.x, v.y, v.z, nTo + 1);
 			}
 			else
-				CoopTrack("Valerie: no free place near player 1");
+				CoopTrack("Valerie: no free place near player %d", nTo + 1);
 		}
 		UpdateGliders();
 	}

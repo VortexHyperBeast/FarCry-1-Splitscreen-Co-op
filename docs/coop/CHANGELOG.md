@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.45 (test build)
+## v1.46 (test build)
+- Valerie leading the way no longer stops for good when a teammate stands in a narrow place on it (build 218, Swamp: 160 seconds, the level could not go on). After 8 seconds she is sent on again, after 16 she is put next to the player closest to the point she walks to.
+- Players 2-4 are not put into a level before player 1 has a place in it, and one left at the map's corner (0 0) is put next to the team (Boat start on build 219).
+
+## v1.45 (test build, coop-run219)
 - Test tools only: enemy helicopters can be shot down by the route runner (`kill P2 Gunship0 with=RL`), `NAME kill@N` works on them, the test damage counts against them, and the tracker says who hit one and how much is left. On build 216 Boat's helicopter was never dead: the tester refused it ("not a character"), so the level rightly did not end.
 - Route runner: a weapon is swapped for one lying there when the slots are full; Boat takes the rocket launcher, goes to the front of the ship and shoots.
 

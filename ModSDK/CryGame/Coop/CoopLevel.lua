@@ -2516,7 +2516,64 @@ g_CoopEscort = { quiet = 0, at = -100, said = -100, pushed = -100 };
 -- (b215 and b216, Swamp: P1 warped past the armoury). Standing still 25 to 80 m from
 -- player 1 with no fight: asked to follow again after 10 s, put behind them after 25 s
 -- (CCoopManager::UpdateLevelScripts).
+--
+-- Leading, she walks all the way to the next point without waiting for anybody: a
+-- teammate standing in a narrow place on it stopped her for good (b218, Swamp, 744.5
+-- 1035: 160 s). Standing still on the way with no fight: sent again after 8 s, put next
+-- to the player closest to that point after 16 s (they got there, so she may).
+function Coop_LeadStuck(e, w, dt)
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	if (w.again) then
+		w.again = nil;
+		Coop_LeadAgain(e);
+	end
+	local tp = Game:GetTagPoint(e:GetName().."_LEAD"..tostring(e.Properties.LEADING_COUNT));
+	local still = w.lx and (x - w.lx) * (x - w.lx) + (y - w.ly) * (y - w.ly) < 0.25;
+	w.lx = x; w.ly = y;
+	if (not still or not e.LEADING or type(tp) ~= "table") then w.lost = 0; return; end
+	local tx = tp.x; local ty = tp.y;
+	local was = w.lost or 0;
+	w.lost = was + dt;
+	if (was < 8 and w.lost >= 8) then
+		Coop_Log(format("Valerie: leads but stands still at %.1f %.1f: sent to point %s again", x, y, tostring(e.Properties.LEADING_COUNT)));
+		Coop_LeadAgain(e);
+	elseif (w.lost >= 16) then
+		w.lost = 0;
+		-- (still stuck next to one of them: another player the next time)
+		if (w.triedAt ~= e.Properties.LEADING_COUNT) then w.triedAt = e.Properties.LEADING_COUNT; w.tried = {}; end
+		local best = nil; local bd = 1e9;
+		for id, slot in g_CoopSlots do
+			local p = System:GetEntity(id);
+			if (type(p) == "table" and not w.tried[slot] and p.GetPos and p.cnt and (p.cnt.health or 0) > 1 and not p.theVehicle and p.coop_riding ~= 1) then
+				q = p:GetPos();
+				local d = (q.x - tx) * (q.x - tx) + (q.y - ty) * (q.y - ty);
+				local dh = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y);
+				if (dh < 1600 and d < bd) then best = slot; bd = d; end
+			end
+		end
+		if (best) then
+			g_CoopEscortX = tx; g_CoopEscortY = ty;
+			g_CoopEscortBring = best;
+			w.tried[best] = 1;
+			w.again = 1;
+			Coop_Log("Valerie: something is in her way: put next to player "..best);
+		else
+			w.tried = {};
+		end
+	end
+end
+
+function Coop_LeadAgain(e)
+	if (type(e.Behaviour) ~= "table" or e.Behaviour.Name ~= "SpecialLead" or type(e.Behaviour.OnCloseContact) ~= "function") then return; end
+	e.LEADING = nil;
+	e:SelectPipe(0, "standingthere");
+	e.Behaviour:OnCloseContact(e, Coop_P1());
+end
+
 function Coop_EscortLost(e, w, dt, lead, beh)
+	if (lead and beh == "SpecialLead") then Coop_LeadStuck(e, w, dt); return; end
+	w.again = nil;
 	local p = Coop_P1();
 	if (lead or beh ~= "SpecialFollow" or type(p) ~= "table" or not p.cnt or (p.cnt.health or 0) <= 1
 		or p.theVehicle or p.coop_riding == 1) then w.lost = 0; return; end

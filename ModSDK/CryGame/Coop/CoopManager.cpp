@@ -1327,6 +1327,12 @@ void CCoopManager::CopyLoadout(CPlayer *pFrom, CPlayer *pTo)
 		pTo->m_stats.armor = pFrom->m_stats.armor;
 }
 
+// The map's corner, 0 0: where a body is that has not been put anywhere yet.
+static bool CoopNowhere(IEntity *pE)
+{
+	return !pE || (fabsf(pE->GetPos().x) < 1.0f && fabsf(pE->GetPos().y) < 1.0f);
+}
+
 // Spawns missing players, respawns dead ones and follows P1's entity.
 void CCoopManager::CheckPlayers()
 {
@@ -1456,6 +1462,22 @@ void CCoopManager::CheckPlayers()
 			RemovePlayerEntity(i);
 			pPlayer = 0;
 		}
+		// Left at the map's corner (b219, Boat start: P4 at 0 0 0): to the team.
+		if (pPlayer && !p.idRide && !p.bDowned && !pPlayer->m_pVehicle && CoopNowhere(pPlayer->GetEntity()))
+		{
+			for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+			{
+				CPlayer *pj = (j != i && m_players[j].bActive) ? GetPlayer(j == 0 ? idP1 : m_players[j].id) : 0;
+				if (!pj || !pj->IsAlive() || CoopNowhere(pj->GetEntity()))
+					continue;
+				Vec3 v = pj->GetEntity()->GetPos() + Vec3(0, 0, 0.1f);
+				PlaceNextTo(pPlayer, pj->GetEntity(), v);
+				pPlayer->GetEntity()->SetPos(v);
+				p.fAutoRideUntil = fNow + 8.0f;
+				CoopTrack("P%d was at 0 0 (never placed): put next to P%d at %.1f %.1f %.1f", i + 1, j + 1, v.x, v.y, v.z);
+				break;
+			}
+		}
 		if (pPlayer)
 			continue;
 
@@ -1468,6 +1490,19 @@ void CCoopManager::CheckPlayers()
 			CPlayer *pj = (j == i) ? 0 : GetPlayer(idj);
 			if (pj && pj->IsAlive() && !m_players[j].bDowned)
 			{
+				// (not yet put on their start place: a moment later)
+				if (CoopNowhere(GetEntity(idj)))
+				{
+					static float s_fSaid = -10.0f;
+					if (fNow > s_fSaid + 2.0f || fNow < s_fSaid)
+					{
+						s_fSaid = fNow;
+						CoopTrack("P%d spawn: P%d has no place in the level yet, not next to them", i + 1, j + 1);
+					}
+					if (j == 0)
+						break;       // player 1 decides where the team starts
+					continue;
+				}
 				pNear = GetEntity(idj);
 				pNearPlayer = pj;
 			}
