@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.58
+## v1.58 (coop-run239)
 - Fullscreen: the game no longer loses the display twice at every start. To get the mouse and keyboard at start, the mod told the game's window "you are inactive, you are active again"; in fullscreen Direct3D listens too, gives up the display and minimizes the game. In a window nothing changes, in fullscreen the game is only brought to the front. The same when the display was lost: "active" first, the full round only on the second try. (This start-up loss is the mod's own. The one on Pier came long after it and its cause is still open.)
 - Swimming in shallow water: a player with a floor within 1.47 m under the water stands up after half a second (at once after a teleport) and can shoot; before, only from 0.45 m of water on, and only once: with a teammate or a mutant in the way in that moment the player went on swimming (player 4 in Cooler on build 237).
 - Self-test `weapons`: a living enemy for every weapon (on 237 the first one died, was given health again and counted as alive), damage measured from 255 health, the sniper rifle is fired through its scope.
