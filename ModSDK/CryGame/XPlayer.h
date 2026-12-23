@@ -797,6 +797,10 @@ protected:
 	bool	m_LegRotation;
 	bool	m_LegNeedsForceAngle;
 	bool	m_bSwimming;		// true if underwater/water volume
+#ifdef FC_LOCAL_COOP
+	Vec3	m_vCoopSwimPos;		// where they were in the last swim check
+	float	m_fCoopJumped;		// seconds left in which a jump (teleport) counts as just made
+#endif
 
 	bool	m_bGrenadeAnimation;
 	char	m_JumpStage;		// 0-nojump 1-jumpStart 2-jumpAir 3-jumpLand

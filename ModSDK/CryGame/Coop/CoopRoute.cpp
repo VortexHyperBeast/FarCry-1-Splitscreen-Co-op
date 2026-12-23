@@ -1507,10 +1507,10 @@ void CCoopManager::RouteStepTick()
 				pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z, pT->GetName(), nHealth, vAt.x, vAt.y, vAt.z, fD, szA);
 			CoopTrack("route: P%d: straight to its body is %s; box %.1f %.1f %.1f to %.1f %.1f %.1f, weapon %d, clip %d", n + 1, szB,
 				vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, (int)pMe->GetSelectedWeaponId(), (int)pMe->m_stats.ammo_in_clip);
-			CoopTrack("route: P%d: eye %.1f %.1f %.1f, looks pitch %.1f yaw %.1f, needs pitch %.1f yaw %.1f, shake %.1f %.1f, stance %d, angle limits %d", n + 1,
+			CoopTrack("route: P%d: eye %.1f %.1f %.1f, looks pitch %.1f yaw %.1f, needs pitch %.1f yaw %.1f, shake %.1f %.1f, stance %d, angle limits %d%s", n + 1,
 				pMe->m_vEyePos.x, pMe->m_vEyePos.y, pMe->m_vEyePos.z, pMe->m_vEyeAngles.x, CoopAngle180(pMe->m_vEyeAngles.z),
 				-RAD2DEG(atan2f(vTo.z, sqrtf(vTo.x * vTo.x + vTo.y * vTo.y))), RAD2DEG(atan2f(vTo.x, -vTo.y)),
-				pMe->m_vShake.x, pMe->m_vShake.z, (int)pMe->m_CurStance, (int)pMe->IsAngleLimitVOn());
+				pMe->m_vShake.x, pMe->m_vShake.z, (int)pMe->m_CurStance, (int)pMe->IsAngleLimitVOn(), pMe->IsSwimming() ? ", SWIMMING (cannot fire)" : "");
 			s_rt.fHurtAt = fNow;
 			if (RouteWarpToShoot(n, pT, vChest))
 			{

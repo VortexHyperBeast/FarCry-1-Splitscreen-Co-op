@@ -261,6 +261,10 @@ CPlayer::CPlayer(CXGame *pGame) :
 
 	m_bAlwaysRun = true;
 	m_bSwimming=false;
+#ifdef FC_LOCAL_COOP
+	m_vCoopSwimPos.Set(0,0,0);
+	m_fCoopJumped = 0;
+#endif
 	m_bEyesInWater=false; // not in water at the beginning
 	m_stats.underwater = 0.0f;
 	// standing jump
@@ -6299,6 +6303,24 @@ void CPlayer::UpdateSwimState(bool bAlive)
 			depthOffset = 1.5f;
 			break;
 		}
+#ifdef FC_LOCAL_COOP
+		// Who swims goes on swimming down to 0.45 m of water. Put from deep water into a
+		// flooded room (Cooler: 0.9 m on the whole floor), a player swam there on dry
+		// feet and could not fire. After a jump the depth counts as for someone standing.
+		if (g_pCoop && g_pCoop->GetSlotOfEntity(m_pEntity->GetId()) >= 0)
+		{
+			Vec3 vNow = m_pEntity->GetPos();
+			if ((vNow - m_vCoopSwimPos).Length() > 3.0f)
+				m_fCoopJumped = 3.0f;
+			m_vCoopSwimPos = vNow;
+			if (m_fCoopJumped > 0)
+			{
+				m_fCoopJumped -= m_pTimer->GetFrameTime();
+				if (m_CurStance == eSwim)
+					depthOffset = 1.5f;
+			}
+		}
+#endif
 	}
 	//check if we are standing on something
 	pe_status_living status;
