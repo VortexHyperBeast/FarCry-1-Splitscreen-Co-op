@@ -3012,7 +3012,8 @@ void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
 
 void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 {
-	if (nCheck > CHK_TEAM)
+	// (the weapon checks carry the weapon's number above bit 16)
+	if (nCheck > CHK_TEAM && (nCheck & 0xffff) != CHK_WPN && nCheck != CHK_WPN_PRE)
 	{
 		TeamTestCheck(nCheck, nPlayer);
 		return;
@@ -3057,7 +3058,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		else
 		{
 			char szMet[300];
-			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles);
+			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles + pMe->m_vShake);
 			CoopWayBullet(pSystem->GetIPhysicalWorld(), pMe->m_vEyePos, pMe->m_vEyePos + vGun * 14.0f, pMe->GetEntity()->GetPhysics(), pE->GetEntity(), szMet, sizeof(szMet));
 			CoopTrack("weapons: P%d with %s points at %s; %s is at %.1f %.1f %.1f, they at %.1f %.1f %.1f", nPlayer, szW, szMet, pE->GetEntity()->GetName(),
 				pE->GetEntity()->GetPos().x, pE->GetEntity()->GetPos().y, pE->GetEntity()->GetPos().z, pMe->GetEntity()->GetPos().x, pMe->GetEntity()->GetPos().y, pMe->GetEntity()->GetPos().z);
@@ -3489,6 +3490,8 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			coop_binds[1]->Set(s_rmBinds.c_str());
 		break;
 	case CHK_SUMMARY:
+		if (s_stPass + s_stFail + s_stSkip == 0)
+			SelfResult(s_stMode, 0, 1, "the test judged nothing (a fault of the test itself)");
 		CoopTrack("SELFTEST %s: DONE - %d PASS, %d FAIL, %d SKIPPED", s_stMode, s_stPass, s_stFail, s_stSkip);
 		break;
 	}

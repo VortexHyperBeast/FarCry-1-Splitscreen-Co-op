@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.55 (test build)
+## Next (not released, test tools only)
+- Self-test `weapons` judges its shots: on build 233 its checks went to the wrong handler and it ended with 0 results. Any self-test that judges nothing now ends with a FAIL. The clip is filled before each shot, which 233 did not do either.
+- Route runner: the "does not hurt" lines also give the wanted and the real view direction, the camera shake, the stance and the angle limits.
+
+## v1.55 (coop-run233)
 - The gun of a vehicle no longer ends up in anybody's hands. With nobody armed (Training) and one player at the wheel of the buggy, the others were given that player's "weapon", the buggy's gun, and carried it on foot from level to level to the end of the campaign; a player whose level ended in a vehicle could take it along too. Only weapons a person can hold are copied and taken along now, and one still carried on foot (from an older save) is taken away.
 - Self-test `coop_selftest=weapons`: every player fires every weapon at an enemy held in front of them, and the enemy must be hurt.
 - Route runner: a player without any gun gets one before a kill step, and the result says so.

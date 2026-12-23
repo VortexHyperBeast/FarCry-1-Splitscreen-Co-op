@@ -1500,13 +1500,17 @@ void CCoopManager::RouteStepTick()
 		{
 			char szA[400], szB[400];
 			IPhysicalEntity *pPh = pEnt->GetPhysics();
-			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles);
+			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles + pMe->m_vShake), vTo = vChest - pMe->m_vEyePos;
 			CoopWayBullet(pW, pMe->m_vEyePos, pMe->m_vEyePos + vGun * max(1.0f, fD), pPh, pT, szA, sizeof(szA));
 			CoopWayBullet(pW, vEye, vChest, pPh, pT, szB, sizeof(szB));
 			CoopTrack("route: P%d at %.1f %.1f %.1f does not hurt %s (health %d) at %.1f %.1f %.1f, %.1f m away: the gun points at %s", n + 1,
 				pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z, pT->GetName(), nHealth, vAt.x, vAt.y, vAt.z, fD, szA);
 			CoopTrack("route: P%d: straight to its body is %s; box %.1f %.1f %.1f to %.1f %.1f %.1f, weapon %d, clip %d", n + 1, szB,
 				vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, (int)pMe->GetSelectedWeaponId(), (int)pMe->m_stats.ammo_in_clip);
+			CoopTrack("route: P%d: eye %.1f %.1f %.1f, looks pitch %.1f yaw %.1f, needs pitch %.1f yaw %.1f, shake %.1f %.1f, stance %d, angle limits %d", n + 1,
+				pMe->m_vEyePos.x, pMe->m_vEyePos.y, pMe->m_vEyePos.z, pMe->m_vEyeAngles.x, CoopAngle180(pMe->m_vEyeAngles.z),
+				-RAD2DEG(atan2f(vTo.z, sqrtf(vTo.x * vTo.x + vTo.y * vTo.y))), RAD2DEG(atan2f(vTo.x, -vTo.y)),
+				pMe->m_vShake.x, pMe->m_vShake.z, (int)pMe->m_CurStance, (int)pMe->IsAngleLimitVOn());
 			s_rt.fHurtAt = fNow;
 			if (RouteWarpToShoot(n, pT, vChest))
 			{
