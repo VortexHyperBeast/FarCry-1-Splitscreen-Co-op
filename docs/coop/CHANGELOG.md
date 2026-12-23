@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.49 (test build)
+## v1.49 (test build, coop-run223)
 - Rockets and launched grenades belong to the player who fired them. The 1.4 game scripts name only the shooter's number, which our DLL did not read, so these blasts belonged to nobody: kills by them did not count, teammates were hurt with friendly fire off, and they did half the damage to enemies that a player's hit does. Hand grenades no longer need a guess whose they were.
 - A rocket counts on a helicopter also when its shooter changed to the machete while it flew.
 - Boat on build 220: the rockets were not lost, about six hit the helicopter (damage 20 of the 30 at which it backs off), nothing in the log said so.
