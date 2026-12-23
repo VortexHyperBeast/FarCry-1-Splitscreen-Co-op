@@ -192,6 +192,9 @@ bool CCoopManager::LoadCarried(int nSlot, CPlayer *pNew)
 		pNew->SelectFirstWeapon();
 	CoopTrack("P%d starts the level with their own %d weapon(s) from the last one, in hand %d, armor %d", nSlot + 1,
 		(int)c.data.m_mapWeapons.size(), pNew->GetSelectedWeaponId(), pNew->m_stats.armor);
+	// (once: who leaves and joins again later in the level gets a teammate's weapons,
+	// not those from the start of the level with full ammo)
+	c.data.m_bDataSaved = false;
 	return true;
 }
 

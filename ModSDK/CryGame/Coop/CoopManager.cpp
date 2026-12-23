@@ -1811,7 +1811,9 @@ static int s_placedW[COOP_MAX_PLAYERS];            // weapon id of the pickup th
 static EntityId s_lastTagId[COOP_MAX_PLAYERS];     // what each player tagged last (0 = nothing since their fetch)
 static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
-enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY };
+enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY,
+	CHK_TEAM = 100, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
+	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN };
 static int s_stPass, s_stFail, s_stSkip;
 static EntityId s_stTagged = 0;
 static int s_stBefore[COOP_MAX_PLAYERS], s_stPickBefore[COOP_MAX_PLAYERS];
@@ -2472,15 +2474,31 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
-	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0)
+	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
+		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu or pages)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, hud, gun, pads, join or team = the last five)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
 	{
 		MenuSelfTestStart(strcmp(s_stMode, "pages") == 0);
 		return;
+	}
+	{
+		static const char *s_parts[] = { "ammo", "hud", "gun", "pads", "join", 0 };
+		bool bAny = false;
+		for (int i = 0; s_parts[i]; i++)
+			if (strcmp(s_stMode, "team") == 0 || strcmp(s_stMode, s_parts[i]) == 0)
+			{
+				TeamTestAdd(s_parts[i]);
+				bAny = true;
+			}
+		if (bAny)
+		{
+			SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
+			return;
+		}
 	}
 	bool bTag = strcmp(s_stMode, "tag") == 0, bDrop = strcmp(s_stMode, "drop") == 0;
 	if (strcmp(s_stMode, "remap") == 0)
@@ -2587,8 +2605,295 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
 }
 
+// The team tests: shared ammo, the HUD values per view, going down and moving away
+// at a mounted gun, a controller taken over, leaving and joining in the game.
+static Vec3 s_tmPos[COOP_MAX_PLAYERS];
+static int s_tmSlot = -1, s_tmOldPad = -1, s_tmNewPad = -1, s_tmCount = 0;
+static bool s_tmOk = false;
+static EntityId s_tmOldId = 0;
+
+void CCoopManager::TeamTestAdd(const char *szPart)
+{
+	if (GetPlayerCount() < 2)
+	{
+		SelfResult(szPart, 0, 2, "needs two players or more");
+		return;
+	}
+	if (strcmp(szPart, "hud") == 0)
+		SelfAddStep(7, 0, CHK_HUD_SET, 0, 4.0f);
+	int nLast = 0;
+	for (int n = 1; n <= COOP_MAX_PLAYERS; n++)
+	{
+		if (!m_players[n - 1].bActive)
+			continue;
+		nLast = n;
+		if (strcmp(szPart, "ammo") == 0)
+			SelfAddStep(7, n, CHK_AMMO, 0, 0.3f);
+		else if (strcmp(szPart, "hud") == 0)
+			SelfAddStep(7, n, CHK_HUD, 0, 0.05f);
+		else if (strcmp(szPart, "gun") == 0)
+		{
+			SelfAddStep(7, n, CHK_GUN_ON, 0, 0.8f);
+			SelfAddStep(7, n, CHK_GUN_DOWN, 0, 2.5f);
+			SelfAddStep(7, n, CHK_GUN_LYING, 0, 1.5f);      // and revives them
+			SelfAddStep(7, n, CHK_GUN_REVIVED, 0, 0.3f);
+			SelfAddStep(7, n, CHK_GUN_MOVE, 0, 0.9f);       // on it again, then BACK / T
+			SelfAddStep(7, n, CHK_GUN_MOVED, 0, 0.5f);
+		}
+	}
+	if (strcmp(szPart, "pads") == 0)
+	{
+		SelfAddStep(7, nLast, CHK_PAD_OUT, 0, 2.0f);
+		SelfAddStep(7, nLast, CHK_PAD_LOST, 0, 1.0f);       // and START on a free one
+		SelfAddStep(7, nLast, CHK_PAD_TAKEN, 0, 1.3f);      // and the stick
+		SelfAddStep(7, nLast, CHK_PAD_MOVES, 0, 0.5f);
+	}
+	else if (strcmp(szPart, "join") == 0)
+	{
+		SelfAddStep(7, nLast, CHK_LEAVE, 0, 1.5f);
+		SelfAddStep(7, nLast, CHK_LEFT, 0, 5.0f);           // and START on their pad
+		SelfAddStep(7, nLast, CHK_REJOINED, 0, 0.5f);
+		SelfAddStep(7, nLast, CHK_LEAVE_GUN, 0, 1.5f);      // the same from a mounted gun
+		SelfAddStep(7, nLast, CHK_LEFT, 1, 5.0f);
+		SelfAddStep(7, nLast, CHK_REJOINED, 0, 0.5f);
+	}
+}
+
+// Runs a Lua test (Coop_TR) and says its result.
+int CCoopManager::LuaTestResult(const char *szTest, int nPlayer, const char *szCall, bool bSayPass)
+{
+	char szCode[256];
+	_snprintf(szCode, sizeof(szCode), "g_CoopTR = 1; g_CoopTRText = \"the test stopped with a script error\"; %s", szCall);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	int nR = 1;
+	const char *sz = 0;
+	CoopGetNumber(pSS, "g_CoopTR", nR);
+	pSS->GetGlobalValue("g_CoopTRText", sz);
+	if (nR != 0 || bSayPass)
+		SelfResult(szTest, nPlayer, nR < 0 || nR > 2 ? 1 : nR, "%s", sz ? sz : "?");
+	return nR;
+}
+
+void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
+{
+	int n = nPlayer - 1;
+	EntityId idMe = n == 0 ? GetP1Id() : (n > 0 ? m_players[n].id : 0);
+	CPlayer *pMe = (n >= 0 && m_players[n].bActive) ? GetPlayer(idMe) : 0;
+	IEntity *pEnt = pMe ? pMe->GetEntity() : 0;
+	char szCode[320];
+	switch (nCheck)
+	{
+	case CHK_AMMO:
+		_snprintf(szCode, sizeof(szCode), "Coop_TestShare(%d);", nPlayer);
+		LuaTestResult("ammo", nPlayer, szCode);
+		break;
+	case CHK_HUD_SET:
+		RunScript("if (Coop_TestHudSet) then Coop_TestHudSet(); end");
+		break;
+	case CHK_HUD:
+		_snprintf(szCode, sizeof(szCode), "Coop_TestHudCheck(%d);", nPlayer);
+		LuaTestResult("hud", nPlayer, szCode);
+		break;
+	case CHK_GUN_ON:
+	case CHK_GUN_MOVE:
+		s_tmOk = false;
+		if (!pEnt)
+			break;
+		if (nCheck == CHK_GUN_ON)
+			s_tmPos[n] = pEnt->GetPos();
+		if (n == 0)
+			m_fNoFollowUntil = Now() + 2.0f;   // (the team stays where it is)
+		_snprintf(szCode, sizeof(szCode), "Coop_TestGunOn(%d);", (int)idMe);
+		if (LuaTestResult("gun", nPlayer, szCode, false) != 0)
+			break;
+		s_tmOk = pMe->m_pMountedWeapon != 0;
+		if (!s_tmOk)
+			SelfResult("gun", nPlayer, 1, "the gun took them but the game does not know it");
+		else if (nCheck == CHK_GUN_MOVE)
+		{
+			m_players[n].fNextTeleport = 0;
+			if (n == 0) TeleportP1ToTeammate(); else TeleportToP1(n);
+		}
+		break;
+	case CHK_GUN_DOWN:
+		if (!s_tmOk || !pMe)
+			break;
+		_snprintf(szCode, sizeof(szCode), "local p = System:GetEntity(%d); if (p and p.cnt and GameRules and GameRules.ApplyDamage) then"
+			" local g = g_CoopGod; g_CoopGod = 0; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopGod = g; end", (int)idMe);
+		szCode[sizeof(szCode) - 1] = 0;
+		RunScript(szCode);
+		break;
+	case CHK_GUN_LYING:
+		if (!s_tmOk || !pMe)
+			break;
+		if (!m_players[n].bDowned)
+		{
+			SelfResult("gun", nPlayer, 1, "a deadly hit at the gun did not put them down (health %d)", pMe->m_stats.health);
+			s_tmOk = false;
+			break;
+		}
+		if (pMe->m_pMountedWeapon)
+			SelfResult("gun", nPlayer, 1, "down, but still held by the gun");
+		else if (LuaTestResult("gun", nPlayer, "Coop_TestGunFree();", false) == 0)
+			SelfResult("gun", nPlayer, 0, "went down at the gun: off it, body %.1f m from where they fell", (pEnt->GetPos() - m_players[n].vDownPos).Length());
+		ReviveSlot(n, pMe, "self-test");
+		break;
+	case CHK_GUN_REVIVED:
+		if (!s_tmOk || !pMe)
+			break;
+		SelfResult("gun", nPlayer, (!m_players[n].bDowned && pMe->IsAlive() && !pMe->m_pMountedWeapon) ? 0 : 1, "revived there: %s, weapon in hand %d (before %d)",
+			m_players[n].bDowned ? "still down" : "up", pMe->GetSelectedWeaponId(), m_players[n].nLastWeapon);
+		break;
+	case CHK_GUN_MOVED:
+		if (s_tmOk && pEnt)
+		{
+			float fNear = 1e6f;
+			for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+			{
+				IEntity *pj = (j != n && m_players[j].bActive) ? GetEntity(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+				if (pj && (n == 0 || j == 0))
+					fNear = min(fNear, (pj->GetPos() - pEnt->GetPos()).Length());
+			}
+			SelfResult("gun", nPlayer, (!pMe->m_pMountedWeapon && fNear < 6.0f) ? 0 : 1, "teleported away from the gun (%s): %s, %.1f m from the teammate", n == 0 ? "T" : "BACK",
+				pMe->m_pMountedWeapon ? "still held by it" : "off it", fNear);
+		}
+		if (pEnt && !pMe->m_pVehicle && !m_players[n].idRide)
+		{
+			LeaveMountedGun(n, pMe, "self-test over");
+			if (n == 0)
+				m_fNoFollowUntil = Now() + 2.0f;
+			pEnt->SetPos(s_tmPos[n] + Vec3(0, 0, 0.1f));
+		}
+		break;
+	case CHK_PAD_OUT:
+	{
+		s_tmOk = false;
+		s_tmSlot = n;
+		s_tmOldPad = n >= 0 ? m_players[n].nPad : -1;
+		s_tmNewPad = -1;
+		for (int k = 0; k < COOP_MAX_PADS && s_tmNewPad < 0; k++)
+			if (GetSlotOfPad(k, true) < 0)
+				s_tmNewPad = k;
+		if (n < 1 || !pMe || s_tmOldPad < 0 || !m_input.GetPad(s_tmOldPad).connected)
+			SelfResult("pads", nPlayer, 2, "this player has no connected controller (coop_fakepad 1, or press something with coop_pad_sim first)");
+		else if (s_tmNewPad < 0)
+			SelfResult("pads", nPlayer, 2, "no free controller: run it with 2 or 3 players");
+		else
+		{
+			s_tmOk = true;
+			s_tmCount = GetPlayerCount();
+			m_input.Unplug(s_tmOldPad, true);
+		}
+		break;
+	}
+	case CHK_PAD_LOST:
+		if (!s_tmOk)
+			break;
+		SelfResult("pads", nPlayer, m_fPadLost[n] > 0 ? 0 : 1, "controller %d pulled out: %s", s_tmOldPad + 1, m_fPadLost[n] > 0 ? "said in this player's view" : "not noticed");
+		m_input.Simulate(s_tmNewPad, COOP_PAD_START, 0.2f, 0);
+		break;
+	case CHK_PAD_TAKEN:
+		if (!s_tmOk)
+			break;
+		SelfResult("pads", nPlayer, (m_players[n].nPad == s_tmNewPad && GetPlayerCount() == s_tmCount) ? 0 : 1, "START on controller %d: this player now has controller %d, %d player(s) (before %d)",
+			s_tmNewPad + 1, m_players[n].nPad + 1, GetPlayerCount(), s_tmCount);
+		if (pEnt)
+			s_tmPos[n] = pEnt->GetPos();
+		{
+			float st[4] = { 0, 1.0f, 0, 0 };
+			m_input.Simulate(s_tmNewPad, 0, 1.0f, st);
+		}
+		break;
+	case CHK_PAD_MOVES:
+		if (!s_tmOk)
+			break;
+		if (pEnt)
+		{
+			float fMoved = (pEnt->GetPos() - s_tmPos[n]).Length();
+			SelfResult("pads", nPlayer, fMoved > 0.4f ? 0 : 1, "the new controller's stick moved them %.1f m", fMoved);
+		}
+		// back as it was; a player who joined by mistake goes again
+		for (int j = 1; j < COOP_MAX_PLAYERS; j++)
+			if (j != n && m_players[j].bActive && m_players[j].nPad == s_tmNewPad)
+				Leave(j);
+		m_input.Unplug(s_tmOldPad, false);
+		m_players[n].nPad = s_tmOldPad;
+		SavePadAssignment();
+		break;
+	case CHK_LEAVE:
+	case CHK_LEAVE_GUN:
+		s_tmOk = false;
+		if (n < 1 || !pMe || m_players[n].nPad < 0)
+		{
+			SelfResult("join", nPlayer, 2, "this player is not in the game or has no controller");
+			break;
+		}
+		if (nCheck == CHK_LEAVE_GUN)
+		{
+			_snprintf(szCode, sizeof(szCode), "Coop_TestGunOn(%d);", (int)idMe);
+			if (LuaTestResult("join from a gun", nPlayer, szCode, false) != 0)
+				break;
+		}
+		s_tmOk = true;
+		s_tmCount = GetPlayerCount();
+		s_tmOldId = idMe;
+		s_tmOldPad = m_players[n].nPad;
+		Leave(n);
+		break;
+	case CHK_LEFT:
+	{
+		if (!s_tmOk)
+			break;
+		IEntity *pOld = GetEntity(s_tmOldId);
+		char szName[32];
+		_snprintf(szName, sizeof(szName), "CoopPlayer%d", nPlayer);
+		bool bGone = !pOld || pOld->IsGarbage() || stricmp(pOld->GetName(), szName) != 0;
+		CPlayer *pP1 = GetPlayer(GetP1Id());
+		SelfResult("join", nPlayer, (bGone && GetPlayerCount() == s_tmCount - 1 && pP1 && pP1->IsAlive()) ? 0 : 1, "left: body %s, %d player(s) in the game (before %d), player 1 %s",
+			bGone ? "gone" : "STILL THERE", GetPlayerCount(), s_tmCount, pP1 && pP1->IsAlive() ? "ok" : "NOT ok");
+		m_input.Simulate(s_tmOldPad, COOP_PAD_START, 0.2f, 0);
+		if (!coop_dropin->GetIVal())
+			Join(n, s_tmOldPad);
+		break;
+	}
+	case CHK_REJOINED:
+	{
+		if (!s_tmOk)
+			break;
+		if (!pMe || !pEnt)
+		{
+			SelfResult("join", nPlayer, 1, "START on controller %d did not bring them back (%d player(s))", s_tmOldPad + 1, GetPlayerCount());
+			break;
+		}
+		float fNear = 1e6f;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		{
+			IEntity *pj = (j != n && m_players[j].bActive) ? GetEntity(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (pj)
+				fNear = min(fNear, (pj->GetPos() - pEnt->GetPos()).Length());
+		}
+		CPlayer *pP1 = GetPlayer(GetP1Id());
+		bool bArmed = pMe->CountAvaliableWeapons() > 0 || !pP1 || pP1->CountAvaliableWeapons() == 0;
+		bool bGear = !pP1 || ((!pP1->m_stats.has_binoculars || pMe->m_stats.has_binoculars) && (!pP1->m_stats.has_flashlight || pMe->m_stats.has_flashlight));
+		SelfResult("join", nPlayer, (pMe->IsAlive() && fNear < 12.0f && bArmed && bGear && GetPlayerCount() == s_tmCount) ? 0 : 1,
+			"back in the game: %s, %.1f m from a teammate, %d weapon(s), in hand %d, binoculars and flashlight %s, %d player(s)", pMe->IsAlive() ? "alive" : "DEAD", fNear,
+			pMe->CountAvaliableWeapons(), pMe->GetSelectedWeaponId(), bGear ? "as player 1" : "MISSING", GetPlayerCount());
+		if (nCheck == CHK_REJOINED && s_tmOk)
+			LuaTestResult("join", nPlayer, "if (g_CoopTestGun) then Coop_TestGunFree(); else Coop_TR(0, \"\"); end", false);
+		break;
+	}
+	}
+}
+
 void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 {
+	if (nCheck > CHK_TEAM)
+	{
+		TeamTestCheck(nCheck, nPlayer);
+		return;
+	}
 	int n = nPlayer - 1;
 	ISystem *pSystem = m_pGame->GetSystem();
 	IEntitySystem *pES = pSystem->GetIEntitySystem();

@@ -99,6 +99,8 @@ public:
 	// coop_fakepads.txt ("N hexButtons lx ly rx ry lt rt" per line, pad N = 1..4) arrive as
 	// raw XInput states, so the whole reading path (dead zones, triggers, edges, connect) runs.
 	void SetFake(bool bOn) { m_bFake = bOn; }
+	// Test tool (coop_selftest=pads, join): the pad answers nothing, as if pulled out.
+	void Unplug(int nPad, bool bOut) { if (nPad >= 0 && nPad < COOP_MAX_PADS) m_bUnplugged[nPad] = bOut; }
 	bool IsFake() const { return m_bFake; }
 	static bool SteamOverlayLoaded();   // Steam runs the game (Steam Input may hide the controllers)
 
@@ -118,6 +120,7 @@ private:
 	float m_fSimSticks[COOP_MAX_PADS][4];
 	bool  m_bSimUsed[COOP_MAX_PADS];
 	bool  m_bFake;
+	bool  m_bUnplugged[COOP_MAX_PADS];
 	bool  m_bFileAny;   // coop_fakepads.txt lists at least one pad
 	float m_fFileAt;
 	bool  m_bFilePad[COOP_MAX_PADS];

@@ -2664,6 +2664,8 @@ function Coop_ResetLevel()
 	g_CoopSwaps = {};
 	g_CoopNoPick = {};
 	g_CoopOwnDrop = {};
+	g_CoopTestGun = nil;
+	g_CoopTestHud = nil;
 	g_CoopWpnPickups = {};
 	g_CoopWpnPickupsAt = -100;
 	g_CoopCharges = {};
@@ -2910,4 +2912,106 @@ function Coop_InVehicleUse(id)
 		why = "the game says no room to get out here";
 	end
 	Game:CoopTrack(tostring(p:GetName()).." USE in "..tostring(v:GetName())..": "..why);
+end
+
+---------------------------------------------------------------------------
+-- Self-tests (coop_selftest=ammo|hud|gun|pads|join|team, CCoopManager::SelfTestCheck).
+-- Each leaves its result in g_CoopTR (0 pass, 1 fail, 2 skipped) and g_CoopTRText.
+function Coop_TR(r, s) g_CoopTR = r; g_CoopTRText = s; end
+
+function Coop_SetAmmo(p, kind, n)
+	local have, where = Coop_AmmoNow(p, kind);
+	p.Ammo[kind] = n;
+	if (where == "hand") then p.cnt.ammo = n; elseif (where == "grenade") then p.cnt.numofgrenades = n; end
+	return have;
+end
+
+-- Player n takes a real ammo pickup made for the test: everybody's ammo must rise
+-- alike; from a weapon a player dropped only theirs. All in one go, then as before.
+function Coop_TestShare(n)
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then Coop_TR(2, "needs two players"); return; end
+	if (g_CoopShareAmmo ~= 1) then Coop_TR(2, "the option AMMO PICKUPS is on OWN"); return; end
+	local who = nil;
+	local was = {};
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.cnt and type(p.Ammo) == "table" and p.cnt.health > 0 and not p.theVehicle) then
+			if (slot == n) then who = p; end
+			was[id] = Coop_AmmoNow(p, "SMG");
+		end
+	end
+	if (not who) then Coop_TR(2, "player "..n.." is not up on foot"); return; end
+	local q = who:GetPos();
+	local e = Server:SpawnEntity("AmmoSMG", { x = q.x, y = q.y, z = q.z + 0.5 });
+	if (type(e) ~= "table" or type(e.Pick) ~= "function") then Coop_TR(2, "no ammo pickup could be made"); return; end
+	local bad = "";
+	local all = "";
+	for own = 0, 1 do
+		for id, a in was do Coop_SetAmmo(System:GetEntity(id), "SMG", 10); end
+		if (own == 1) then g_CoopOwnDrop[e.id] = 1; else g_CoopOwnDrop[e.id] = nil; end
+		BasePickup.AttemptPick(e, who, 1);
+		local mine = Coop_AmmoNow(who, "SMG");
+		if (mine <= 10) then bad = bad.." the picker got nothing;"; end
+		for id, a in was do
+			local now = Coop_AmmoNow(System:GetEntity(id), "SMG");
+			if (own == 0) then all = all.." P"..g_CoopSlots[id].." 10 -> "..now; end
+			if (own == 0 and now ~= mine) then bad = bad.." P"..g_CoopSlots[id].." has "..now.." instead of "..mine..";"; end
+			if (own == 1 and id ~= who.id and now ~= 10) then bad = bad.." P"..g_CoopSlots[id].." got ammo from a dropped weapon;"; end
+		end
+	end
+	g_CoopOwnDrop[e.id] = nil;
+	for id, a in was do Coop_SetAmmo(System:GetEntity(id), "SMG", a); end
+	Server:RemoveEntity(e.id);
+	if (bad == "") then Coop_TR(0, "one ammo pickup:"..all.."; nothing from a dropped weapon"); else Coop_TR(1, "ammo pickup:"..all.." -"..bad); end
+end
+
+-- Different health and armor for every player; a few seconds later each view's
+-- bars must show their own player's.
+function Coop_TestHudSet()
+	g_CoopTestHud = {};
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.cnt and p.cnt.health > 1) then
+			g_CoopTestHud[slot] = { h = p.cnt.health, a = p.cnt.armor };
+			p.cnt.health = floor(p.cnt.max_health * (0.25 + 0.15 * slot));
+			p.cnt.armor = floor(p.cnt.max_armor * (1 - 0.2 * slot));
+		end
+	end
+end
+function Coop_TestHudCheck(n)
+	local w = nil; if (g_CoopTestHud) then w = g_CoopTestHud[n]; end
+	local p = nil;
+	if (type(g_CoopSlots) == "table") then for id, slot in g_CoopSlots do if (slot == n) then p = System:GetEntity(id); end end end
+	if (not w or type(p) ~= "table") then Coop_TR(2, "player not up"); return; end
+	local s = nil; if (g_CoopHudState) then s = g_CoopHudState[n]; end
+	local h = 100 * p.cnt.health / p.cnt.max_health;
+	local a = 100 * p.cnt.armor / p.cnt.max_armor;
+	if (not s or not s.curr_health or not s.curr_armor) then
+		Coop_TR(1, "this view has no HUD values of its own");
+	else
+		local t = "bars in this view: health "..format("%.0f", s.curr_health).." armor "..format("%.0f", s.curr_armor)..", the player has "..format("%.0f", h).." and "..format("%.0f", a);
+		if (abs(s.curr_health - h) < 5 and abs(s.curr_armor - a) < 5) then Coop_TR(0, t); else Coop_TR(1, t); end
+	end
+	p.cnt.health = w.h;
+	p.cnt.armor = w.a;
+end
+
+-- A free mounted gun of the level for player id (not one on a vehicle).
+function Coop_TestGunOn(id)
+	local p = System:GetEntity(id);
+	g_CoopTestGun = nil;
+	if (type(p) ~= "table" or not p.cnt or p.cnt.health <= 1 or p.theVehicle) then Coop_TR(2, "player not up on foot"); return; end
+	local list = System:GetEntities();
+	for i, v in list do
+		if (not g_CoopTestGun and type(v) == "table" and v.CoopMounted and v.SetGunner and not v.isBound and not v.user and v.GetState and v:GetState() == "Idle") then g_CoopTestGun = v; end
+	end
+	if (not g_CoopTestGun) then Coop_TR(2, "no free mounted gun in this level (Fort and the Carrier deck have some)"); return; end
+	g_CoopTestGun:SetGunner(p);
+	if (p.current_mounted_weapon == g_CoopTestGun) then Coop_TR(0, "on "..tostring(g_CoopTestGun:GetName())); else Coop_TR(1, "could not be put on "..tostring(g_CoopTestGun:GetName())); end
+end
+-- the gun has let go
+function Coop_TestGunFree()
+	if (not g_CoopTestGun) then Coop_TR(2, "no gun was used"); return; end
+	if (g_CoopTestGun.user) then Coop_TR(1, tostring(g_CoopTestGun:GetName()).." still holds its gunner"); return; end
+	Coop_TR(0, tostring(g_CoopTestGun:GetName()).." is free again");
 end

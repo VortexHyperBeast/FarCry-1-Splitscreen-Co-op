@@ -180,6 +180,7 @@ CCoopInput::CCoopInput()
 		m_nSimButtons[i] = 0;
 		m_fSimUntil[i] = 0.0f;
 		m_bSimUsed[i] = false;
+		m_bUnplugged[i] = false;
 		for (int k = 0; k < 4; k++)
 			m_fSimSticks[i][k] = 0.0f;
 	}
@@ -296,6 +297,11 @@ void CCoopInput::Update()
 	{
 		SCoopPadState &pad = m_pads[i];
 		unsigned int nPrev = pad.buttons;
+		if (m_bUnplugged[i])
+		{
+			memset(&pad, 0, sizeof(pad));
+			continue;
+		}
 
 		// A simulated press (test tool) keeps the pad "connected" for a moment
 		// after it ends, so the release is seen like a real one.

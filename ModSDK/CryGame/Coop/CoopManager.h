@@ -490,6 +490,9 @@ private:
 	string m_szShownRaw[COOP_MAX_PLAYERS], m_szShown[COOP_MAX_PLAYERS];   // the use text of each view: as the game set it / as shown
 	void StartSelfTest(const char *szMode);   // coop_selftest=tag|drop|binds (see CLAUDE.md)
 	void SelfTestCheck(int nCheck, int nPlayer);
+	void TeamTestAdd(const char *szPart);          // coop_selftest=ammo|hud|gun|pads|join|team
+	void TeamTestCheck(int nCheck, int nPlayer);
+	int  LuaTestResult(const char *szTest, int nPlayer, const char *szCall, bool bSayPass = true);
 	int PadTypeOf(int nSlot);   // 0 Xbox, 1 PlayStation, 2 Switch (own choice, else detected)
 	void PadHintText(int nSlot, const char *szIn, string &szOut);   // "Press USE" hints in this player's own button names   // this player's button for an action
 	int          m_nMenuLayout;
