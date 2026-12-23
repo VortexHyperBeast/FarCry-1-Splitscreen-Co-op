@@ -799,7 +799,7 @@ protected:
 	bool	m_bSwimming;		// true if underwater/water volume
 #ifdef FC_LOCAL_COOP
 	Vec3	m_vCoopSwimPos;		// where they were in the last swim check
-	float	m_fCoopJumped;		// seconds left in which a jump (teleport) counts as just made
+	float	m_fCoopShallow;		// seconds this swimmer has had a floor within standing depth
 #endif
 
 	bool	m_bGrenadeAnimation;

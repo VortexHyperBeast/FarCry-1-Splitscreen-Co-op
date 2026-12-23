@@ -25,7 +25,7 @@
 #include "CoopWatchdog.h"
 
 void CoopTrack(const char *szFormat, ...);   // CoopTracker.cpp
-void CoopActivateGame(HWND hWnd);             // CoopDisplay.cpp
+void CoopActivateGame(HWND hWnd, bool bBothMessages);   // CoopDisplay.cpp
 
 typedef BOOL (WINAPI *PFN_PeekMessage)(LPMSG pMsg, HWND hWnd, UINT nMin, UINT nMax, UINT nRemove);
 
@@ -189,7 +189,7 @@ static void LostTick()
 			}
 			if (IsIconic(s_hGame))
 				ShowWindow(s_hGame, SW_RESTORE);
-			CoopActivateGame(s_hGame);
+			CoopActivateGame(s_hGame, bMinimize);
 			s_nNextTry = GetTickCount() + (s_nTries < 6 ? 3000 : 15000);
 		}
 		else

@@ -2605,13 +2605,20 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		{
 			if (!GetPlayer(n == 1 ? GetP1Id() : (m_players[n - 1].bActive ? m_players[n - 1].id : 0)))
 				continue;
-			SelfAddStep(3, n, 1, 0, 1.0f);
 			for (int w = 0; s_wpNames[w]; w++)
 			{
+				SelfAddStep(3, n, 1, 0, 0.3f);               // (a living one each time)
 				SelfAddStep(9, n, 0, 0, 1.3f, s_wpNames[w]);
 				SelfAddStep(12, n, 0, 0, 0.5f);
 				SelfAddStep(7, n, CHK_WPN_PRE, 0, 0.1f, s_wpNames[w]);
-				SelfAddStep(6, n, COOP_ACT_FIRE, 0.6f, 1.3f);
+				if (strcmp(s_wpNames[w], "SniperRifle") == 0)
+				{
+					// (from the hip it does not shoot straight: through the scope)
+					SelfAddStep(6, n, COOP_ACT_AIM, 1.5f, 1.0f);
+					SelfAddStep(6, n, COOP_ACT_FIRE | 0x100, 0.6f, 1.3f);
+				}
+				else
+					SelfAddStep(6, n, COOP_ACT_FIRE, 0.6f, 1.3f);
 				SelfAddStep(7, n, CHK_WPN | (w << 16), 0, 0.1f);
 			}
 		}
@@ -3035,7 +3042,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			break;
 		s_pinId = s_fetchId[n];                              // (held for the next shots)
 		s_pinEnd = GetTickCount() * 0.001f + 8.0f;
-		pE->m_stats.health = s_wpHealth = 5000;              // (lives through all of them)
+		pE->m_stats.health = s_wpHealth = 255;               // (the most the game keeps)
 		if (pMe->m_stats.ammo_in_clip < 5)
 			pMe->m_stats.ammo_in_clip = 5;
 		s_wpClip = pMe->m_stats.ammo_in_clip;
@@ -3055,7 +3062,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		if (pMe->GetSelectedWeaponId() != nId)
 			SelfResult("weapons", nPlayer, 2, "%s: not in hand (weapon %d is), this level may not have it", szW, (int)pMe->GetSelectedWeaponId());
 		else if (nHurt > 0)
-			SelfResult("weapons", nPlayer, 0, "%s: %d damage, clip %d -> %d", szW, nHurt, s_wpClip, (int)pMe->m_stats.ammo_in_clip);
+			SelfResult("weapons", nPlayer, 0, "%s: %d damage%s, clip %d -> %d", szW, nHurt, pE->m_stats.health <= 0 ? " (dead)" : "", s_wpClip, (int)pMe->m_stats.ammo_in_clip);
 		else
 		{
 			char szMet[300];
@@ -3065,9 +3072,9 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 				pE->GetEntity()->GetPos().x, pE->GetEntity()->GetPos().y, pE->GetEntity()->GetPos().z, pMe->GetEntity()->GetPos().x, pMe->GetEntity()->GetPos().y, pMe->GetEntity()->GetPos().z);
 			SelfResult("weapons", nPlayer, 1, "%s: no damage, %s", szW, nShots > 0 ? "though it fired" : "and it may not have fired (clip the same)");
 		}
-		pE->m_stats.health = 100;
-		if (!s_wpNames[nWpn + 1])
-			s_pinId = 0;
+		if (pE->m_stats.health > 0)      // (never on a dead one: it would pass for living, build 237)
+			pE->m_stats.health = 100;
+		s_pinId = 0;
 		break;
 	}
 	case CHK_MSG:
@@ -3690,9 +3697,11 @@ void CCoopManager::HandleConsoleCommands()
 				int nPad = m_players[n].nPad;
 				if (nPad < 0 || nPad >= COOP_MAX_PADS)
 					nPad = n;
-				m_input.Simulate(nPad, PadBind(n, (int)st.nMask), st.fSec, 0);
-				CoopTrack("pad sim: player %d (pad %d) presses %s (%s) for %.2f s", st.nPlayer, nPad + 1, CoopActionName((int)st.nMask),
-					CoopButtonName(PadBind(n, (int)st.nMask), PadTypeOf(n)), st.fSec);
+				int nAct = (int)st.nMask & 0xff;
+				bool bAimToo = (st.nMask & 0x100) != 0;      // with the aim button held
+				m_input.Simulate(nPad, PadBind(n, nAct) | (bAimToo ? PadBind(n, COOP_ACT_AIM) : 0), st.fSec, 0);
+				CoopTrack("pad sim: player %d (pad %d) presses %s (%s)%s for %.2f s", st.nPlayer, nPad + 1, CoopActionName(nAct),
+					CoopButtonName(PadBind(n, nAct), PadTypeOf(n)), bAimToo ? " while aiming" : "", st.fSec);
 			}
 			else if (st.nKind == 7)
 				SelfTestCheck((int)st.nMask, st.nPlayer);

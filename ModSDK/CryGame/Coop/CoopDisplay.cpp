@@ -46,7 +46,11 @@ static int     s_nActivateLeft = 3;        // times to make the window active at
 // The game window becomes the active one, the way alt-tab makes it: at start the
 // game did not always see itself activated (the window was changed while it was
 // starting), and ignored the mouse and keyboard until an alt-tab.
-static void CoopActivateWindow(HWND hWnd, IInput *pInput)
+// nMessages: 0 = only bring it to the front, 1 = and say it is active, 2 = say inactive
+// first, then active. In exclusive fullscreen Direct3D listens to these messages too:
+// "inactive" makes it give up the display and minimize the game, so 2 is only for a
+// window (up to build 237 every fullscreen start lost the display by it, twice).
+static void CoopActivateWindow(HWND hWnd, IInput *pInput, int nMessages)
 {
 	if (!IsWindowVisible(hWnd) || IsIconic(hWnd))
 		return;
@@ -67,10 +71,16 @@ static void CoopActivateWindow(HWND hWnd, IInput *pInput)
 		CryLogAlways("[Coop] window: could not make the game the active window");
 		return;
 	}
-	SendMessage(hWnd, WM_ACTIVATEAPP, FALSE, 0);
-	SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, 0), 0);
-	SendMessage(hWnd, WM_ACTIVATEAPP, TRUE, 0);
-	SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
+	if (nMessages == 2)
+	{
+		SendMessage(hWnd, WM_ACTIVATEAPP, FALSE, 0);
+		SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, 0), 0);
+	}
+	if (nMessages)
+	{
+		SendMessage(hWnd, WM_ACTIVATEAPP, TRUE, 0);
+		SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
+	}
 	SetFocus(hWnd);
 	// What the game does when it gets the focus back: take the mouse and keyboard.
 	if (pInput)
@@ -83,9 +93,9 @@ static void CoopActivateWindow(HWND hWnd, IInput *pInput)
 }
 
 // For the waiting loop of a lost display (CoopGamma.cpp).
-void CoopActivateGame(HWND hWnd)
+void CoopActivateGame(HWND hWnd, bool bBothMessages)
 {
-	CoopActivateWindow(hWnd, 0);
+	CoopActivateWindow(hWnd, 0, bBothMessages ? 2 : 1);
 }
 
 static LRESULT CALLBACK CoopWndProc(HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam)
@@ -267,7 +277,8 @@ void CCoopManager::UpdateDisplay()
 		if (hWnd && IsWindow(hWnd))
 		{
 			s_nActivateLeft--;
-			CoopActivateWindow(hWnd, pSystem->GetIInput());
+			CoopActivateWindow(hWnd, pSystem->GetIInput(), pFullscreen->GetIVal() ? 0 : 2);
+			CoopTrack("window: made active (%s)", pFullscreen->GetIVal() ? "fullscreen, no messages" : "in a window");
 		}
 	}
 	if (!coop_borderless->GetIVal() || pFullscreen->GetIVal())
