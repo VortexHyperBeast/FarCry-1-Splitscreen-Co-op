@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.62
+## v1.62 (coop-run246)
 - After a revive the mod checks that the player holds their weapon again. Taking it out was tried once only and could fail without a word (on a ladder, or the weapon gone); now it is tried again, else another carried weapon is taken. Log line "Pn after the revive: weapon N in hand". (The "weapon -1" in the BACK UP line of players 2-4 is normal: they take it out a frame later.)
 - A limp body that comes to rest half upright against something (head over 0.9 m) gets a push.
 - Self-test `bodies`: after every revive the weapon from before must be in hand and must fire. The result says how much lower the body lies.
