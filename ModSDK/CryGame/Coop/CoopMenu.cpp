@@ -180,7 +180,10 @@ static float RealTime(CXGame *pGame)
 void CCoopManager::PreUpdate()
 {
 	CoopWatchdogFrame();
-	CoopGammaFrame();
+	{
+		IRenderer *pR = m_pGame->GetSystem()->GetIRenderer();
+		CoopGammaFrame(pR ? pR->GetHWND() : 0);
+	}
 	CheckClock();
 	UpdateRumble();
 	m_nFrame++;

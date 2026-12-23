@@ -1,7 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.56
-- Freeze seen on build 233 (Pier, 14 seconds in, no new picture for 10 minutes): the game sets the screen's gamma through Windows on its main thread, and Windows' colour management never answered. That call now runs beside the game (`CoopGamma.cpp`): the game waits a tenth of a second at most, the same setting is not sent more than once a second, and if Windows hangs the game goes on with the brightness as it is. Brightness, contrast and gamma settings work as before. New log lines "gamma: ..." say how often the renderer asks and from where. Tester: `coop_event=gammahang:N` makes the next change take N seconds.
+## v1.57
+- Freeze seen on build 233 (Pier, 14 seconds in, no new picture for 10 minutes): in fullscreen Windows had taken the display away, and the renderer waited for it in an endless loop that only read the messages of the game's own window. Now the loop reads all of the game's messages, and while the game is in front it makes its window active again, then minimizes it and brings it back, until the picture returns. Alt-tab to another program is left alone. Log lines "display: ..."; tester `coop_event=displaylost:N`.
+- In that loop the screen's gamma was sent to Windows without a pause. It now goes through a helper thread, the same setting once a second at most, and a call that hangs does not stop the game. Tester: `coop_event=gammahang:N`.
+
+## v1.56 (coop-run236)
+- First guard for the same freeze: only the gamma part.
 - Cooler, after the flood: a player put from deep water into the flooded rooms (BACK/T to a teammate, a level move, a respawn) no longer keeps swimming on the floor, unable to fire. The game lets a swimmer stand up only below 0.45 m of water, and that whole floor is about 0.9 m under it; for 3 seconds after a jump the 1.5 m of a standing player count. This is why players 2 and 3 fired for 75 seconds at two mutants on build 230 without one shot leaving the gun.
 - Self-test `weapons` judges its shots: on build 233 its checks went to the wrong handler and it ended with 0 results. Any self-test that judges nothing now ends with a FAIL. The clip is filled before each shot, which 233 did not do either.
 - Route runner: the "does not hurt" lines also give the wanted and the real view direction, the camera shake, the stance and the angle limits.

@@ -82,6 +82,12 @@ static void CoopActivateWindow(HWND hWnd, IInput *pInput)
 	CryLogAlways("[Coop] window activated");
 }
 
+// For the waiting loop of a lost display (CoopGamma.cpp).
+void CoopActivateGame(HWND hWnd)
+{
+	CoopActivateWindow(hWnd, 0);
+}
+
 static LRESULT CALLBACK CoopWndProc(HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam)
 {
 	if (s_bForceBorderless && hWnd == s_hBorderlessWnd)
@@ -453,6 +459,8 @@ void CCoopManager::UpdateWarp()
 			TestMenuOption(szEv + 7);
 		else if (!pSp && (stricmp(szEv, "load") == 0 || strnicmp(szEv, "load:", 5) == 0))
 			TestLoadSave(szEv[4] ? szEv + 5 : "");
+		else if (!pSp && strnicmp(szEv, "displaylost:", 12) == 0)
+			CoopDisplayTestLost(atoi(szEv + 12));
 		else if (!pSp && strnicmp(szEv, "gammahang:", 10) == 0)
 			CoopGammaTestHang(atoi(szEv + 10));
 		else if (!pSp && strnicmp(szEv, "freeze:", 7) == 0)
