@@ -173,6 +173,7 @@ The co-op game page shows the value in effect, for example **200% (250% FOR 4)**
 - A player who starts a level unarmed gets a teammate's weapons, and when everyone starts unarmed the first gun anyone picks up is shared.
 - **Friendly fire** on or off.
 - **Ammo for the whole team:** ammo and grenades one player picks up go to every teammate too (AMMO PICKUPS on the co-op game page turns it off).
+- **Health packs for the whole team:** off by default; turn on HEALTH PACKS on the co-op game page and one pack heals every teammate who is up.
 - **Level results:** each player's kills, revives and downs are shown when the next level starts.
 - **Empty battery?** Press **START** on another controller and it takes over the player whose controller is gone.
 - Stuck? Tap **BACK** to teleport to player 1, or, as player 1, press **T** (tap **BACK** twice on a controller) to go to the nearest teammate.

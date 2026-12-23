@@ -356,6 +356,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	m_fLastClock = 0;
 	m_nMenuRespawn = m_nMenuText = 0;
 	m_nMenuAmmo = 1;
+	m_nMenuHealth = 0;
 	m_bStatsWait = false;
 	m_fStatsUntil = 0;
 	memset(m_szStats, 0, sizeof(m_szStats));
@@ -520,6 +521,7 @@ void CCoopManager::Init()
 	coop_death_restart = pConsole->CreateVariable("coop_death_restart", "1", VF_DUMPTODISK, "1: when a player dies (not revived in time) everyone restarts from the last checkpoint; 0: players 2-4 respawn next to a teammate");
 	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
 	coop_text_size     = pConsole->CreateVariable("coop_text_size", "0", VF_DUMPTODISK, "Co-op texts in the views (messages, revive, teammate markers): 0 = normal, 1 = large");
+	coop_share_health  = pConsole->CreateVariable("coop_share_health", "0", VF_DUMPTODISK, "1: a health pack heals every teammate who is up too (0 = only who takes it)");
 	coop_share_ammo    = pConsole->CreateVariable("coop_share_ammo", "1", VF_DUMPTODISK, "1: ammo and grenades a player picks up go to every teammate too (0 = only to who picks them up)");
 	coop_stats         = pConsole->CreateVariable("coop_stats", "1", VF_DUMPTODISK, "1: kills, revives and downs of the last level are shown at the start of the next one");
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");
@@ -621,7 +623,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_revive_protect", "coop_bleedout_time", "coop_text_size", "coop_share_ammo", "coop_stats", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_revive_protect", "coop_bleedout_time", "coop_text_size", "coop_share_ammo", "coop_share_health", "coop_stats", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -646,7 +648,7 @@ static const char *CoopCheckedValue(const char *szName, const char *szVal, char 
 		{ "coop_count", 1, 4, "2" }, { "coop_difficulty", 0, 4, "1" }, { "coop_autobalance", 0, 1, "0" }, { "coop_layout", 0, 1, "0" },
 		{ "coop_enemy_health", 0, 2, "0" }, { "coop_death_restart", 0, 1, "1" }, { "coop_respawn_time", 1, 120, "8" },
 		{ "coop_revive_time", 0.5f, 30, "4" }, { "coop_bleedout_time", 0, 600, "25" }, { "coop_revive_protect", 0, 10, "2.5" }, { "coop_text_size", 0, 1, "0" },
-		{ "coop_share_ammo", 0, 1, "1" }, { "coop_stats", 0, 1, "1" },
+		{ "coop_share_ammo", 0, 1, "1" }, { "coop_share_health", 0, 1, "0" }, { "coop_stats", 0, 1, "1" },
 		{ "coop_markers", 0, 1, "1" }, { "coop_dropin", 0, 1, "1" }, { "coop_p1_pad", 0, 1, "1" }, { "coop_friendly_fire", 0, 1, "1" },
 		{ "coop_view_lights", 0, 1, "1" }, { "coop_view_first", 0, 3, "0" }, { "coop_light_vis", 0, 1, "1" }, { "coop_light_scissor", 0, 1, "1" },
 		{ "coop_split_unfocused", 0, 1, "0" }, { "coop_drop_hold", 0.2f, 3, "0.6" },
@@ -1921,7 +1923,7 @@ static EntityId s_lastTagId[COOP_MAX_PLAYERS];     // what each player tagged la
 static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
 enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY,
-	CHK_TEAM = 100, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
+	CHK_TEAM = 100, CHK_HEAL, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
 	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN, CHK_BODY };
 bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat);   // CoopRoute.cpp
 bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);   // CoopStory.cpp: the space a limp body takes
@@ -2646,7 +2648,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
-		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
+		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
 		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies)");
 		return;
@@ -2657,7 +2659,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		return;
 	}
 	{
-		static const char *s_parts[] = { "ammo", "ff", "hud", "gun", "pads", "join", 0 };
+		static const char *s_parts[] = { "ammo", "heal", "ff", "hud", "gun", "pads", "join", 0 };
 		bool bAny = false;
 		for (int i = 0; s_parts[i]; i++)
 			if (strcmp(s_stMode, "team") == 0 || strcmp(s_stMode, s_parts[i]) == 0)
@@ -2883,6 +2885,8 @@ void CCoopManager::TeamTestAdd(const char *szPart)
 		nLast = n;
 		if (strcmp(szPart, "ammo") == 0)
 			SelfAddStep(7, n, CHK_AMMO, 0, 0.3f);
+		else if (strcmp(szPart, "heal") == 0)
+			SelfAddStep(7, n, CHK_HEAL, 0, 0.3f);
 		else if (strcmp(szPart, "ff") == 0)
 			SelfAddStep(7, n, CHK_FF, 0, 0.3f);
 		else if (strcmp(szPart, "hud") == 0)
@@ -2941,6 +2945,10 @@ void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
 	char szCode[512];
 	switch (nCheck)
 	{
+	case CHK_HEAL:
+		_snprintf(szCode, sizeof(szCode), "Coop_TestHeal(%d);", nPlayer);
+		LuaTestResult("heal", nPlayer, szCode);
+		break;
 	case CHK_AMMO:
 		_snprintf(szCode, sizeof(szCode), "Coop_TestShare(%d);", nPlayer);
 		LuaTestResult("ammo", nPlayer, szCode);
@@ -5160,6 +5168,7 @@ void CCoopManager::UpdateDamageHook()
 		szSlots += coop_friendly_fire && coop_friendly_fire->GetIVal() ? " g_CoopFriendlyFire = 1;" : " g_CoopFriendlyFire = 0;";
 		bool bCheats = coop_test_cheats && coop_test_cheats->GetIVal();
 		szSlots += (coop_share_ammo && coop_share_ammo->GetIVal()) ? " g_CoopShareAmmo = 1;" : " g_CoopShareAmmo = 0;";
+		szSlots += (coop_share_health && coop_share_health->GetIVal()) ? " g_CoopShareHealth = 1;" : " g_CoopShareHealth = 0;";
 		szSlots += (bCheats || (coop_god && coop_god->GetIVal())) ? " g_CoopGod = 1;" : " g_CoopGod = 0;";
 		{
 			char szT[64];

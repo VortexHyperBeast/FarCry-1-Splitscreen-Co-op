@@ -466,6 +466,7 @@ private:
 	bool         m_bPadSeen[COOP_MAX_PLAYERS];
 	int          m_nMenuRespawn;                   // co-op game page: bled out = 0 checkpoint, 1 back next to a teammate
 	int          m_nMenuText;                      // co-op game page: large co-op texts
+	int          m_nMenuHealth;                    // co-op game page: health packs for the whole team
 	int          m_nMenuAmmo;                      // co-op game page: ammo pickups for the whole team
 	bool         m_bStatsWait;                     // the level's results are in Lua (g_CoopStatLineN)
 	float        m_fStatsUntil;                    // shown until then (real time)
@@ -609,6 +610,7 @@ private:
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
 	ICVar *coop_death_restart;     // 1: a player's death restarts everyone from the last checkpoint
 	ICVar *coop_respawn_time;      // seconds before a dead player 2-4 respawns next to a teammate
+	ICVar *coop_share_health;      // health packs heal the whole team
 	ICVar *coop_share_ammo;        // ammo pickups go to the whole team
 	ICVar *coop_stats;             // the last level's kills / revives / downs at the next start
 	ICVar *coop_text_size;         // co-op texts in the views: 0 normal, 1 large

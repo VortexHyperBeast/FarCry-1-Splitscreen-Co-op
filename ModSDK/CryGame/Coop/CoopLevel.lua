@@ -84,6 +84,8 @@ function Coop_PickupAttempt(self, collider, entering)
 	local r;
 	local had = nil;
 	if (s and g_CoopShareAmmo == 1 and g_CoopOn == 1 and (not g_CoopOwnDrop[self.id])) then had = Coop_AmmoOf(collider); end
+	local h0 = nil;
+	if (s and g_CoopShareHealth == 1 and g_CoopOn == 1 and collider.cnt) then h0 = collider.cnt.health; end
 	if (s and s > 1 and Server and type(Server.GetServerSlotByEntityId) == "function" and Server.GetServerSlotByEntityId ~= Coop_PickSlot) then
 		Coop_PickSlotOrig = Server.GetServerSlotByEntityId;
 		Coop_PickSlotFor = collider.id;
@@ -98,6 +100,7 @@ function Coop_PickupAttempt(self, collider, entering)
 		r = Coop_PickupOrig(self, collider, entering);
 	end
 	if (had) then call(Coop_ShareAmmo, { collider, s, had; n = 3 }, "x", Coop_PickError); end
+	if (h0 and collider.cnt.health > h0) then call(Coop_ShareHealth, { self, s; n = 2 }, "x", Coop_PickError); end
 	if (Game.CoopTrack and self.GetState and st ~= "Picked" and self:GetState() == "Picked" and type(collider) == "table") then
 		local who = tostring(collider.GetName and collider:GetName());
 		if (s) then who = "P"..s; end
@@ -128,8 +131,8 @@ end
 
 -- Ammo for the whole team (coop_share_ammo): what a player picks up, every
 -- teammate gets too, up to what they can carry. Not from a weapon a teammate
--- dropped (dropping and taking it back would make ammo). Health and armor stay
--- with who takes them.
+-- dropped (dropping and taking it back would make ammo). Armor stays with who
+-- takes it, health too unless coop_share_health is on.
 g_CoopOwnDrop = {};   -- ids of weapon pickups dropped by a co-op player
 function Coop_AmmoNow(p, kind)
 	local c = p.cnt;
@@ -175,6 +178,25 @@ function Coop_ShareAmmo(who, slot, had)
 			if (s ~= "") then Coop_Log("team ammo: P"..slot.." picked up "..(n - had[kind]).." "..kind..", also"..s); end
 		end
 	end
+end
+
+-- A health pack for the whole team (coop_share_health, off by default): every
+-- teammate who is up gets what is in it. Not who is down: that takes a revive.
+function Coop_ShareHealth(pack, slot)
+	if (type(g_CoopSlots) ~= "table" or type(pack.Properties) ~= "table" or type(pack.Properties.Amount) ~= "number") then return; end
+	local s = "";
+	for id, k in g_CoopSlots do
+		local p = System:GetEntity(id);
+		local down = g_CoopDownable and g_CoopDownable[id] == 0;
+		if (k ~= slot and (not down) and type(p) == "table" and p.cnt and p.cnt.health > 0 and p.cnt.health < p.cnt.max_health) then
+			local have = p.cnt.health;
+			local to = have + floor(pack.Properties.Amount * p.cnt.max_health / 100);
+			if (to > p.cnt.max_health) then to = p.cnt.max_health; end
+			p.cnt.health = to;
+			s = s.." P"..k.." "..have.." -> "..to;
+		end
+	end
+	if (s ~= "") then Coop_Log("team health: P"..slot.." took "..tostring(pack:GetName())..", also"..s); end
 end
 
 -- Kills, downs and revives of each player in this level, shown at the start of the
@@ -3411,6 +3433,47 @@ function Coop_TestShare(n)
 	for id, a in was do Coop_SetAmmo(System:GetEntity(id), "SMG", a); end
 	Server:RemoveEntity(e.id);
 	if (bad == "") then Coop_TR(0, "one ammo pickup:"..all.."; nothing from a dropped weapon"); else Coop_TR(1, "ammo pickup:"..all.." -"..bad); end
+end
+
+-- Player n takes a real health pack made for the test, with HEALTH PACKS on WHOLE
+-- TEAM (all must gain alike) and on OWN (only the one who takes it).
+function Coop_TestHeal(n)
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then Coop_TR(2, "needs two players"); return; end
+	local who = nil;
+	local was = {};
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		local down = g_CoopDownable and g_CoopDownable[id] == 0;
+		if (type(p) == "table" and p.cnt and p.cnt.health > 0 and (not down) and not p.theVehicle) then
+			if (slot == n) then who = p; end
+			was[id] = p.cnt.health;
+		end
+	end
+	if (not who) then Coop_TR(2, "player "..n.." is not up on foot"); return; end
+	local q = who:GetPos();
+	local x, y, z = q.x, q.y, q.z + 0.5;
+	local opt = g_CoopShareHealth;
+	local bad = "";
+	local all = "";
+	for on = 0, 1 do
+		local e = Server:SpawnEntity("Health", { x = x, y = y, z = z });
+		if (type(e) ~= "table" or type(e.Pick) ~= "function") then g_CoopShareHealth = opt; Coop_TR(2, "no health pack could be made"); return; end
+		for id, h in was do System:GetEntity(id).cnt.health = 40; end
+		g_CoopShareHealth = on;
+		BasePickup.AttemptPick(e, who, 1);
+		local mine = who.cnt.health;
+		if (mine <= 40) then bad = bad.." the picker got nothing;"; end
+		for id, h in was do
+			local now = System:GetEntity(id).cnt.health;
+			if (on == 1) then all = all.." P"..g_CoopSlots[id].." 40 -> "..now; end
+			if (on == 1 and now ~= mine) then bad = bad.." P"..g_CoopSlots[id].." has "..now.." instead of "..mine..";"; end
+			if (on == 0 and id ~= who.id and now ~= 40) then bad = bad.." P"..g_CoopSlots[id].." was healed with the option off;"; end
+		end
+		Server:RemoveEntity(e.id);
+	end
+	g_CoopShareHealth = opt;
+	for id, h in was do System:GetEntity(id).cnt.health = h; end
+	if (bad == "") then Coop_TR(0, "one health pack:"..all.."; option off: only the picker"); else Coop_TR(1, "health pack:"..all.." -"..bad); end
 end
 
 -- Friendly fire: blasts beside player n, made like those of the game's rockets and

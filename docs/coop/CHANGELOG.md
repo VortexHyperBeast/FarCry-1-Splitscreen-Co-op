@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## after v1.63 (not published yet)
+- New option HEALTH PACKS on the co-op game page (`coop_share_health`, off by default): one pack heals every teammate who is up. Self-test `heal` (part of `team`), tester `option:health=1`.
+
 ## v1.63 (coop-run251)
 Found by reading the mod's own code, not seen in a game yet:
 - Someone who joins (or comes back with a new body) while the team carries explosives no longer empties the whole team's pockets: their empty hands counted as "used up". That could block a level whose charges were picked up already.
