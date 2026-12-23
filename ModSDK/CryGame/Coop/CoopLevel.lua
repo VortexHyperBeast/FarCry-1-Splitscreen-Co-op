@@ -2648,6 +2648,83 @@ function Coop_EscortLost(e, w, dt, lead, beh)
 	end
 end
 
+-- Called to a vehicle (Swamp: the forklift, as soon as player 1 is in the armoury) she
+-- walks to it from wherever she is. Still fighting far behind, she ran up to a side of
+-- the building with no way in and stood there for good (b223, 629.5 1066.5). Standing
+-- still for 12 s, not at the vehicle: put next to the player closest to it, and sent to
+-- it again. After two tries she gets in from there, as the game does itself when it finds no way.
+function Coop_EscortBoard(e, w)
+	local v = e.theVehicle;
+	local t = nil;
+	if (type(v) == "table" and type(VC) == "table" and VC.FindUserTable and v.GetPos and v.passengerLimit) then t = VC.FindUserTable(v, e); end
+	if (type(t) ~= "table" or t.state ~= 0) then w.board = nil; return; end
+	local b = w.board;
+	if (not b or b.v ~= v or _time < b.at or _time - b.at > 3) then b = { v = v, at = _time, still = 0, n = 0 }; w.board = b; end
+	local dt = _time - b.at;
+	b.at = _time;
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	if (b.again) then
+		b.again = nil; b.x = nil; b.still = 0;
+		Coop_InsideTriggers(e);
+		local spot = nil;
+		if (t.anchor) then spot = AI:FindObjectOfType(v.id, 25, t.anchor); end
+		e:SelectPipe(0, "standingthere");
+		if (spot) then e:SelectPipe(0, "b_user_getin", spot); else v:DoEnter(e); end
+		return;
+	end
+	local still = b.x and (x - b.x) * (x - b.x) + (y - b.y) * (y - b.y) < 0.25;
+	b.x = x; b.y = y;
+	if (still) then b.still = b.still + dt; else b.still = 0; end
+	if (b.still < 12) then return; end
+	q = v:GetPos();
+	local vx = q.x; local vy = q.y;
+	local d = sqrt((vx - x) * (vx - x) + (vy - y) * (vy - y));
+	local best = nil; local bd = 625;
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.GetPos and p.cnt and (p.cnt.health or 0) > 1 and not p.theVehicle and p.coop_riding ~= 1) then
+			q = p:GetPos();
+			local dp = (q.x - vx) * (q.x - vx) + (q.y - vy) * (q.y - vy);
+			if (dp < bd) then bd = dp; best = slot; end
+		end
+	end
+	if (not best) then return; end     -- (nobody at the vehicle yet)
+	b.still = 0;
+	b.n = b.n + 1;
+	if (b.n > 2) then
+		Coop_Log(format("Valerie: still not at %s: gets in from %.0f m away", tostring(v:GetName()), d));
+		b.n = 0;
+		v:DoEnter(e);
+		return;
+	end
+	Coop_Log(format("Valerie: no way to %s, stands still at %.1f %.1f, %.0f m from it: put next to player %d", tostring(v:GetName()), x, y, d, best));
+	g_CoopEscortX = vx; g_CoopEscortY = vy;
+	g_CoopEscortBring = best;
+	b.again = 1;
+end
+
+-- Put into a trigger's box nobody has "entered" it: the level's triggers for her alone
+-- (Swamp: she opens the armoury's door 38) are set off here as if she had walked in.
+function Coop_InsideTriggers(e)
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z + 0.5;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	for i, o in list do
+		if (type(o) == "table" and type(o.IsValidSource) == "function" and type(o.Properties) == "table" and type(o.Properties.DimX) == "number"
+			and o.Properties.bOnlySpecialAI == 1 and o.GetState and o:GetState() == "Empty") then
+			q = o:GetPos();
+			if (abs(q.x - x) < o.Properties.DimX / 2 and abs(q.y - y) < o.Properties.DimY / 2 and abs(q.z - z) < o.Properties.DimZ / 2 + 0.5
+				and o:IsValidSource(e) ~= 0) then
+				Coop_Log("Valerie: was put inside "..tostring(o:GetName())..", counts as entered");
+				o.Who = e;
+				o:GotoState("Occupied");
+			end
+		end
+	end
+end
+
 function Coop_EscortFights(b)
 	return strfind(b, "^Cover") or strfind(b, "^Job_") or b == "DigIn" or b == "LeanFire" or b == "UnderFire"
 		or b == "HoldPosition" or b == "RunToFriend" or b == "RunToAlarm";
@@ -2658,7 +2735,9 @@ function Coop_EscortTick()
 	local w = g_CoopEscort;
 	local e = System:GetEntityByName("Valerie");
 	if (type(e) ~= "table" or type(e.Behaviour) ~= "table" or type(e.Properties) ~= "table" or not e.cnt
-		or (e.cnt.health or 0) <= 0 or e.theVehicle) then w.quiet = 0; return; end
+		or (e.cnt.health or 0) <= 0) then w.quiet = 0; return; end
+	if (e.theVehicle) then w.quiet = 0; Coop_EscortBoard(e, w); return; end
+	w.board = nil;
 	local dt = _time - w.at;
 	if (dt < 0 or dt > 3) then dt = 0; w.said = -100; w.pushed = -100; end
 	w.at = _time;
@@ -2681,6 +2760,7 @@ function Coop_EscortTick()
 	local tx = nil; local ty = nil;
 	if (type(tp) == "table" and tp.x) then tx = tp.x; ty = tp.y; end
 	local near = nil;
+	if (not lead) then near = 1; end     -- (following she goes to player 1, wherever they are)
 	for id, slot in g_CoopSlots do
 		local p = System:GetEntity(id);
 		if (type(p) == "table" and p.GetPos and p.cnt and (p.cnt.health or 0) > 1) then
@@ -2705,7 +2785,9 @@ function Coop_EscortTick()
 					local ox = q.x; local oy = q.y;
 					q = t:GetPos();
 					local d2 = sqrt((q.x - ox) * (q.x - ox) + (q.y - oy) * (q.y - oy));
-					if (d < 40 or d2 < 25) then foe = tostring(o:GetName())..format(" (%.0f m from her) aims at ", d)..tostring(t:GetName()); end
+					-- (a teammate's fight far from her is not hers)
+					local d3 = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y));
+					if (d < 40 or (d2 < 25 and d3 < 40)) then foe = tostring(o:GetName())..format(" (%.0f m from her) aims at ", d)..tostring(t:GetName()); end
 				end
 			end
 		end

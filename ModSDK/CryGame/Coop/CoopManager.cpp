@@ -784,6 +784,7 @@ void CCoopManager::LoadCoopSettings()
 	}
 	std::vector<string> names;
 	CoopSettingNames(names);
+	std::vector<std::pair<string, string> > late;
 	char szLine[512];
 	int nRead = 0;
 	s_passLines.clear();
@@ -880,7 +881,11 @@ void CCoopManager::LoadCoopSettings()
 				continue;
 			}
 			if (pAny)
+			{
 				pAny->ForceSet(pVal);
+				if (!pLast && std::find(names.begin(), names.end(), string(szLine + 5)) != names.end())
+					late.push_back(std::make_pair(string(szLine + 5), string(pVal)));
+			}
 			CoopTrack("settings file: %s = %s%s", szLine + 5, pVal, pAny ? "" : " (no such variable)");
 			s_passLines.push_back(string(szLine) + "=" + pVal);
 			continue;
@@ -899,6 +904,14 @@ void CCoopManager::LoadCoopSettings()
 			CoopTrack("settings file: line '%s' not used (tester lines start with cvar., e.g. cvar.coop_warp_player=3 Boat7)", szLine);
 	}
 	fclose(f);
+	// "cvar.coop_friendly_fire=1" goes before the plain "coop_friendly_fire=0" of the same
+	// file, wherever the lines are.
+	for (size_t i = 0; i < late.size(); i++)
+	{
+		ICVar *pLate = pConsole->GetCVar(late[i].first.c_str());
+		if (pLate)
+			pLate->ForceSet(late[i].second.c_str());
+	}
 	for (std::map<string, string>::iterator it = s_cvarOrig.begin(); it != s_cvarOrig.end(); )
 	{
 		bool bSeen = false;

@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.51 (test build)
+- Swamp can no longer get stuck at the armoury when the team is faster than Valerie: called to the forklift while she was still fighting far behind, she ran to a side of the building with no way in and stood there for good (build 223). Standing still for 12 seconds on the way to a vehicle, she is put next to the player closest to it and gets in; a trigger meant for her alone counts when she is put inside it.
+- Valerie, following, no longer stays in cover because a teammate fights somewhere far from her, and carries on when player 1 is far ahead.
+- Tester: `cvar.NAME=VALUE` wins over the plain line of the same setting in coop_settings.cfg.
+
 ## v1.50 (test build)
 - Friendly fire off now also covers player 1's rockets, launched and hand grenades. v1.49 gave these blasts an owner for players 2-4 only: player 1's rocket still took 74 health from player 2. Player 1's blasts count for kills and hits too.
 - Self-test `coop_selftest=ff` (also part of `team`): every player's blasts and bullets against every other, with friendly fire off and on; an enemy's blast must hurt either way.
