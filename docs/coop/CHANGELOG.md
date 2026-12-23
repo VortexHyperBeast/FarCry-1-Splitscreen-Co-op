@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.41 (test tools only, nothing changes for players)
+- Route runner (`coop_selftest=route`): the players walk, press USE, pick things up, shoot and drive by themselves, step by step through a level, partners doing most steps, then on to the next level. PASS / FAIL / FORCED / SKIPPED per step in coop_tracker.log and coop_route_results.txt. Steps of all 20 levels are built in; a `coop_route_LEVEL.txt` in the game folder replaces them.
+- Single steps: `coop_event=walk:N TARGET`, `coop_event=do:N use|pick|kill|drive TARGET`.
+- Tracker: every 10 s frames per second (average, slowest frame) and each walking player's real speed; which trigger answered a USE press ("nothing usable" was misleading: levers are triggers and look at the button by themselves); which door or lift a lever or scene moved; key card slots unlocked.
+
 ## v1.40 (test build)
 - A player who leaves and joins again in the same level gets a teammate's weapons, not
   their own from the start of the level with full ammo again.
