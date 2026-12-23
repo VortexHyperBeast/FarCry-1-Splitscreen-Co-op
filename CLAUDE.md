@@ -63,6 +63,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 
 - v1.26 (same branch): partners' 7 weapons -> 4 (`CopyLoadout` clears first, cap in `SaveAllPlayers`), generic end triggers (`Coop_EndsLevel`), tracker lines "hit:", "KILL:", "watch Valerie:". UNTESTED in game. Also on b186: Steam end PASS (P2 walked in), Boat and River ends PASS (forced). Carrier Area_Finish and Catacombs AreaTrigger16 did nothing when forced because the level had not enabled them (Zodiac0 driver / charge explosion first): not bugs.
 
+- v1.65 (branch, not published): view texts through `CoopLabel` (Draw2dLabel = fixed pixels, never centred in retail: don't use it), `DrawMates` keeps marker texts apart. Ally on 257: respawn 6/0, heal 4/0, hint 8/0; weapons Pier 38/2 (log to be read).
 - v1.64 = coop-run257 (test build, UNTESTED): Vortex's wish: BLED-OUT RESPAWN (1 MIN), off by default (`MENU_BTN_RESPAWN`, `coop_death_restart` 0, `coop_respawn_time` 60, was 8: `UpgradeCoopSettings` version 64), marker "BACK IN n s", self-test `respawn` (`RespawnTestStep`, CoopStory.cpp).
 - Also in it: option HEALTH PACKS (`coop_share_health`, default 0, `Coop_ShareHealth`), self-test `heal`.
 - Ally on 251: revive protection, explosives with a newcomer, BACK twice, down in a cutscene, bodies 46/0, team 28/0 PASS. Weapons FAILs of P2 in Pier = pushed off the cliff by enemy bullets (vanilla: hits always push), swimming at z 2.8-9.8; hint FAIL of P4 = pickup behind something low. Both are the test, fixed on the branch.

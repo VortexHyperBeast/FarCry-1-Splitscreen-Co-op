@@ -161,21 +161,22 @@ void CCoopManager::DrawStats(int nViews, const int *slots)
 	if (fReal > m_fStatsUntil)
 		return;
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
-	float fSize = (nViews > 2 ? 1.1f : 1.4f) * CoopTextScale();
+	float fSize = nViews > 2 ? 11.0f : 14.0f;
 	for (int v = 0; v < nViews; v++)
 	{
 		SCoopRect rc;
 		GetViewRect(v, nViews, rc);
-		float x = rc.x + 10.0f, y = rc.y + rc.h * 0.35f, fStep = 11.0f * fSize;
+		float fUnit = (float)pRenderer->GetHeight() / 600.0f;
+		float x = 6.0f * fUnit, y = rc.h * 0.35f, fStep = 1.2f * fSize * CoopTextScale() * fUnit;
 		float fHead[4] = { 1, 0.9f, 0.4f, 1 };
-		pRenderer->Draw2dLabel(x, y, fSize, fHead, false, "Last level");
+		CoopLabel(rc, x, y, fSize, fHead, false, "Last level");
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		{
 			if (!m_szStats[i][0])
 				continue;
 			y += fStep;
 			float fOwn[4] = { 1, 1, 1, 1 }, fOther[4] = { 0.7f, 0.7f, 0.7f, 1 };
-			pRenderer->Draw2dLabel(x, y, fSize, i == slots[v] ? fOwn : fOther, false, "%s", m_szStats[i]);
+			CoopLabel(rc, x, y, fSize, i == slots[v] ? fOwn : fOther, false, "%s", m_szStats[i]);
 		}
 	}
 }

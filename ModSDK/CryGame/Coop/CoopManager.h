@@ -457,6 +457,8 @@ private:
 	void         UpdateRestart();
 	void         RespawnBledOut(int nSlot, CPlayer *pPlayer);   // coop_death_restart 0
 	float        CoopTextScale() const;
+	void CoopLabel(const SCoopRect &rc, float fX, float fY, float fSize, const float *pColor, bool bCentre, const char *szFormat, ...);
+	float MenuTextWidth(const char *szText, float fSize);
 	void         ResetTimers();                    // the level clock started again
 	void         CheckClock();
 	void         ForgetBodies();                   // before a level or save loads

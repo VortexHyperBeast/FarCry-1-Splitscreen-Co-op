@@ -967,6 +967,33 @@ float CCoopManager::CoopTextScale() const
 	return coop_text_size && coop_text_size->GetIVal() ? 1.35f : 1.0f;
 }
 
+// A co-op text in one player's view: fX, fY = pixels from the view's corner
+// (top of the line; its middle with bCentre), fSize in 800x600 units of the
+// whole screen. The renderer's own Draw2dLabel has a fixed size in pixels
+// (tiny at 2560x1440) and does not centre in the retail game. A text wider
+// than the view is made smaller.
+void CCoopManager::CoopLabel(const SCoopRect &rc, float fX, float fY, float fSize, const float *pColor, bool bCentre, const char *szFormat, ...)
+{
+	char szText[256];
+	va_list args;
+	va_start(args, szFormat);
+	_vsnprintf(szText, sizeof(szText), szFormat, args);
+	va_end(args);
+	szText[sizeof(szText) - 1] = 0;
+	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+	float W = (float)pRenderer->GetWidth(), H = (float)pRenderer->GetHeight();
+	if (W < 1 || H < 1 || !szText[0])
+		return;
+	fSize *= CoopTextScale();
+	float fWide = MenuTextWidth(szText, fSize) * W / 800.0f;
+	float fRoom = bCentre ? rc.w * 0.96f : rc.w * 0.98f - fX;
+	if (fWide > fRoom && fRoom > 0)
+		fSize *= fRoom / fWide;
+	pRenderer->Set2DMode(1, (int)W, (int)H);
+	MenuText((rc.x + fX) * 800.0f / W, (rc.y + fY) * 600.0f / H, 0, fSize, szText, fSize, pColor[0], pColor[1], pColor[2], pColor[3], bCentre ? 1 : 0);
+	pRenderer->Set2DMode(0, 0, 0);
+}
+
 // Degrees into -180..180. (A value that is no number or far out, from a broken
 // physics state, must not keep a loop going for ever.)
 float CoopAngle180(float f)
@@ -7002,6 +7029,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	// over everything: not while a menu (pause or co-op screen) is shown.
 	if (bRenderFrame && !m_pGame->m_bMenuOverlay && !m_bMenuOpen)
 	{
+		const float fUnit = (float)pRenderer->GetHeight() / 600.0f;   // one unit of text size in pixels
 		for (int v = 0; v < nViews; v++)
 		{
 			SCoopRect rc;
@@ -7010,13 +7038,13 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			if (p.bDowned)
 			{
 				float fColor[4] = { 1, 0.3f, 0.2f, 1 };
-				pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.4f, 2.0f * CoopTextScale(), fColor, true, p.bBledOut ? "OUT" : "DOWN");
+				CoopLabel(rc, rc.w * 0.5f, rc.h * 0.4f, 20.0f, fColor, true, p.bBledOut ? "OUT" : "DOWN");
 			}
 			if (nViews > 1)
 			{
 				const float *c = CoopPlayerColor(slots[v]);
 				float fColor[4] = { c[0], c[1], c[2], 0.8f };
-				pRenderer->Draw2dLabel(rc.x + 8.0f, rc.y + 6.0f, 1.2f * CoopTextScale(), fColor, false, "P%d", slots[v] + 1);
+				CoopLabel(rc, 6.0f * fUnit, 4.0f * fUnit, 12.0f, fColor, false, "P%d", slots[v] + 1);
 			}
 		}
 		// (player 1 has the keyboard as well: said for a few seconds only)
@@ -7029,8 +7057,8 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			SCoopRect rc;
 			GetViewRect(v, nViews, rc);
 			float fColor[4] = { 1, 0.75f, 0.2f, 1 };
-			pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.2f, (nViews > 2 ? 1.2f : 1.5f) * CoopTextScale(), fColor, true, "Controller %d is not connected", m_players[s].nPad + 1);
-			pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.2f + 18.0f * CoopTextScale(), (nViews > 2 ? 1.0f : 1.2f) * CoopTextScale(), fColor, true, "START on another one takes over");
+			CoopLabel(rc, rc.w * 0.5f, rc.h * 0.2f, nViews > 2 ? 13.0f : 15.0f, fColor, true, "Controller %d is not connected", m_players[s].nPad + 1);
+			CoopLabel(rc, rc.w * 0.5f, rc.h * 0.2f + 18.0f * CoopTextScale() * fUnit, nViews > 2 ? 11.0f : 12.0f, fColor, true, "START on another one takes over");
 		}
 		DrawReviveBars(nViews, slots);
 		DrawStats(nViews, slots);
@@ -7044,7 +7072,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 					continue;
 				SCoopRect rc;
 				GetViewRect(v, nViews, rc);
-				pRenderer->Draw2dLabel(rc.x + 10.0f, rc.y + (coop_text_size && coop_text_size->GetIVal() ? 34.0f : 26.0f), (nViews > 2 ? 1.2f : 1.4f) * CoopTextScale(), fColor, false, "%s", m_szNotice);
+				CoopLabel(rc, 6.0f * fUnit, (6.0f + 13.0f * CoopTextScale()) * fUnit, nViews > 2 ? 12.0f : 14.0f, fColor, false, "%s", m_szNotice);
 			}
 		}
 	}
@@ -7152,8 +7180,8 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 		float bw = vw * 0.32f, bh = max(5.0f, vh * 0.025f);
 		float bx = rc.x * sx + (vw - bw) * 0.5f, by = rc.y * sy + vh * 0.58f;
 		float fColor[4] = { 1, 1, 1, 0.95f };
-		pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, by / sy - (coop_text_size && coop_text_size->GetIVal() ? 38.0f : 28.0f), (nViews > 2 ? 1.2f : 1.5f) * CoopTextScale(),
-			fColor, true, "%s", szText);
+		const float fText = nViews > 2 ? 13.0f : 15.0f;
+		CoopLabel(rc, rc.w * 0.5f, (by - 5.0f - fText * CoopTextScale()) / sy - rc.y, fText, fColor, true, "%s", szText);
 		if (bActive || fProgress > 0)
 		{
 			pRenderer->Set2DMode(1, (int)W, (int)H);
@@ -7749,6 +7777,9 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 	CPlayer *pSelf = GetPlayer(idSelf);
 	IEntity *pMyVeh = (pSelf && pSelf->m_pVehicle) ? pSelf->m_pVehicle->GetEntity() : 0;
 	EntityId idMyRide = m_players[nSlot].idRide;
+	struct SMark { char sz[48]; float x, y, w, h, fSize, r, g, b, a; bool bBig, bEdge; };
+	SMark marks[COOP_MAX_PLAYERS];
+	int nMarks = 0;
 	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
 	{
 		SCoopPlayer &m = m_players[j];
@@ -7842,12 +7873,57 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		else
 			_snprintf(sz, sizeof(sz), "P%d", j + 1);
 		sz[sizeof(sz) - 1] = 0;
-		// (a zero-size box centres the text on its point; the point scaled to
-		// the font's whole-screen placing)
-		float ty = (x < 30 || x > 770) && bDown ? y + 16 : y - 13;
-		float tx = x < 70 ? 70 : (x > 730 ? 730 : x);
-		MenuText(tx * kx, ty * ky, 0, 0, sz, (bDown ? 12.0f : 10.0f) * CoopTextScale(), r, g, b, a, 1);
+		// Its place, in the view's 800x600 units (the font's are the whole
+		// screen's). The countdowns are larger and on a dark plate: b257's
+		// "BACK IN" could not be read in a quarter view.
+		SMark &k = marks[nMarks++];
+		strcpy(k.sz, sz);
+		k.bBig = bDown || bOut;
+		k.bEdge = bDown && (x < 30 || x > 770);
+		k.fSize = (k.bBig ? 16.0f : 12.0f) * CoopTextScale();
+		k.w = MenuTextWidth(sz, k.fSize) / kx + (k.bBig ? 12.0f : 4.0f);
+		k.h = k.fSize / ky + (k.bBig ? 4.0f : 0.0f);
+		k.x = x;
+		if (k.x < k.w * 0.5f + 4) k.x = k.w * 0.5f + 4;
+		if (k.x > 796 - k.w * 0.5f) k.x = 796 - k.w * 0.5f;
+		k.y = k.bEdge ? y + 14 + k.h * 0.5f : y - 6 - k.h * 0.5f;
+		k.r = r; k.g = g; k.b = b;
+		k.a = bOut ? 1.0f : a;
 	}
+	// The texts last, the countdowns nearest to their marker; one that would
+	// lie over another moves up (at the top of the view: below it).
+	int nDone = 0, order[COOP_MAX_PLAYERS];
+	for (int nPass = 0; nPass < 2; nPass++)
+		for (int i = 0; i < nMarks; i++)
+		{
+			SMark &k = marks[i];
+			if (k.bBig != (nPass == 0))
+				continue;
+			bool bDownwards = false;
+			for (int nTry = 0; nTry < 8; nTry++)
+			{
+				if (k.y < k.h * 0.5f + 2)
+				{
+					k.y = k.h * 0.5f + 2;
+					bDownwards = true;
+				}
+				int nHit = -1;
+				for (int d = 0; d < nDone && nHit < 0; d++)
+				{
+					const SMark &o = marks[order[d]];
+					if (fabsf(o.x - k.x) < (o.w + k.w) * 0.5f && fabsf(o.y - k.y) < (o.h + k.h) * 0.5f)
+						nHit = order[d];
+				}
+				if (nHit < 0)
+					break;
+				float fStep = (marks[nHit].h + k.h) * 0.5f + 1.0f;
+				k.y = marks[nHit].y + (bDownwards ? fStep : -fStep);
+			}
+			order[nDone++] = i;
+			if (k.bBig)
+				MenuRect(k.x - k.w * 0.5f, k.y - k.h * 0.5f, k.w, k.h, 0, 0, 0, 0.55f);
+			MenuText(k.x * kx, k.y * ky, 0, 0, k.sz, k.fSize, k.r, k.g, k.b, k.a, 1);
+		}
 	s_bSizeOverride = bOldSize;
 }
 

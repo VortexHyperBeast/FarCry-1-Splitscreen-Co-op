@@ -1626,6 +1626,22 @@ void CCoopManager::MenuRect(float x, float y, float w, float h, float r, float g
 	pRenderer->Draw2dImage(x, y, w, h, -1, 0, 0, 0, 0, 0, r, g, b, a, 0);
 }
 
+// The width MenuText gives a text, in 800x600 units of the whole screen.
+float CCoopManager::MenuTextWidth(const char *szText, float fSize)
+{
+	ISystem *pSystem = m_pGame->GetSystem();
+	ICryFont *pCryFont = pSystem->GetICryFont();
+	IFFont *pFont = pCryFont ? pCryFont->GetFont("Default") : 0;
+	int nWidth = pSystem->GetIRenderer()->GetWidth();
+	if (!pFont || nWidth < 1)
+		return 0;
+	pFont->Reset();
+	pFont->UseRealPixels(false);
+	pFont->SetEffect("Default");
+	pFont->SetSize(vector2f(fSize, fSize));
+	return pFont->GetTextSize(szText).x * 800.0f / (float)nWidth;
+}
+
 // nAlign: 0 = left, 1 = centre. The text is centred up and down in the box.
 void CCoopManager::MenuText(float x, float y, float w, float h, const char *szText, float fSize, float r, float g, float b, float a, int nAlign)
 {

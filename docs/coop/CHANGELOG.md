@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.65 (not published yet)
+- All co-op texts in the views (DOWN / OUT, "Hold X to revive", "You bled out - back with the team in 45 s", messages, controller warnings, level results, P1-P4) had a fixed size in pixels, so at 2560x1440 they were tiny, and the centred ones began at the middle. They now grow with the screen, are really centred and shrink only when they would not fit the view.
+- Teammate markers: larger; DOWN and BACK IN on a dark plate, fully solid; markers that lie close together no longer print over each other (P2's countdown on 257 lay over P1's and P4's names).
+
 ## v1.64 (coop-run257)
 - Asked for by Vortex: the option BLED OUT is now called BLED-OUT RESPAWN (1 MIN): ON / OFF, off by default, on the co-op game page right below FRIENDLY FIRE (TEST CHEATS moved to the end of the list). On: who bleeds out comes back next to a teammate after 60 seconds (it was 8; `coop_respawn_time`, an old 8 in the settings file becomes 60 once). Off: everyone goes back to the checkpoint, as before.
 - While they wait, teammates see "P2 BACK IN 43 s" instead of a normal marker, their body stays held on slopes, and switching the option off meanwhile brings the checkpoint instead of leaving them out.
