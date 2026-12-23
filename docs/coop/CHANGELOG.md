@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.50 (not published yet)
+- Test tools only: the route runner keeps god mode and endless ammo on for the whole run and leaves the damage as in a real game. Up to now every reading of coop_settings.cfg switched its cheats off again, so all runs so far were played with normal damage and normal ammo: on River (build 222) player 2 emptied the MP5 on Crowe, who takes a quarter of the damage, and stood in front of the next three guards with an empty gun. An empty gun is now swapped for the next one, and a forced kill names weapon, clip and spare ammo.
+
 ## v1.49 (test build, coop-run223)
 - Rockets and launched grenades belong to the player who fired them. The 1.4 game scripts name only the shooter's number, which our DLL did not read, so these blasts belonged to nobody: kills by them did not count, teammates were hurt with friendly fire off, and they did half the damage to enemies that a player's hit does. Hand grenades no longer need a guess whose they were.
 - A rocket counts on a helicopter also when its shooter changed to the machete while it flew.

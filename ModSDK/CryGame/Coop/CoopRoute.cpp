@@ -82,10 +82,11 @@ struct SRouteRun
 	int nLevel;                 // level counter the steps belong to
 	int nPhase;
 	float fClock, fLast;        // seconds of play, menus, videos and loading left out
-	float fStepAt, fPhaseAt, fLevelAt, fGuardAt;
+	float fStepAt, fPhaseAt, fLevelAt, fGuardAt, fGunAt;
 	int nTries, nReloads;
 	int nCount[4], nAll[4], nPushed;
 	bool bEndForced;
+	int nGod, nAmmo;       // (coop_god, coop_test_ammo before the run)
 	bool bCheats, bWarped, bForcedOff, bBegun;
 	string szNote;
 	EntityId idTarget;
@@ -838,12 +839,26 @@ void CCoopManager::RouteStop(const char *szWhy)
 		CoopTrack("%s", sz);
 		RouteFileLine(sz);
 	}
-	if (s_rt.bCheats && coop_test_cheats)
+	if (s_rt.bCheats)
 	{
-		coop_test_cheats->Set(0);
-		CoopTrack("ROUTE: test cheats off again");
+		if (coop_god)
+			coop_god->Set(s_rt.nGod);
+		if (coop_test_ammo)
+			coop_test_ammo->Set(s_rt.nAmmo);
+		CoopTrack("ROUTE: god mode %d and endless ammo %d, as before the run", s_rt.nGod, s_rt.nAmmo);
 	}
 	s_seen.clear();
+}
+
+// God mode and endless ammo for the whole run, damage as in a real game. Set again
+// every frame: each time coop_settings.cfg is read (a test line added, a new level)
+// its 0 came back, and the players shot their guns empty (River on build 222).
+void CCoopManager::RouteCheats()
+{
+	if (coop_god && !coop_god->GetIVal())
+		coop_god->Set(1);
+	if (coop_test_ammo && !coop_test_ammo->GetIVal())
+		coop_test_ammo->Set(1);
 }
 
 // coop_selftest=route, route:LEVEL, route:LEVEL:STEP, route:one (this level only), route:stop
@@ -875,12 +890,11 @@ void CCoopManager::RouteStart(const char *szArg)
 	s_rt.nLevel = -1;
 	s_rt.fLast = s_rt.fRealStart = GetTickCount() * 0.001f;
 	s_seen.clear();
-	if (coop_test_cheats && !coop_test_cheats->GetIVal())
-	{
-		coop_test_cheats->Set(1);
-		s_rt.bCheats = true;
-	}
-	CoopTrack("ROUTE: started%s%s, test cheats on, %d player(s)", szLevel.empty() ? "" : " with ", szLevel.c_str(), GetPlayerCount());
+	s_rt.nGod = coop_god ? coop_god->GetIVal() : 0;
+	s_rt.nAmmo = coop_test_ammo ? coop_test_ammo->GetIVal() : 0;
+	s_rt.bCheats = true;
+	RouteCheats();
+	CoopTrack("ROUTE: started%s%s, god mode and endless ammo on, %d player(s)", szLevel.empty() ? "" : " with ", szLevel.c_str(), GetPlayerCount());
 }
 
 // coop_event=walk:N TARGET, do:N KIND TARGET: one step by hand
@@ -1178,6 +1192,7 @@ void CCoopManager::RouteStepTick()
 	{
 		s_rt.bBegun = true;
 		s_rt.fStepAt = fNow;
+		s_rt.fGunAt = fNow;
 		s_rt.nTries = 0;
 		s_rt.szNote = "";
 		s_rt.bWarped = false;
@@ -1350,7 +1365,9 @@ void CCoopManager::RouteStepTick()
 		}
 		if (bLate)
 		{
-			RouteForce(st, "still alive");
+			_snprintf(sz, sizeof(sz), "still alive (weapon %d in hand, clip %d, spare %d)", pMe->GetSelectedWeaponId(), (int)pMe->m_stats.ammo_in_clip, (int)pMe->m_stats.ammo);
+			sz[sizeof(sz) - 1] = 0;
+			RouteForce(st, sz);
 			return;
 		}
 		Vec3 vChest = vAt + Vec3(0, 0, 1.15f), vEye = pEnt->GetPos() + Vec3(0, 0, 1.6f);
@@ -1370,6 +1387,14 @@ void CCoopManager::RouteStepTick()
 		}
 		if (fIn < 0.15f || pMe->GetSelectedWeaponId() < 0)
 			RouteGun(pMe);
+		else if (fIn > 1.0f && pMe->m_stats.ammo_in_clip <= 0 && pMe->m_stats.ammo <= 0 && fNow - s_rt.fGunAt > 2.0f)
+		{
+			// (empty: the next gun, as a player would)
+			s_rt.fGunAt = fNow;
+			int nWas = pMe->GetSelectedWeaponId();
+			RouteGun(pMe, nWas);
+			CoopTrack("route: P%d's weapon %d is empty, takes %d", n + 1, nWas, pMe->GetSelectedWeaponId());
+		}
 		RouteFace(n, vChest, false);
 		// bursts, so one-shot weapons fire again too
 		float st4[4] = { 0, 0, 0, 0 };
@@ -1567,13 +1592,13 @@ void CCoopManager::RouteStepTick()
 // A helicopter: from where the player stands, aimed ahead of it for a rocket.
 // A gun that shoots bullets in hand, for a step that shoots people: with their own
 // weapons from the last level players stood there with a machete or a launcher.
-void CCoopManager::RouteGun(CPlayer *pMe)
+void CCoopManager::RouteGun(CPlayer *pMe, int nNot)
 {
 	static const char *s_guns[] = { "AG36", "M4", "OICW", "MP5", "P90", "M249", "Falcon", "Shotgun", "SniperRifle", 0 };
 	for (int i = 0; s_guns[i]; i++)
 	{
 		int nId = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(s_guns[i]);
-		if (nId < 0 || !CoopCarries(pMe, nId))
+		if (nId < 0 || nId == nNot || !CoopCarries(pMe, nId))
 			continue;
 		if (pMe->GetSelectedWeaponId() != nId)
 			pMe->SelectWeapon(nId);
@@ -1806,6 +1831,8 @@ void CCoopManager::RouteTick()
 	float fDt = fReal - s_rt.fLast;
 	s_rt.fLast = fReal;
 	fDt = fDt < 0 ? 0 : (fDt > 0.25f ? 0.25f : fDt);
+	if (s_rt.bCheats)
+		RouteCheats();
 	bool bVideo = IsVideoUp();
 	bool bGame = IsGameRunning() && GetPlayer(GetP1Id()) != 0;
 	bool bCut = bGame && IsCutscene();

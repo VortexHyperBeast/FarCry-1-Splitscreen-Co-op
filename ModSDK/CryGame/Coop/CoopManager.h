@@ -521,7 +521,8 @@ private:
 	bool RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy);
 	void RouteBeside(int i, int n);
 	void RouteBesideEnt(int i, IEntity *pN);
-	void RouteGun(CPlayer *pMe);
+	void RouteGun(CPlayer *pMe, int nNot = -1);
+	void RouteCheats();
 	void RouteShootDown(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pT, bool bLate);
 	void RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pV, bool bLate);
 	void RouteFace(int nSlot, const Vec3 &vAt, bool bLevel);
