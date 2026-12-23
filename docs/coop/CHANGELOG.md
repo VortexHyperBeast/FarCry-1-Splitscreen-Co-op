@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.65 (not published yet)
+- Asked for by Vortex: option PLAYER MARKERS: ON / OFF on the co-op game page (`coop_markers`, on by default, saved, by controller too; tester `option:markers=0`). Off hides the teammates' tags and the BACK IN countdown; DOWN stays, or nobody would find who needs help. TEXT and TEST CHEATS moved one place down.
+- FIX: a checkpoint reached while player 1 was down could not be loaded again (the game does not save limp bodies, a save without player 1 stops it with "player id NOT FOUND"); players 2-4 lost their own weapons the same way. With the 60 s respawn this was likely. Now a checkpoint gets everyone who is down or out up again (`ReviveForSave`); with nobody up nothing is saved.
+- Respawn after bleeding out (`BackToTeam`): not next to a teammate who is falling, on a ladder or on a glider (waits, a minute at most); a teammate in a vehicle: beside it and then in (before: placed inside it); after a cutscene next to the team, not where the body lay; switching the option off during the wait no longer sends everyone to the checkpoint, it counts from the next time.
+- Self-test `respawn` (about 5 minutes): after the respawn they fire, hurt an enemy, walk, change weapon, go down again and are revived; checkpoint, cutscene, option off and leaving during the wait; everyone but player 1 out at once.
+- Self-test `weapons`: the two FAILs in Pier on 257 were the test (another enemy stood in the line of fire and was killed; player 2 had been pushed off the cliff): SKIPPED now.
 - All co-op texts in the views (DOWN / OUT, "Hold X to revive", "You bled out - back with the team in 45 s", messages, controller warnings, level results, P1-P4) had a fixed size in pixels, so at 2560x1440 they were tiny, and the centred ones began at the middle. They now grow with the screen, are really centred and shrink only when they would not fit the view.
 - Teammate markers: larger; DOWN and BACK IN on a dark plate, fully solid; markers that lie close together no longer print over each other (P2's countdown on 257 lay over P1's and P4's names).
 

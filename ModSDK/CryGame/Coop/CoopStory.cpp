@@ -239,8 +239,14 @@ void CCoopManager::OnCutscene(bool bStart)
 		CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
 		if (!pPlayer || !pPlayer->IsAlive())
 			continue;
-		// (bled out with BACK WITH TEAM set: they would come back in a moment anyway)
-		if (p.bDowned && (!p.bBledOut || !coop_death_restart->GetIVal()))
+		// (bled out and waiting: back with the team now. The restart after bleeding out stays.)
+		if (p.bDowned && p.bBledOut && p.bWaitsBack && (i > 0 || (pP1Ent->GetPos() - s_vCutP1Pos).Length() < 6.0f))
+		{
+			BackToTeam(i, pPlayer, "after the cutscene", true);
+			if (i == 0)
+				s_vCutP1Pos = pP1Ent->GetPos();   // (not a move of the cutscene's)
+		}
+		else if (p.bDowned && (!p.bBledOut || p.bWaitsBack))
 			ReviveSlot(i, pPlayer, "after the cutscene");
 		pPlayer->m_stats.stamina = 100;   // (the game does this for its player)
 	}
@@ -1291,10 +1297,18 @@ int CCoopManager::BodyTestStep(int nStep, int nKind, int nSlot, char *szText, in
 // The option BLED-OUT RESPAWN: off after DEFAULTS; off = the checkpoint is announced (called off
 // here, so the test goes on); on = back next to a teammate after coop_respawn_time seconds.
 // Returns as BodyTestStep.
+// Steps 16 on: what can happen during the wait (checkpoint, cutscene, option off, several, leaving).
+EntityId CoopFetchedEnemy(int nSlot, int &nHealthBefore);   // CoopManager.cpp
+bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat);
+
 int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 {
 	static int s_nWasRestart = -1;
-	static float s_fWasBleed = 25.0f, s_fStep = 0, s_fOutAt = 0;
+	static float s_fWasBleed = 25.0f, s_fWasTime = 60.0f, s_fStep = 0, s_fOutAt = 0;
+	static float s_fShot = 0;
+	static int s_nClip = 0, s_nWpn = -1;
+	static Vec3 s_vWas;
+	static const char *s_szCase = "";
 	static int s_nLevel = -1;
 	SCoopPlayer &p = m_players[nSlot];
 	CPlayer *pMe = p.bActive ? GetPlayer(nSlot == 0 ? GetP1Id() : p.id) : 0;
@@ -1304,6 +1318,7 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 		{
 			coop_death_restart->Set(s_nWasRestart);
 			coop_bleedout_time->Set(s_fWasBleed);
+			coop_respawn_time->Set(s_fWasTime);
 			CoopTrack("respawn test: settings as before (coop_death_restart %d, coop_bleedout_time %g)", s_nWasRestart, s_fWasBleed);
 			s_nWasRestart = -1;
 		}
@@ -1313,14 +1328,27 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 	{
 		s_nWasRestart = coop_death_restart->GetIVal() ? 1 : 0;
 		s_fWasBleed = coop_bleedout_time->GetFVal();
+		s_fWasTime = coop_respawn_time->GetFVal();
 		s_nLevel = m_nLevelCounter;
 		int nDef = RespawnDefault();
 		float fTime = coop_respawn_time->GetFVal();
 		_snprintf(szText, nText, "DEFAULTS sets the option to %s, the time is %g s, the option is %s now", nDef < 0 ? "? (no co-op screen now)" : (nDef ? "ON" : "off"), fTime, s_nWasRestart ? "off" : "ON");
 		return nDef < 0 ? 2 : (nDef == 0 && fTime == 60.0f ? 0 : 1);
 	}
+	if (nStep == 25)
+	{
+		// (they left in the step before)
+		if (nSlot > 0 && !p.bActive && s_nWasRestart >= 0)
+			Join(nSlot);
+		return -1;
+	}
 	if (!pMe || !pMe->GetEntity() || s_nWasRestart < 0 || s_nLevel != m_nLevelCounter)
 	{
+		if (nStep == 26 || nStep >= 16)
+		{
+			_snprintf(szText, nText, "wait, case %d: %s", nStep - 15, !pMe ? "player not there" : "the level was loaded again meanwhile");
+			return 1;
+		}
 		_snprintf(szText, nText, "step %d: %s", nStep, !pMe ? "player not there" : "the level was loaded again meanwhile");
 		return nStep == 2 || nStep == 5 ? 1 : -1;
 	}
@@ -1367,6 +1395,176 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 		if (p.bDowned)
 			ReviveSlot(nSlot, pMe, "self-test");
 		return bOk ? 0 : 1;
+	}
+	case 9:
+		s_vWas = pMe->GetEntity()->GetPos();
+		s_nWpn = pMe->GetSelectedWeaponId();
+		s_nClip = (int)pMe->m_stats.ammo_in_clip;
+		s_fShot = s_nWpn >= 0 ? pMe->GetWeaponInfo().fireLastShot : 0;
+		return -1;
+	case 8:
+	{
+		int nBefore = -1;
+		EntityId idE = CoopFetchedEnemy(nSlot, nBefore);
+		CPlayer *pE = idE ? GetPlayer(idE) : 0;
+		bool bShot = pMe->GetSelectedWeaponId() >= 0 && (pMe->GetWeaponInfo().fireLastShot > s_fShot || (int)pMe->m_stats.ammo_in_clip < s_nClip);
+		int nHurt = pE && nBefore >= 0 ? nBefore - (int)pE->m_stats.health : 0;
+		bool bLine = false;
+		if (pE && pE->GetEntity())
+		{
+			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles);
+			bLine = CoopWayBullet(m_pGame->GetSystem()->GetIPhysicalWorld(), pMe->m_vEyePos, pMe->m_vEyePos + vGun * 14.0f, pMe->GetEntity()->GetPhysics(), pE->GetEntity(), 0, 0);
+		}
+		_snprintf(szText, nText, "after the respawn: weapon %d %s (clip %d -> %d), %s", pMe->GetSelectedWeaponId(), bShot ? "fires" : "does NOT fire", s_nClip, (int)pMe->m_stats.ammo_in_clip,
+			!pE ? "no enemy near to hit" : (nBefore < 0 ? "the enemy was dead before the shot" : (nHurt > 0 ? "the enemy is hurt" : (bLine ? "the enemy is NOT hurt" : "the enemy was not in the line of fire"))));
+		if (pE && nHurt > 0)
+			_snprintf(szText + strlen(szText), nText - strlen(szText), " (%d damage)", nHurt);
+		s_vWas = pMe->GetEntity()->GetPos();
+		return !bShot ? (pMe->IsSwimming() ? 2 : 1) : (nHurt > 0 ? 0 : (pE && nBefore >= 0 && bLine ? 1 : 2));
+	}
+	case 10:
+	{
+		Vec3 d = pMe->GetEntity()->GetPos() - s_vWas;
+		float fWay = sqrtf(d.x * d.x + d.y * d.y);
+		s_nWpn = pMe->GetSelectedWeaponId();
+		_snprintf(szText, nText, "after the respawn: walked %.1f m in 0.9 s", fWay);
+		return fWay > 1.0f ? 0 : 1;
+	}
+	case 11:
+		_snprintf(szText, nText, "after the respawn: weapon button: %d -> %d (%d carried)", s_nWpn, pMe->GetSelectedWeaponId(), CountHandWeapons(pMe));
+		return CountHandWeapons(pMe) < 2 ? 2 : (pMe->GetSelectedWeaponId() >= 0 && pMe->GetSelectedWeaponId() != s_nWpn ? 0 : 1);
+	case 12:
+		coop_bleedout_time->Set(30.0f);
+		BodyTestDown(nSlot);
+		return -1;
+	case 13:
+		// a teammate next to them, who then holds USE
+		for (int j = (nSlot == 0 ? COOP_MAX_PLAYERS - 1 : 0); j >= 0 && j < COOP_MAX_PLAYERS; j += (nSlot == 0 ? -1 : 1))
+		{
+			CPlayer *pj = (j != nSlot && m_players[j].bActive && !m_players[j].bDowned) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (!pj || !pj->IsAlive())
+				continue;
+			if (j == 0)
+				m_nP1PosLevel = -1;
+			pj->GetEntity()->SetPos(DownedPlace(nSlot, pMe->GetEntity()) + Vec3(0.9f, 0, 0.3f));
+			break;
+		}
+		return -1;
+	case 14:
+	{
+		bool bUp = !p.bDowned && pMe->IsAlive();
+		_snprintf(szText, nText, "after the respawn: down once more and %s", bUp ? "revived by a teammate" : (p.bBledOut ? "bled out, NOT revived" : "NOT revived"));
+		if (!bUp)
+			ReviveSlot(nSlot, pMe, "self-test");
+		return bUp ? 0 : 1;
+	}
+	case 16:      // a checkpoint during the wait
+		s_szCase = "checkpoint during the wait";
+		s_fOutAt = p.bBledOut ? 1.0f : 0.0f;
+		ReviveForSave();
+		return -1;
+	case 17:      // a cutscene starts and ends
+		s_szCase = "cutscene during the wait";
+		s_fOutAt = p.bBledOut ? 1.0f : 0.0f;
+		OnCutscene(true);
+		OnCutscene(false);
+		return -1;
+	case 18:      // the option is switched off
+		s_szCase = "option switched off during the wait";
+		s_fOutAt = p.bBledOut ? 1.0f : 0.0f;
+		coop_death_restart->Set(1);
+		return -1;
+	case 20:
+		if (s_fStep > 0 && s_szCase[0] == 'o')
+		{
+			// (3 s later: still waiting, no restart. Then the rest of the wait is cut short.)
+			if (m_fRestartAt > 0 || !p.bDowned)
+			{
+				_snprintf(szText, nText, "%s: %s", s_szCase, m_fRestartAt > 0 ? "everyone is sent back to the checkpoint" : "back too early");
+				m_fRestartAt = 0;
+				if (p.bDowned)
+					ReviveSlot(nSlot, pMe, "self-test");
+				return 1;
+			}
+			coop_respawn_time->Set(5.0f);
+			s_fStep = 0;
+			s_fShot = fNow;
+			return -2;
+		}
+		if ((p.bDowned || pMe->GetSelectedWeaponId() < 0) && fNow - s_fShot < 12.0f)
+			return -2;
+		coop_respawn_time->Set(s_fWasTime);
+		coop_death_restart->Set(0);
+		// (goes on as the others)
+	case 19:
+	{
+		float fNear = 1e9f;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		{
+			CPlayer *pj = (j != nSlot && m_players[j].bActive) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (pj && pj->GetEntity())
+				fNear = min(fNear, (pj->GetEntity()->GetPos() - pMe->GetEntity()->GetPos()).Length());
+		}
+		IPhysicalEntity *pPhys = pMe->GetEntity()->GetPhysics();
+		bool bLiving = pPhys && pPhys->GetType() == PE_LIVING;
+		bool bUp = !p.bDowned && pMe->IsAlive() && m_fRestartAt <= 0;
+		_snprintf(szText, nText, "%s: %s, %s body, %.1f m from a teammate, weapon %d in hand%s", s_szCase, bUp ? "back up" : "NOT up", bLiving ? "living" : "LIMP", fNear,
+			pMe->GetSelectedWeaponId(), s_fOutAt > 0 ? "" : " (they had not bled out)");
+		if (p.bDowned)
+			ReviveSlot(nSlot, pMe, "self-test");
+		return bUp && bLiving && fNear < 8.0f && pMe->GetSelectedWeaponId() >= 0 && s_fOutAt > 0 ? 0 : 1;
+	}
+	case 21:      // all but player 1 at once
+		coop_bleedout_time->Set(3.0f);
+		coop_respawn_time->Set(6.0f);
+		coop_death_restart->Set(0);
+		s_fStep = fNow;
+		for (int j = 1; j < COOP_MAX_PLAYERS; j++)
+			if (m_players[j].bActive)
+				BodyTestDown(j);
+		return -1;
+	case 22:
+	{
+		int nDown = 0;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+			nDown += m_players[j].bActive && m_players[j].bDowned ? 1 : 0;
+		return nDown && fNow - s_fStep < 25.0f ? -2 : -1;
+	}
+	case 23:
+	{
+		int nUp = 0, nAll = 0, nArmed = 0;
+		float fClose = 1e9f;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		{
+			CPlayer *pj = m_players[j].bActive ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (!pj)
+				continue;
+			nAll++;
+			nUp += pj->IsAlive() && !m_players[j].bDowned ? 1 : 0;
+			nArmed += pj->GetSelectedWeaponId() >= 0 ? 1 : 0;
+			for (int i = 0; i < j; i++)
+			{
+				CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+				if (pi)
+					fClose = min(fClose, (pi->GetEntity()->GetPos() - pj->GetEntity()->GetPos()).Length());
+			}
+			if (m_players[j].bDowned)
+				ReviveSlot(j, pj, "self-test");
+		}
+		coop_respawn_time->Set(s_fWasTime);
+		_snprintf(szText, nText, "all but player 1 out at once: %d of %d up again, %d armed, the closest two %.1f m apart", nUp, nAll, nArmed, fClose);
+		return nUp == nAll && nArmed == nAll && fClose > 0.4f ? 0 : 1;
+	}
+	case 24:      // leaves while waiting (step 25: joins again)
+		s_szCase = "left during the wait and joined again";
+		s_fOutAt = p.bBledOut ? 1.0f : 0.0f;
+		Leave(nSlot);
+		return -1;
+	case 26:
+	{
+		bool bUp = !p.bDowned && !p.bBledOut && pMe->IsAlive() && m_fRestartAt <= 0;
+		_snprintf(szText, nText, "%s: %s, weapon %d in hand", s_szCase, bUp ? "up" : "NOT up", pMe->GetSelectedWeaponId());
+		return bUp && pMe->GetSelectedWeaponId() >= 0 ? 0 : 1;
 	}
 	default:
 	{

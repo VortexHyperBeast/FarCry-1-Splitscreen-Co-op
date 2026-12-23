@@ -73,6 +73,7 @@ struct SCoopPlayer
 	int         nFootWeapon;     // last weapon held on foot (a vehicle's gun never counts)
 	float       fStandUntil;     // after a revive: keep trying to stand up until this time (0 = done)
 	bool        bBledOut;        // down too long: out until the checkpoint restart, no revive
+	bool        bWaitsBack;      // bled out with BLED-OUT RESPAWN on: comes back after the wait (also when it is switched off meanwhile)
 	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)
 	bool        bSlideStopped;   // the limp body lies and was sliding away: held still
 	float       fBodyAt;         // when the body went limp
@@ -376,6 +377,10 @@ private:
 	bool BringToTeam(int nSlot, CPlayer *pPlayer, IEntity *pNear, const char *szWhy);   // far from the team after a load
 	void CheckTeamAfterLoad(int nSlot);
 	void BoardAfterRevive(int nSlot, EntityId idBoat);
+	bool BackToTeam(int nSlot, CPlayer *pPlayer, const char *szHow, bool bNow);
+public:
+	bool ReviveForSave();                             // false: no checkpoint now
+private:
 	void UpdateHold();             // after a long jump: kept in place until the ground is solid
 	bool FindFloorNear(const Vec3 &vPos, int nSlot, Vec3 &vOut);
 	void UpdateTeamPlaces();       // the delayed part of the two above
@@ -469,6 +474,7 @@ private:
 	float        m_fPadLost[COOP_MAX_PLAYERS];     // real time their controller went away, 0 = it is there (or never was)
 	bool         m_bPadSeen[COOP_MAX_PLAYERS];
 	int          m_nMenuRespawn;                   // co-op game page: bled out = 0 checkpoint, 1 back next to a teammate
+	int          m_nMenuMarkers;                   // co-op game page: tags over the teammates' heads
 	int          m_nMenuText;                      // co-op game page: large co-op texts
 	int          m_nMenuHealth;                    // co-op game page: health packs for the whole team
 	int          m_nMenuAmmo;                      // co-op game page: ammo pickups for the whole team

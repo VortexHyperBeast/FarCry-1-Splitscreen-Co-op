@@ -1674,6 +1674,17 @@ int CScriptObjectGame::TouchCheckPoint(IFunctionHandler *pH)
 		//this is moved here from bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 		//instedad of overriding player's health on loading let's save desired value 
 		//this change needed for quickload to use restore health 
+#ifdef FC_LOCAL_COOP
+		// (before the health is read, which is put back after the save)
+		if (g_pCoop && m_pGame->GetMyPlayer())
+		{
+			// (the place was read from player 1, where they lay: now where they stand)
+			Vec3 vLay = m_pGame->GetMyPlayer()->GetPos();
+			g_pCoop->ReviveForSave();
+			if ((pos - vLay).Length() < 1.0f)
+				pos = pos + (m_pGame->GetMyPlayer()->GetPos() - vLay);
+		}
+#endif
 		int playerCurHealth;
 		IEntity *pLocalEnt=m_pGame->GetMyPlayer();
 		CPlayer *pPlayer=NULL;

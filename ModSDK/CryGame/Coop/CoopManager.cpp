@@ -355,6 +355,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	}
 	m_fLastClock = 0;
 	m_nMenuRespawn = m_nMenuText = 0;
+	m_nMenuMarkers = 1;
 	m_nMenuAmmo = 1;
 	m_nMenuHealth = 0;
 	m_bStatsWait = false;
@@ -508,7 +509,7 @@ void CCoopManager::Init()
 	coop_split_unfocused = pConsole->CreateVariable("coop_split_unfocused", "0", VF_DUMPTODISK, "1 = keep drawing the split views while the game window is not in front (0: one full view then, safer on alt-tab)");
 	pConsole->CreateVariable("coop_fakepad", "0", 0, "Tester: 1 = read the controllers from a stand-in for XInput (Simulate steps and coop_fakepads.txt) instead of the DLL");
 	pConsole->CreateVariable("coop_tag_debug", "0", 0, "Tester: 1 = magenta cross on the nearest enemy while the binoculars are up (checks the tag maths), logs the camera");
-	coop_markers       = pConsole->CreateVariable("coop_markers", "1", VF_DUMPTODISK, "Teammate markers in each view: name, distance, DOWN with the way to them (0 = off)");
+	coop_markers       = pConsole->CreateVariable("coop_markers", "1", VF_DUMPTODISK, "Teammate markers in each view: name, distance, DOWN with the way to them (0 = only who is down)");
 	coop_test_cheats   = pConsole->CreateVariable("coop_test_cheats", "0", VF_DUMPTODISK, "Test: 1 = god mode, infinite ammo and 10x damage for co-op players (co-op game page, or F6 in a game)");
 	coop_test_ammo     = pConsole->CreateVariable("coop_test_ammo", "0", 0, "Test: 1 = co-op players' clips and spare ammo stay full");
 	coop_test_damage   = pConsole->CreateVariable("coop_test_damage", "1", 0, "Test: co-op players' hits on enemies do this many times the damage (10 = ten times)");
@@ -1963,6 +1964,7 @@ bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEn
 bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);   // CoopStory.cpp: the space a limp body takes
 static const char *s_wpNames[] = { "Falcon", "AG36", "MP5", "Shotgun", "SniperRifle", "OICW", "P90", "M4", "M249", "RL", 0 };
 static int s_wpHealth, s_wpClip;
+static bool s_wpClear;
 static int s_stPass, s_stFail, s_stSkip;
 static EntityId s_stTagged = 0;
 static int s_stBefore[COOP_MAX_PLAYERS], s_stPickBefore[COOP_MAX_PLAYERS];
@@ -2728,11 +2730,47 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		for (int k = 0; k < 2; k++)
 		{
 			int n = k ? 1 : nLast;                                        // a partner, then player 1
+			SelfAddStep(9, n, 0, 0, 0.6f, "Falcon");
+			SelfAddStep(9, n, 0, 0, 1.3f, "MP5");
 			SelfAddStep(7, n, CHK_RESPAWN | (3 << 16), 0, 0.5f);          // on: down
 			SelfAddStep(7, n, CHK_RESPAWN | (4 << 16), 0, 0.1f);          // bled out, waits
 			SelfAddStep(7, n, CHK_RESPAWN | (5 << 16), 0, 1.5f);          // back after 60 s
-			SelfAddStep(7, n, CHK_RESPAWN | (6 << 16), 0, 0.5f);          // armed, next to somebody
+			SelfAddStep(7, n, CHK_RESPAWN | (6 << 16), 0, 2.7f);          // armed, next to somebody (then the protection ends)
+			SelfAddStep(3, n, 1, 0, 0.3f);                                // an enemy in front of them
+			SelfAddStep(12, n, 0, 0, 0.6f);
+			SelfAddStep(7, n, CHK_WPN_PRE, 0, 0.1f);
+			SelfAddStep(7, n, CHK_RESPAWN | (9 << 16), 0, 0.05f);
+			SelfAddStep(6, n, COOP_ACT_FIRE, 0.6f, 1.2f);
+			SelfAddStep(7, n, CHK_RESPAWN | (8 << 16), 0, 0.1f);          // fired, the enemy was hurt
+			SelfAddStepStick(n, 0, 1.0f, 0.9f, 1.1f);
+			SelfAddStep(7, n, CHK_RESPAWN | (10 << 16), 0, 0.1f);         // walked
+			SelfAddStep(6, n, COOP_ACT_WEAPON, 0.1f, 1.2f);
+			SelfAddStep(7, n, CHK_RESPAWN | (11 << 16), 0, 0.3f);         // other weapon in hand
+			SelfAddStep(7, n, CHK_RESPAWN | (12 << 16), 0, 3.5f);         // down once more, a teammate comes
+			SelfAddStep(7, n, CHK_RESPAWN | (13 << 16), 0, 0.6f);
+			int nMate = n == 1 ? nLast : 1;
+			SelfAddStep(6, nMate, COOP_ACT_USE, coop_revive_time->GetFVal() + 1.0f, coop_revive_time->GetFVal() + 1.8f);
+			SelfAddStep(7, n, CHK_RESPAWN | (14 << 16), 0, 0.5f);         // revived by them
 		}
+		// what can happen during the wait
+		#define RESPAWN_CASE(n, nCase, fWait) SelfAddStep(7, n, CHK_RESPAWN | (15 << 16) | ((nCase) << 20), 0, fWait)
+		for (int k = 0; k < 3; k++)                                       // a checkpoint, a cutscene, the option switched off
+			for (int n = nLast; n > 0; n = (n == nLast && k < 2) ? 1 : 0)
+			{
+				SelfAddStep(7, n, CHK_RESPAWN | (3 << 16), 0, 0.5f);
+				SelfAddStep(7, n, CHK_RESPAWN | (4 << 16), 0, 0.5f);
+				RESPAWN_CASE(n, k == 2 ? 2 : k, k == 2 ? 3.2f : 1.5f);
+				RESPAWN_CASE(n, k == 2 ? 4 : 3, 0.5f);
+			}
+		RESPAWN_CASE(nLast, 5, 0.5f);                                     // all but player 1 at once
+		RESPAWN_CASE(nLast, 6, 1.5f);
+		RESPAWN_CASE(nLast, 7, 0.5f);
+		SelfAddStep(7, nLast, CHK_RESPAWN | (3 << 16), 0, 0.5f);          // leaves while waiting, joins again
+		SelfAddStep(7, nLast, CHK_RESPAWN | (4 << 16), 0, 0.5f);
+		RESPAWN_CASE(nLast, 8, 1.0f);
+		RESPAWN_CASE(nLast, 9, 3.0f);
+		RESPAWN_CASE(nLast, 10, 0.5f);
+		#undef RESPAWN_CASE
 		SelfAddStep(7, 1, CHK_RESPAWN | (7 << 16), 0, 0.1f);              // the settings as they were
 		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
 		return;
@@ -3221,6 +3259,15 @@ void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
 	}
 }
 
+// For the tests in CoopStory.cpp: the enemy fetched for a player (0 = none) and the health it had
+// before the shot (-1: it was dead already).
+EntityId CoopFetchedEnemy(int nSlot, int &nHealthBefore)
+{
+	nHealthBefore = s_wpHealth;
+	s_pinId = 0;
+	return s_fetchId[nSlot];
+}
+
 void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 {
 	if ((nCheck & 0xffff) == CHK_BODY || (nCheck & 0xffff) == CHK_RESPAWN)
@@ -3230,7 +3277,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		if ((bBody && nStep > 5) || nPlayer < 1)
 			return;
 		char szText[400] = "";
-		int nR = bBody ? BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1) : RespawnTestStep(nStep, nPlayer - 1, szText, sizeof(szText) - 1);
+		int nR = bBody ? BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1) : RespawnTestStep(nStep == 15 ? 16 + (nCheck >> 20) : nStep, nPlayer - 1, szText, sizeof(szText) - 1);
 		if (nR == -2)
 		{
 			// the body still falls: this step again in half a second, everything after it later
@@ -3297,6 +3344,10 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		if (pMe->m_stats.ammo_in_clip < 5)
 			pMe->m_stats.ammo_in_clip = 5;
 		s_wpClip = pMe->m_stats.ammo_in_clip;
+		{
+			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles);
+			s_wpClear = CoopWayBullet(pSystem->GetIPhysicalWorld(), pMe->m_vEyePos, pMe->m_vEyePos + vGun * 14.0f, pMe->GetEntity()->GetPhysics(), pE->GetEntity(), 0, 0);
+		}
 		break;
 	}
 	case CHK_WPN:
@@ -3329,7 +3380,12 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			CoopWayBullet(pSystem->GetIPhysicalWorld(), pMe->m_vEyePos, pMe->m_vEyePos + vGun * 14.0f, pMe->GetEntity()->GetPhysics(), pE->GetEntity(), szMet, sizeof(szMet));
 			CoopTrack("weapons: P%d with %s points at %s; %s is at %.1f %.1f %.1f, they at %.1f %.1f %.1f", nPlayer, szW, szMet, pE->GetEntity()->GetName(),
 				pE->GetEntity()->GetPos().x, pE->GetEntity()->GetPos().y, pE->GetEntity()->GetPos().z, pMe->GetEntity()->GetPos().x, pMe->GetEntity()->GetPos().y, pMe->GetEntity()->GetPos().z);
-			SelfResult("weapons", nPlayer, 1, "%s: no damage, %s", szW, nShots > 0 ? "though it fired" : "and it may not have fired (clip the same)");
+			// (b257, Pier: another enemy stood in between and was killed instead; a player had been
+			// pushed off the cliff)
+			if (nShots > 0 && (!s_wpClear || (pMe->GetEntity()->GetPos() - s_wpHome[n]).len2() > 4.0f * 4.0f))
+				SelfResult("weapons", nPlayer, 2, "%s: fired, but %s", szW, s_wpClear ? "they were pushed away from the place" : "the enemy was not in line before the shot (somebody or something in between)");
+			else
+				SelfResult("weapons", nPlayer, 1, "%s: no damage, %s", szW, nShots > 0 ? "though it fired" : "and it may not have fired (clip the same)");
 		}
 		if (pE->m_stats.health > 0)      // (never on a dead one: it would pass for living, build 237)
 			pE->m_stats.health = 100;
@@ -4832,7 +4888,7 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 		EndRide(nSlot, pPlayer, "went down");
 	LeaveMountedGun(nSlot, pPlayer, "went down");
 	p.bDowned = true;
-	p.bBledOut = false;
+	p.bBledOut = p.bWaitsBack = false;
 	p.vDownPos = pPlayer->GetEntity()->GetPos();
 	p.fDownedTime = Now();
 	p.fReviveProgress = 0;
@@ -6098,7 +6154,7 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		return;
 	}
 	pPlayer->m_stats.health = 1;
-	if (p.bRagdoll && (!p.bBledOut || !coop_death_restart->GetIVal()))   // (with the respawn on they lie there for a minute)
+	if (p.bRagdoll && (!p.bBledOut || p.bWaitsBack))   // (with the respawn on they lie there for a minute)
 		UpdateLimpBody(nSlot, pPlayer);
 	// The look of a downed player only turns their camera: keep it in range.
 	{
@@ -6117,10 +6173,10 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 	// no death in the game's own sense, so its death screen never comes up.
 	if (p.bBledOut)
 	{
-		if (!coop_death_restart->GetIVal())
+		if (p.bWaitsBack)
 			RespawnBledOut(nSlot, pPlayer);
 		else if (m_fRestartAt <= 0)
-			RestartAfterDeath(nSlot);   // (the respawn was switched off while they waited for it)
+			RestartAfterDeath(nSlot);
 		return;
 	}
 	if (p.nReviver >= 0)
@@ -6128,6 +6184,7 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 	else if (coop_bleedout_time->GetFVal() > 0 && Now() - p.fDownedTime > coop_bleedout_time->GetFVal())
 	{
 		p.bBledOut = true;
+		p.bWaitsBack = !coop_death_restart->GetIVal();
 		p.fReviveProgress = 0;
 		if (coop_death_restart->GetIVal())
 			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d bled out", nSlot + 1);
@@ -6149,40 +6206,135 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 void CCoopManager::RespawnBledOut(int nSlot, CPlayer *pPlayer)
 {
 	SCoopPlayer &p = m_players[nSlot];
-	if (Now() - p.fDownedTime < coop_respawn_time->GetFVal() || m_fRestartAt > 0)
+	float fWaited = Now() - p.fDownedTime, fOver = fWaited - coop_respawn_time->GetFVal();
+	if (fOver < 0 || m_fRestartAt > 0)
 		return;
-	// on foot if possible, player 1 first
+	// (everybody in the air or on a glider: a minute more, then they stand up where they lie)
+	char szHow[64];
+	_snprintf(szHow, sizeof(szHow), "respawn %.1f s after bleeding out", fWaited);
+	if (BackToTeam(nSlot, pPlayer, szHow, fOver > 60.0f))
+		return;
+	static float s_fSaid = 0;
+	if (Now() > s_fSaid + 5.0f || Now() < s_fSaid)
+	{
+		s_fSaid = Now();
+		CoopTrack("P%d waits to come back: no teammate on firm ground, in the water or in a vehicle now", nSlot + 1);
+	}
+}
+
+// Stands on something, swims: a place for others too. Not in a fall, a jump or on a ladder.
+static bool CoopSteady(CPlayer *pPlayer)
+{
+	IPhysicalEntity *pPhys = pPlayer->GetEntity()->GetPhysics();
+	pe_status_living sl;
+	if (pPlayer->IsSwimming())
+		return true;
+	return pPhys && pPhys->GetType() == PE_LIVING && pPhys->GetStatus(&sl) && !sl.bFlying && !pPlayer->m_stats.onLadder;
+}
+
+// Who bled out stands up next to a teammate: on foot first (player 1 first), else beside a
+// teammate's vehicle and, players 2-4, into it. bNow: without such a teammate they stand up
+// where they lie. False: nobody to come back to at the moment.
+bool CCoopManager::BackToTeam(int nSlot, CPlayer *pPlayer, const char *szHow, bool bNow)
+{
+	SCoopPlayer &p = m_players[nSlot];
 	int nTo = -1;
-	bool bToRides = false;
+	IEntity *pVehicle = 0;
 	for (int nPass = 0; nPass < 2 && nTo < 0; nPass++)
 		for (int j = 0; j < COOP_MAX_PLAYERS && nTo < 0; j++)
 		{
 			CPlayer *pj = (j != nSlot && m_players[j].bActive && !m_players[j].bDowned) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
-			if (!pj || !pj->GetEntity() || !pj->IsAlive())
+			if (!pj || !pj->GetEntity() || !pj->IsAlive() || m_bHeld[j] || CoopNowhere(pj->GetEntity()))
 				continue;
-			bToRides = pj->m_pVehicle || m_players[j].idRide;
-			if (nPass == 1 || !bToRides)
+			IEntity *pV = pj->m_pVehicle ? pj->m_pVehicle->GetEntity() : (m_players[j].idRide ? GetEntity(m_players[j].idRide) : 0);
+			if (nPass == 0 ? (!pV && CoopSteady(pj)) : (pV && !pV->IsGarbage() && stricmp(pV->GetEntityClassName(), "Paraglider") != 0))
+			{
 				nTo = j;
+				pVehicle = pV;
+			}
 		}
-	if (nTo < 0)
-		return;   // (nobody up: the checkpoint, CheckPlayers)
-	float fWaited = Now() - p.fDownedTime;
-	ReviveSlot(nSlot, pPlayer, "respawn after bleeding out");
-	IEntity *pMate = GetEntity(nTo == 0 ? GetP1Id() : m_players[nTo].id);
-	Vec3 vTo;
-	PlaceNextTo(pPlayer, pMate, vTo);
-	p.vDownPos = vTo;
+	if (nTo < 0 && !bNow)
+		return false;
+	if (pPlayer->m_pVehicle)
+	{
+		// (they could not get out when they went down)
+		char szLeave[96];
+		_snprintf(szLeave, sizeof(szLeave), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)pPlayer->GetEntity()->GetId());
+		RunScript(szLeave);
+	}
+	ReviveSlot(nSlot, pPlayer, szHow);
 	if (nSlot == 0)
 		m_nP1PosLevel = -1;   // the others stay where they are
-	else
+	if (nTo < 0)
 	{
-		p.cmd.SetDeltaAngles(Vec3(0, 0, pMate->GetAngles().z));
-		if (nTo == 0 && bToRides)
-			p.fAutoRideUntil = Now() + 3.0f;
+		CoopTrack("P%d stands up where they lay: no teammate they could be put next to", nSlot + 1);
+		return true;
 	}
+	IEntity *pMe = pPlayer->GetEntity(), *pMate = GetEntity(nTo == 0 ? GetP1Id() : m_players[nTo].id);
+	Vec3 vTo;
+	if (pVehicle)
+	{
+		// beside it (next to the seat is inside the vehicle), then in, a moment later
+		if (FindFreeSpot(pVehicle, pMe, 90.0f, 2.6f, vTo) < 0 && FindFreeSpot(pVehicle, pMe, -90.0f, 2.6f, vTo) < 0)
+		{
+			float fA = DEG2RAD(pVehicle->GetAngles().z) + (nSlot & 1 ? 0.0f : gf_PI);
+			vTo = pVehicle->GetPos() + Vec3(3.0f * cry_cosf(fA), 3.0f * cry_sinf(fA), 1.0f);
+		}
+		pMe->SetPos(vTo);
+		pMe->SetAngles(Vec3(0, 0, pMate->GetAngles().z));
+		BoardAfterRevive(nSlot, pVehicle->GetId());
+	}
+	else
+		PlaceNextTo(pPlayer, pMate, vTo);
+	p.vDownPos = vTo;
+	if (nSlot > 0)
+		p.cmd.SetDeltaAngles(Vec3(0, 0, pMate->GetAngles().z));
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back, next to player %d", nSlot + 1, nTo + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
-	CoopTrack("P%d back %.1f s after bleeding out: next to P%d at %.1f %.1f %.1f", nSlot + 1, fWaited, nTo + 1, vTo.x, vTo.y, vTo.z);
+	CoopTrack("P%d is back (%s): next to P%d%s%s at %.1f %.1f %.1f", nSlot + 1, szHow, nTo + 1, pVehicle ? " by " : "", pVehicle ? pVehicle->GetName() : "", vTo.x, vTo.y, vTo.z);
+	return true;
+}
+
+// A checkpoint: the game does not save a limp body at all, and a save without player 1
+// cannot be loaded again (the game stops with "player id NOT FOUND"). So whoever is down or
+// out is up again at a checkpoint, as in other co-op games. False: nobody is up, the last
+// checkpoint is about to be loaded: nothing is saved.
+bool CCoopManager::ReviveForSave()
+{
+	if (!IsCoopOn())
+		return true;
+	int nUp = 0, nDown = 0;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		if (!pi || !pi->IsAlive())
+			continue;
+		if (m_players[i].bDowned)
+			nDown++;
+		else
+			nUp++;
+	}
+	if (!nDown)
+		return true;
+	if (!nUp || m_fRestartAt > 0)
+	{
+		CoopTrack("checkpoint not saved: %s", nUp ? "the last one is about to be loaded" : "nobody is up");
+		return false;
+	}
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		CPlayer *pi = (p.bActive && p.bDowned) ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
+		if (!pi || !pi->IsAlive())
+			continue;
+		if (p.bBledOut)
+			BackToTeam(i, pi, "checkpoint", true);
+		else
+			ReviveSlot(i, pi, "checkpoint");
+	}
+	strncpy(m_szNotice, "Checkpoint: everyone is back up", sizeof(m_szNotice) - 1);
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+	return true;
 }
 
 // Deep water below (or around) a place, with no deck, pier or boat in between.
@@ -7156,7 +7308,7 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 			if (s == 0)
 				szKey += " / F";
 		}
-		if (me.bDowned && me.bBledOut && !coop_death_restart->GetIVal() && m_fRestartAt <= 0)
+		if (me.bDowned && me.bBledOut && me.bWaitsBack && m_fRestartAt <= 0)
 			_snprintf(szText, sizeof(szText), "You bled out - back with the team in %d s", max(1, (int)(coop_respawn_time->GetFVal() - (Now() - me.fDownedTime) + 1.0f)));
 		else if (me.bDowned && me.bBledOut)
 			_snprintf(szText, sizeof(szText), "You bled out - back to the last checkpoint");
@@ -7749,8 +7901,8 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 // stays on the view's edge, pointing the way, when they are out of sight.
 void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 {
-	if (!coop_markers || !coop_markers->GetIVal())
-		return;
+	// (PLAYER MARKERS off: only who is down is shown, a teammate has to find them)
+	const bool bDownOnly = !coop_markers || !coop_markers->GetIVal();
 	ISystem *pSystem = m_pGame->GetSystem();
 	const CCamera &cam = CoopViewCam(pSystem, nSlot);
 	Matrix34 vm = cam.GetVMatrix();
@@ -7793,7 +7945,9 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		bool bOut = m.bDowned && m.bBledOut;      // (nobody can help them: when they are back)
 		if (!pMate->IsAlive() && !bDown)
 			continue;
-		if (bOut && (coop_death_restart->GetIVal() || m_fRestartAt > 0))
+		if (bDownOnly && !bDown)
+			continue;
+		if (bOut && (!m.bWaitsBack || m_fRestartAt > 0))
 			continue;
 		Vec3 vHead = (bDown || bOut ? DownedPlace(j, pMate->GetEntity()) : pMate->GetEntity()->GetPos()) + Vec3(0, 0, bDown || bOut ? 0.8f : 2.15f);
 		float fDist = (vHead - cam.GetPos()).len();

@@ -93,6 +93,7 @@ enum
 	MENU_BTN_AMMO,            // co-op game page: ammo pickups shared or not
 	MENU_BTN_HEALTH,          // co-op game page: health packs shared or not
 	MENU_BTN_PLAYERS_CONTROLS, // players page: straight to the controls page
+	MENU_BTN_MARKERS,         // co-op game page: tags over the teammates' heads
 	MENU_BTN_COUNT
 };
 
@@ -124,16 +125,17 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_GAME, 230, 552, 160, 34 },           // back
 	{ PAGE_GAME, 410, 552, 160, 34 },           // save players and close
 	{ PAGE_PLAYERS, 16, 552, 146, 34 },         // controllers join by pressing A
-	{ PAGE_GAME, kOptX, 372, kOptW, 30 },       // test cheats (last: not for a normal game)
+	{ PAGE_GAME, kOptX, 408, kOptW, 30 },       // test cheats (last: not for a normal game)
 	{ PAGE_SETTINGS, 170, 552, 150, 34 },       // controls
 	{ PAGE_CONTROLS, 230, 552, 160, 34 },       // back
 	{ PAGE_CONTROLS, 410, 552, 160, 34 },       // reset this player
 	{ PAGE_CONTROLS, 590, 66, 170, 24 },        // controller picture
 	{ PAGE_GAME, kOptX, 228, kOptW, 30 },       // bled-out respawn
-	{ PAGE_GAME, kOptX, 336, kOptW, 30 },       // text size
+	{ PAGE_GAME, kOptX, 372, kOptW, 30 },       // text size
 	{ PAGE_GAME, kOptX, 264, kOptW, 30 },       // ammo pickups
 	{ PAGE_GAME, kOptX, 300, kOptW, 30 },       // health packs
 	{ PAGE_PLAYERS, 620, 46, 164, 26 },         // players controls, below players settings
+	{ PAGE_GAME, kOptX, 336, kOptW, 30 },       // player markers
 };
 
 // Players settings: one box per player.
@@ -483,6 +485,7 @@ void CCoopManager::OpenMenu()
 	m_nMenuAmmo = coop_share_ammo && !coop_share_ammo->GetIVal() ? 0 : 1;
 	m_nMenuText = coop_text_size && coop_text_size->GetIVal() ? 1 : 0;
 	m_nMenuCheats = coop_test_cheats && coop_test_cheats->GetIVal() ? 1 : 0;
+	m_nMenuMarkers = coop_markers && !coop_markers->GetIVal() ? 0 : 1;
 	m_nDragPad = -1;
 	m_fCursorX = 400;
 	m_fCursorY = 300;
@@ -617,6 +620,7 @@ void CCoopManager::CloseMenu(bool bApply)
 	if (coop_test_cheats) coop_test_cheats->Set(m_nMenuCheats);
 	if (coop_death_restart) coop_death_restart->Set(m_nMenuRespawn ? 0 : 1);
 	if (coop_text_size) coop_text_size->Set(m_nMenuText);
+	if (coop_markers) coop_markers->Set(m_nMenuMarkers);
 	if (coop_share_health) coop_share_health->Set(m_nMenuHealth);
 	if (coop_share_ammo) coop_share_ammo->Set(m_nMenuAmmo);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -1216,6 +1220,7 @@ void CCoopManager::MenuPressButton(int nButton)
 	case MENU_BTN_CHEATS:     m_nMenuCheats = !m_nMenuCheats; break;
 	case MENU_BTN_RESPAWN:    m_nMenuRespawn = !m_nMenuRespawn; break;
 	case MENU_BTN_TEXT:       m_nMenuText = !m_nMenuText; break;
+	case MENU_BTN_MARKERS:    m_nMenuMarkers = !m_nMenuMarkers; break;
 	case MENU_BTN_HEALTH:     m_nMenuHealth = !m_nMenuHealth; break;
 	case MENU_BTN_AMMO:       m_nMenuAmmo = !m_nMenuAmmo; break;
 	case MENU_BTN_SAVE_PREV:
@@ -1314,6 +1319,7 @@ void CCoopManager::MenuPressButton(int nButton)
 		m_nMenuCheats = 0;
 		m_nMenuRespawn = 0;
 		m_nMenuText = 0;
+		m_nMenuMarkers = 1;
 		m_nMenuAmmo = 1;
 		m_nMenuHealth = 0;
 		break;
@@ -2062,6 +2068,9 @@ void CCoopManager::DrawMenu()
 			else
 				_snprintf(szLabel, sizeof(szLabel), "BLED-OUT RESPAWN (%d S): %s", nSec, m_nMenuRespawn ? "ON" : "OFF");
 		}
+			break;
+		case MENU_BTN_MARKERS:
+			_snprintf(szLabel, sizeof(szLabel), "PLAYER MARKERS: %s", m_nMenuMarkers ? "ON" : "OFF");
 			break;
 		case MENU_BTN_TEXT:
 			_snprintf(szLabel, sizeof(szLabel), "CO-OP TEXT: %s", m_nMenuText ? "LARGE" : "NORMAL");
@@ -2899,6 +2908,7 @@ int *CCoopManager::MenuOptionValue(int nButton)
 	case MENU_BTN_CHEATS:      return &m_nMenuCheats;
 	case MENU_BTN_RESPAWN:     return &m_nMenuRespawn;
 	case MENU_BTN_TEXT:        return &m_nMenuText;
+	case MENU_BTN_MARKERS:     return &m_nMenuMarkers;
 	case MENU_BTN_HEALTH:      return &m_nMenuHealth;
 	case MENU_BTN_AMMO:        return &m_nMenuAmmo;
 	case MENU_BTN_LEVEL:       return &m_nMenuLevel;
@@ -2910,7 +2920,7 @@ int *CCoopManager::MenuOptionValue(int nButton)
 static const struct { const char *szName; int nButton; } s_optNames[] =
 {
 	{ "difficulty", MENU_BTN_DIFFICULTY }, { "autobalance", MENU_BTN_AUTOBALANCE }, { "enemy", MENU_BTN_ENEMY },
-	{ "friendly", MENU_BTN_FRIENDLY }, { "cheats", MENU_BTN_CHEATS }, { "respawn", MENU_BTN_RESPAWN }, { "text", MENU_BTN_TEXT }, { "ammo", MENU_BTN_AMMO }, { "health", MENU_BTN_HEALTH },
+	{ "friendly", MENU_BTN_FRIENDLY }, { "cheats", MENU_BTN_CHEATS }, { "respawn", MENU_BTN_RESPAWN }, { "text", MENU_BTN_TEXT }, { "markers", MENU_BTN_MARKERS }, { "ammo", MENU_BTN_AMMO }, { "health", MENU_BTN_HEALTH },
 	{ "level", MENU_BTN_LEVEL }, { "save", MENU_BTN_SAVE }, { 0, 0 }
 };
 
@@ -4103,7 +4113,7 @@ static const struct { int nButton; const char *szName; bool bPress; } s_pageItem
 {
 	{ MENU_BTN_DIFFICULTY, "DIFFICULTY", true }, { MENU_BTN_AUTOBALANCE, "AI AUTO-BALANCE", true }, { MENU_BTN_ENEMY, "ENEMY HEALTH", true },
 	{ MENU_BTN_FRIENDLY, "FRIENDLY FIRE", true }, { MENU_BTN_CHEATS, "TEST CHEATS", true }, { MENU_BTN_RESPAWN, "BLED-OUT RESPAWN", true },
-	{ MENU_BTN_TEXT, "CO-OP TEXT", true }, { MENU_BTN_AMMO, "AMMO PICKUPS", true }, { MENU_BTN_HEALTH, "HEALTH PACKS", true }, { MENU_BTN_LEVEL, "LEVEL >", true }, { MENU_BTN_LEVEL_PREV, "LEVEL <", false },
+	{ MENU_BTN_MARKERS, "PLAYER MARKERS", true }, { MENU_BTN_TEXT, "CO-OP TEXT", true }, { MENU_BTN_AMMO, "AMMO PICKUPS", true }, { MENU_BTN_HEALTH, "HEALTH PACKS", true }, { MENU_BTN_LEVEL, "LEVEL >", true }, { MENU_BTN_LEVEL_PREV, "LEVEL <", false },
 	{ MENU_BTN_SAVE, "SAVE >", true }, { MENU_BTN_SAVE_PREV, "SAVE <", false }, { MENU_BTN_LOAD, "LOAD CO-OP SAVE", false },
 	{ MENU_BTN_START, "NEW CO-OP GAME", false }, { MENU_BTN_GAME_BACK, "BACK", false }, { MENU_BTN_GAME_CLOSE, "CLOSE", false }
 };

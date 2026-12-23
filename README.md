@@ -117,7 +117,8 @@ Single player stays the game's own: **SINGLEPLAYER** is plain single player with
 - Stand next to them and hold **USE** (RB on a controller, F on the keyboard). A bar shows the progress in both views.
 - A revived player stands up with their weapon and all controls back, and takes no damage for the first 2.5 seconds.
 - A red ring shows the **25-second bleed-out**. A bleed-out, or the whole team going down, sends everyone back to the last checkpoint.
-- Prefer not to restart? Turn on **BLED-OUT RESPAWN (1 MIN)** on the co-op game page (off by default): who bleeds out comes back next to a teammate after 60 seconds, as long as someone is still up.
+- Prefer not to restart? Turn on **BLED-OUT RESPAWN (1 MIN)** on the co-op game page (off by default): who bleeds out comes back next to a teammate (or into their boat or car) after 60 seconds, as long as someone is still up.
+- Reaching a checkpoint gets everyone who is down or out back on their feet.
 
 ### Teammate markers
 
@@ -129,7 +130,7 @@ Single player stays the game's own: **SINGLEPLAYER** is plain single player with
 
 - Each view shows every teammate's player number and distance.
 - A downed teammate gets a **DOWN** marker, kept at the edge of your view when they are behind you, so you can always find them.
-- `coop_markers 0` in the console turns the markers off.
+- **PLAYER MARKERS** on the co-op game page turns them on or off (on by default). Off, only the **DOWN** marker is left, so a downed teammate can still be found.
 
 ### Weapon swap and binoculars
 
@@ -249,7 +250,7 @@ The game's normal controls, plus:
 | --- | --- |
 | `coop_menu 1` | Open the Splitscreen Co-op screen |
 | `coop_layout 1` | 2 players side by side instead of top and bottom |
-| `coop_markers 0` | Hide the teammate markers |
+| `coop_markers 0` | Teammate markers off, except DOWN (PLAYER MARKERS on the co-op game page) |
 | `coop_friendly_fire 0` | Turn friendly fire off |
 | `coop_borderless 0` | Normal window frame in windowed mode |
 | `coop_split_effects 1` | Keep motion blur and glare in split-screen (can ghost) |

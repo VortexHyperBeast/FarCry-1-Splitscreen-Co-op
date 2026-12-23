@@ -406,6 +406,8 @@ void CCoopManager::UpdateGliders()
 //////////////////////////////////////////////////////////////////////
 int CCoopManager::PrepareSave()
 {
+	if (!ReviveForSave())
+		return -2;
 	int nChanged = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
