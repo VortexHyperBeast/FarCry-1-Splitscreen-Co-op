@@ -455,6 +455,8 @@ void CCoopManager::UpdateWarp()
 			szCode[sizeof(szCode) - 1] = 0;
 			RunScript(szCode);
 		}
+		else if (!pSp && strnicmp(szEv, "lineup", 6) == 0)
+			TestLineUp();
 		else if (!pSp && strnicmp(szEv, "explosives:", 11) == 0)
 		{
 			// Tester: player 1 carries N explosives (shared with the team within a second).

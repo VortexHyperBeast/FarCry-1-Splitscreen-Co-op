@@ -1,9 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.66 (not published yet)
+## v1.66 (coop-run262)
 - Ally on 260: respawn self-test Training 21 PASS with 4 and with 2 players, Pier 19 PASS 1 FAIL 1 SKIPPED; checkpoints with player 1 or 2 down saved and loaded, weapons kept. The FAIL and the SKIPPED in Pier: player 1 came back next to player 2, who swam in the sea under the cliff, and the game lets nobody fire while swimming. No other block of shooting was found.
 - Whoever comes back is put next to a teammate on dry ground if there is one, and next to a swimmer only when nobody else is up (before: player 1 or the first partner, swimming or not).
 - Next to a swimmer: 1.4 m beside them at the surface (`SwimSpot`), before 0.7 m, half inside them, as there is no ground to be found there.
+- New self-test `coop_selftest=seats` (about 3 minutes, respawn after 6 s): bled out at a mounted gun, with the whole team in a car and in a boat, and player 1 while player 2 drives; back aboard or beside it, armed, fires.
+- Log: "after the load: P2 up, weapon 12 in hand, 4 carried ..." for everybody 6 s after every start, restart and level change.
+- Tester `coop_event=lineup`: two pairs face each other 9 m apart, every view shows two teammates and their markers (markers are hidden within 5 m on purpose).
 - Self-test `respawn` says when the player swims and judges that by the swum distance.
 
 ## v1.65 (coop-run260)

@@ -280,6 +280,10 @@ private:
 	Vec3 DownedPlace(int nSlot, IEntity *pEnt);
 	void BodyTestDown(int nSlot);                // self-test "bodies"
 	int  RespawnTestStep(int nStep, int nSlot, char *szText, int nText);
+	int  SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, int nText);   // self-test "seats"
+	void SeatsEverybodyOut();
+	void TestLineUp();                       // tester coop_event=lineup
+	void ReportAfterLoad();                  // log: who is armed after a start or load
 	int  RespawnDefault();                       // what DEFAULTS on the co-op screen makes of BLED-OUT RESPAWN (0 = off), -1: no screen now
 	int  BodyTestStep(int nStep, int nKind, int nSlot, char *szText, int nText);   // -1 nothing to say, 0 PASS, 1 FAIL, 2 SKIPPED
 	int  m_nReviveTarget[4];                     // per player: whom they would revive now (-1 nobody)

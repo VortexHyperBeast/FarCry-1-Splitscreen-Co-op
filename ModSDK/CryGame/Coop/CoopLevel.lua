@@ -3617,6 +3617,41 @@ function Coop_TestGunFree()
 	Coop_TR(0, tostring(g_CoopTestGun:GetName()).." is free again");
 end
 
+-- Self-test "seats": the free car (boat = 0) or boat (1) nearest to player id; a driver for it.
+function Coop_TestVehicle(id, boat)
+	local p = System:GetEntity(id);
+	local list = System:GetEntities();
+	g_CoopTestVeh = 0;
+	if (type(p) ~= "table" or type(list) ~= "table" or type(VC) ~= "table") then return; end
+	local p0 = p:GetPos();
+	local x, y = p0.x, p0.y;
+	local bd = nil;
+	for i, v in list do
+		if (type(v) == "table" and type(v.driverT) == "table" and type(v.passengersTT) == "table" and v.GetPos and not v.bParaglider and v.bExploded ~= 1) then
+			local isb = 0;
+			if (v.IsBoat) then isb = 1; end
+			local free = not v.driverT.entity and not (type(v.gunnerT) == "table" and v.gunnerT.entity);
+			for k, s in v.passengersTT do
+				if (type(s) == "table" and s.entity) then free = nil; end
+			end
+			if (type(v.Properties) == "table" and v.Properties.bUsable == 0) then free = nil; end
+			if (type(v.PropertiesInstance) == "table" and v.PropertiesInstance.bUsable == 0) then free = nil; end
+			if (isb == boat and free and VC.VehicleUsable(v)) then
+				local vp = v:GetPos();
+				local d = (vp.x - x) * (vp.x - x) + (vp.y - y) * (vp.y - y);
+				if (not bd or d < bd) then bd = d; g_CoopTestVeh = v.id; end
+			end
+		end
+	end
+end
+function Coop_TestDrive(vid, pid)
+	local v, p = System:GetEntity(vid), System:GetEntity(pid);
+	if (type(v) ~= "table" or type(p) ~= "table" or type(v.driverT) ~= "table" or v.driverT.entity or p.theVehicle) then return; end
+	if (p.cnt) then p.cnt.use_pressed = nil; end
+	v.driverT.entity = p;
+	Coop_CallAs(p, VC.AddUserT, { v, v.driverT; n = 2 });
+end
+
 -- Test driver (CoopRoute.cpp): is the pickup still lying there; hand it over.
 function Coop_RoutePickThere(id)
 	local e = System:GetEntity(id);

@@ -441,6 +441,28 @@ static float s_fTeamAt[COOP_MAX_PLAYERS];     // when to look again after a load
 static float s_fBoardAt[COOP_MAX_PLAYERS];    // revived from a boat: when to get in (0: no)
 static EntityId s_idBoard[COOP_MAX_PLAYERS];
 static int s_nPlacesLevel = -1;
+static float s_fReportAt = 0;                 // CoopSeconds, ReportAfterLoad
+
+// A few seconds after a start or load: everybody's state and weapon in one line each, so the
+// log shows whether a restart or the next level left someone with empty hands.
+void CCoopManager::ReportAfterLoad()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pMe = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		if (!m_players[i].bActive)
+			continue;
+		if (!pMe || !pMe->GetEntity())
+		{
+			CoopTrack("after the load: P%d is not there", i + 1);
+			continue;
+		}
+		Vec3 v = pMe->GetEntity()->GetPos();
+		CoopTrack("after the load: P%d %s, weapon %d in hand, %d carried, clip %d, spare %d, health %d%s%s, at %.1f %.1f %.1f", i + 1,
+			!pMe->IsAlive() ? "DEAD" : (m_players[i].bDowned ? "DOWN" : "up"), pMe->GetSelectedWeaponId(), CountHandWeapons(pMe), (int)pMe->m_stats.ammo_in_clip,
+			(int)pMe->m_stats.ammo, (int)pMe->m_stats.health, pMe->IsSwimming() ? ", swimming" : "", pMe->m_pVehicle || m_players[i].idRide ? ", in a vehicle" : "", v.x, v.y, v.z);
+	}
+}
 
 void CCoopManager::CheckTeamAfterLoad(int nSlot)
 {
@@ -461,8 +483,14 @@ void CCoopManager::UpdateTeamPlaces()
 	{
 		// (the load itself set the first check, before this ran)
 		s_nPlacesLevel = m_nLevelCounter;
+		s_fReportAt = CoopSeconds() + 6.0f;
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 			s_fBoardAt[i] = 0;
+	}
+	if (s_fReportAt > 0 && CoopSeconds() > s_fReportAt)
+	{
+		s_fReportAt = 0;
+		ReportAfterLoad();
 	}
 	float fNow = Now();
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
@@ -1582,6 +1610,300 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 		return pMe->IsAlive() && !p.bDowned && fNear < 8.0f && bWpn ? 0 : 1;
 	}
 	}
+}
+
+// ---- Self-test "seats" ------------------------------------------------------------------------
+// Bled out (respawn on, 6 s) at a mounted gun, as a rider with player 1 at the wheel, and player 1
+// on foot while player 2 drives; with a car and with a boat of the level. nKind: 0 car, 1 boat.
+// Returns as BodyTestStep. A step that can't be done skips the rest of its case (s_bSeatsOk).
+static bool s_bSeatsOn = false, s_bSeatsOk = false;
+static EntityId s_idSeats = 0;
+static Vec3 s_vSeatsHome[COOP_MAX_PLAYERS];
+
+void CCoopManager::SeatsEverybodyOut()
+{
+	for (int i = COOP_MAX_PLAYERS - 1; i >= 0; i--)
+	{
+		CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		if (!pi || !pi->GetEntity())
+			continue;
+		if (m_players[i].idRide)
+			EndRide(i, pi, "self-test");
+		else if (pi->m_pVehicle)
+		{
+			char szLeave[96];
+			_snprintf(szLeave, sizeof(szLeave), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)pi->GetEntity()->GetId());
+			RunScript(szLeave);
+		}
+	}
+}
+
+int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, int nText)
+{
+	static int s_nWasRestart = 0, s_nClip = 0, s_nLevel = -1;
+	static float s_fWasBleed = 25.0f, s_fWasTime = 60.0f, s_fDown = 0, s_fShot = 0;
+	static bool s_bOut = false;
+	const char *szKind = nKind ? "boat" : "car";
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	SCoopPlayer &p = m_players[nSlot];
+	CPlayer *pMe = p.bActive ? GetPlayer(nSlot == 0 ? GetP1Id() : p.id) : 0;
+	IEntity *pEnt = pMe ? pMe->GetEntity() : 0;
+	IEntity *pV = s_idSeats ? GetEntity(s_idSeats) : 0;
+	char szCode[256];
+	if (nStep == 13)
+	{
+		if (!s_bSeatsOn)
+			return -1;
+		s_bSeatsOn = false;
+		coop_death_restart->Set(s_nWasRestart);
+		coop_bleedout_time->Set(s_fWasBleed);
+		coop_respawn_time->Set(s_fWasTime);
+		if (s_nLevel != m_nLevelCounter)
+			return -1;
+		SeatsEverybodyOut();
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 2.0f;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			IEntity *pi = m_players[i].bActive ? GetEntity(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+			if (pi && !m_players[i].bDowned)
+				pi->SetPos(s_vSeatsHome[i]);
+		}
+		return -1;
+	}
+	if (nStep == 0)
+	{
+		s_bSeatsOn = true;
+		s_nLevel = m_nLevelCounter;
+		s_nWasRestart = coop_death_restart->GetIVal() ? 1 : 0;
+		s_fWasBleed = coop_bleedout_time->GetFVal();
+		s_fWasTime = coop_respawn_time->GetFVal();
+		coop_death_restart->Set(0);
+		coop_bleedout_time->Set(3.0f);
+		coop_respawn_time->Set(6.0f);
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (IEntity *pi = m_players[i].bActive ? GetEntity(i == 0 ? GetP1Id() : m_players[i].id) : 0)
+				s_vSeatsHome[i] = pi->GetPos();
+		return -1;
+	}
+	if (nStep == 1 || nStep == 5)
+	{
+		s_bSeatsOk = s_bSeatsOn && s_nLevel == m_nLevelCounter && pEnt;
+		if (!s_bSeatsOk)
+		{
+			_snprintf(szText, nText, "the player is gone or the level was loaded again meanwhile");
+			return 1;
+		}
+	}
+	if (!s_bSeatsOk || !s_bSeatsOn || !pEnt || s_nLevel != m_nLevelCounter)
+		return -1;
+	float fNow = CoopSeconds();
+	switch (nStep)
+	{
+	case 1:      // at a mounted gun
+	{
+		_snprintf(szCode, sizeof(szCode), "Coop_TestGunOn(%d);", (int)pEnt->GetId());
+		RunScript(szCode);
+		int nR = -1;
+		const char *sz = 0;
+		CoopGetNumber(pSS, "g_CoopTR", nR);
+		pSS->GetGlobalValue("g_CoopTRText", sz);
+		s_bSeatsOk = nR == 0 && pMe->m_pMountedWeapon;
+		if (s_bSeatsOk)
+			return -1;
+		_snprintf(szText, nText, "mounted gun: %s", nR == 0 ? "the gun took them but the game does not know it" : (sz ? sz : "?"));
+		return nR == 2 ? 2 : 1;
+	}
+	case 2:      // down
+		s_bOut = false;
+		s_fDown = fNow;
+		BodyTestDown(nSlot);
+		return -1;
+	case 3:      // wait: bled out, back
+		s_bOut = s_bOut || p.bBledOut;
+		if (p.bDowned && fNow - s_fDown < 25.0f)
+			return -2;
+		if (p.bDowned || !s_bOut)
+		{
+			_snprintf(szText, nText, "%s after bleeding out: %s", nSlot ? "back" : "back while a teammate drives", p.bDowned ? "NOT back after 25 s" : "they did not bleed out");
+			if (p.bDowned)
+				ReviveSlot(nSlot, pMe, "self-test");
+			s_bSeatsOk = false;
+			return 1;
+		}
+		return -1;
+	case 4:      // the gun
+	{
+		float fNear = 1e6f;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+			if (IEntity *pj = (j != nSlot && m_players[j].bActive) ? GetEntity(j == 0 ? GetP1Id() : m_players[j].id) : 0)
+				fNear = min(fNear, (pj->GetPos() - pEnt->GetPos()).Length());
+		RunScript("Coop_TestGunFree();");
+		int nR = -1;
+		CoopGetNumber(pSS, "g_CoopTR", nR);
+		int nW = pMe->GetSelectedWeaponId();
+		_snprintf(szText, nText, "bled out at a mounted gun: back, %s the gun, the gun is %s, %.1f m from a teammate, weapon %d in hand", pMe->m_pMountedWeapon ? "STILL HELD by" : "off",
+			nR == 0 ? "free" : "NOT free", fNear, nW);
+		return !pMe->m_pMountedWeapon && nR == 0 && fNear < 8.0f && IsHandWeapon(nW) ? 0 : 1;
+	}
+	case 5:      // everyone beside the vehicle
+	{
+		pSS->SetGlobalValue("g_CoopTestVeh", 0);
+		_snprintf(szCode, sizeof(szCode), "Coop_TestVehicle(%d, %d);", (int)GetP1Id(), nKind);
+		RunScript(szCode);
+		int nId = 0;
+		CoopGetNumber(pSS, "g_CoopTestVeh", nId);
+		s_idSeats = (EntityId)nId;
+		pV = nId > 0 ? GetEntity(s_idSeats) : 0;
+		if (!pV)
+		{
+			s_bSeatsOk = false;
+			_snprintf(szText, nText, "no free %s in this level now", szKind);
+			return 2;
+		}
+		Vec3 vV = pV->GetPos();
+		CoopTrack("seats test: %s '%s' at %.1f %.1f %.1f", szKind, pV->GetName(), vV.x, vV.y, vV.z);
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 3.0f;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			IEntity *pi = m_players[i].bActive ? GetEntity(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+			if (!pi || m_players[i].bDowned)
+				continue;
+			Vec3 vTo;
+			if (FindFreeSpot(pV, pi, i & 1 ? 90.0f : -90.0f, i < 2 ? 2.6f : 4.0f, vTo) < 0)
+			{
+				float fA = (float)i * gf_PI * 0.5f;
+				vTo = vV + Vec3(3.5f * cry_cosf(fA), 3.5f * cry_sinf(fA), 1.0f);
+			}
+			pi->SetPos(vTo);
+		}
+		return -1;
+	}
+	case 6:      // the driver
+		if (!pV)
+			return -1;
+		_snprintf(szCode, sizeof(szCode), "Coop_TestDrive(%d, %d);", (int)s_idSeats, (int)pEnt->GetId());
+		RunScript(szCode);
+		return -1;
+	case 7:      // the others (player 1 stays on foot: the case is about them)
+		for (int i = 1; i < COOP_MAX_PLAYERS && pV; i++)
+			if (CPlayer *pi = (i != nSlot && m_players[i].bActive) ? GetPlayer(m_players[i].id) : 0)
+				StartRide(i, pi, pV, "self-test");
+		return -1;
+	case 8:
+	{
+		string szWho;
+		bool bDriver = pV && pMe->m_pVehicle && pMe->m_pVehicle->GetEntity() == pV;
+		bool bAll = bDriver;
+		for (int i = 1; i < COOP_MAX_PLAYERS && pV; i++)
+		{
+			CPlayer *pi = (i != nSlot && m_players[i].bActive) ? GetPlayer(m_players[i].id) : 0;
+			if (!pi)
+				continue;
+			bool bIn = m_players[i].idRide == s_idSeats || (pi->m_pVehicle && pi->m_pVehicle->GetEntity() == pV);
+			bAll = bAll && bIn;
+			if (!bIn)
+			{
+				char sz[16];
+				_snprintf(sz, sizeof(sz), " P%d", i + 1);
+				szWho += sz;
+			}
+		}
+		s_bSeatsOk = bAll;
+		_snprintf(szText, nText, "%s: %s%s%s", szKind, bDriver ? "P1/P2 drives" : "the driver did NOT get in", szWho.empty() ? ", the others are aboard" : ", not aboard:", szWho.c_str());
+		if (!bAll)
+			SeatsEverybodyOut();
+		return bAll ? 0 : 1;
+	}
+	case 9:      // back
+	{
+		bool bIn = p.idRide == s_idSeats || (pMe->m_pVehicle && pV && pMe->m_pVehicle->GetEntity() == pV);
+		float fFar = pV ? (pV->GetPos() - pEnt->GetPos()).Length() : 1e6f;
+		if (nSlot > 0)
+			_snprintf(szText, nText, "bled out with the team in a %s: back %s", szKind, bIn ? "in a seat" : "but NOT aboard");
+		else
+			_snprintf(szText, nText, "player 1 bled out while player 2 drives a %s: back %s, %.1f m from its centre%s", szKind, bIn ? "in a seat" : "beside it", fFar, pMe->IsSwimming() ? ", swimming" : "");
+		return pMe->IsAlive() && !p.bDowned && fFar < 10.0f && (bIn || nSlot == 0) ? 0 : 1;
+	}
+	case 10:
+		SeatsEverybodyOut();
+		return -1;
+	case 11:
+		s_fShot = pMe->GetSelectedWeaponId() >= 0 ? pMe->GetWeaponInfo().fireLastShot : 0;
+		s_nClip = (int)pMe->m_stats.ammo_in_clip;
+		return -1;
+	case 12:
+	{
+		int nW = pMe->GetSelectedWeaponId();
+		bool bShot = nW >= 0 && (pMe->GetWeaponInfo().fireLastShot > s_fShot || (int)pMe->m_stats.ammo_in_clip < s_nClip);
+		bool bSwims = pMe->IsSwimming();
+		_snprintf(szText, nText, "out of the %s after that: weapon %d in hand, %s", szKind, nW, bShot ? "fires" : (bSwims ? "does not fire: swimming (the game's rule)" : "does NOT fire"));
+		return !IsHandWeapon(nW) ? 1 : (bShot ? 0 : (bSwims ? 2 : 1));
+	}
+	}
+	return -1;
+}
+
+// Tester (coop_event=lineup): two pairs face each other 9 m apart near player 1, so each view
+// shows two teammates and their markers. (Markers are hidden within 5 m on purpose.)
+void CCoopManager::TestLineUp()
+{
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	IEntity *pP1 = GetEntity(GetP1Id());
+	if (!pWorld || !p3D || !pP1 || !IsCoopOn())
+		return;
+	const int kGround = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+	Vec3 vC = pP1->GetPos();
+	for (int nTry = 0; nTry < 24 * 9; nTry++)
+	{
+		// around where player 1 stands, then in rings of 10 and 20 m
+		int nPlace = nTry / 24;
+		Vec3 vM = vC;
+		if (nPlace > 0)
+		{
+			float b = (float)(nPlace - 1) * gf_PI * 0.5f, fR = nPlace > 4 ? 20.0f : 10.0f;
+			vM = vM + Vec3(fR * cry_cosf(b), fR * cry_sinf(b), 0);
+		}
+		float a = (float)(nTry % 24) * gf_PI / 12.0f;
+		Vec3 vF(cry_cosf(a), cry_sinf(a), 0), vR(-vF.y, vF.x, 0);
+		Vec3 vAt[COOP_MAX_PLAYERS];
+		bool bOk = true;
+		ray_hit hit;
+		for (int i = 0; i < COOP_MAX_PLAYERS && bOk; i++)
+		{
+			vAt[i] = vM + vF * (i < 2 ? 0.0f : 9.0f) + vR * (i & 1 ? 2.0f : 0.0f);
+			bOk = pWorld->RayWorldIntersection(vectorf(vAt[i] + Vec3(0, 0, 2.5f)), vectorf(0, 0, -5.0f), kGround, rwi_stop_at_pierceable, &hit, 1, pP1->GetPhysics()) > 0;
+			if (bOk)
+				vAt[i].z = hit.pt.z + 0.05f;
+			bOk = bOk && fabsf(vAt[i].z - vAt[0].z) < 1.2f && vAt[i].z > p3D->GetWaterLevel(&vAt[i]) - 0.2f;
+		}
+		for (int i = 0; i < 2 && bOk; i++)
+			for (int j = 2; j < 4 && bOk; j++)
+			{
+				Vec3 vEye = vAt[i] + Vec3(0, 0, 1.6f);
+				bOk = !pWorld->RayWorldIntersection(vectorf(vEye), vectorf(vAt[j] + Vec3(0, 0, 1.6f) - vEye), kGround, rwi_stop_at_pierceable, &hit, 1, pP1->GetPhysics());
+			}
+		if (!bOk)
+			continue;
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 2.0f;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (IEntity *pi = (m_players[i].bActive && !m_players[i].bDowned) ? GetEntity(i == 0 ? GetP1Id() : m_players[i].id) : 0)
+				pi->SetPos(vAt[i]);
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			int j = i < 2 ? i + 2 : i - 2;
+			char sz[8];
+			_snprintf(sz, sizeof(sz), "P%d", j + 1);
+			if (m_players[i].bActive && m_players[j].bActive)
+				TestLookAt(i + 1, sz);
+		}
+		CoopTrack("lineup: P1 and P2 face P3 and P4, 9 m apart, at %.1f %.1f %.1f", vAt[0].x, vAt[0].y, vAt[0].z);
+		return;
+	}
+	CoopTrack("lineup: no open ground within 20 m of player 1");
 }
 
 #endif // FC_LOCAL_COOP

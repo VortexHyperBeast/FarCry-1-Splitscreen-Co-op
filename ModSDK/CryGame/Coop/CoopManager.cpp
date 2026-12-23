@@ -1958,7 +1958,7 @@ static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
 enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY,
 	CHK_TEAM = 100, CHK_HEAL, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
-	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN, CHK_BODY, CHK_WPN_HOME, CHK_RESPAWN };
+	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN, CHK_BODY, CHK_WPN_HOME, CHK_RESPAWN, CHK_SEATS };
 static Vec3 s_wpHome[COOP_MAX_PLAYERS];
 bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat);   // CoopRoute.cpp
 bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);   // CoopStory.cpp: the space a limp body takes
@@ -2687,9 +2687,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
-		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
+		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -2772,6 +2772,47 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		RESPAWN_CASE(nLast, 10, 0.5f);
 		#undef RESPAWN_CASE
 		SelfAddStep(7, 1, CHK_RESPAWN | (7 << 16), 0, 0.1f);              // the settings as they were
+		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
+		return;
+	}
+	if (strcmp(s_stMode, "seats") == 0)
+	{
+		// bled out at a mounted gun, as a rider, on foot while a teammate drives (respawn after 6 s here)
+		int nLast = 0;
+		for (int n = 2; n <= COOP_MAX_PLAYERS; n++)
+			if (m_players[n - 1].bActive)
+				nLast = n;
+		if (!nLast)
+		{
+			SelfResult("seats", 0, 2, "needs two players or more");
+			return;
+		}
+		#define SEATS_STEP(n, nStep, nKind, fWait) SelfAddStep(7, n, CHK_SEATS | ((nStep) << 16) | ((nKind) << 20), 0, fWait)
+		SelfAddStep(9, 1, 0, 0, 1.0f, "MP5");
+		SelfAddStep(9, nLast, 0, 0, 1.0f, "MP5");
+		SEATS_STEP(nLast, 0, 0, 0.3f);         // settings, places
+		SEATS_STEP(nLast, 1, 0, 1.0f);         // at a mounted gun
+		SEATS_STEP(nLast, 2, 0, 0.5f);         // down there
+		SEATS_STEP(nLast, 3, 0, 2.5f);         // bled out, back
+		SEATS_STEP(nLast, 4, 0, 0.3f);
+		for (int nKind = 0; nKind < 2; nKind++)        // a car, a boat
+			for (int nWho = 0; nWho < 2; nWho++)       // the last player rides with player 1; player 1 is out while player 2 drives
+			{
+				int nOut = nWho ? 1 : nLast;
+				SEATS_STEP(nWho ? 2 : 1, 5, nKind, 3.0f);      // everyone beside the vehicle
+				SEATS_STEP(nWho ? 2 : 1, 6, nKind, 2.5f);      // the driver
+				SEATS_STEP(nWho ? 2 : 1, 7, nKind, 2.5f);      // the others
+				SEATS_STEP(nWho ? 2 : 1, 8, nKind, 0.3f);      // all where they should be?
+				SEATS_STEP(nOut, 2, nKind, 0.5f);
+				SEATS_STEP(nOut, 3, nKind, 3.0f);
+				SEATS_STEP(nOut, 9, nKind, 0.3f);              // back aboard (player 1: beside it)
+				SEATS_STEP(nOut, 10, nKind, 2.5f);             // everybody out
+				SEATS_STEP(nOut, 11, nKind, 0.1f);
+				SelfAddStep(6, nOut, COOP_ACT_FIRE, 0.6f, 1.2f);
+				SEATS_STEP(nOut, 12, nKind, 0.3f);             // armed, fires
+			}
+		SEATS_STEP(1, 13, 0, 0.5f);            // settings and places as they were
+		#undef SEATS_STEP
 		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
 		return;
 	}
@@ -3270,14 +3311,15 @@ EntityId CoopFetchedEnemy(int nSlot, int &nHealthBefore)
 
 void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 {
-	if ((nCheck & 0xffff) == CHK_BODY || (nCheck & 0xffff) == CHK_RESPAWN)
+	if ((nCheck & 0xffff) == CHK_BODY || (nCheck & 0xffff) == CHK_RESPAWN || (nCheck & 0xffff) == CHK_SEATS)
 	{
+		bool bSeats = (nCheck & 0xffff) == CHK_SEATS;
 		bool bBody = (nCheck & 0xffff) == CHK_BODY;
 		int nStep = (nCheck >> 16) & 15;
 		if ((bBody && nStep > 5) || nPlayer < 1)
 			return;
 		char szText[400] = "";
-		int nR = bBody ? BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1) : RespawnTestStep(nStep == 15 ? 16 + (nCheck >> 20) : nStep, nPlayer - 1, szText, sizeof(szText) - 1);
+		int nR = bSeats ? SeatsTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1) : bBody ? BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1) : RespawnTestStep(nStep == 15 ? 16 + (nCheck >> 20) : nStep, nPlayer - 1, szText, sizeof(szText) - 1);
 		if (nR == -2)
 		{
 			// the body still falls: this step again in half a second, everything after it later
@@ -3292,7 +3334,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			return;
 		}
 		if (nR >= 0)
-			SelfResult(bBody ? "bodies" : "respawn", nPlayer, nR, "%s", szText);
+			SelfResult(bSeats ? "seats" : (bBody ? "bodies" : "respawn"), nPlayer, nR, "%s", szText);
 		return;
 	}
 	// (the weapon checks carry the weapon's number above bit 16)
