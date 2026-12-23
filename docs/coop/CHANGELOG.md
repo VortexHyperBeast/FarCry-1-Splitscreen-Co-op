@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.40 (test build)
+- A player who leaves and joins again in the same level gets a teammate's weapons, not
+  their own from the start of the level with full ammo again.
+- Co-op game page during a game: RT goes to NEW CO-OP GAME instead of starting it at once
+  (a trigger touched by accident ended the running game). A starts it.
+- Menu buttons hidden after MAIN MENU are only shown again if the menu still has them.
+- Self-tests for the tester: `coop_selftest=ammo`, `hud`, `gun`, `pads`, `join`, and
+  `team` for all five (CLAUDE.md).
+
 ## v1.39 (test build)
 - Ammo and grenades a player picks up go to every teammate too, up to what they can
   carry. Off: co-op game page, AMMO PICKUPS: OWN (`coop_share_ammo 0`). Not from a

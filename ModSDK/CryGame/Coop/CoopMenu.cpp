@@ -295,8 +295,12 @@ void CCoopManager::PreUpdate()
 		}
 		if (IsGameRunning() && !s_menuHidden.empty())
 		{
-			for (size_t k = 0; k < s_menuHidden.size(); k++)
-				s_menuHidden[k]->SetFlags(s_menuHidden[k]->GetFlags() | UIFLAG_VISIBLE);
+			// (only those the menu still has: a menu reload makes new ones)
+			CUIWidgetList *pWL = pUI ? pUI->GetWidgetList() : 0;
+			if (pWL)
+				for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+					if (std::find(s_menuHidden.begin(), s_menuHidden.end(), *it) != s_menuHidden.end())
+						(*it)->SetFlags((*it)->GetFlags() | UIFLAG_VISIBLE);
 			s_menuHidden.clear();
 		}
 		if (bMainUp && s_bMenuSnapshot && m_nFrame < s_nCleanMenuUntil && pUI->GetWidgetList())
@@ -1440,6 +1444,13 @@ void CCoopManager::UpdateMenu()
 		}
 		if (pad.Pressed(COOP_PAD_RT) && m_nMenuPage == PAGE_GAME)
 		{
+			// (during a game it would end that one at once, for a trigger touched
+			// by accident: it only goes to the button then, A starts)
+			if (IsGameRunning() && m_nGameSel != MENU_BTN_START)
+			{
+				m_nGameSel = MENU_BTN_START;
+				continue;
+			}
 			MenuPressButton(MENU_BTN_START);
 			return;
 		}
