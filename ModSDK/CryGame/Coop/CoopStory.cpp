@@ -765,16 +765,16 @@ void CCoopManager::UpdateStory()
 }
 
 // ---- A downed player's limp body --------------------------------------------------------------
-// The body falls by itself. It is only touched when it leaves the place where the player went
-// down (a cliff, Pier b133: 67 m down): then it is put back in the pose it has, falls on from
-// there with little speed, and is held still once it lies.
+// The body falls by itself and is never moved: only when it lies and slides away down a slope it is
+// put to sleep there. If it fell far (a cliff, Pier b133: 67 m down), the teammates still find and
+// revive the player where they went down.
 // Never pe_action_reset on a limp body: it turns every joint back to the pose the body was made
 // from, i.e. the walking pose at the moment of the hit, and with the "asleep" after it the player
 // stood there frozen. And the entity's own position is no measure: it goes down with the hips, so
 // an ordinary fall on level ground already counted as "1.3 m down".
 
 // The space the body takes (world). False: there is no limp body.
-static bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax)
+bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax)
 {
 	IPhysicalEntity *pPhys = pEnt ? pEnt->GetPhysics() : 0;
 	if (!pPhys || pPhys->GetType() != PE_ARTICULATED)
@@ -821,6 +821,17 @@ void CCoopManager::MakeLimp(IEntity *pEnt, bool bAnew)
 	RunScript(szCode);
 }
 
+// How high a limp body's head is over the ground below it. -1: no ground within 3 m (falling, swimming).
+// (Not the height of the whole body: one that lies down a steep slope is 1.5 m high, Pier b242.)
+float CCoopManager::HeadOverGround(CPlayer *pPlayer)
+{
+	Vec3 vHead;
+	float fZ = 0;
+	if (!pPlayer->CoopGetHeadPos(vHead) || !FloorUnder(vHead, 3.25f, pPlayer->GetEntity(), fZ))
+		return -1.0f;
+	return max(0.0f, vHead.z - 0.25f - fZ);
+}
+
 void CCoopManager::UpdateLimpBody(int nSlot, CPlayer *pPlayer)
 {
 	SCoopPlayer &p = m_players[nSlot];
@@ -838,64 +849,34 @@ void CCoopManager::UpdateLimpBody(int nSlot, CPlayer *pPlayer)
 		}
 		return;
 	}
-	if (fAge < 0.1f)
+	if (fAge < 1.0f)
 		return;
 	Vec3 vMid = (vMin + vMax) * 0.5f;
-	float fTall = vMax.z - vMin.z;
-	float dx = vMid.x - p.vDownPos.x, dy = vMid.y - p.vDownPos.y, fDrop = p.vDownPos.z - vMin.z;
+	float fHead = HeadOverGround(pPlayer);
+	bool bLies = fHead >= 0 && fHead < 0.7f;
 	pe_action_awake aw;
-	if (fDrop > 1.5f || dx * dx + dy * dy > 2.5f * 2.5f)
-	{
-		// The floor they went down on is gone (a lift, a deck that moved on): the body's place counts.
-		float fZ = 0, fSurface = 0;
-		if (!FloorUnder(p.vDownPos + Vec3(0, 0, 0.6f), 2.0f, pEnt, fZ) && !OverWater(p.vDownPos, pEnt, fSurface) && FloorUnder(vMid, vMid.z - vMin.z + 1.0f, pEnt, fZ))
-		{
-			CoopTrack("P%d body: no floor left at %.1f %.1f %.1f, it lies at %.1f %.1f %.1f now", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, vMid.x, vMid.y, fZ);
-			p.vDownPos = Vec3(vMid.x, vMid.y, fZ + 0.05f);
-			return;
-		}
-		pe_status_pos sp;
-		pPhys->GetStatus(&sp);
-		Vec3 vTo = Vec3(sp.pos.x - dx, sp.pos.y - dy, sp.pos.z + p.vDownPos.z + 0.15f - vMin.z);
-		pe_params_pos pp;
-		pp.pos = vectorf(vTo);
-		pPhys->SetParams(&pp);
-		pEnt->SetPos(vTo);
-		pe_simulation_params ps;     // (its speed is lost in a moment, it falls over all the same)
-		ps.damping = 4.0f;
-		ps.dampingFreefall = 4.0f;
-		pPhys->SetParams(&ps);
-		aw.bAwake = p.bSlideStopped ? 0 : 1;
-		pPhys->Action(&aw);
-		if (p.nBodyPut++ < 2)
-			CoopTrack("P%d limp body slid %.1f m away (%.1f m down): put back where they went down", nSlot + 1, sqrtf(dx * dx + dy * dy), fDrop);
-		p.fBodyPutAt = Now();
-		return;
-	}
-	if (p.bSlideStopped)
+	// Lying, but sliding away down a slope: asleep where it lies, in the pose it has.
+	float dx = vMid.x - p.vDownPos.x, dy = vMid.y - p.vDownPos.y;
+	if (bLies && (p.bSlideStopped || dx * dx + dy * dy > 1.0f))
 	{
 		aw.bAwake = 0;
 		pPhys->Action(&aw);
-		return;
-	}
-	if (p.nBodyPut > 0 && ((fTall < 1.15f && Now() - p.fBodyPutAt > 1.2f) || Now() - p.fBodyPutAt > 6.0f))
-	{
+		if (!p.bSlideStopped)
+			CoopTrack("P%d limp body lies %.1f m from where they went down (%.1f m lower): held there", nSlot + 1, sqrtf(dx * dx + dy * dy), p.vDownPos.z - vMin.z);
 		p.bSlideStopped = true;
-		CoopTrack("P%d limp body lies still where they went down (%.1f m high)", nSlot + 1, fTall);
 		return;
 	}
 	// Still upright and not moving: it never fell. A push wakes it.
 	if (Now() > p.fBodyLookAt)
 	{
 		p.fBodyLookAt = Now() + 0.6f;
-		Vec3 vMoved = vMid - p.vBodyLast;
-		float fTallWas = p.fBodyTall;
+		float fMoved = p.bBodySeen ? (vMid - p.vBodyLast).Length() : 1.0f;
 		p.vBodyLast = vMid;
-		p.fBodyTall = fTall;
-		if (fAge > 1.2f && fTall > 1.35f && fTallWas > 0 && vMoved.Length() < 0.04f && fabsf(fTall - fTallWas) < 0.04f && p.nBodyFixes < 4)
+		p.bBodySeen = true;
+		if (fHead > 1.1f && fMoved < 0.04f && p.nBodyFixes < 4)
 		{
 			p.nBodyFixes++;
-			CoopTrack("P%d body still stands %.1f s after going down (%.2f m high): pushed over (try %d)", nSlot + 1, fAge, fTall, p.nBodyFixes);
+			CoopTrack("P%d body still stands %.1f s after going down (head %.2f m up): pushed over (try %d)", nSlot + 1, fAge, fHead, p.nBodyFixes);
 			aw.bAwake = 1;
 			pPhys->Action(&aw);
 			pe_action_set_velocity sv;   // (a limp body takes it as a push)
@@ -906,22 +887,42 @@ void CCoopManager::UpdateLimpBody(int nSlot, CPlayer *pPlayer)
 	}
 }
 
-// Where a downed player stands up: where they went down (they stood there), or on the floor under
-// the body if it lies further away.
-Vec3 CCoopManager::ReviveSpot(int nSlot, IEntity *pEnt)
+// Where a downed teammate is shown and looked for: the body, or where they went down if it is
+// far from there (down a cliff).
+Vec3 CCoopManager::DownedPlace(int nSlot, IEntity *pEnt)
 {
 	const SCoopPlayer &p = m_players[nSlot];
 	Vec3 vMin, vMax;
+	if (!CoopBodyBox(pEnt, vMin, vMax))
+		return pEnt->GetPos();
+	Vec3 vAt((vMin.x + vMax.x) * 0.5f, (vMin.y + vMax.y) * 0.5f, vMin.z);
+	return (vAt - p.vDownPos).Length() > 4.0f ? p.vDownPos : vAt;
+}
+
+// Where a downed player stands up: where they went down (they stood there), or on the floor under
+// the body if it lies further away and the helper is nearer to it, or the first floor is gone (a lift).
+Vec3 CCoopManager::ReviveSpot(int nSlot, IEntity *pEnt, int nBy)
+{
+	const SCoopPlayer &p = m_players[nSlot];
+	Vec3 vUp(0, 0, 0.15f), vMin, vMax;
 	if (!CoopBodyBox(pEnt, vMin, vMax))
 	{
 		Vec3 vPos = pEnt->GetPos();
 		return ((vPos - p.vDownPos).GetLength() > 2.5f ? p.vDownPos : vPos) + Vec3(0, 0, 0.25f);
 	}
-	float dx = (vMin.x + vMax.x) * 0.5f - p.vDownPos.x, dy = (vMin.y + vMax.y) * 0.5f - p.vDownPos.y, fZ = 0;
-	bool bNear = dx * dx + dy * dy < 1.5f * 1.5f && fabsf(vMin.z - p.vDownPos.z) < 0.8f;
-	if (!bNear && FloorUnder(Vec3(p.vDownPos.x + dx, p.vDownPos.y + dy, vMin.z + 0.6f), 1.6f, pEnt, fZ))
-		return Vec3(p.vDownPos.x + dx, p.vDownPos.y + dy, fZ + 0.1f);
-	return p.vDownPos + Vec3(0, 0, 0.15f);
+	float fZ = 0, fSurface = 0;
+	Vec3 vBody((vMin.x + vMax.x) * 0.5f, (vMin.y + vMax.y) * 0.5f, vMin.z);
+	bool bFirst = OverWater(p.vDownPos, pEnt, fSurface) || FloorUnder(p.vDownPos + Vec3(0, 0, 0.6f), 1.6f, pEnt, fZ);
+	bool bBody = FloorUnder(vBody + Vec3(0, 0, 0.8f), 1.8f, pEnt, fZ);
+	if (!bBody)
+		return p.vDownPos + vUp;
+	vBody.z = fZ;
+	if (!bFirst)
+		return vBody + vUp;
+	if ((vBody - p.vDownPos).Length() < 1.5f)
+		return p.vDownPos + vUp;
+	IEntity *pBy = nBy >= 0 ? GetEntity(nBy == 0 ? GetP1Id() : m_players[nBy].id) : 0;
+	return (pBy && (pBy->GetPos() - vBody).len2() < (pBy->GetPos() - p.vDownPos).len2() ? vBody : p.vDownPos) + vUp;
 }
 
 // The downed teammate this player would revive: the one they are reviving, else the one they
@@ -945,9 +946,7 @@ int CCoopManager::PickReviveTarget(int nBy)
 			continue;
 		if (d.nReviver == nBy)
 			return i;
-		Vec3 vMin, vMax, vAt = pD->GetPos() + Vec3(0, 0, 0.5f);
-		if (CoopBodyBox(pD, vMin, vMax))
-			vAt = (vMin + vMax) * 0.5f;
+		Vec3 vAt = DownedPlace(i, pD) + Vec3(0, 0, 0.3f);
 		Vec3 vTo = vAt - vEye;
 		float fDist = vTo.Length();
 		float fCos = fDist > 0.01f ? (vTo * vLook) / fDist : 1.0f;
@@ -965,6 +964,7 @@ int CCoopManager::PickReviveTarget(int nBy)
 // ---- Self-test "bodies" -----------------------------------------------------------------------
 // Every player goes down standing, running, crouched, in a jump and with the body shoved off the
 // spot; then all but one at once. Each body must lie, each player must stand again after it.
+static Vec3 s_bdHome[COOP_MAX_PLAYERS];
 static const char *s_bdKind[] = { "standing", "running", "crouched", "in a jump", "body shoved away", "all at once" };
 
 void CCoopManager::BodyTestDown(int nSlot)
@@ -979,7 +979,7 @@ void CCoopManager::BodyTestDown(int nSlot)
 	RunScript(szCode);
 }
 
-// nStep 0: down, 1: shove the body, 2: does it lie (and revive), 3: up again?
+// nStep 0: down, 1: shove the body, 2: does it lie (and revive), 3: up again?, 4: back to the start place
 int CCoopManager::BodyTestStep(int nStep, int nKind, int nSlot, char *szText, int nText)
 {
 	SCoopPlayer &p = m_players[nSlot];
@@ -1015,28 +1015,42 @@ int CCoopManager::BodyTestStep(int nStep, int nKind, int nSlot, char *szText, in
 			return 1;
 		}
 		int nR = 1;
+		float fSurface = 0;
+		bool bWater = OverWater(p.vDownPos, pEnt, fSurface);
 		if (!CoopBodyBox(pEnt, vMin, vMax))
 			_snprintf(szText, nText, "%s: body not limp (physics type %d)", szKind, pEnt->GetPhysics() ? (int)pEnt->GetPhysics()->GetType() : -1);
 		else
 		{
-			Vec3 vHead;
-			float fHead = pMe->CoopGetHeadPos(vHead) ? vHead.z - 0.25f - vMin.z : -1.0f;
+			float fHead = HeadOverGround(pMe);
 			float dx = (vMin.x + vMax.x) * 0.5f - p.vDownPos.x, dy = (vMin.y + vMax.y) * 0.5f - p.vDownPos.y;
-			bool bLies = vMax.z - vMin.z < 1.3f && fHead < 1.1f;
-			nR = bLies ? 0 : 1;
-			_snprintf(szText, nText, "%s: body %s, %.2f m high, head %.2f m up, %.1f m from the spot, put back %d times, pushed or remade %d times", szKind,
-				bLies ? "lies" : "STANDS", vMax.z - vMin.z, fHead, sqrtf(dx * dx + dy * dy), p.nBodyPut, p.nBodyFixes);
+			nR = bWater ? 2 : (fHead < 0 || fHead > 1.0f ? 1 : 0);
+			_snprintf(szText, nText, "%s: body %s, head %.2f m over the ground, %.2f m high, %.1f m from the spot%s, pushed or remade %d times", szKind,
+				bWater ? "in deep water, not judged" : (nR == 0 ? "lies" : (fHead < 0 ? "has NO ground below" : "STANDS")), fHead, vMax.z - vMin.z, sqrtf(dx * dx + dy * dy),
+				p.bSlideStopped ? ", held there" : "", p.nBodyFixes);
 		}
 		ReviveSlot(nSlot, pMe, "self-test");
 		return nR;
 	}
+	case 4:
+		// (every fall from the same place: running players ended up in the sea, b242)
+		if (nKind == 0)
+			s_bdHome[nSlot] = pEnt->GetPos();
+		else if (nSlot == 0)
+		{
+			m_fNoFollowUntil = Now() + 2.0f;
+			pEnt->SetPos(s_bdHome[0] + Vec3(0, 0, 0.1f));
+		}
+		else
+			pEnt->SetPos(s_bdHome[nSlot] + Vec3(0, 0, 0.1f));
+		return -1;
 	default:
 	{
-		float fZ = 0;
+		float fZ = 0, fSurface = 0;
 		Vec3 vPos = pEnt->GetPos();
 		bool bLiving = pEnt->GetPhysics() && pEnt->GetPhysics()->GetType() == PE_LIVING;
 		bool bFloor = FloorUnder(vPos + Vec3(0, 0, 0.6f), 1.4f, pEnt, fZ);
-		bool bUp = !p.bDowned && pMe->IsAlive() && bLiving && bFloor;
+		bool bSwims = OverWater(vPos, pEnt, fSurface);   // (Fort and Pier on b242: they swam, no fault)
+		bool bUp = !p.bDowned && pMe->IsAlive() && bLiving && (bFloor || bSwims);
 		if (bUp)
 			return -1;   // (only said when it went wrong)
 		_snprintf(szText, nText, "%s: after the revive: %s, physics %s, %s", szKind, p.bDowned ? "still down" : "up", bLiving ? "living" : "NOT living", bFloor ? "on a floor" : "NO floor under them");

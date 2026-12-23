@@ -74,13 +74,11 @@ struct SCoopPlayer
 	float       fStandUntil;     // after a revive: keep trying to stand up until this time (0 = done)
 	bool        bBledOut;        // down too long: out until the checkpoint restart, no revive
 	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)
-	bool        bSlideStopped;   // the limp body slid away, was put back and lies there now: held still
+	bool        bSlideStopped;   // the limp body lies and was sliding away: held still
 	float       fBodyAt;         // when the body went limp
-	float       fBodyPutAt;      // when it was last put back
 	float       fBodyLookAt;     // next look if it still stands
-	float       fBodyTall;       // how high it was at the last look (0 = none yet)
+	bool        bBodySeen;       // there was a look before
 	Vec3        vBodyLast;       // where its middle was then
-	int         nBodyPut;        // times put back
 	int         nBodyFixes;      // times made limp again or pushed over
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
@@ -273,7 +271,9 @@ private:
 	bool FloorUnder(const Vec3 &vFrom, float fDepth, IEntity *pSkip, float &fZ);
 	void MakeLimp(IEntity *pEnt, bool bAnew);
 	void UpdateLimpBody(int nSlot, CPlayer *pPlayer);
-	Vec3 ReviveSpot(int nSlot, IEntity *pEnt);
+	float HeadOverGround(CPlayer *pPlayer);
+	Vec3 ReviveSpot(int nSlot, IEntity *pEnt, int nBy);
+	Vec3 DownedPlace(int nSlot, IEntity *pEnt);
 	void BodyTestDown(int nSlot);                // self-test "bodies"
 	int  BodyTestStep(int nStep, int nKind, int nSlot, char *szText, int nText);   // -1 nothing to say, 0 PASS, 1 FAIL, 2 SKIPPED
 	int  m_nReviveTarget[4];                     // per player: whom they would revive now (-1 nobody)

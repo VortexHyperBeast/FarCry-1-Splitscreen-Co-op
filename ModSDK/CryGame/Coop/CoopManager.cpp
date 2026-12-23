@@ -414,8 +414,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fReviveProgress = 0;
 		p.nReviver = p.nHelperNear = -1;
 		m_nReviveTarget[i] = -1;
-		p.bSlideStopped = false; p.fBodyAt = p.fBodyPutAt = p.fBodyLookAt = p.fBodyTall = 0;
-		p.vBodyLast = Vec3(0, 0, 0); p.nBodyPut = p.nBodyFixes = 0;
+		p.bSlideStopped = false; p.fBodyAt = p.fBodyLookAt = 0; p.bBodySeen = false;
+		p.vBodyLast = Vec3(0, 0, 0); p.nBodyFixes = 0;
 		p.nLastWeapon = -1;
 		p.nFootWeapon = -1;
 		p.bBackCombo = false;
@@ -1902,6 +1902,7 @@ enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, 
 	CHK_TEAM = 100, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
 	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN, CHK_BODY };
 bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat);   // CoopRoute.cpp
+bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);   // CoopStory.cpp: the space a limp body takes
 static const char *s_wpNames[] = { "Falcon", "AG36", "MP5", "Shotgun", "SniperRifle", "OICW", "P90", "M4", "M249", "RL", 0 };
 static int s_wpHealth, s_wpClip;
 static int s_stPass, s_stFail, s_stSkip;
@@ -2640,6 +2641,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 				if (nUp < 0)
 					nUp = n;
 				int nK = nKind << 20;
+				SelfAddStep(7, n, CHK_BODY | (4 << 16) | nK, 0, nKind == 0 ? 0.05f : 0.6f);   // back to where they were at the start
 				if (nKind == 1)
 					SelfAddStepStick(n, 0, (n & 1) ? 1.0f : -1.0f, 1.2f, 0.9f);   // hit while still running
 				else if (nKind == 2)
@@ -2655,6 +2657,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 				SelfAddStep(7, n, CHK_BODY | (2 << 16) | nK, 0, 1.5f);
 				SelfAddStep(7, n, CHK_BODY | (3 << 16) | nK, 0, 0.3f);
 			}
+		for (int n = 1; n <= COOP_MAX_PLAYERS; n++)
+			if (m_players[n - 1].bActive)
+				SelfAddStep(7, n, CHK_BODY | (4 << 16) | (5 << 20), 0, 0.3f);
 		for (int nStep = 0; nStep < 4; nStep++)
 		{
 			if (nStep == 1)
@@ -3092,7 +3097,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 	if ((nCheck & 0xffff) == CHK_BODY)
 	{
 		int nStep = (nCheck >> 16) & 15;
-		if (nStep > 3 || nPlayer < 1)
+		if (nStep > 4 || nPlayer < 1)
 			return;
 		char szText[256] = "";
 		int nR = BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1);
@@ -4630,8 +4635,9 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	pPlayer->m_stats.aiming = false;
 	p.bSlideStopped = false;
 	p.fBodyAt = Now();
-	p.fBodyPutAt = p.fBodyLookAt = p.fBodyTall = 0;
-	p.nBodyPut = p.nBodyFixes = 0;
+	p.fBodyLookAt = 0;
+	p.bBodySeen = false;
+	p.nBodyFixes = 0;
 	// Down in a game seat (driver, gunner, passenger): out of the vehicle first,
 	// beside it, then down as anywhere else (player 1 stayed at the wheel, b133).
 	if (pPlayer->m_pVehicle && pPlayer->m_pVehicle->GetEntity())
@@ -4648,17 +4654,27 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	}
 	// Off a boat: they lie at the surface, not on the sea floor or in the air.
 	float fSurface = 0;
-	if (!pPlayer->m_pVehicle && OverWater(p.vDownPos, pPlayer->GetEntity(), fSurface) && p.vDownPos.z > fSurface - 0.4f)
-		p.vDownPos.z = fSurface - 0.4f;
+	if (!pPlayer->m_pVehicle && OverWater(p.vDownPos, pPlayer->GetEntity(), fSurface))
+	{
+		if (p.vDownPos.z > fSurface - 0.4f)
+			p.vDownPos.z = fSurface - 0.4f;
+		// (a swimmer stays where they are: the floor below is the sea bed)
+	}
 	else if (!pPlayer->m_pVehicle)
 	{
-		// Hit in a jump or a fall: the place is the floor below, not a point in the air.
+		// Hit in a jump or a fall: the place is the floor (or the sea) below, not a point in the air.
 		float fZ = 0;
 		if (FloorUnder(p.vDownPos + Vec3(0, 0, 0.5f), 250.0f, pPlayer->GetEntity(), fZ) && fZ < p.vDownPos.z - 0.2f)
 		{
-			if (fZ < p.vDownPos.z - 1.0f)
-				CoopTrack("P%d hit in the air, floor %.1f m below", nSlot + 1, p.vDownPos.z - fZ);
-			p.vDownPos.z = fZ + 0.05f;
+			Vec3 vW = p.vDownPos;
+			I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+			fSurface = p3D ? p3D->GetWaterLevel(&vW) : -1000.0f;
+			float fTo = fZ + 0.05f;
+			if (fZ < fSurface - 1.0f && p.vDownPos.z > fSurface - 0.4f)
+				fTo = fSurface - 0.4f;
+			if (fTo < p.vDownPos.z - 1.0f)
+				CoopTrack("P%d hit in the air, %s %.1f m below", nSlot + 1, fTo > fZ + 0.1f ? "water" : "floor", p.vDownPos.z - fTo);
+			p.vDownPos.z = fTo;
 		}
 	}
 	p.bRagdoll = bBodyDone || (coop_down_ragdoll->GetIVal() != 0 && !pPlayer->m_pVehicle);
@@ -4700,6 +4716,7 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	p.bDowned = false; p.bBledOut = false;
 	p.fReviveProgress = 0;
 	p.fDownedTime = 0;
+	int nBy = p.nReviver;
 	p.nReviver = p.nHelperNear = -1;
 	p.cmd.Reset();
 	int nMax = pPlayer->m_stats.maxHealth > 0 ? pPlayer->m_stats.maxHealth : 255;
@@ -4713,7 +4730,7 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	if (bWasRagdoll)
 	{
 		// Stand up there, with the living physics, stance sizes and animations of a new player.
-		Vec3 vPos = ReviveSpot(nSlot, pEnt);
+		Vec3 vPos = ReviveSpot(nSlot, pEnt, nBy);
 		// In deep water: up at the surface, head out.
 		float fSurface = 0;
 		if (OverWater(vPos, pEnt, fSurface) && vPos.z < fSurface - 1.3f)
@@ -5954,7 +5971,10 @@ bool CCoopManager::InReviveReach(int nBy, IEntity *pDowned, const SCoopPlayer &d
 		fRange += 2.0f;
 		fZTol += 0.5f;
 	}
-	Vec3 vA = vR - pDowned->GetPos(), vB = vR - d.vDownPos;
+	Vec3 vMin, vMax, vBody = pDowned->GetPos();
+	if (CoopBodyBox(pDowned, vMin, vMax))   // (the entity itself sinks with the body's hips)
+		vBody = Vec3((vMin.x + vMax.x) * 0.5f, (vMin.y + vMax.y) * 0.5f, vMin.z);
+	Vec3 vA = vR - vBody, vB = vR - d.vDownPos;
 	return (vA.x*vA.x + vA.y*vA.y <= fRange * fRange && fabsf(vA.z) < fZTol) ||
 		(vB.x*vB.x + vB.y*vB.y <= fRange * fRange && fabsf(vB.z) < fZTol);
 }
@@ -7507,7 +7527,7 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		bool bDown = m.bDowned && !m.bBledOut;
 		if (!pMate->IsAlive() && !bDown)
 			continue;
-		Vec3 vHead = pMate->GetEntity()->GetPos() + Vec3(0, 0, bDown ? 0.8f : 2.15f);
+		Vec3 vHead = (bDown ? DownedPlace(j, pMate->GetEntity()) : pMate->GetEntity()->GetPos()) + Vec3(0, 0, bDown ? 0.8f : 2.15f);
 		float fDist = (vHead - cam.GetPos()).len();
 		if (!bDown && fDist < 5.0f)
 			continue;

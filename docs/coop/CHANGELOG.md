@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.60 (coop-run243)
+- Downed bodies, second round: a body is never moved any more. Build 242 still put it back when it slid 1.5 m down (on every slope), and that lifted it up again. Now it falls freely; once it lies and slides away from the spot it is held where it lies, in the pose it has. If it fell far (a cliff), the marker, the prompt and the revive use the place where the player went down; the player gets up at whichever of the two places is nearer to the helper.
+- Swimmers hit in deep water counted as "hit in the air" and their place went to the sea bed, 11 m below. It stays at the surface; whoever falls into the sea has their place at the surface too.
+- The downed marker and the reach for the revive go by the body's middle, not by the entity, which sinks 1 m into the ground with the hips.
+- Self-test `bodies`: judges the head's height over the ground under it (a body lying down a steep slope is 1.5 m high and was called standing), every fall starts from the same place, deep water is SKIPPED. The "NO floor under them" after revives on 242 were players swimming in the sea, not a fault.
+
 ## v1.59 (coop-run242)
 - A downed player's body no longer stays standing in the pose of their last step. The mod's own rescue for bodies that slide away did it: hit while running, on a slope or in a jump, the body counted as "slid away", and putting it back turned all joints back to the walking pose and held it there. Now it is put back in the pose it has, falls on and is held still only once it lies. An ordinary fall no longer counts as sliding, somebody hit in the air falls to the floor below, and on a lift the body stays with the lift.
 - Safety check for the same: a downed body that is not limp, or that stands without moving, is made limp or pushed over (log lines "body is not limp", "body still stands").
