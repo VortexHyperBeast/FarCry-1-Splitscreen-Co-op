@@ -865,6 +865,11 @@ void CCoopManager::RouteCheats()
 void CCoopManager::RouteStart(const char *szArg)
 {
 	string szLevel = szArg ? szArg : "";
+	size_t nTag = szLevel.find('#');       // ("route:boat #2": the tag only makes the line new)
+	if (nTag != string::npos)
+		szLevel = szLevel.substr(0, nTag);
+	while (!szLevel.empty() && szLevel[szLevel.length() - 1] == ' ')
+		szLevel = szLevel.substr(0, szLevel.length() - 1);
 	if (stricmp(szLevel.c_str(), "stop") == 0)
 	{
 		RouteStop("stopped by a test line");
