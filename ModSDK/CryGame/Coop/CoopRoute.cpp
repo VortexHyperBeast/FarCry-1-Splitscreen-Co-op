@@ -147,6 +147,7 @@ struct SRealMan
 {
 	EntityId idFoe, idBad;      // whom they shoot at; whom shots do not hurt (left alone for a while)
 	int nHp;                    // the foe's health when it last went down
+	bool bHead;                 // only their head can be hit (behind a mounted gun, sandbags)
 	float fFoeAt, fHurtAt, fBadUntil, fLookAt, fGunAt, fReloadAt, fBout, fRestUntil, fQuestAt;
 	int nBest;                  // a carried gun with bullets (0 = none)
 	bool bDry;
@@ -2344,10 +2345,12 @@ void CCoopManager::RouteRealWalk(int n, const Vec3 &vAt, float fR)
 	s_real.bHijack = true;
 }
 
-static Vec3 RealChest(IEntity *pE)
+static Vec3 RealChest(IEntity *pE, bool bHead = false)
 {
 	Vec3 vLo, vHi, v = pE->GetPos();
 	pE->GetBBox(vLo, vHi);
+	if (bHead)
+		return Vec3(v.x, v.y, vHi.z - 0.15f);
 	return v + Vec3(0, 0, max(0.35f, min(1.15f, (vHi.z - v.z) * 0.62f)));
 }
 
@@ -2362,7 +2365,7 @@ void CCoopManager::RouteRealShoot(int n, CPlayer *pMe, IEntity *pFoe)
 	float fOn = fNow - m.fFoeAt;
 	if (fOn < 0.4f)
 		return;
-	Vec3 vAim = RealChest(pFoe), vTo = vAim - (pMe->GetEntity()->GetPos() + Vec3(0, 0, 1.6f));
+	Vec3 vAim = RealChest(pFoe, m.bHead), vTo = vAim - (pMe->GetEntity()->GetPos() + Vec3(0, 0, 1.6f));
 	float fD = max(1.0f, vTo.Length()), fOff = fD * tanf(DEG2RAD(max(1.0f, 3.0f - fOn * 0.67f)));
 	float fSide = fOff * sinf(fNow * 1.7f + n * 2.0f);
 	vAim = vAim + Vec3(-vTo.y / fD * fSide, vTo.x / fD * fSide, fOff * 0.7f * sinf(fNow * 2.3f + n));
@@ -2456,6 +2459,7 @@ bool CCoopManager::RouteReal(float fDt)
 			m.fLookAt = fNow;
 			EntityId idWas = m.idFoe, idNow = 0;
 			float fBest = 1e9f;
+			bool bHeadNow = false;
 			Vec3 vEye = pMe->GetPos() + Vec3(0, 0, 1.6f);
 			for (size_t k = 0; k < r.foes.size(); k++)
 			{
@@ -2465,12 +2469,17 @@ bool CCoopManager::RouteReal(float fDt)
 					continue;
 				Vec3 vC = RealChest(pE);
 				float f = (vC - vEye).Length();
-				if (f > 40.0f || (r.foes[k] == idWas ? f * 0.5f : f) >= fBest || !CoopWayBullet(pW, vEye, vC, pMe->GetPhysics(), pE, 0, 0))
+				if (f > 40.0f || (r.foes[k] == idWas ? f * 0.5f : f) >= fBest)
 					continue;
+				bool bChest = CoopWayBullet(pW, vEye, vC, pMe->GetPhysics(), pE, 0, 0);
+				if (!bChest && !CoopWayBullet(pW, vEye, RealChest(pE, true), pMe->GetPhysics(), pE, 0, 0))
+					continue;
+				bHeadNow = !bChest;
 				fBest = r.foes[k] == idWas ? f * 0.5f : f;
 				idNow = r.foes[k];
 			}
 			m.idFoe = idNow;
+			m.bHead = bHeadNow;
 			if (idNow && idNow != idWas)
 			{
 				m.nHp = GetPlayer(idNow)->m_stats.health;

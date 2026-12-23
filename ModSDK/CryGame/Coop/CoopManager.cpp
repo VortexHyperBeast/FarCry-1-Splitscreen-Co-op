@@ -56,7 +56,7 @@ SCoopRect CCoopManager::s_viewport = { 0, 0, 0, 0 };
 
 static const float kJoinDelay        = 3.0f;    // no joining in the first seconds after a spawn
 static const float kReviveRange      = 3.0f;    // metres
-static const float kReviveHealthPart = 0.35f;   // health after a revive
+static const float kReviveHealthPart = 0.6f;    // health after a revive: 153 = four rifle hits (0.35 = 89 was two and a bit)
 static const float kLeaveHoldTime    = 2.0f;    // hold BACK to leave
 static const float kPauseHoldTime    = 0.6f;    // hold START for the pause menu (a tap uses things)
 

@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.69 (not published yet)
+- Health after a revive 60% (153), before 35% (89). In real-conditions runs on 267 (Fort, Pier, Boat: 92 revives) a rifle hit costs 40 to 43, so 89 was gone after three hits, mostly within seconds of the 2.5 s protection: half of those who went down again did so within 9 s. Also for the respawn after bleeding out and for a checkpoint that gets a downed player up.
+- Test driver: aims at the head when the chest is covered. In Fort nobody ever shot at BACKUP_ONE, who sat behind the mounted machine gun 36 m away and caused 17 of the 24 downs: an ordinary enemy of the level.
+
 ## v1.68 (coop-run267)
 - First real-conditions run (Fort on 266): real end, 71 PASS, but 16 downs and 4 restarts. All 16 from the team's own charge (PlaceableExplo1, reach 20 m, 10 s): the test's route left everybody beside it, player 2 at 18 m. Not the mod. Enemies hit nobody in the whole run: four players with a perfect aim killed each within a second (the same enemies hit the players some hundred times on 246 and 251).
 - Test driver: in a fight the players need a second until the first shot and aim as a person with a controller; Fort's route goes into the tunnel once the charge ticks; 3 s before a charge goes off whoever is still in its reach is brought to a teammate outside it; summary line with the hits by enemies and what caused each down.
