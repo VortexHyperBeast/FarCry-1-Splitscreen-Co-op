@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.57
+## v1.57 (coop-run237)
 - Freeze seen on build 233 (Pier, 14 seconds in, no new picture for 10 minutes): in fullscreen Windows had taken the display away, and the renderer waited for it in an endless loop that only read the messages of the game's own window. Now the loop reads all of the game's messages, and while the game is in front it makes its window active again, then minimizes it and brings it back, until the picture returns. Alt-tab to another program is left alone. Log lines "display: ..."; tester `coop_event=displaylost:N`.
 - In that loop the screen's gamma was sent to Windows without a pause. It now goes through a helper thread, the same setting once a second at most, and a call that hangs does not stop the game. Tester: `coop_event=gammahang:N`.
 
