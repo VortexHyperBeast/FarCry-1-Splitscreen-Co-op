@@ -1015,6 +1015,18 @@ static bool RoutePickThere(CCoopManager *pMgr, CXGame *pGame, EntityId id)
 	return RouteAsk(pMgr, pGame, "Coop_RoutePickThere", id, 1);
 }
 
+// A weapon pickup: is its weapon still missing? (Slots full: only the ammo was taken.)
+static bool RouteLacks(CCoopManager *pMgr, CXGame *pGame, EntityId id, EntityId idWho)
+{
+	char sz[160];
+	_snprintf(sz, sizeof(sz), "g_CoopRoutePick = 0; if (Coop_RouteLacks) then g_CoopRoutePick = Coop_RouteLacks(%d, %d); end", (int)id, (int)idWho);
+	sz[sizeof(sz) - 1] = 0;
+	pMgr->RunScript(sz);
+	int n = 0;
+	CoopGetNumber(pGame->GetSystem()->GetIScriptSystem(), "g_CoopRoutePick", n);
+	return n != 0;
+}
+
 void CCoopManager::RouteForce(const SRouteStep &st, const string &szWhy)
 {
 	string szEv = st.szElse;
@@ -1375,7 +1387,8 @@ void CCoopManager::RouteStepTick()
 	}
 
 	// walk, use, pick, end: there first.
-	if (st.nKind == RS_PICK && s_rt.idTarget && s_rt.nPhase > 0 && !RoutePickThere(this, m_pGame, s_rt.idTarget))
+	if (st.nKind == RS_PICK && s_rt.idTarget && s_rt.nPhase > 0 && !RoutePickThere(this, m_pGame, s_rt.idTarget)
+		&& (s_rt.nTries >= 5 || !RouteLacks(this, m_pGame, s_rt.idTarget, pEnt->GetId())))
 	{
 		RouteResult(RES_PASS, "taken");
 		return;

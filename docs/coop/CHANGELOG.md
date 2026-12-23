@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.46 (test build)
+## v1.47 (test build)
+- Boat can always be finished: when nobody has a rocket launcher with rockets, bullets do ten times their damage to the last helicopter. The only launcher on the ship is gone after the blast.
+- Route runner: a weapon counts as picked up only when the player carries it (with full slots only its ammo was taken); Boat's landing place and the front of the ship corrected.
+
+## v1.46 (test build, coop-run220)
 - Valerie leading the way no longer stops for good when a teammate stands in a narrow place on it (build 218, Swamp: 160 seconds, the level could not go on). After 8 seconds she is sent on again, after 16 she is put next to the player closest to the point she walks to.
 - Players 2-4 are not put into a level before player 1 has a place in it, and one left at the map's corner (0 0) is put next to the team (Boat start on build 219).
 

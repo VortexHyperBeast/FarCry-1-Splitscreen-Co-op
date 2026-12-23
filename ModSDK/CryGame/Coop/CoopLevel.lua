@@ -2024,6 +2024,7 @@ function Coop_PatchHeliDamage(c)
 		if (not slot or type(self.damage) ~= "number" or not hit.damage) then return %orig(self, hit); end
 		local was, dmg = self.damage, hit.damage;
 		if (g_CoopDmgMul) then hit.damage = dmg * g_CoopDmgMul; end
+		if (not hit.explosion) then hit.damage = hit.damage * Coop_HeliBullets(self); end
 		local r = %orig(self, hit);
 		hit.damage = dmg;
 		Coop_HeliNote(self, slot, was, hit);
@@ -2041,6 +2042,36 @@ function Coop_PatchHeliDamage(c)
 			return %dead(self, params);
 		end
 	end
+end
+
+-- Boat can only be finished by shooting down its helicopter, whose level setting
+-- makes bullets nearly harmless (0.003). The one launcher is gone once the ship blows
+-- up, so a team without a launcher and rockets could never finish the level: their
+-- bullets then count ten times (about 40 rifle hits until it backs off).
+function Coop_HeliBullets(v)
+	if (g_CoopOn ~= 1 or type(v.Properties) ~= "table") then return 1; end
+	local k = tonumber(v.Properties.fDmgScaleBullet) or 1;
+	if (k <= 0 or k >= 0.03) then return 1; end
+	if (Coop_TeamHasRockets()) then return 1; end
+	if (not v.coop_bulletsSaid) then
+		v.coop_bulletsSaid = 1;
+		Coop_Log(tostring(v:GetName())..": nobody has a rocket launcher with rockets, bullets do more damage to it");
+	end
+	return 0.03 / k;
+end
+
+function Coop_TeamHasRockets()
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.cnt and (p.cnt.health or 0) > 1 and type(p.Ammo) == "table") then
+			local n, own = Coop_Weapons(p);
+			if (own["RL"]) then
+				local have, where = Coop_AmmoNow(p, "Rocket");
+				if ((have or 0) > 0 or (where == "hand" and (p.cnt.ammo_in_clip or 0) > 0)) then return 1; end
+			end
+		end
+	end
+	return nil;
 end
 
 -- One line when a player's hits did something, at most two a second.
@@ -3296,6 +3327,16 @@ function Coop_RouteGuard(id, slot)
 		end
 	end
 	if (best) then Coop_KillNamed(best, tostring(best:GetName()), slot); end
+end
+
+-- A weapon pickup whose weapon this player does not carry? (With full slots only its
+-- ammo is taken, the weapon stays.)
+function Coop_RouteLacks(id, pid)
+	local e, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(e) ~= "table" or type(p) ~= "table" or type(e.weapon) ~= "string") then return 0; end
+	local n, own = Coop_Weapons(p);
+	if (own[e.weapon]) then return 0; end
+	return 1;
 end
 
 -- A helicopter shot down?
