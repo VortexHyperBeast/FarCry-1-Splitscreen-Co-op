@@ -3079,3 +3079,9 @@ function Coop_RoutePick(id, pid)
 	local e, p = System:GetEntity(id), System:GetEntity(pid);
 	if (type(e) == "table" and type(p) == "table" and type(BasePickup) == "table") then BasePickup.AttemptPick(e, p, 1); end
 end
+-- a trigger that works once and has gone off
+function Coop_RouteTrigDone(id)
+	local e = System:GetEntity(id);
+	if (type(e) == "table" and type(e.Properties) == "table" and e.Properties.bTriggerOnce == 1 and e.bTriggered == 1) then return 1; end
+	return 0;
+end

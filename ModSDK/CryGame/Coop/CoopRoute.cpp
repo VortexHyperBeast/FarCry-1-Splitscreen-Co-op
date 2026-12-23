@@ -93,7 +93,6 @@ struct SRouteRun
 };
 static SRouteRun s_rt;
 static std::vector<string> s_seen;       // tracker lines since the step began
-static std::vector<string> s_trigSeen;   // "trigger ..." lines of the whole level
 
 //--------------------------------------------------------------------
 // The way: a search over the floor in 0.6 m steps, a little each frame.
@@ -715,11 +714,7 @@ static bool RouteRead(const string &szLevel, std::vector<SRouteStep> &out)
 void CoopRouteSeen(const char *szText)
 {
 	if (s_rt.bOn && strncmp(szText, "ROUTE", 5) != 0 && s_seen.size() < 4000)
-	{
 		s_seen.push_back(szText);
-		if (strncmp(szText, "trigger ", 8) == 0 && !strstr(szText, "switched off"))
-			s_trigSeen.push_back(szText);
-	}
 }
 
 // The triggers that went off during the step, for its result line.
@@ -901,7 +896,6 @@ void CCoopManager::RouteLevelDone()
 	s_rt.nFirst = 0;
 	s_rt.szLevel = "";
 	s_rt.nPushed = 0;
-	s_trigSeen.clear();
 }
 
 IEntity *CCoopManager::RouteTarget(const SRouteStep &st, Vec3 &vAt)
@@ -941,18 +935,25 @@ IEntity *CCoopManager::RouteTarget(const SRouteStep &st, Vec3 &vAt)
 	return pE;
 }
 
-// A pickup: still lying there? (Lua: its state)
+// A yes or no from the level scripts about an entity.
+static bool RouteAsk(CCoopManager *pMgr, CXGame *pGame, const char *szFunc, EntityId id, int nElse)
+{
+	char sz[200];
+	_snprintf(sz, sizeof(sz), "g_CoopRoutePick = %d; if (%s) then g_CoopRoutePick = %s(%d); end", nElse, szFunc, szFunc, (int)id);
+	sz[sizeof(sz) - 1] = 0;
+	pMgr->RunScript(sz);
+	int n = nElse;
+	CoopGetNumber(pGame->GetSystem()->GetIScriptSystem(), "g_CoopRoutePick", n);
+	return n != 0;
+}
+
+// A pickup: still lying there?
 static bool RoutePickThere(CCoopManager *pMgr, CXGame *pGame, EntityId id)
 {
 	IEntity *pE = pGame->GetSystem()->GetIEntitySystem()->GetEntity(id);
 	if (!pE || pE->IsGarbage() || pE->IsHidden())
 		return false;
-	char sz[160];
-	_snprintf(sz, sizeof(sz), "g_CoopRoutePick = 1; if (Coop_RoutePickThere) then g_CoopRoutePick = Coop_RoutePickThere(%d); end", (int)id);
-	pMgr->RunScript(sz);
-	int n = 1;
-	CoopGetNumber(pGame->GetSystem()->GetIScriptSystem(), "g_CoopRoutePick", n);
-	return n != 0;
+	return RouteAsk(pMgr, pGame, "Coop_RoutePickThere", id, 1);
 }
 
 void CCoopManager::RouteForce(const SRouteStep &st, const string &szWhy)
@@ -1153,14 +1154,12 @@ void CCoopManager::RouteStepTick()
 		szSee = "trigger " + st.szTarget + (strstr(szC, "KeyTrigger") ? " unlocked" : " entered");
 	}
 
-	// (walked through on the way already: it does not go off twice)
-	if (st.nKind == RS_WALK && bTrig && s_rt.nPhase == 0)
-		for (size_t i = 0; i < s_trigSeen.size(); i++)
-			if (s_trigSeen[i].find(szSee) == 0)
-			{
-				RouteResult(RES_PASS, "went off earlier");
-				return;
-			}
+	// (fired already, by a start inside it or on the way: a trigger that works once)
+	if ((st.nKind == RS_WALK || st.nKind == RS_USE) && bTrig && s_rt.nPhase == 0 && RouteAsk(this, m_pGame, "Coop_RouteTrigDone", s_rt.idTarget, 0))
+	{
+		RouteResult(RES_PASS, "went off earlier");
+		return;
+	}
 
 	if (st.nKind == RS_KILL)
 	{
@@ -1731,7 +1730,7 @@ void CCoopManager::TrackSpeed()
 	static int s_nFrames = 0, s_nLevel = -1;
 	static Vec3 s_vWas[COOP_MAX_PLAYERS];
 	static bool s_bWas[COOP_MAX_PLAYERS];
-	static float s_fWalk[COOP_MAX_PLAYERS], s_fTime[COOP_MAX_PLAYERS], s_fStood[COOP_MAX_PLAYERS];
+	static float s_fWalk[COOP_MAX_PLAYERS], s_fTime[COOP_MAX_PLAYERS], s_fStood[COOP_MAX_PLAYERS], s_fSecD[COOP_MAX_PLAYERS], s_fSecT[COOP_MAX_PLAYERS], s_fBest[COOP_MAX_PLAYERS];
 	DWORD dwNow = GetTickCount();
 	float fDt = (dwNow - s_dwLast) * 0.001f;
 	s_dwLast = dwNow;
@@ -1746,7 +1745,7 @@ void CCoopManager::TrackSpeed()
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		{
 			s_bWas[i] = false;
-			s_fWalk[i] = s_fTime[i] = s_fStood[i] = 0;
+			s_fWalk[i] = s_fTime[i] = s_fStood[i] = s_fSecD[i] = s_fSecT[i] = s_fBest[i] = 0;
 		}
 		return;
 	}
@@ -1775,8 +1774,17 @@ void CCoopManager::TrackSpeed()
 				s_fTime[i] += fDt;
 				if (d < 0.3f * fDt)
 					s_fStood[i] += fDt;
+				s_fSecD[i] += d;
+				s_fSecT[i] += fDt;
+				if (s_fSecT[i] >= 1.0f)
+				{
+					s_fBest[i] = max(s_fBest[i], s_fSecD[i] / s_fSecT[i]);
+					s_fSecD[i] = s_fSecT[i] = 0;
+				}
 			}
 		}
+		if (!bWalk)
+			s_fSecD[i] = s_fSecT[i] = 0;
 		s_bWas[i] = bWalk;
 		s_vWas[i] = v;
 	}
@@ -1788,11 +1796,11 @@ void CCoopManager::TrackSpeed()
 		if (s_fTime[i] > 0.5f)
 		{
 			char sz[120];
-			_snprintf(sz, sizeof(sz), "; P%d walked %.1f m in %.1f s (%.1f m/s, %.1f s of it against something)", i + 1, s_fWalk[i], s_fTime[i], s_fWalk[i] / s_fTime[i], s_fStood[i]);
+			_snprintf(sz, sizeof(sz), "; P%d walked %.1f m in %.1f s (best second %.1f m/s, %.1f s of it against something)", i + 1, s_fWalk[i], s_fTime[i], s_fBest[i], s_fStood[i]);
 			sz[sizeof(sz) - 1] = 0;
 			szWalk += sz;
 		}
-		s_fWalk[i] = s_fTime[i] = s_fStood[i] = 0;
+		s_fWalk[i] = s_fTime[i] = s_fStood[i] = s_fBest[i] = 0;
 	}
 	CoopTrack("speed: %.0f fps on average, slowest frame %.0f fps%s", s_nFrames / s_fSum, s_fWorst > 0 ? 1.0f / s_fWorst : 0.0f, szWalk.c_str());
 	s_fSum = s_fWorst = 0;
