@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.49 (test build)
+- Rockets and launched grenades belong to the player who fired them. The 1.4 game scripts name only the shooter's number, which our DLL did not read, so these blasts belonged to nobody: kills by them did not count, teammates were hurt with friendly fire off, and they did half the damage to enemies that a player's hit does. Hand grenades no longer need a guess whose they were.
+- A rocket counts on a helicopter also when its shooter changed to the machete while it flew.
+- Boat on build 220: the rockets were not lost, about six hit the helicopter (damage 20 of the 30 at which it backs off), nothing in the log said so.
+- Tracker: clip and spare ammo after a weapon is taken or swapped. Route runner: takes a gun for the helicopter too (on build 221 it swung a machete at it for four minutes, so the bullets without a launcher were never tested); `NAME kill@N` works on a helicopter with a machete in hand.
+
 ## v1.48 (test build, coop-run222)
 - Tracker: everything a co-op player launches is followed ("shot:" lines): left from where, where it is a moment later, where it went off, or why nothing left the launcher (clip, reload, fire state). On build 220 player 2 pulled the trigger of the rocket launcher for four minutes on Boat and no rocket came near anything; the cause is not known yet.
 - Route runner: takes a gun with bullets in hand before it shoots people. On build 220 River's guards stood unharmed because players 3 and 4 carried their machete and player 2 the launcher over from Boat.

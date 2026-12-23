@@ -467,13 +467,6 @@ CCoopManager::~CCoopManager()
 
 void CCoopManager::Init()
 {
-	m_nNextThrow = 0;
-	for (int i = 0; i < 8; i++)
-	{
-		m_throws[i].id = 0;
-		m_throws[i].fTime = 0;
-		m_throws[i].bUsed = true;
-	}
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
 	coop_enable        = pConsole->CreateVariable("coop_enable", "1", VF_DUMPTODISK, "Splitscreen co-op: 1 = on, 0 = plain single player");
 	coop_dropin        = pConsole->CreateVariable("coop_dropin", "1", VF_DUMPTODISK, "Press START on a free controller to join");
@@ -1629,8 +1622,6 @@ void CCoopManager::ResetTimers()
 	m_fGameBinocAt = 0;
 	m_szNotice[0] = 0;
 	m_fNoticeTime = 0;
-	for (int i = 0; i < 8; i++)
-		m_throws[i].bUsed = true;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &p = m_players[i];

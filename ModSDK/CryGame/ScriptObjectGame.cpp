@@ -3051,9 +3051,20 @@ int CScriptObjectGame::CreateExplosion(IFunctionHandler *pH)
 	pObj->GetValue("occlusion_res", nOccRes);
 	pObj->GetValue("occlusion_inflate", nGrow);
 
+#ifdef FC_LOCAL_COOP
+	// Rockets and grenades of the 1.4 scripts carry only their shooter's id ("shooterid"),
+	// so their blasts belonged to nobody: no kill, no hit, no friendly fire setting.
+	shooter = 0;
+	nID = 0;
+	if (pObj->GetValue("shooter", *pTempObj) && pTempObj->GetValue("id", nID))
+		shooter = m_pEntitySystem->GetEntity(nID);
+	else if (pObj->GetValue("shooterid", nID) && g_pCoop && g_pCoop->IsCoopSession() && g_pCoop->IsLocalPlayer(nID))
+		shooter = m_pEntitySystem->GetEntity(nID);
+#else
 	pObj->GetValue( "shooter",*pTempObj );		// it gets the EntityId from the Entity
 	pTempObj->GetValue("id",nID);
 	shooter=m_pEntitySystem->GetEntity(nID);		
+#endif
 
 	if(pObj->GetValue( "weapon",*pTempObj ))		// it gets the EntityId from the Entity
 	{

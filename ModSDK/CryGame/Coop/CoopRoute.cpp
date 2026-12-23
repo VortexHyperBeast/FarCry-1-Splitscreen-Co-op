@@ -1612,8 +1612,8 @@ void CCoopManager::RouteShootDown(int n, CPlayer *pMe, const SRouteStep &st, IEn
 			else
 				s_rt.szNote = "has no " + st.szWith;
 		}
-		if (pMe->GetSelectedWeaponId() < 0)
-			pMe->SelectFirstWeapon();
+		if (st.szWith.empty() || pMe->GetSelectedWeaponId() < 0 || !s_rt.szNote.empty())
+			RouteGun(pMe);
 		s_vLast = vAt;
 		s_vSpeed = Vec3(0, 0, 0);
 		s_fLast = fNow;

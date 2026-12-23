@@ -234,9 +234,6 @@ void CXGame::CreateExplosion(const Vec3& pos,float fDamage,float rmin,float rmax
 	}
 
 #ifdef FC_LOCAL_COOP
-	// A co-op player's grenade has no owner here: find whose it was (friendly fire).
-	if (!pShooter && g_pCoop && !IsMultiplayer())
-		pShooter = g_pCoop->GuessExplosionOwner(pos);
 	if (g_pCoop && !IsMultiplayer() && fDamage > 0)
 	{
 		g_pCoop->NoteBlast(pShooter, pWeapon, pos);
@@ -394,7 +391,7 @@ void CXGame::CreateExplosion(const Vec3& pos,float fDamage,float rmin,float rmax
 	// and add impulse only to the objects that were not affected by the previous explosion
 	pWorld->SimulateExplosion(pos,pos, rmin, rmax, rmin, fImpulsivePressure, -1,nOccGrow,rMinOcc, 0,0,iTypes);
 
-	if (fTerrainDefSize>0)
+	if (fTerrainDefSize>0 && pShooter)
 	{
 		bool bDeform = false;
 

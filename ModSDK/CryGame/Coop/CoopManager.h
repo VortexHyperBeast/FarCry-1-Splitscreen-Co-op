@@ -305,7 +305,6 @@ public:
 	void TrackAIShot(IEntity *pShooter, IEntity *pHit, float fDist, int nHits);   // tracker: an enemy's shot
 	void TrackHit(IEntity *pShooter, IEntity *pTarget, float fDamage);          // tracker: a bullet reached a player
 	void OnGrenadeThrown(IEntity *pThrower);                                   // a co-op player threw a grenade
-	IEntity *GuessExplosionOwner(const Vec3 &vPos);                           // an explosion without an owner: a co-op grenade?
 public:
 	bool IsPlayerDowned(EntityId id) const;   // downed players cannot move, shoot or use
 	void CorrectAIFire(IEntity *pShooter, Vec3 &vFireDir);   // enemies aim at players 2-4 as at player 1
@@ -417,9 +416,6 @@ private:
 	CXGame      *m_pGame;
 	CCoopInput   m_input;
 	SCoopPlayer  m_players[COOP_MAX_PLAYERS];
-	struct SGrenadeThrow { EntityId id; float fTime; bool bUsed; };
-	SGrenadeThrow m_throws[8];
-	int          m_nNextThrow;
 	bool         m_bRenderingViews;
 	bool         m_bHookInstalled;
 	float        m_fLastSpawnCheck;

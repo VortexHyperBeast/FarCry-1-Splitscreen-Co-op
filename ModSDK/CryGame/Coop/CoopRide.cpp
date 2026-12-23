@@ -810,22 +810,14 @@ void CCoopManager::HudStateOut(int nSlot)
 }
 
 //////////////////////////////////////////////////////////////////////
-// Grenades: the game's grenade blows up without saying who threw it ("damage
-// from ?"), so friendly fire could not tell a teammate's grenade from any other
-// explosion. Throws by co-op players are noted; an explosion with no owner up
-// to 8 seconds later, within 80 m of the thrower, is theirs (the newest throw
-// not yet used).
+// Grenades: thrown by whom, for the tracker. Whose blast it is comes from the
+// grenade's own "shooterid" (CreateExplosion in ScriptObjectGame.cpp).
 //////////////////////////////////////////////////////////////////////
 void CCoopManager::OnGrenadeThrown(IEntity *pThrower)
 {
 	if (!pThrower || !IsCoopOn() || GetSlotOfEntity(pThrower->GetId()) < 0)
 		return;
-	SGrenadeThrow &t = m_throws[m_nNextThrow];
-	m_nNextThrow = (m_nNextThrow + 1) % 8;
-	t.id = pThrower->GetId();
-	t.fTime = Now();
-	t.bUsed = false;
-	CoopTrack("P%d threw a grenade", GetSlotOfEntity(t.id) + 1);
+	CoopTrack("P%d threw a grenade", GetSlotOfEntity(pThrower->GetId()) + 1);
 }
 
 // What co-op players fire that flies (rockets, launched grenades): when it left,
@@ -839,6 +831,9 @@ void CCoopManager::NoteLaunch(IEntity *pShooter, IEntity *pShell, const Vec3 &vD
 	int n = pShooter && IsCoopOn() ? GetSlotOfEntity(pShooter->GetId()) : -1;
 	if (n < 0 || !pShell)
 		return;
+	for (int i = 0; i < 8; i++)
+		if (s_shells[i].id == pShell->GetId())
+			s_shells[i].id = 0;     // (ids are used again)
 	SCoopShell &s = s_shells[s_nShell];
 	s_nShell = (s_nShell + 1) % 8;
 	s.id = pShell->GetId();
@@ -909,31 +904,6 @@ void CCoopManager::UpdateShells()
 		Vec3 v = pE->GetPos();
 		CoopTrack("shot: P%d's shell after %.1f s: at %.1f %.1f %.1f, %.1f m on its way", s.nSlot + 1, fNow - s.fAt, v.x, v.y, v.z, (v - s.vFrom).Length());
 	}
-}
-
-IEntity *CCoopManager::GuessExplosionOwner(const Vec3 &vPos)
-{
-	if (!IsCoopOn())
-		return 0;
-	float fNow = Now();
-	int nBest = -1;
-	for (int i = 0; i < 8; i++)
-	{
-		SGrenadeThrow &t = m_throws[i];
-		if (t.bUsed || !t.id || fNow - t.fTime > 8.0f || fNow < t.fTime)
-			continue;
-		IEntity *pT = GetEntity(t.id);
-		if (!pT || (pT->GetPos() - vPos).Length() > 80.0f)
-			continue;
-		if (nBest < 0 || t.fTime > m_throws[nBest].fTime)
-			nBest = i;
-	}
-	if (nBest < 0)
-		return 0;
-	m_throws[nBest].bUsed = true;
-	IEntity *pOwner = GetEntity(m_throws[nBest].id);
-	CoopTrack("explosion at %.1f %.1f %.1f with no owner: P%d's grenade", vPos.x, vPos.y, vPos.z, GetSlotOfEntity(m_throws[nBest].id) + 1);
-	return pOwner;
 }
 
 #endif // FC_LOCAL_COOP

@@ -60,6 +60,21 @@ function Coop_PickError(msg)
 		Coop_Log("pickup: the game's own pickup step fails: "..tostring(msg));
 	end
 end
+-- ", clip 4, spare 10" of one weapon a player carries, for the tracker.
+function Coop_ClipText(p, name)
+	if (not name or type(p) ~= "table" or not p.cnt or type(p.WeaponState) ~= "table" or type(WeaponClassesEx) ~= "table") then return ""; end
+	local def, c = WeaponClassesEx[name], getglobal(name);
+	if (type(def) ~= "table" or type(c) ~= "table" or type(c.FireParams) ~= "table" or type(c.FireParams[1]) ~= "table") then return ""; end
+	local st = p.WeaponState[def.id];
+	if (type(st) ~= "table" or type(st.AmmoInClip) ~= "table" or type(p.Ammo) ~= "table") then return ""; end
+	local clip, spare, hand = st.AmmoInClip[1], p.Ammo[c.FireParams[1].AmmoType], "";
+	if (type(p.cnt.weapon) == "table" and p.cnt.weapon.name == name) then
+		hand = ", in hand";
+		if (p.cnt.firemode == 0) then clip = p.cnt.ammo_in_clip; spare = p.cnt.ammo; end
+	end
+	return ", "..name.." has clip "..tostring(clip)..", spare "..tostring(spare)..hand;
+end
+
 function Coop_PickupAttempt(self, collider, entering)
 	if (Coop_PickupOrig == nil) then return; end
 	-- the weapon a player has just dropped stays down until they stepped away from it
@@ -84,7 +99,7 @@ function Coop_PickupAttempt(self, collider, entering)
 	if (Game.CoopTrack and self.GetState and st ~= "Picked" and self:GetState() == "Picked" and type(collider) == "table") then
 		local who = tostring(collider.GetName and collider:GetName());
 		if (s) then who = "P"..s; end
-		Game:CoopTrack(who.." picked up "..tostring(self:GetName()).." (weapon "..tostring(self.weapon)..")");
+		Game:CoopTrack(who.." picked up "..tostring(self:GetName()).." (weapon "..tostring(self.weapon)..")"..Coop_ClipText(collider, self.weapon));
 	elseif (Game.CoopTrack and s and self.weapon and self.GetState and self:GetState() ~= "Picked" and type(collider) == "table" and collider.cnt) then
 		-- a weapon left lying: why (once every 5 s per pickup)
 		if ((not self.coop_whyAt) or _time > self.coop_whyAt + 5 or _time < self.coop_whyAt) then
@@ -355,7 +370,7 @@ function Coop_SwapTick()
 				local n, own = Coop_Weapons(p);
 				if (own[w.want]) then
 					w.done = 1;
-					Coop_Log("P"..w.slot.." swap: "..w.weapon.." dropped, "..w.want.." taken");
+					Coop_Log("P"..w.slot.." swap: "..w.weapon.." dropped, "..w.want.." taken"..Coop_ClipText(p, w.want));
 				elseif (now > w.at + 3 or (not Coop_IsWeaponPickup(v)) or p.theVehicle) then
 					w.done = 1;
 					Coop_Log("P"..w.slot.." swap: "..w.want.." NOT taken after "..w.tries.." tries ("..n.." weapons carried)");
@@ -2012,6 +2027,7 @@ function Coop_PatchVehicleDamage(t)
 end
 
 g_CoopHeliHit = {};
+Coop_NoShooter = {};   -- (not nil: that would equal the empty gunner seat, which takes no damage)
 
 function Coop_PatchHeliDamage(c)
 	local t = c.Server;
@@ -2025,7 +2041,12 @@ function Coop_PatchHeliDamage(c)
 		local was, dmg = self.damage, hit.damage;
 		if (g_CoopDmgMul) then hit.damage = dmg * g_CoopDmgMul; end
 		if (not hit.explosion) then hit.damage = hit.damage * Coop_HeliBullets(self); end
+		-- (the game takes no damage from a shooter with a machete in hand, also when it is
+		-- their rocket that hits: they may have changed weapon while it flew)
+		local by = hit.shooter;
+		if (hit.explosion) then hit.shooter = Coop_NoShooter; end
 		local r = %orig(self, hit);
+		hit.shooter = by;
 		hit.damage = dmg;
 		Coop_HeliNote(self, slot, was, hit);
 		return r;
@@ -2371,8 +2392,8 @@ end
 function Coop_HitHow(hit)
 	local how = "";
 	if (hit.explosion) then
-		-- (a co-op player's grenade gets its thrower as owner before this,
-		-- GuessExplosionOwner; with no owner it was an enemy's or the level's)
+		-- (blasts of co-op players have their owner, CreateExplosion in
+		-- ScriptObjectGame.cpp; with no owner it was an enemy's or the level's)
 		if (type(hit.shooter) ~= "table") then how = how..", explosion (not a co-op player's grenade: an enemy's or the level's)";
 		else how = how..", explosion"; end
 	end
@@ -2442,7 +2463,7 @@ function Coop_KillNamed(e, name, as)
 		-- a helicopter keeps its own damage and blows up on its next update
 		if (e.bExploded == 1) then Game:CoopTrack("kill: "..name.." is already down"); return; end
 		g_CoopHeliHit[e.id] = { from = e.damage, at = _time, slot = Coop_Slot(by) };
-		e:OnDamageServer({ damage = 10000000, explosion = 1, shooter = by, damage_type = "normal", target = e });
+		e:OnDamageServer({ damage = 10000000, explosion = 1, shooter = Coop_NoShooter, damage_type = "normal", target = e });
 		Game:CoopTrack("kill: "..name.." has damage "..format("%.0f", e.damage).." of "..tostring(e.Properties.max_health).." (by player "..tostring(Coop_Slot(by))..")");
 		return;
 	end
