@@ -1296,6 +1296,9 @@ function Coop_PatchClass(name)
 			end
 		end
 		what = "planted charges: tracker lines, partner countdown text";
+	elseif (name == "Forklift" and type(c.Event_GoPath) == "function") then
+		Coop_Forklift_GoPath = c.Event_GoPath;
+		c.Event_GoPath = Coop_CallToForklift;
 	elseif (name == "ChainSwing" and type(c.OnDamage) == "function") then
 		Coop_Chain_Orig = c.OnDamage;
 		c.OnDamage = function(self, hit)
@@ -2650,6 +2653,50 @@ function Coop_EscortLost(e, w, dt, lead, beh)
 	end
 end
 
+-- The level calls her to a forklift only once ("GoPath"), and only people of its group within
+-- its commrange hear it. Swamp: 100 m, and a team that is in the armoury early leaves her
+-- further behind than that (b227: 112 m): never called, she fought on at the wrong side of the
+-- building and nobody opened door 38. The call counts until she has heard it: she comes as
+-- soon as she is within that range, after 45 s from anywhere.
+function Coop_CallToForklift(v)
+	local r = Coop_Forklift_GoPath(v);
+	if (g_CoopOn == 1 and type(_time) == "number") then
+		g_CoopCalled = { v = v, at = _time };
+		Coop_Log("the level calls the people of "..tostring(v:GetName()).." to it");
+	end
+	return r;
+end
+function Coop_GroupOf(e)
+	local g = nil;
+	if (type(e.PropertiesInstance) == "table") then g = e.PropertiesInstance.groupid; end
+	if (not g) then g = e.Properties.groupid; end
+	return tostring(g);
+end
+function Coop_EscortCalled(e)
+	local c = g_CoopCalled;
+	if (not c) then return; end
+	local v = c.v;
+	if (type(v) ~= "table" or not v.GetPos or v.bExploded == 1 or type(v.driverT) ~= "table" or v.driverT.entity or e.theVehicle
+		or type(v.Properties) ~= "table" or Coop_GroupOf(v) ~= Coop_GroupOf(e) or _time < c.at) then g_CoopCalled = nil; return; end
+	if (_time - c.at < 4) then return; end
+	local q = e:GetPos();
+	local x = q.x; local y = q.y;
+	q = v:GetPos();
+	local d = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y));
+	if (d > (v.Properties.commrange or 100) * 0.95 and _time - c.at < 45) then
+		if (not c.said) then
+			c.said = 1;
+			Coop_Log(format("Valerie: did not hear the call to %s, %.0f m away: comes when she is closer", tostring(v:GetName()), d));
+		end
+		return;
+	end
+	local b = nil; if (type(AIBehaviour) == "table") then b = AIBehaviour.DEFAULT; end
+	g_CoopCalled = nil;
+	if (type(b) ~= "table" or type(b.SHARED_ENTER_ME_VEHICLE) ~= "function") then return; end
+	Coop_Log(format("Valerie: called to %s again, %.0f m from it, was in %s", tostring(v:GetName()), d, tostring(e.Behaviour.Name)));
+	b:SHARED_ENTER_ME_VEHICLE(e, v);
+end
+
 -- Called to a vehicle (Swamp: the forklift, as soon as player 1 is in the armoury) she
 -- walks to it from wherever she is. Still fighting far behind, she ran up to a side of
 -- the building with no way in and stood there for good (b223, 629.5 1066.5). Standing
@@ -2738,6 +2785,7 @@ function Coop_EscortTick()
 	local e = System:GetEntityByName("Valerie");
 	if (type(e) ~= "table" or type(e.Behaviour) ~= "table" or type(e.Properties) ~= "table" or not e.cnt
 		or (e.cnt.health or 0) <= 0) then w.quiet = 0; return; end
+	Coop_EscortCalled(e);
 	if (e.theVehicle) then w.quiet = 0; Coop_EscortBoard(e, w); return; end
 	w.board = nil;
 	local dt = _time - w.at;
@@ -3057,6 +3105,7 @@ function Coop_ResetLevel()
 	g_CoopEarlyDriver = {};
 	g_CoopTouch = {};
 	g_CoopEscort = { quiet = 0, at = -100, said = -100, pushed = -100 };
+	g_CoopCalled = nil;
 	g_CoopChains = {};
 	g_CoopChainsAt = -100;
 	g_CoopChainSaidAt = -100;

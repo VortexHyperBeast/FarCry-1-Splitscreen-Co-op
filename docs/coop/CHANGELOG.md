@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.53 (test build, coop-run230)
+- Swamp, armoury: Valerie comes to the forklift however far behind she is. The level calls her once, and she only hears it within 100 m. On build 227 she was 112 m behind, was never called, and fought on for minutes at the wrong side of the building while the team stood before a door only she opens. The call now counts until she has heard it: she comes as soon as she is within 100 m, after 45 seconds from anywhere. The help of v1.51 (put next to a player when she finds no way) starts from there; on 227 it never could, because it waits for her to be on her way to the vehicle.
+
 ## v1.52 (test build, coop-run229)
 - Binoculars and the flashlight picked up by players 2-4 leave the ground again and set off their level event. Since v1.38 the item was handed over in the middle of the game's own pickup step, which then took the player for somebody who had it already: the item stayed lying and its event never fired (Training: the new objective "go to the camp" never came and the trigger after it stayed off; Fort and Steam: the event at the flashlight).
 - Route runner: shoots Carrier's two chains instead of firing their event, aims at the middle of the body (small mutants), walks to the floor below a marker that hangs high, calls a level that ends during its last waits a real end. Routes of Carrier, Fort (ends at the satellite dish, 3.8 s after the trigger, as in the original), Pier, Treehouse and Steam corrected.
