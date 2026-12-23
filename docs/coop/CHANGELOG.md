@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.44 (next test build)
+## v1.45 (test build)
+- Test tools only: enemy helicopters can be shot down by the route runner (`kill P2 Gunship0 with=RL`), `NAME kill@N` works on them, the test damage counts against them, and the tracker says who hit one and how much is left. On build 216 Boat's helicopter was never dead: the tester refused it ("not a character"), so the level rightly did not end.
+- Route runner: a weapon is swapped for one lying there when the slots are full; Boat takes the rocket launcher, goes to the front of the ship and shoots.
+
+## v1.44 (test build, coop-run218)
 - Valerie following player 1 who has no way to them and stands still far behind is asked to follow again after 10 seconds and put behind player 1 after 25, if nobody fights.
 - Route runner: the floor of a high trigger is found; Swamp's end goes through the armoury with Valerie.
 

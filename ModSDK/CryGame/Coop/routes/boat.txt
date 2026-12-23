@@ -16,8 +16,10 @@ warp P4 607.0 712.2 64.0
 wait 22
 warp ALL 471.6 692.0 38.6
 pick P2 469.3 692.5 39.0
+pick P2 PickupRL2
+pick P2 AmmoRocket1 opt
 use P3 471.1 712.3 33.1 hold=6 see="charge placed at"
-warp ALL 471.6 692.0 38.6
-wait 25
-event Gunship0 kill@2
-wait 50
+walk P2 tagfrontofship r=2 t=40
+team P2
+kill P2 Gunship0 with=RL t=240
+wait 45

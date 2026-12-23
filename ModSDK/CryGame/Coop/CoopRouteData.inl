@@ -44,11 +44,13 @@
 		"wait 22\n"
 		"warp ALL 471.6 692.0 38.6\n"
 		"pick P2 469.3 692.5 39.0\n"
+		"pick P2 PickupRL2\n"
+		"pick P2 AmmoRocket1 opt\n"
 		"use P3 471.1 712.3 33.1 hold=6 see=\"charge placed at\"\n"
-		"warp ALL 471.6 692.0 38.6\n"
-		"wait 25\n"
-		"event Gunship0 kill@2\n"
-		"wait 50\n" },
+		"walk P2 tagfrontofship r=2 t=40\n"
+		"team P2\n"
+		"kill P2 Gunship0 with=RL t=240\n"
+		"wait 45\n" },
 	{ "bunker",
 		"use P2 1170.0 1396.1 75.4\n"
 		"wait 3\n"

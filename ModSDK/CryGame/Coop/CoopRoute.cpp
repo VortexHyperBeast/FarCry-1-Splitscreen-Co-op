@@ -9,7 +9,7 @@
 //   walk  P2 TARGET            walk there (a trigger's name: it has to fire)
 //   use   P2 TARGET [hold=S]   walk there and press USE
 //   pick  P2 TARGET            walk onto a pickup until it is taken
-//   kill  P2 NAME              shoot until dead
+//   kill  P2 NAME [with=RL]    shoot until dead; a helicopter: until it is down
 //   drive P2 VEHICLE x y z     get in as the driver and drive there
 //   end   P2 TARGET            as walk, then the next level has to load
 //   warp  P2|ALL TARGET        put them there
@@ -67,7 +67,7 @@ struct SRouteStep
 	Vec3 vPos;
 	Vec3 vTo;             // drive
 	float fTime, fR, fHold, fWait;
-	string szSee, szElse, szLine;
+	string szSee, szElse, szLine, szWith;
 	bool bOpt;
 	SRouteStep() : nKind(0), nPlayer(1), vPos(0, 0, 0), vTo(0, 0, 0), fTime(0), fR(0), fHold(0), fWait(0), bOpt(false) {}
 };
@@ -658,6 +658,7 @@ static bool RouteParse(const char *szLine, SRouteStep &st, string &szBad)
 		else if (strnicmp(s.c_str(), "hold=", 5) == 0) st.fHold = (float)atof(s.c_str() + 5);
 		else if (strnicmp(s.c_str(), "see=", 4) == 0) st.szSee = s.substr(4);
 		else if (strnicmp(s.c_str(), "else=", 5) == 0) st.szElse = s.substr(5);
+		else if (strnicmp(s.c_str(), "with=", 5) == 0) st.szWith = s.substr(5);
 		else if (stricmp(s.c_str(), "opt") == 0) st.bOpt = true;
 		else plain.push_back(s);
 	}
@@ -1315,6 +1316,11 @@ void CCoopManager::RouteStepTick()
 	if (st.nKind == RS_KILL)
 	{
 		CPlayer *pEnemy = s_rt.idTarget ? GetPlayer(s_rt.idTarget) : 0;
+		if (pT && !pEnemy && (strstr(szC, "Gunship") || strstr(szC, "Chopper")))
+		{
+			RouteShootDown(n, pMe, st, pT, bLate);
+			return;
+		}
 		if (pT && !pEnemy)
 		{
 			RouteForce(st, "not a person (a vehicle)");
@@ -1486,6 +1492,16 @@ void CCoopManager::RouteStepTick()
 				return;
 			}
 		}
+		if (st.nKind == RS_PICK && s_rt.nTries == 0 && strncmp(szC ? szC : "", "Pickup", 6) == 0 && pMe->CountAvaliableWeapons() >= 4)
+		{
+			// a weapon with the slots full: swapped by holding the weapon button
+			float st4[4] = { 0, 0, 0, 0 };
+			s_rt.nTries++;
+			s_rt.szNote += s_rt.szNote.empty() ? "swapped" : "; swapped";
+			RoutePad(n, PadBind(n, COOP_ACT_WEAPON), 1.0f, st4);
+			RoutePhase(4);
+			break;
+		}
 		if (++s_rt.nTries >= 5)
 		{
 			RouteForce(st, st.nKind == RS_PICK ? "on it, but it is not taken" : (st.nKind == RS_END ? "in it, but no level change" : "there, but nothing answered"));
@@ -1535,6 +1551,65 @@ void CCoopManager::RouteStepTick()
 
 // Get in as the driver and drive to a place: by the way they really move, as
 // vehicles and boats turn differently.
+// A helicopter: from where the player stands, aimed ahead of it for a rocket.
+void CCoopManager::RouteShootDown(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pT, bool bLate)
+{
+	static Vec3 s_vLast(0, 0, 0), s_vSpeed(0, 0, 0);
+	static float s_fLast = 0;
+	float fNow = s_rt.fClock;
+	if (RouteAsk(this, m_pGame, "Coop_RouteDown", s_rt.idTarget, 0))
+	{
+		RouteResult(RES_PASS, "down");
+		return;
+	}
+	if (bLate)
+	{
+		RouteForce(st, "still flying");
+		return;
+	}
+	Vec3 vMin, vMax;
+	pT->GetBBox(vMin, vMax);
+	Vec3 vAt = (vMin + vMax) * 0.5f;
+	if (s_rt.nPhase == 0)
+	{
+		LeaveMountedGun(n, pMe, "route");
+		if (!st.szWith.empty())
+		{
+			int nId = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(st.szWith.c_str());
+			if (nId >= 0 && CoopCarries(pMe, nId))
+				pMe->SelectWeapon(nId);
+			else
+				s_rt.szNote = "has no " + st.szWith;
+		}
+		if (pMe->GetSelectedWeaponId() < 0)
+			pMe->SelectFirstWeapon();
+		s_vLast = vAt;
+		s_vSpeed = Vec3(0, 0, 0);
+		s_fLast = fNow;
+		RoutePhase(1);
+		return;
+	}
+	if (fNow - s_fLast > 0.1f)
+	{
+		Vec3 v = (vAt - s_vLast) * (1.0f / (fNow - s_fLast));
+		s_vSpeed = s_vSpeed * 0.5f + v * 0.5f;
+		s_vLast = vAt;
+		s_fLast = fNow;
+	}
+	IEntity *pEnt = pMe->GetEntity();
+	Vec3 vEye = pEnt->GetPos() + Vec3(0, 0, 1.6f), vAim = vAt;
+	bool bRocket = stricmp(st.szWith.c_str(), "RL") == 0 && s_rt.szNote.empty();
+	for (int i = 0; bRocket && i < 3; i++)
+		vAim = vAt + s_vSpeed * ((vAim - vEye).Length() / 36.0f);     // (rockets fly 36 m/s)
+	float fD = (vAt - vEye).Length();
+	RouteFace(n, vAim, false);
+	// (the last metres are the helicopter itself)
+	bool bSight = fD > 12.0f && fD < 130.0f && WayRay(m_pGame->GetSystem()->GetIPhysicalWorld(), vEye, vEye + (vAt - vEye) * ((fD - 9.0f) / fD), pEnt->GetPhysics()) == 0;
+	float st4[4] = { 0, 0, 0, 0 };
+	if (bSight && fNow - s_rt.fPhaseAt > 1.0f && fmodf(fNow, 0.5f) < 0.35f)
+		RoutePad(n, PadBind(n, COOP_ACT_FIRE), 0.1f, st4);
+}
+
 void CCoopManager::RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pV, bool bLate)
 {
 	static Vec3 s_vWas, s_vDir;

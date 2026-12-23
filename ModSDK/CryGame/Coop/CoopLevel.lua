@@ -1172,6 +1172,9 @@ function Coop_PatchClass(name)
 			if (type(st) == "table") then Coop_PatchVehicleDamage(st); end
 		end
 	end
+	-- helicopters (the Gunship at the end of Boat): the test damage counts, the
+	-- tracker says who hit it and how much is left
+	if (c.hely and type(c.Server) == "table") then Coop_PatchHeliDamage(c); end
 	-- the levels blow up leftover boats behind the player and spare the one the
 	-- player drives: any boat with a co-op player in it is spared
 	if (type(c.driverT) == "table" and type(c.Event_KillTriger) == "function" and strfind(name, "oat")) then
@@ -2008,6 +2011,57 @@ function Coop_PatchVehicleDamage(t)
 	end
 end
 
+g_CoopHeliHit = {};
+
+function Coop_PatchHeliDamage(c)
+	local t = c.Server;
+	if (type(t.OnDamage) ~= "function" or t.CoopHeliPatched) then return; end
+	t.CoopHeliPatched = 1;
+	local orig = t.OnDamage;
+	t.OnDamage = function(self, hit)
+		local slot = nil;
+		if (type(hit) == "table" and type(hit.shooter) == "table" and hit.shooter.id and type(g_CoopSlots) == "table") then slot = g_CoopSlots[hit.shooter.id]; end
+		if (not slot or type(self.damage) ~= "number" or not hit.damage) then return %orig(self, hit); end
+		local was, dmg = self.damage, hit.damage;
+		if (g_CoopDmgMul) then hit.damage = dmg * g_CoopDmgMul; end
+		local r = %orig(self, hit);
+		hit.damage = dmg;
+		Coop_HeliNote(self, slot, was, hit);
+		return r;
+	end
+	if (type(c.Event_IsDead) == "function") then
+		local dead = c.Event_IsDead;
+		c.Event_IsDead = function(self, params)
+			if (g_CoopOn == 1) then
+				local w = g_CoopHeliHit[self.id];
+				local by = "";
+				if (w) then by = ", last hit by P"..tostring(w.slot); end
+				Coop_Log("KILL: "..tostring(self:GetName()).." shot down or blown up"..by..", damage "..format("%.0f", self.damage or 0));
+			end
+			return %dead(self, params);
+		end
+	end
+end
+
+-- One line when a player's hits did something, at most two a second.
+function Coop_HeliNote(v, slot, was, hit)
+	local w = g_CoopHeliHit[v.id];
+	if (not w) then w = { from = was, at = -100 }; g_CoopHeliHit[v.id] = w; end
+	w.slot = slot;
+	if (v.damage <= was) then return; end
+	if (_time < w.at) then w.at = -100; end
+	local p = v.Properties;
+	local low = tonumber(p.max_damageattack) or 0;
+	local max = tonumber(p.max_health) or 0;
+	local turn = (was <= low and v.damage > low) or (was <= max and v.damage > max);
+	if (not turn and _time - w.at < 0.5) then return; end
+	local how = "bullet";
+	if (hit.explosion) then how = "explosion"; end
+	Coop_Log("hit: P"..slot.." hit "..tostring(v:GetName()).." ("..how.."): damage "..format("%.1f", w.from).." -> "..format("%.1f", v.damage).." (backs off over "..low..", down over "..max..")");
+	w.from = v.damage;
+	w.at = _time;
+end
+
 function Coop_VehicleHasPlayer(v)
 	if (type(g_CoopSlots) ~= "table") then return nil; end
 	local seats = { v.driverT, v.gunnerT };
@@ -2353,6 +2407,14 @@ function Coop_KillNamed(e, name, as)
 		end
 	end
 	if (type(by) ~= "table") then Game:CoopTrack("kill: no player "..tostring(as)); return; end
+	if (e.hely and type(e.OnDamageServer) == "function" and type(e.damage) == "number") then
+		-- a helicopter keeps its own damage and blows up on its next update
+		if (e.bExploded == 1) then Game:CoopTrack("kill: "..name.." is already down"); return; end
+		g_CoopHeliHit[e.id] = { from = e.damage, at = _time, slot = Coop_Slot(by) };
+		e:OnDamageServer({ damage = 10000000, explosion = 1, shooter = by, damage_type = "normal", target = e });
+		Game:CoopTrack("kill: "..name.." has damage "..format("%.0f", e.damage).." of "..tostring(e.Properties.max_health).." (by player "..tostring(Coop_Slot(by))..")");
+		return;
+	end
 	if (not e.cnt or type(e.cnt.health) ~= "number" or type(e.Damage) ~= "function") then Game:CoopTrack("kill: "..name.." is not a character"); return; end
 	if (g_CoopSlots and g_CoopSlots[e.id]) then Game:CoopTrack("kill: "..name.." is a player, use down:N"); return; end
 	if (e.cnt.health <= 0) then Game:CoopTrack("kill: "..name.." is already dead"); return; end
@@ -2783,6 +2845,7 @@ g_CoopTouch = {};
 -- A level or save loads (ForgetBodies): ids and times of the level before mean
 -- nothing now. An id is used again for something else, and _time starts again.
 function Coop_ResetLevel()
+	g_CoopHeliHit = {};
 	g_CoopTrigBy = {};
 	Coop_DoorLogAt = {};
 	Coop_TrigLogAt = {};
@@ -3176,6 +3239,13 @@ function Coop_RouteGuard(id, slot)
 		end
 	end
 	if (best) then Coop_KillNamed(best, tostring(best:GetName()), slot); end
+end
+
+-- A helicopter shot down?
+function Coop_RouteDown(id)
+	local e = System:GetEntity(id);
+	if (type(e) ~= "table" or e.bExploded == 1) then return 1; end
+	return 0;
 end
 
 function Coop_RouteTrigDone(id)

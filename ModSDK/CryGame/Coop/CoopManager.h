@@ -518,6 +518,7 @@ private:
 	bool RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy);
 	void RouteBeside(int i, int n);
 	void RouteBesideEnt(int i, IEntity *pN);
+	void RouteShootDown(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pT, bool bLate);
 	void RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pV, bool bLate);
 	void RouteFace(int nSlot, const Vec3 &vAt, bool bLevel);
 	void RoutePad(int nSlot, unsigned int nButtons, float fSec, const float *pSticks);
