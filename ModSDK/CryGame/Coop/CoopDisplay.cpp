@@ -606,12 +606,14 @@ void CCoopManager::UpdateWarp()
 	szWarp[sizeof(szWarp) - 1] = 0;
 	coop_warp->Set("");
 	CPlayer *pP1 = GetPlayer(GetP1Id());
-	if (!pP1 || !pP1->IsAlive() || pP1->m_pVehicle || IsCutscene())
+	static string s_szWaiting;
+	static int s_nTries = 0;
+	// (in a vehicle: 3 tries, then WarpOne gets them out; Fort starts in a boat, the warp never came on b262)
+	bool bSeated = pP1 && pP1->m_pVehicle && !(s_szWaiting == szWarp && s_nTries >= 3);
+	if (!pP1 || !pP1->IsAlive() || bSeated || IsCutscene())
 	{
 		// tried again every 2 s for a minute (a level that starts in a boat
 		// or a cutscene)
-		static string s_szWaiting;
-		static int s_nTries = 0;
 		if (s_szWaiting != szWarp)
 		{
 			s_szWaiting = szWarp;
@@ -626,6 +628,7 @@ void CCoopManager::UpdateWarp()
 			!pP1 ? "not there yet" : !pP1->IsAlive() ? "down" : pP1->m_pVehicle ? "in a vehicle" : "in a cutscene (the level's intro: the warp runs once it ends)");
 		return;
 	}
+	s_szWaiting = "";
 	// Player 1 first (a vehicle: the driver's door), then the others: a
 	// vehicle's other doors (gunner, passengers), else beside player 1.
 	if (!WarpOne(0, szWarp, 1))

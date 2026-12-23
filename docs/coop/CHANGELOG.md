@@ -2,6 +2,8 @@
 
 ## v1.67 (not published yet)
 - Self-test `seats`: the FAILs on 262 were the test. The settings file, read again during the run, put the 25 s / 60 s back, so nobody had bled out yet when the test gave up; and players still sat in the vehicle of the level's start or of the last case. Its settings are kept up now, and everybody gets out before each case.
+- `seats` rerun on 262: Training 7 PASS 0 FAIL 2 SKIPPED; Fort 7 PASS 2 FAIL 2 SKIPPED with 4 and with 2 players. Both FAILs: `coop_warp` waits while player 1 sits in a vehicle, so everybody still sat in Zodiac0: the respawned player was put back into it (riders have their hands free), and a seated player can't drive another vehicle.
+- Tester `coop_warp`: gets player 1 out of a vehicle after 3 tries instead of waiting for ever.
 
 ## v1.66 (coop-run262)
 - Ally on 260: respawn self-test Training 21 PASS with 4 and with 2 players, Pier 19 PASS 1 FAIL 1 SKIPPED; checkpoints with player 1 or 2 down saved and loaded, weapons kept. The FAIL and the SKIPPED in Pier: player 1 came back next to player 2, who swam in the sea under the cliff, and the game lets nobody fire while swimming. No other block of shooting was found.

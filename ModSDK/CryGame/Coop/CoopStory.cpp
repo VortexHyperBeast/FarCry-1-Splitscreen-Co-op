@@ -1756,8 +1756,11 @@ int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, i
 		int nR = -1;
 		CoopGetNumber(pSS, "g_CoopTR", nR);
 		int nW = pMe->GetSelectedWeaponId();
-		_snprintf(szText, nText, "bled out at a mounted gun: back, %s the gun, the gun is %s, %.1f m from a teammate, weapon %d in hand", pMe->m_pMountedWeapon ? "STILL HELD by" : "off",
-			nR == 0 ? "free" : "NOT free", fNear, nW);
+		// (back in a teammate's vehicle: hands free, the weapon is kept for getting out)
+		if (p.idRide)
+			nW = p.nRideWeapon;
+		_snprintf(szText, nText, "bled out at a mounted gun: back, %s the gun, the gun is %s, %.1f m from a teammate, weapon %d %s", pMe->m_pMountedWeapon ? "STILL HELD by" : "off",
+			nR == 0 ? "free" : "NOT free", fNear, nW, p.idRide ? "kept while riding" : "in hand");
 		return !pMe->m_pMountedWeapon && nR == 0 && fNear < 8.0f && IsHandWeapon(nW) ? 0 : 1;
 	}
 	case 5:      // everyone beside the vehicle
