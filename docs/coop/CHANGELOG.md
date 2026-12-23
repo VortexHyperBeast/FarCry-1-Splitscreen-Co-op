@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.43 (test build)
+- The lever fix of v1.42 now also covers buttons the level turns on later (Factory: the lift
+  button beside the forklift).
+- A player without weapons who is given a teammate's keeps the armor they picked up.
+- Route runner, Factory: a player guards Valerie while she arms the bomb (nobody did on build
+  212, an explosion killed her there and the rest of the level could only be forced).
+
 ## v1.42 (test build, coop-run215)
 - Enemies, mutants and Valerie wake up when a player first sees them, as in the game. They
   woke up when a partner was within 80 m, fought each other behind closed doors, and Cooler

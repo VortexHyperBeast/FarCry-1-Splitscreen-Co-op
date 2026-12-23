@@ -1322,7 +1322,9 @@ void CCoopManager::CopyLoadout(CPlayer *pFrom, CPlayer *pTo)
 	}
 	else
 		pTo->SelectFirstWeapon();
-	pTo->m_stats.armor = pFrom->m_stats.armor;
+	// (armor they picked up themselves stays)
+	if (pTo->m_stats.armor < pFrom->m_stats.armor)
+		pTo->m_stats.armor = pFrom->m_stats.armor;
 }
 
 // Spawns missing players, respawns dead ones and follows P1's entity.

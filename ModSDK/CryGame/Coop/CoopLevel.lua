@@ -3167,7 +3167,8 @@ function Coop_AtUseTrigger(id, pid)
 	local t, p = System:GetEntity(id), System:GetEntity(pid);
 	if (type(t) ~= "table" or type(p) ~= "table" or type(t.Properties) ~= "table" or not t.GetState) then return 0; end
 	local d = t.Properties;
-	if (d.bActivateWithUseButton ~= 1 or d.bEnabled == 0 or d.bOnlyAI == 1 or d.bInVehicleOnly == 1) then return 0; end
+	-- (Properties.bEnabled is only how it starts: one the level turns on later is "Empty" then)
+	if (d.bActivateWithUseButton ~= 1 or d.bOnlyAI == 1 or d.bInVehicleOnly == 1) then return 0; end
 	local st = t:GetState();
 	if (st ~= "Empty" and st ~= "OccupiedUse") then return 0; end
 	if (d.bTriggerOnce == 1 and t.bTriggered == 1) then return 0; end
