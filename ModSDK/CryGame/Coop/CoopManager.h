@@ -76,9 +76,6 @@ struct SCoopPlayer
 	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)
 	bool        bSlideStopped;   // the limp body lies and was sliding away: held still
 	float       fBodyAt;         // when the body went limp
-	float       fBodyLookAt;     // next look if it still stands
-	bool        bBodySeen;       // there was a look before
-	Vec3        vBodyLast;       // where its middle was then
 	int         nBodyFixes;      // times made limp again or pushed over
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
@@ -273,6 +270,8 @@ private:
 	void UpdateLimpBody(int nSlot, CPlayer *pPlayer);
 	float HeadOverGround(CPlayer *pPlayer);
 	Vec3 ReviveSpot(int nSlot, IEntity *pEnt, int nBy);
+	Vec3 ReviveSpotRaw(int nSlot, IEntity *pEnt, int nBy);
+	bool BodyRests(int nSlot) const;
 	Vec3 DownedPlace(int nSlot, IEntity *pEnt);
 	void BodyTestDown(int nSlot);                // self-test "bodies"
 	int  BodyTestStep(int nStep, int nKind, int nSlot, char *szText, int nText);   // -1 nothing to say, 0 PASS, 1 FAIL, 2 SKIPPED

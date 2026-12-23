@@ -414,8 +414,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fReviveProgress = 0;
 		p.nReviver = p.nHelperNear = -1;
 		m_nReviveTarget[i] = -1;
-		p.bSlideStopped = false; p.fBodyAt = p.fBodyLookAt = 0; p.bBodySeen = false;
-		p.vBodyLast = Vec3(0, 0, 0); p.nBodyFixes = 0;
+		p.bSlideStopped = false; p.fBodyAt = 0;
+		p.nBodyFixes = 0;
 		p.nLastWeapon = -1;
 		p.nFootWeapon = -1;
 		p.bBackCombo = false;
@@ -2530,7 +2530,7 @@ static void SelfAddStepStick(int nPlayer, float lx, float ly, float fSec, float 
 
 static void SelfResult(const char *szTest, int nPlayer, int nKind, const char *szFmt, ...)
 {
-	char szMsg[256];
+	char szMsg[480];
 	va_list va;
 	va_start(va, szFmt);
 	_vsnprintf(szMsg, sizeof(szMsg), szFmt, va);
@@ -3099,8 +3099,21 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		int nStep = (nCheck >> 16) & 15;
 		if (nStep > 4 || nPlayer < 1)
 			return;
-		char szText[256] = "";
+		char szText[400] = "";
 		int nR = BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1);
+		if (nR == -2)
+		{
+			// the body still falls: this step again in half a second, everything after it later
+			SSimStep st;
+			memset(&st, 0, sizeof(st));
+			st.fAt = GetTickCount() * 0.001f + 0.5f;
+			st.nKind = 7; st.nPlayer = nPlayer; st.nMask = (unsigned int)nCheck;
+			for (size_t i = 0; i < s_sim.size(); i++)
+				s_sim[i].fAt += 0.5f;
+			s_fSimEnd += 0.5f;
+			s_sim.insert(s_sim.begin(), st);
+			return;
+		}
 		if (nR >= 0)
 			SelfResult("bodies", nPlayer, nR, "%s", szText);
 		return;
@@ -4635,8 +4648,6 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	pPlayer->m_stats.aiming = false;
 	p.bSlideStopped = false;
 	p.fBodyAt = Now();
-	p.fBodyLookAt = 0;
-	p.bBodySeen = false;
 	p.nBodyFixes = 0;
 	// Down in a game seat (driver, gunner, passenger): out of the vehicle first,
 	// beside it, then down as anywhere else (player 1 stayed at the wheel, b133).
