@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.42 (test build)
+## v1.42 (test build, coop-run215)
 - Enemies, mutants and Valerie wake up when a player first sees them, as in the game. They
   woke up when a partner was within 80 m, fought each other behind closed doors, and Cooler
   ended by itself because Valerie shot the last two mutants before anybody got there.
