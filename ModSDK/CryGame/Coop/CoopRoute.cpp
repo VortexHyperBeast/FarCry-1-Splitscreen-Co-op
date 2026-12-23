@@ -35,6 +35,8 @@
 #include "GameShared.h"
 #include "XServer.h"
 #include "XPlayer.h"
+#include "WeaponSystemEx.h"
+#include "WeaponClass.h"
 #include "XVehicle.h"
 #include <IEntitySystem.h>
 #include <IScriptSystem.h>
@@ -80,7 +82,7 @@ struct SRouteRun
 	float fClock, fLast;        // seconds of play, menus, videos and loading left out
 	float fStepAt, fPhaseAt, fLevelAt;
 	int nTries, nReloads;
-	int nCount[4], nAll[4];
+	int nCount[4], nAll[4], nPushed;
 	bool bCheats, bWarped, bForcedOff, bBegun;
 	string szNote;
 	EntityId idTarget;
@@ -152,7 +154,8 @@ static bool WayFloor(IPhysicalWorld *pW, const Vec3 &v, float fUp, float fDown, 
 	return true;
 }
 
-// From the floor at a to the floor at b (z filled in). 0 = no way, 1 = free, 2 = through a door.
+// From the floor at a to the floor at b (z filled in). 0 = no way, 1 = free, 2 = through
+// a door, 3 = along an edge.
 static int WayStep(IPhysicalWorld *pW, I3DEngine *p3D, const Vec3 &a, Vec3 &b, IPhysicalEntity *pMe)
 {
 	float z;
@@ -186,7 +189,18 @@ static int WayStep(IPhysicalWorld *pW, I3DEngine *p3D, const Vec3 &a, Vec3 &b, I
 	}
 	if (WayRay(pW, Vec3(b.x, b.y, z + 0.4f), Vec3(b.x, b.y, z + 1.7f), pMe) == 2)
 		return 0;
-	return nDoor ? 2 : 1;
+	// room for the body: no high step beside or ahead (the side of a stair)
+	bool bEdge = false;
+	for (int i = 0; i < 3; i++)
+	{
+		Vec3 vP = Vec3(b.x, b.y, z) + (i == 2 ? d * 0.33f : s * (i ? -1.25f : 1.25f));
+		float zP;
+		if (!WayFloor(pW, vP, 1.0f, 0.7f, pMe, zP))
+			bEdge = true;
+		else if (zP - z > (i == 2 ? 0.8f : 0.65f))
+			return 0;
+	}
+	return nDoor ? 2 : (bEdge ? 3 : 1);
 }
 
 static bool WayAtGoal(IPhysicalWorld *pW, const Vec3 &v, const Vec3 &vGoal, float fR, IPhysicalEntity *pMe)
@@ -344,7 +358,7 @@ int CCoopManager::RouteWalkTick(int nSlot)
 				if (!nWay)
 					continue;
 				key.z = (int)floorf(nx.v.z / 1.2f + 0.5f);
-				nx.g = cur.g + kCell * (k < 4 ? 1.0f : 1.41f) + (nWay == 2 ? 2.0f : 0.0f) + 0.5f * fabsf(nx.v.z - cur.v.z);
+				nx.g = cur.g + kCell * (k < 4 ? 1.0f : 1.41f) + (nWay == 2 ? 2.0f : (nWay == 3 ? 0.9f : 0.0f)) + 0.5f * fabsf(nx.v.z - cur.v.z);
 				std::map<SWayKey, int>::iterator itI = w.index.find(key);
 				if (itI != w.index.end() && w.nodes[itI->second].g <= nx.g + 0.01f)
 					continue;
@@ -501,7 +515,8 @@ bool CCoopManager::RouteSpot(IEntity *pMe, const Vec3 &vAt, float fMin, Vec3 &vO
 			for (int n = 1; n <= nParts && bOk; n++)
 			{
 				Vec3 vNext = v + Vec3(vAt.x - v.x, vAt.y - v.y, 0) * ((float)n / (float)(nParts + 1));
-				if (WayStep(pW, p3D, vCur, vNext, pMe->GetPhysics()) != 1)
+				int nWay = WayStep(pW, p3D, vCur, vNext, pMe->GetPhysics());
+				if (nWay == 0 || nWay == 2)
 					bOk = false;
 				vCur = vNext;
 			}
@@ -885,6 +900,7 @@ void CCoopManager::RouteLevelDone()
 	s_rt.nStep = 0;
 	s_rt.nFirst = 0;
 	s_rt.szLevel = "";
+	s_rt.nPushed = 0;
 	s_trigSeen.clear();
 }
 
@@ -1685,6 +1701,11 @@ void CCoopManager::RouteTick()
 	if (s_rt.fClock - s_rt.fPhaseAt < 25.0f)
 		return;
 	CoopTrack("ROUTE %s: the level did not end by itself, forced to its end", s_rt.szLevel.c_str());
+	if (++s_rt.nPushed > 3)
+	{
+		RouteStop("the level cannot be left");
+		return;
+	}
 	RouteFileLine(("ROUTE " + s_rt.szLevel + ": the level did not end by itself, FORCED to its end").c_str());
 	s_rt.nCount[RES_FORCED]++;
 	s_rt.nAll[RES_FORCED]++;
