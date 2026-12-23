@@ -26,7 +26,7 @@
 		"use P3 318.6 1137.6 88.9\n"
 		"wait 25\n" },
 	{ "boat",
-		"drive P1 Zodiac0 1595.0 1165.0 26.0 r=25 t=260\n"
+		"drive P1 Zodiac0 1627.0 1218.0 26.0 r=12 t=150\n"
 		"walk P3 1590.0 1155.0 26.5\n"
 		"team P3\n"
 		"pick P2 1592.5 1153.4 25.1\n"
@@ -47,7 +47,7 @@
 		"pick P2 PickupRL2\n"
 		"pick P2 AmmoRocket1 opt\n"
 		"use P3 471.1 712.3 33.1 hold=6 see=\"charge placed at\"\n"
-		"walk P2 tagfrontofship r=2 t=40\n"
+		"walk P2 463.0 618.4 33.1 r=2 t=40\n"
 		"team P2\n"
 		"kill P2 Gunship0 with=RL t=240\n"
 		"wait 45\n" },
