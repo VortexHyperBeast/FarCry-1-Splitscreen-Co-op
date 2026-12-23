@@ -1678,6 +1678,18 @@ void CCoopManager::RouteStepTick()
 		}
 		if (++s_rt.nTries >= 5)
 		{
+			if (st.nKind == RS_USE)
+			{
+				// where they stand and who is in the way (a teammate on a small trigger)
+				Vec3 vMe = pMe->GetEntity()->GetPos();
+				CoopTrack("route: P%d presses at %.1f %.1f %.1f, the place is %.1f %.1f %.1f", n + 1, vMe.x, vMe.y, vMe.z, s_rt.vGoal.x, s_rt.vGoal.y, s_rt.vGoal.z);
+				for (int k = 0; k < COOP_MAX_PLAYERS; k++)
+				{
+					CPlayer *pMate = k != n ? GetPlayer(k == 0 ? GetP1Id() : m_players[k].id) : 0;
+					if (pMate && m_players[k].bActive && (pMate->GetEntity()->GetPos() - vMe).Length() < 1.5f)
+						CoopTrack("route:   P%d stands %.1f m beside them", k + 1, (pMate->GetEntity()->GetPos() - vMe).Length());
+				}
+			}
 			RouteForce(st, st.nKind == RS_PICK ? "on it, but it is not taken" : (st.nKind == RS_END ? "in it, but no level change" : "there, but nothing answered"));
 			return;
 		}

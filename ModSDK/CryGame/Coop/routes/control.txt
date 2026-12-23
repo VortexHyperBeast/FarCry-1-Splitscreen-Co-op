@@ -9,8 +9,8 @@ wait 2
 use P2 ProximityTrigger60
 wait 3
 warp P3 852.4 648.9 132.7
-team P3
 use P3 ProximityTrigger43
+team P3
 wait 12
 team P3
 use P4 ProximityTrigger6
