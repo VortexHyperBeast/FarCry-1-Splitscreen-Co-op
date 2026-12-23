@@ -2790,6 +2790,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		#define SEATS_STEP(n, nStep, nKind, fWait) SelfAddStep(7, n, CHK_SEATS | ((nStep) << 16) | ((nKind) << 20), 0, fWait)
 		SelfAddStep(9, 1, 0, 0, 1.0f, "MP5");
 		SelfAddStep(9, nLast, 0, 0, 1.0f, "MP5");
+		SEATS_STEP(1, 10, 0, 2.5f);            // (Fort starts in a boat) everybody out
 		SEATS_STEP(nLast, 0, 0, 0.3f);         // settings, places
 		SEATS_STEP(nLast, 1, 0, 1.0f);         // at a mounted gun
 		SEATS_STEP(nLast, 2, 0, 0.5f);         // down there
@@ -2799,6 +2800,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 			for (int nWho = 0; nWho < 2; nWho++)       // the last player rides with player 1; player 1 is out while player 2 drives
 			{
 				int nOut = nWho ? 1 : nLast;
+				SEATS_STEP(1, 10, nKind, 2.5f);                // out of what the last case left them in
 				SEATS_STEP(nWho ? 2 : 1, 5, nKind, 3.0f);      // everyone beside the vehicle
 				SEATS_STEP(nWho ? 2 : 1, 6, nKind, 2.5f);      // the driver
 				SEATS_STEP(nWho ? 2 : 1, 7, nKind, 2.5f);      // the others

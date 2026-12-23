@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.67 (not published yet)
+- Self-test `seats`: the FAILs on 262 were the test. The settings file, read again during the run, put the 25 s / 60 s back, so nobody had bled out yet when the test gave up; and players still sat in the vehicle of the level's start or of the last case. Its settings are kept up now, and everybody gets out before each case.
+
 ## v1.66 (coop-run262)
 - Ally on 260: respawn self-test Training 21 PASS with 4 and with 2 players, Pier 19 PASS 1 FAIL 1 SKIPPED; checkpoints with player 1 or 2 down saved and loaded, weapons kept. The FAIL and the SKIPPED in Pier: player 1 came back next to player 2, who swam in the sea under the cliff, and the game lets nobody fire while swimming. No other block of shooting was found.
 - Whoever comes back is put next to a teammate on dry ground if there is one, and next to a swimmer only when nobody else is up (before: player 1 or the first partner, swimming or not).

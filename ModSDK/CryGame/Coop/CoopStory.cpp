@@ -1686,6 +1686,20 @@ int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, i
 				s_vSeatsHome[i] = pi->GetPos();
 		return -1;
 	}
+	if (nStep == 10)
+	{
+		// (also after a case that went wrong: b262 left them seated, and the next case
+		// said "the driver did not get in")
+		SeatsEverybodyOut();
+		return -1;
+	}
+	if (s_bSeatsOn && s_nLevel == m_nLevelCounter)
+	{
+		// (b262: the settings file, read again in the middle, brought the 25 s and 60 s back)
+		coop_death_restart->Set(0);
+		coop_bleedout_time->Set(3.0f);
+		coop_respawn_time->Set(6.0f);
+	}
 	if (nStep == 1 || nStep == 5)
 	{
 		s_bSeatsOk = s_bSeatsOn && s_nLevel == m_nLevelCounter && pEnt;
@@ -1725,7 +1739,7 @@ int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, i
 			return -2;
 		if (p.bDowned || !s_bOut)
 		{
-			_snprintf(szText, nText, "%s after bleeding out: %s", nSlot ? "back" : "back while a teammate drives", p.bDowned ? "NOT back after 25 s" : "they did not bleed out");
+			_snprintf(szText, nText, "%s after bleeding out: %s", nSlot ? "back" : "back while a teammate drives", !p.bDowned ? "they did not bleed out" : (p.bBledOut ? "NOT back after 25 s" : "still not bled out after 25 s (the test's settings were changed)"));
 			if (p.bDowned)
 				ReviveSlot(nSlot, pMe, "self-test");
 			s_bSeatsOk = false;
@@ -1826,9 +1840,6 @@ int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, i
 			_snprintf(szText, nText, "player 1 bled out while player 2 drives a %s: back %s, %.1f m from its centre%s", szKind, bIn ? "in a seat" : "beside it", fFar, pMe->IsSwimming() ? ", swimming" : "");
 		return pMe->IsAlive() && !p.bDowned && fFar < 10.0f && (bIn || nSlot == 0) ? 0 : 1;
 	}
-	case 10:
-		SeatsEverybodyOut();
-		return -1;
 	case 11:
 		s_fShot = pMe->GetSelectedWeaponId() >= 0 ? pMe->GetWeaponInfo().fireLastShot : 0;
 		s_nClip = (int)pMe->m_stats.ammo_in_clip;
