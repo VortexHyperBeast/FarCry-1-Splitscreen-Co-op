@@ -365,6 +365,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	m_vSpotAvoid = Vec3(0, 0, 0);
 	m_nP1PosLevel = -1;
 	m_fNoFollowUntil = 0;
+	memset(m_bHeld, 0, sizeof(m_bHeld));
 	m_fWakeAt = 0;
 	m_fWakeLogAt = 0;
 	m_nWakeLogGen = -1;
@@ -4767,6 +4768,8 @@ IEntity *CCoopManager::BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity
 
 int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
 {
+	if (I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine())
+		p3D->CheckPhysicalized(pTarget->GetPos() - Vec3(2, 2, 2), pTarget->GetPos() + Vec3(2, 2, 2));
 	int n = FindFreeSpot(pTarget, pMe->GetEntity(), 90.0f, 1.4f, vOut);
 	if (n < 0)
 	{
@@ -4873,8 +4876,8 @@ bool CoopGetNumber(IScriptSystem *pSS, const char *szName, int &nVal)
 void CCoopManager::FollowP1Teleport(CPlayer *pP1)
 {
 	IEntity *pP1Ent = pP1 ? pP1->GetEntity() : 0;
-	if (!pP1Ent)
-		return;
+	if (!pP1Ent || m_bHeld[0])
+		return;   // (held: the ground there is not solid yet, the others come right after)
 	Vec3 vNow = pP1Ent->GetPos();
 	bool bValid = m_nP1PosLevel == m_nLevelCounter;
 	Vec3 vOld = m_vP1LastPos;

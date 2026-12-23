@@ -386,11 +386,155 @@ void CCoopManager::UpdateTeamPlaces()
 	}
 }
 
+// The speed of a fall would hurt them on the new ground.
+static void CoopStopFall(IEntity *pEnt)
+{
+	IPhysicalEntity *pPhys = pEnt->GetPhysics();
+	pe_status_dynamics sd;
+	if (!pPhys || !pPhys->GetStatus(&sd))
+		return;
+	pe_action_move am;
+	am.dir = sd.v * -1.0f;
+	am.iJump = 2;   // (added to the speed)
+	pPhys->Action(&am);
+}
+
+static const int kCoopGround = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+
+// The nearest place around vPos (12 m, about the same height) with a floor and room
+// for a player: inside a room, or on or above the terrain. Not inside rock.
+bool CCoopManager::FindFloorNear(const Vec3 &vPos, int nSlot, Vec3 &vOut)
+{
+	ISystem *pSystem = m_pGame->GetSystem();
+	I3DEngine *p3D = pSystem->GetI3DEngine();
+	IPhysicalWorld *pWorld = pSystem->GetIPhysicalWorld();
+	if (!p3D || !pWorld)
+		return false;
+	ray_hit hit;
+	for (int r = 0; r < 10; r++)
+	{
+		for (int a = 0; a < (r ? 16 : 1); a++)
+		{
+			// (each player starts on their own side: not all on one spot)
+			float fA = DEG2RAD(22.5f * a + 90.0f * nSlot);
+			float fR = r ? 0.6f + 1.2f * r : 0.0f;
+			Vec3 vTry = vPos + Vec3(fR * cry_cosf(fA), fR * cry_sinf(fA), 1.2f);
+			p3D->CheckPhysicalized(vTry - Vec3(2, 2, 2), vTry + Vec3(2, 2, 2));
+			if (!pWorld->RayWorldIntersection(vectorf(vTry), vectorf(Vec3(0, 0, -5.0f)), kCoopGround, rwi_stop_at_pierceable, &hit, 1))
+				continue;
+			Vec3 vFloor(hit.pt.x, hit.pt.y, hit.pt.z);
+			if (hit.n.z < 0.7f)
+				continue;
+			if (!p3D->GetVisAreaFromPos(vFloor + Vec3(0, 0, 1.0f)) && vFloor.z < p3D->GetTerrainElevation(vFloor.x, vFloor.y) - 0.5f)
+				continue;
+			if (pWorld->RayWorldIntersection(vectorf(vFloor + Vec3(0, 0, 0.1f)), vectorf(Vec3(0, 0, 1.9f)), kCoopGround, rwi_stop_at_pierceable, &hit, 1))
+				continue;
+			bool bRoom = true;
+			for (int k = 0; k < 8 && bRoom; k++)
+			{
+				float fK = DEG2RAD(45.0f * k);
+				bRoom = !pWorld->RayWorldIntersection(vectorf(vFloor + Vec3(0, 0, 0.9f)), vectorf(Vec3(0.5f * cry_cosf(fK), 0.5f * cry_sinf(fK), 0)),
+					kCoopGround, rwi_stop_at_pierceable, &hit, 1);
+			}
+			if (!bRoom)
+				continue;
+			vOut = vFloor + Vec3(0, 0, 0.1f);
+			return true;
+		}
+	}
+	return false;
+}
+
+// A long jump (a level's own move, BACK, T, a load, a tester warp) can end where the
+// engine has not made the rooms solid yet. The player is kept at the place until
+// there is ground under them, for 2 s at most; with no ground at all they go to the
+// nearest floor (b204, Fort: a warp 7 m beside the tunnel fell out of the level).
+void CCoopManager::UpdateHold()
+{
+	static Vec3 s_vLast[COOP_MAX_PLAYERS], s_vHold[COOP_MAX_PLAYERS];
+	static float s_fHeld[COOP_MAX_PLAYERS];
+	static int s_nLastLevel[COOP_MAX_PLAYERS] = { -1, -1, -1, -1 };
+	static EntityId s_idLast[COOP_MAX_PLAYERS];
+	ISystem *pSystem = m_pGame->GetSystem();
+	I3DEngine *p3D = pSystem->GetI3DEngine();
+	IPhysicalWorld *pWorld = pSystem->GetIPhysicalWorld();
+	if (!p3D || !pWorld)
+		return;
+	float fFrame = pSystem->GetITimer()->GetFrameTime();
+	bool bCut = IsCutscene();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		EntityId id = i == 0 ? GetP1Id() : p.id;
+		CPlayer *pMe = (p.bActive && IsCoopOn()) ? GetPlayer(id) : 0;
+		if (!pMe || !pMe->GetEntity() || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle)
+		{
+			m_bHeld[i] = false;
+			s_nLastLevel[i] = -1;
+			continue;
+		}
+		IEntity *pEnt = pMe->GetEntity();
+		Vec3 vPos = pEnt->GetPos();
+		bool bJump = s_nLastLevel[i] == m_nLevelCounter && s_idLast[i] == id && (vPos - s_vLast[i]).len2() > 12.0f * 12.0f;
+		s_vLast[i] = vPos;
+		s_nLastLevel[i] = m_nLevelCounter;
+		s_idLast[i] = id;
+		if (bCut)
+		{
+			m_bHeld[i] = false;
+			continue;
+		}
+		if (bJump)
+		{
+			m_bHeld[i] = true;
+			s_vHold[i] = vPos;
+			s_fHeld[i] = 0;
+		}
+		if (!m_bHeld[i])
+			continue;
+		Vec3 vAt = s_vHold[i];
+		p3D->CheckPhysicalized(vAt - Vec3(2, 2, 2), vAt + Vec3(2, 2, 2));
+		ray_hit hit;
+		float fDown = 1e6f;
+		if (pWorld->RayWorldIntersection(vectorf(vAt + Vec3(0, 0, 0.5f)), vectorf(Vec3(0, 0, -200.0f)), kCoopGround, rwi_stop_at_pierceable, &hit, 1, pEnt->GetPhysics()))
+			fDown = vAt.z - hit.pt.z;
+		// Ground right below, or in the water: go. Ground further down (a place in the
+		// air): a moment longer, a floor may still come in between.
+		if (fDown < 1.0f || vAt.z < p3D->GetWaterLevel(&vAt) || (fDown < 200.0f && s_fHeld[i] > 0.4f))
+		{
+			if (s_fHeld[i] > 0.1f)
+				CoopTrack("P%d kept in place for %.1f s after a long jump, ground %.1f m below", i + 1, s_fHeld[i], fDown);
+			m_bHeld[i] = false;
+			continue;
+		}
+		s_fHeld[i] += fFrame;
+		if (s_fHeld[i] < 2.0f)
+		{
+			pEnt->SetPos(vAt);
+			CoopStopFall(pEnt);
+			s_vLast[i] = vAt;
+			continue;
+		}
+		m_bHeld[i] = false;
+		Vec3 vFloor;
+		if (FindFloorNear(vAt, i, vFloor))
+		{
+			pEnt->SetPos(vFloor);
+			CoopStopFall(pEnt);
+			s_vLast[i] = vFloor;
+			CoopTrack("P%d landed at %.1f %.1f %.1f with no ground at all: moved to the nearest floor %.1f %.1f %.1f", i + 1,
+				vAt.x, vAt.y, vAt.z, vFloor.x, vFloor.y, vFloor.z);
+		}
+		else
+			CoopTrack("P%d landed at %.1f %.1f %.1f with no ground at all, and none within 12 m", i + 1, vAt.x, vAt.y, vAt.z);
+	}
+}
+
 // The engine makes rooms and sectors solid only near a camera that is drawn, and
 // a view can be left out for a while (one full view while the window has no
 // focus, a cutscene). So it is asked for around every player. A player who is
 // below the terrain with nothing at all under them (out through a wall, a bad
-// place) would fall for ever: after 0.8 s they are put back.
+// place) would fall for ever: after 1.2 s they are put back.
 void CCoopManager::UpdateFloors()
 {
 	static float s_fNext = 0;
@@ -413,12 +557,12 @@ void CCoopManager::UpdateFloors()
 	if (fNow < s_fNext && s_fNext < fNow + 1.0f)
 		return;   // (the clock restarts with a level)
 	s_fNext = fNow + 0.2f;
-	const int kGround = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+	const int kGround = kCoopGround;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		const SCoopPlayer &p = m_players[i];
 		CPlayer *pMe = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
-		if (!pMe || !pMe->GetEntity() || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle || IsCutscene())
+		if (!pMe || !pMe->GetEntity() || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle || m_bHeld[i] || IsCutscene())
 		{
 			s_fVoid[i] = 0;
 			continue;
@@ -442,7 +586,7 @@ void CCoopManager::UpdateFloors()
 			continue;
 		}
 		s_fVoid[i] += 0.2f;
-		if (s_fVoid[i] < 0.8f)
+		if (s_fVoid[i] < 1.2f)
 			continue;
 		s_fVoid[i] = 0;
 		// The closest teammate who is up and has ground, on foot if possible.
@@ -476,16 +620,7 @@ void CCoopManager::UpdateFloors()
 		}
 		else
 			continue;
-		// The speed of the fall would hurt them on the new ground.
-		IPhysicalEntity *pPhys = pEnt->GetPhysics();
-		pe_status_dynamics sd;
-		if (pPhys && pPhys->GetStatus(&sd))
-		{
-			pe_action_move am;
-			am.dir = sd.v * -1.0f;
-			am.iJump = 2;   // (added to the speed)
-			pPhys->Action(&am);
-		}
+		CoopStopFall(pEnt);
 		if (i == 0)
 			m_nP1PosLevel = -1;   // the others stay where they are
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d fell out of the level: put back", i + 1);
@@ -499,6 +634,7 @@ void CCoopManager::UpdateFloors()
 void CCoopManager::UpdateStory()
 {
 	UpdateTeamPlaces();
+	UpdateHold();
 	UpdateFloors();
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	int nAny = 0;

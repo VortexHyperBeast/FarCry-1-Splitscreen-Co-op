@@ -1,5 +1,16 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.38 (test build)
+- Binoculars, flashlight and heat goggles go to the whole team when anybody picks them
+  up. A partner who picked them up used the item up and got nothing (only player 1's
+  client was told), and player 1's pickup never reached the others in that level.
+- After a long jump (a level's own move, BACK, T, a tester warp) a player stays in place
+  until the ground there is solid, 2 seconds at most. If there is no ground at all they
+  go to the nearest floor within 12 m. The team follows player 1 after that, not before.
+- A player who fell out of the level is put back after 1.2 s (0.8 s before), never
+  while the game still waits for the ground.
+- Tracker: "team gear:", "kept in place for", "no ground at all: moved to the nearest floor".
+
 ## v1.37 (test build)
 - The whole co-op screen works with a controller. Co-op game page: D-pad or left stick
   goes from button to button, A presses it (the options and LOAD CO-OP SAVE needed the

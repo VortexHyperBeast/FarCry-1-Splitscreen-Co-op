@@ -29,7 +29,13 @@ end
 -- way (no level event, the item stayed lying), and the stub stayed in place for the
 -- rest of the level, which also stopped the countdown of a charge that partner planted.
 Coop_PickSlotStub = {
-	SendCommand = function(self, cmd) end,
+	SendCommand = function(self, cmd)
+		-- "you got binoculars / flashlight / heat goggles" goes to player 1's client
+		-- only: a partner used up the item and got nothing
+		local p = nil; if (Coop_PickSlotFor) then p = System:GetEntity(Coop_PickSlotFor); end
+		if (type(p) ~= "table") then return; end
+		if (cmd == "GI B") then Coop_GiveGear(p, "B"); elseif (cmd == "GI F") then Coop_GiveGear(p, "F"); elseif (cmd == "GI C") then Coop_GiveGear(p, "C"); end
+	end,
 	SendText = function(self, msg, lifetime)
 		if (msg and Hud and type(Hud.AddMessage) == "function") then Hud:AddMessage(msg, lifetime); end
 	end,
@@ -1587,6 +1593,46 @@ function Coop_SyncFlags(ps, n, field, shared)
 	end
 end
 
+-- Binoculars (B), flashlight (F) and heat goggles (C) lie in a level once: who
+-- picks them up gets them for the whole team.
+function Coop_HasGear(p, g)
+	local v = nil;
+	if (g == "C") then
+		if (type(p.items) == "table") then v = p.items.heatvisiongoggles; end
+	elseif (p.cnt) then
+		if (g == "B") then v = p.cnt.has_binoculars; else v = p.cnt.has_flashlight; end
+	end
+	if (v and v ~= 0) then return 1; end
+	return nil;
+end
+
+function Coop_GiveGear(p, g)
+	if (Coop_HasGear(p, g)) then return; end
+	if (g == "C") then
+		if (type(p.items) ~= "table") then p.items = {}; end
+		p.items.heatvisiongoggles = 1;
+		if (p.MaxEnergy) then p.Energy = p.MaxEnergy; p.EnergyChanged = 1; end
+	elseif (p.cnt) then
+		if (g == "B") then p.cnt:GiveBinoculars(1); else p.cnt:GiveFlashLight(1); end
+	end
+end
+
+function Coop_SyncGear(ps, n)
+	for g, name in Coop_GearNames do
+		local who = nil;
+		for i = 1, n do if (Coop_HasGear(ps[i], g)) then who = ps[i]; end end
+		if (who) then
+			for i = 1, n do
+				if (not Coop_HasGear(ps[i], g)) then
+					Coop_GiveGear(ps[i], g);
+					Coop_Log("team gear: "..name.." for P"..tostring(Coop_Slot(ps[i])).." (P"..tostring(Coop_Slot(who)).." has it)");
+				end
+			end
+		end
+	end
+end
+Coop_GearNames = { B = "binoculars", F = "flashlight", C = "heat goggles" };
+
 function Coop_SyncItems()
 	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return; end
 	local ps = {};
@@ -1627,6 +1673,7 @@ function Coop_SyncItems()
 			p.explosives = e;
 		end
 	end
+	Coop_SyncGear(ps, n);
 end
 
 -- Once a second in a co-op game (CCoopManager::UpdateLevelScripts).

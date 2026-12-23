@@ -342,6 +342,8 @@ private:
 	bool BringToTeam(int nSlot, CPlayer *pPlayer, IEntity *pNear, const char *szWhy);   // far from the team after a load
 	void CheckTeamAfterLoad(int nSlot);
 	void BoardAfterRevive(int nSlot, EntityId idBoat);
+	void UpdateHold();             // after a long jump: kept in place until the ground is solid
+	bool FindFloorNear(const Vec3 &vPos, int nSlot, Vec3 &vOut);
 	void UpdateTeamPlaces();       // the delayed part of the two above
 	void UpdateFloors();           // solid ground around every player, rescue from below the level
 	bool OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface);
@@ -444,6 +446,7 @@ private:
 	float        m_fWakeAt;                        // next KeepPartnersAwake sweep
 	int          m_nWakeLogGen;                    // m_nSpawnGen of the last wake log
 	float        m_fNoFollowUntil;                 // no FollowP1Teleport before this (tester warps)
+	bool         m_bHeld[COOP_MAX_PLAYERS];        // see UpdateHold
 	int          m_nP1PosLevel;                    // m_nLevelCounter when m_vP1LastPos was taken (-1 none)
 
 	// Players & inputs screen.
