@@ -4011,6 +4011,7 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 }
 
 static DWORD s_dwUseAsk[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+static bool s_bAtUse[COOP_MAX_PLAYERS] = { false, false, false, false };
 
 void CCoopManager::UpdateAfterClient()
 {
@@ -4154,7 +4155,8 @@ void CCoopManager::UpdateAfterClient()
 		{
 			// USE next to a vehicle a teammate is in: ride along (the game's own
 			// seats are for its driver and gunner).
-			if (bUsePress && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
+			s_bAtUse[i] = bUsePress && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle && AtUseTrigger(i, pPlayer);
+			if (bUsePress && !s_bAtUse[i] && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
 			{
 				IEntity *pRide = FindRideVehicle(pPlayer, 6.5f, true);
 				// or one a friendly character drives (Val's forklift in Factory)
@@ -4204,7 +4206,7 @@ void CCoopManager::UpdateAfterClient()
 				nUsed = 1;
 			// A vehicle the game's contact did not take them into (far from
 			// player 1): its own entry, run for them.
-			if (!bGameUsed && nUsed <= 0)
+			if (!bGameUsed && nUsed <= 0 && !s_bAtUse[i])
 			{
 				char szEnter[96];
 				_snprintf(szEnter, sizeof(szEnter), "g_CoopEntered = 0; if (Coop_EnterNearby) then g_CoopEntered = Coop_EnterNearby(%d); end", (int)p.id);
@@ -4214,7 +4216,7 @@ void CCoopManager::UpdateAfterClient()
 					nUsed = 1;
 			}
 			// A beached boat: push it, as player 1 does by holding USE against it.
-			if (!bGameUsed && nUsed <= 0)
+			if (!bGameUsed && nUsed <= 0 && !s_bAtUse[i])
 			{
 				char szPush[96];
 				_snprintf(szPush, sizeof(szPush), "if (Coop_PushNearby) then g_CoopPushed = Coop_PushNearby(%d); end", (int)p.id);
@@ -5423,6 +5425,34 @@ bool CCoopManager::TeleportToP1(int nSlot)
 // in it, or one who came in after the first left, was ignored. These let
 // players 2-4 press them and see their prompt, whoever the trigger has.
 //////////////////////////////////////////////////////////////////////
+// A lever, button or card slot goes before a vehicle that stands near it (b212,
+// Regulator: USE at the lever put the player on the forklift 4 m away).
+bool CCoopManager::AtUseTrigger(int nSlot, CPlayer *pPlayer)
+{
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	if (!pES || !pSS || !pPlayer)
+		return false;
+	Vec3 vMe = pPlayer->GetEntity()->GetPos();
+	size_t nUse = m_useTriggers.size();
+	for (size_t k = 0; k < nUse + m_keyTriggers.size(); k++)
+	{
+		IEntity *pT = pES->GetEntity(k < nUse ? m_useTriggers[k] : m_keyTriggers[k - nUse]);
+		if (!pT || pT->IsGarbage() || (pT->GetPos() - vMe).len2() > 8.0f * 8.0f)
+			continue;
+		char szCode[160];
+		_snprintf(szCode, sizeof(szCode), "g_CoopAtUse = 0; if (Coop_AtUseTrigger) then g_CoopAtUse = Coop_AtUseTrigger(%d, %d); end", (int)pT->GetId(), (int)pPlayer->GetEntity()->GetId());
+		RunScript(szCode);
+		int n = 0;
+		if (CoopGetNumber(pSS, "g_CoopAtUse", n) && n > 0)
+		{
+			CoopTrack("P%d use pressed at %s: goes before any vehicle near it", nSlot + 1, pT->GetName());
+			return true;
+		}
+	}
+	return false;
+}
+
 int CCoopManager::UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel)
 {
 	ISystem *pSystem = m_pGame->GetSystem();
@@ -5435,11 +5465,14 @@ int CCoopManager::UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pL
 	{
 		m_fNextTriggerScan = fNow + 5.0f;
 		m_useTriggers.clear();
+		m_keyTriggers.clear();
 		IEntityItPtr pIt = pES->GetEntityIterator();
 		pIt->MoveFirst();
 		IEntity *pE;
 		while ((pE = pIt->Next()) != NULL)
 		{
+			if (!pE->IsGarbage() && stricmp(pE->GetEntityClassName(), "ProximityKeyTrigger") == 0)
+				m_keyTriggers.push_back(pE->GetId());
 			if (pE->IsGarbage() || stricmp(pE->GetEntityClassName(), "ProximityTrigger") != 0)
 				continue;
 			IScriptObject *pSO = pE->GetScriptObject();

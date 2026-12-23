@@ -3085,3 +3085,28 @@ function Coop_RouteTrigDone(id)
 	if (type(e) == "table" and type(e.Properties) == "table" and e.Properties.bTriggerOnce == 1 and e.bTriggered == 1) then return 1; end
 	return 0;
 end
+function Coop_RouteBox(id)
+	local e = System:GetEntity(id);
+	g_CoopRouteBX = 0; g_CoopRouteBY = 0; g_CoopRouteBZ = 0;
+	if (type(e) ~= "table" or type(e.Properties) ~= "table") then return; end
+	local d = e.Properties;
+	if (type(d.DimX) == "number" and type(d.DimY) == "number" and type(d.DimZ) == "number") then g_CoopRouteBX = d.DimX; g_CoopRouteBY = d.DimY; g_CoopRouteBZ = d.DimZ; end
+end
+
+-- Does trigger id wait for USE from player pid, who stands in it (CCoopManager::AtUseTrigger)?
+function Coop_AtUseTrigger(id, pid)
+	local t, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(t) ~= "table" or type(p) ~= "table" or type(t.Properties) ~= "table" or not t.GetState) then return 0; end
+	local d = t.Properties;
+	if (d.bActivateWithUseButton ~= 1 or d.bEnabled == 0 or d.bOnlyAI == 1 or d.bInVehicleOnly == 1) then return 0; end
+	local st = t:GetState();
+	if (st ~= "Empty" and st ~= "OccupiedUse") then return 0; end
+	if (d.bTriggerOnce == 1 and t.bTriggered == 1) then return 0; end
+	-- a card slot without the card: the vehicle may have the button
+	if (t.bLocked ~= nil and t.bLocked ~= 0 and d.iNeededKey and not (type(p.keycards) == "table" and p.keycards[d.iNeededKey] == 1)) then return 0; end
+	local q = t:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	local m = p:GetPos();
+	if (abs(m.x - x) > d.DimX / 2 + 0.4 or abs(m.y - y) > d.DimY / 2 + 0.4 or m.z > z + d.DimZ / 2 or m.z + 1.8 < z - d.DimZ / 2) then return 0; end
+	return 1;
+end

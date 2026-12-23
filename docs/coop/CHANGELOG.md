@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.42 (test build)
+- Enemies, mutants and Valerie wake up when a player first sees them, as in the game. They
+  woke up when a partner was within 80 m, fought each other behind closed doors, and Cooler
+  ended by itself because Valerie shot the last two mutants before anybody got there.
+- USE at a lever, button or card slot works it, also with a vehicle standing near it (on
+  Regulator a partner got onto the forklift 4 m away instead).
+- Route runner: stands inside a trigger's own box, shoots who blocks the way, says how each
+  level ended (real end / by itself before the last step / forced), corrected steps.
+
 ## v1.41 (test tools only, nothing changes for players)
 - Route runner (`coop_selftest=route`): the players walk, press USE, pick things up, shoot and drive by themselves, step by step through a level, partners doing most steps, then on to the next level. PASS / FAIL / FORCED / SKIPPED per step in coop_tracker.log and coop_route_results.txt. Steps of all 20 levels are built in; a `coop_route_LEVEL.txt` in the game folder replaces them.
 - Single steps: `coop_event=walk:N TARGET`, `coop_event=do:N use|pick|kill|drive TARGET`.

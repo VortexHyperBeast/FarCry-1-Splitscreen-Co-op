@@ -816,9 +816,15 @@ void CCoopManager::KeepPartnersAwake()
 			if (d < fBest)
 				fBest = d;
 		}
+		bool bPerson = GetSlotOfEntity(pE->GetId()) < 0 && GetPlayer(pE->GetId()) != 0;
 		if (fBest < kR2)
 		{
-			pE->SetSleep(false);
+			// People and mutants wake up when they are first seen, as in the game: every
+			// view draws and so wakes them by itself. Woken by distance they fought each
+			// other behind closed doors, and on Cooler Valerie shot the last two mutants a
+			// floor below the players: the level's final scene came at once (b212).
+			if (!bPerson)
+				pE->SetSleep(false);
 			nNear++;
 		}
 		bool bPlayer = GetSlotOfEntity(pE->GetId()) >= 0;

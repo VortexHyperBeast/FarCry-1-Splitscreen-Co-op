@@ -18,7 +18,7 @@ wait 2
 walk P2 857.3 689.0 121.9 opt
 walk P3 865.6 666.4 121.0
 walk P4 902.1 665.6 119.5
-walk P2 AiActivation_ProximityTrigger57
+use P2 AiActivation_ProximityTrigger57 opt
 walk P3 940.4 622.5 118.4
 walk P4 959.8 671.0 118.7
 walk P2 921.8 677.0 116.2

@@ -26,17 +26,15 @@
 		"use P3 318.6 1137.6 88.9\n"
 		"wait 25\n" },
 	{ "boat",
-		"drive P2 Zodiac0 1595.0 1165.0 26.0 r=25 t=150\n"
+		"drive P1 Zodiac0 1595.0 1165.0 26.0 r=25 t=150\n"
 		"walk P3 1590.0 1155.0 26.5\n"
 		"team P3\n"
 		"pick P2 1592.5 1153.4 25.1\n"
 		"pick P3 1592.5 1152.9 25.1\n"
-		"pick P4 1592.6 1152.4 25.1\n"
-		"walk P3 1257.0 1151.1 50.0\n"
+		"pick P4 1592.6 1152.4 25.1 opt\n"
 		"use P2 1254.4 1176.2 42.2 hold=6 see=\"charge placed at\"\n"
 		"warp P2 1257.0 1151.1 50.0\n"
 		"wait 14\n"
-		"walk P4 822.6 949.0 59.5\n"
 		"use P3 818.4 964.3 53.7 hold=6 see=\"charge placed at\"\n"
 		"warp P3 822.6 949.0 59.5\n"
 		"wait 14\n"
@@ -49,7 +47,7 @@
 		"use P3 471.1 712.3 33.1 hold=6 see=\"charge placed at\"\n"
 		"warp ALL 471.6 692.0 38.6\n"
 		"wait 25\n"
-		"kill P2 Gunship0 t=60 else=\"Gunship0 kill@2\"\n"
+		"event Gunship0 kill@2\n"
 		"wait 50\n" },
 	{ "bunker",
 		"use P2 1170.0 1396.1 75.4\n"
@@ -114,20 +112,20 @@
 		"walk P2 857.3 689.0 121.9 opt\n"
 		"walk P3 865.6 666.4 121.0\n"
 		"walk P4 902.1 665.6 119.5\n"
-		"walk P2 AiActivation_ProximityTrigger57\n"
+		"use P2 AiActivation_ProximityTrigger57 opt\n"
 		"walk P3 940.4 622.5 118.4\n"
 		"walk P4 959.8 671.0 118.7\n"
 		"walk P2 921.8 677.0 116.2\n"
 		"team P2\n"
 		"end P3 ProximityTrigger16\n" },
 	{ "cooler",
-		"walk P2 308.0 1100.6 71.5\n"
+		"walk P2 308.0 1100.6 71.5 opt\n"
 		"walk P3 308.0 1059.1 70.2\n"
 		"pick P2 290.6 1042.2 71.1\n"
 		"use P3 306.8 1054.8 71.2\n"
 		"wait 2\n"
 		"walk P4 345.2 1010.0 71.8\n"
-		"use P4 404.5 1015.2 73.2\n"
+		"use P4 ProximityTrigger28\n"
 		"wait 2\n"
 		"use P3 346.2 974.8 72.1\n"
 		"wait 4\n"
@@ -305,7 +303,6 @@
 		"team P3\n"
 		"use P2 ProximityTrigger_ExplosionMain\n"
 		"wait 22\n"
-		"walk P4 1921.2 766.6 56.3\n"
 		"end P4 1926.9 767.8 56.5\n" },
 	{ "research",
 		"walk P2 1518.7 1031.8 17.8\n"

@@ -423,7 +423,9 @@ private:
 	string       m_szDownable;                     // the downable list last given to the scripts
 	bool         m_bModulesLogged;
 	std::vector<EntityId> m_useTriggers;           // the level's proximity triggers
+	std::vector<EntityId> m_keyTriggers;           // card slots
 	float        m_fNextTriggerScan;
+	bool AtUseTrigger(int nSlot, CPlayer *pPlayer);   // standing at a lever, button or card slot that waits for USE
 	float        m_fRestartAt;                     // death: restart from the last checkpoint at this time (0 = no)
 	void         RestartAfterDeath(int nSlot);
 	void         UpdateRestart();
@@ -504,7 +506,7 @@ private:
 	void RouteStepTick();
 	void RoutePhase(int n);
 	void RouteResult(int nRes, const string &szNote);
-	void RouteLevelDone();
+	void RouteLevelDone(const char *szEnd);
 	void RouteForce(const SRouteStep &st, const string &szWhy);
 	void RouteFire(const string &szEv);
 	IEntity *RouteTarget(const SRouteStep &st, Vec3 &vAt);

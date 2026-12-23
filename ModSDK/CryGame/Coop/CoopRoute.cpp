@@ -83,15 +83,17 @@ struct SRouteRun
 	float fStepAt, fPhaseAt, fLevelAt;
 	int nTries, nReloads;
 	int nCount[4], nAll[4], nPushed;
+	bool bEndForced;
 	bool bCheats, bWarped, bForcedOff, bBegun;
 	string szNote;
 	EntityId idTarget;
-	Vec3 vGoal;
+	Vec3 vGoal, vBox;
 	float fRealStart, fPausedAt, fSkipAt, fSaidAt;
 	int nSkipPad;
 	size_t nSeenFrom;
 };
 static SRouteRun s_rt;
+static float s_fRouteBox[3];
 static std::vector<string> s_seen;       // tracker lines since the step began
 
 //--------------------------------------------------------------------
@@ -111,6 +113,9 @@ struct SWalk
 {
 	bool bOn, bPlanning, bNear;
 	Vec3 vGoal, vOrigin;
+	Vec3 vBox;            // half size of the trigger to stand in (0 = none)
+	EntityId idShoot;     // an enemy in the way
+	float fShootUntil;
 	float fR;
 	std::vector<SWayNode> nodes;
 	std::map<SWayKey, int> index;
@@ -206,6 +211,10 @@ static bool WayAtGoal(IPhysicalWorld *pW, const Vec3 &v, const Vec3 &vGoal, floa
 {
 	float dx = vGoal.x - v.x, dy = vGoal.y - v.y, dz = vGoal.z - v.z;
 	float d2 = dx * dx + dy * dy;
+	// in the trigger's own box, wherever its walls are
+	const Vec3 &b = s_walk.vBox;
+	if (b.x > 0)
+		return fabsf(dx) < b.x && fabsf(dy) < b.y && v.z < vGoal.z + b.z && v.z + 1.6f > vGoal.z - b.z;
 	if (d2 > fR * fR || dz < -1.0f || dz > 2.0f)
 		return false;
 	// not from the other side of a wall (a lever's own wall is behind it)
@@ -240,6 +249,8 @@ void CCoopManager::RouteWalkBegin(int nSlot, const Vec3 &vGoal, float fR)
 	w.nStuck = 0;
 	w.fDodgeUntil = 0;
 	w.szWhy = "";
+	w.vBox = s_rt.vBox;
+	w.idShoot = 0;
 	IEntity *pMe = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
 	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
 	if (!pMe || !pW)
@@ -308,9 +319,9 @@ int CCoopManager::RouteWalkTick(int nSlot)
 	if (w.bPlanning)
 	{
 		static const int s_dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, s_dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
-		for (int it = 0; it < 90; it++)
+		for (int it = 0; it < 120; it++)
 		{
-			if (w.open.empty() || w.nodes.size() > 9000)
+			if (w.open.empty() || w.nodes.size() > 25000)
 			{
 				// no way all through: as near as it gets, if that is near enough
 				float fNear = w.nBest >= 0 ? sqrtf((w.nodes[w.nBest].v.x - w.vGoal.x) * (w.nodes[w.nBest].v.x - w.vGoal.x) + (w.nodes[w.nBest].v.y - w.vGoal.y) * (w.nodes[w.nBest].v.y - w.vGoal.y)) : 1e9f;
@@ -376,6 +387,21 @@ int CCoopManager::RouteWalkTick(int nSlot)
 	}
 
 	Vec3 vMe = pMe->GetPos();
+	if (w.idShoot)
+	{
+		CPlayer *pE = GetPlayer(w.idShoot);
+		if (pE && pE->IsAlive() && s_rt.fClock < w.fShootUntil)
+		{
+			float stS[4] = { 0, 0, 0, 0 };
+			RouteFace(nSlot, pE->GetEntity()->GetPos() + Vec3(0, 0, 1.1f), false);
+			if (fmodf(s_rt.fClock, 0.5f) < 0.35f)
+				RoutePad(nSlot, PadBind(nSlot, COOP_ACT_FIRE), 0.1f, stS);
+			w.vLast = vMe;
+			w.fLastAt = s_rt.fClock;
+			return 0;
+		}
+		w.idShoot = 0;
+	}
 	// on to the next place of the way
 	while (w.nAt + 1 < w.path.size())
 	{
@@ -417,6 +443,20 @@ int CCoopManager::RouteWalkTick(int nSlot)
 		if ((vMe - w.vLast).Length() < 0.35f)
 		{
 			w.nStuck++;
+			// somebody in the way
+			if (w.nStuck <= 6)
+			{
+				IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+				IEntity *pE;
+				while ((pE = pIt->Next()) != 0)
+					if (pE != pMe && !pE->IsGarbage() && (pE->GetPos() - vMe).len2() < 2.5f * 2.5f && GetPlayer(pE->GetId()) && GetPlayer(pE->GetId())->IsAlive() && IsTaggableEnemy(pE))
+					{
+						CoopTrack("ROUTE: %s stands in the way of P%d: shot", pE->GetName(), nSlot + 1);
+						w.idShoot = pE->GetId();
+						w.fShootUntil = s_rt.fClock + 3.0f;
+						return 0;
+					}
+			}
 			if (w.nStuck == 4 || w.nStuck == 8)
 			{
 				int nS = w.nStuck;
@@ -492,6 +532,7 @@ bool CCoopManager::RouteSpot(IEntity *pMe, const Vec3 &vAt, float fMin, Vec3 &vO
 	if (!pW || !pMe)
 		return false;
 	s_walk.solid.clear();
+	s_walk.vBox = Vec3(0, 0, 0);
 	for (int x = -1; x <= 1; x++)
 		for (int y = -1; y <= 1; y++)
 			RouteSolid(vAt + Vec3(x * 4.0f, y * 4.0f, 0));
@@ -524,6 +565,13 @@ bool CCoopManager::RouteSpot(IEntity *pMe, const Vec3 &vAt, float fMin, Vec3 &vO
 			vOut = v;
 			return true;
 		}
+	}
+	// nothing around it: the place itself (a respawn point of the level, a ledge)
+	float zAt;
+	if (WayFloor(pW, vAt, 0.6f, 2.4f, pMe->GetPhysics(), zAt) && !InBadZone(vAt))
+	{
+		vOut = Vec3(vAt.x, vAt.y, zAt);
+		return true;
 	}
 	return false;
 }
@@ -880,12 +928,12 @@ void CCoopManager::RouteResult(int nRes, const string &szNote)
 	s_rt.bBegun = false;
 }
 
-void CCoopManager::RouteLevelDone()
+void CCoopManager::RouteLevelDone(const char *szEnd)
 {
 	if (!s_rt.bWhole)
 		return;
 	char sz[300];
-	_snprintf(sz, sizeof(sz), "ROUTE %s: LEVEL DONE - %d PASS, %d FAIL, %d FORCED, %d SKIPPED, %.0f s of play", s_rt.szLevel.c_str(),
+	_snprintf(sz, sizeof(sz), "ROUTE %s: LEVEL DONE, %s - %d PASS, %d FAIL, %d FORCED, %d SKIPPED, %.0f s of play", s_rt.szLevel.c_str(), szEnd,
 		s_rt.nCount[0], s_rt.nCount[1], s_rt.nCount[2], s_rt.nCount[3], s_rt.fClock - s_rt.fLevelAt);
 	sz[sizeof(sz) - 1] = 0;
 	CoopTrack("%s", sz);
@@ -896,6 +944,7 @@ void CCoopManager::RouteLevelDone()
 	s_rt.nFirst = 0;
 	s_rt.szLevel = "";
 	s_rt.nPushed = 0;
+	s_rt.bEndForced = false;
 }
 
 IEntity *CCoopManager::RouteTarget(const SRouteStep &st, Vec3 &vAt)
@@ -978,6 +1027,8 @@ void CCoopManager::RouteForce(const SRouteStep &st, const string &szWhy)
 	}
 	if (szEv.empty() && st.nKind == RS_END)
 		szEv = "real";       // the level's own ending, by hand
+	if (st.nKind == RS_END && !st.bOpt)
+		s_rt.bEndForced = true;
 	if (st.bOpt || (szEv.empty() && !(st.nKind == RS_PICK && s_rt.idTarget)))
 	{
 		RouteResult(RES_FAIL, szWhy);
@@ -1012,7 +1063,8 @@ bool CCoopManager::RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy)
 	IEntity *pMe = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
 	Vec3 v;
 	char sz[160];
-	if (!RouteSpot(pMe, vAt, 1.0f, v))
+	// (outside a trigger's box: being put into it does not set it off)
+	if (!RouteSpot(pMe, vAt, min(3.9f, max(1.0f, max(s_rt.vBox.x, s_rt.vBox.y) + 0.8f)), v))
 		return false;
 	float fFar = pMe ? (pMe->GetPos() - vAt).Length() : 0.0f;
 	_snprintf(sz, sizeof(sz), "%.2f %.2f %.2f", v.x, v.y, v.z);
@@ -1044,6 +1096,7 @@ void CCoopManager::RouteStepTick()
 		s_rt.szNote = "";
 		s_rt.bWarped = false;
 		s_rt.idTarget = 0;
+		s_rt.vBox = Vec3(0, 0, 0);
 		s_rt.nSeenFrom = 0;
 		s_seen.clear();
 		RoutePhase(0);
@@ -1147,6 +1200,15 @@ void CCoopManager::RouteStepTick()
 		}
 		if (pT)
 			s_rt.idTarget = pT->GetId();
+		if (bTrig && strstr(szC, "Proximity") && st.fR <= 0)
+		{
+			_snprintf(sz, sizeof(sz), "if (Coop_RouteBox) then Coop_RouteBox(%d); end", (int)s_rt.idTarget);
+			s_fRouteBox[0] = s_fRouteBox[1] = s_fRouteBox[2] = 0;
+			RunScript(sz);
+			IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+			if (CoopGetNumber(pSS, "g_CoopRouteBX", s_fRouteBox[0]) && CoopGetNumber(pSS, "g_CoopRouteBY", s_fRouteBox[1]) && CoopGetNumber(pSS, "g_CoopRouteBZ", s_fRouteBox[2]) && s_fRouteBox[0] > 0)
+				s_rt.vBox = Vec3(max(0.35f, s_fRouteBox[0] * 0.5f - 0.2f), max(0.35f, s_fRouteBox[1] * 0.5f - 0.2f), max(0.4f, s_fRouteBox[2] * 0.5f));
+		}
 	}
 	string szSee = st.szSee;
 	if (szSee.empty() && bTrig && st.nKind != RS_END)
@@ -1164,6 +1226,16 @@ void CCoopManager::RouteStepTick()
 	if (st.nKind == RS_KILL)
 	{
 		CPlayer *pEnemy = s_rt.idTarget ? GetPlayer(s_rt.idTarget) : 0;
+		if (pT && !pEnemy)
+		{
+			RouteForce(st, "not a person (a vehicle)");
+			return;
+		}
+		if (pEnemy && !pEnemy->IsAlive() && s_rt.nPhase == 0)
+		{
+			RouteResult(RES_PASS, "was dead already");
+			return;
+		}
 		if (!pEnemy || !pT || !pEnemy->IsAlive() || RouteSaw("KILL: " + st.szTarget + " ", 0))
 		{
 			RouteResult(RES_PASS, "dead");
@@ -1586,7 +1658,7 @@ void CCoopManager::RouteTick()
 			{
 				if (s_rt.nStep < (int)s_rt.steps.size())
 					RouteResult(RES_PASS, "the campaign is over: main menu");
-				RouteLevelDone();
+				RouteLevelDone("real end");
 				RouteStop("the campaign is over");
 			}
 		}
@@ -1623,13 +1695,14 @@ void CCoopManager::RouteTick()
 			// the level before is over
 			if (s_rt.nStep < (int)s_rt.steps.size() && (s_rt.steps[s_rt.nStep].nKind == RS_END || s_rt.nStep + 1 == (int)s_rt.steps.size()) && !bForced)
 				RouteResult(RES_PASS, "loads " + szNow);
+			const char *szEnd = bForced ? "end FORCED" : (s_rt.bEndForced ? "end FORCED (the ending event was fired)" : (s_rt.nStep < (int)s_rt.steps.size() ? "ended by itself BEFORE the last step" : "real end"));
 			while (s_rt.nStep < (int)s_rt.steps.size())
 			{
 				s_rt.fStepAt = s_rt.fClock;
 				s_rt.szNote = "";
 				RouteResult(RES_SKIPPED, "the level ended before it (" + szNow + " loaded)");
 			}
-			RouteLevelDone();
+			RouteLevelDone(szEnd);
 			if (!s_rt.bChain)
 			{
 				RouteStop("one level played");
@@ -1710,7 +1783,7 @@ void CCoopManager::RouteTick()
 	s_rt.nAll[RES_FORCED]++;
 	if (!s_rt.bChain)
 	{
-		RouteLevelDone();
+		RouteLevelDone("no end");
 		RouteStop("one level played, its end did not come");
 		return;
 	}
