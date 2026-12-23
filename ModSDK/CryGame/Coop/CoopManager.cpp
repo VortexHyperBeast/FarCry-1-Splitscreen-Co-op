@@ -413,6 +413,9 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.fDownedTime = 0;
 		p.fReviveProgress = 0;
 		p.nReviver = p.nHelperNear = -1;
+		m_nReviveTarget[i] = -1;
+		p.bSlideStopped = false; p.fBodyAt = p.fBodyPutAt = p.fBodyLookAt = p.fBodyTall = 0;
+		p.vBodyLast = Vec3(0, 0, 0); p.nBodyPut = p.nBodyFixes = 0;
 		p.nLastWeapon = -1;
 		p.nFootWeapon = -1;
 		p.bBackCombo = false;
@@ -1897,7 +1900,7 @@ static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
 enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY,
 	CHK_TEAM = 100, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
-	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN };
+	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN, CHK_BODY };
 bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat);   // CoopRoute.cpp
 static const char *s_wpNames[] = { "Falcon", "AG36", "MP5", "Shotgun", "SniperRifle", "OICW", "P90", "M4", "M249", "RL", 0 };
 static int s_wpHealth, s_wpClip;
@@ -2573,9 +2576,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
-		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
+		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -2597,6 +2600,50 @@ void CCoopManager::StartSelfTest(const char *szMode)
 			SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
 			return;
 		}
+	}
+	if (strcmp(s_stMode, "bodies") == 0)
+	{
+		if (GetPlayerCount() < 2)
+		{
+			SelfResult("bodies", 0, 2, "needs two players or more");
+			return;
+		}
+		// (check number: step in bits 16-19, kind of fall above 20)
+		int nUp = -1;
+		for (int nKind = 0; nKind < 5; nKind++)
+			for (int n = 1; n <= COOP_MAX_PLAYERS; n++)
+			{
+				if (!m_players[n - 1].bActive)
+					continue;
+				if (nUp < 0)
+					nUp = n;
+				int nK = nKind << 20;
+				if (nKind == 1)
+					SelfAddStepStick(n, 0, (n & 1) ? 1.0f : -1.0f, 1.2f, 0.9f);   // hit while still running
+				else if (nKind == 2)
+					SelfAddStep(6, n, COOP_ACT_CROUCH, 0.1f, 0.8f);
+				else if (nKind == 3)
+				{
+					SelfAddStepStick(n, 0, (n & 1) ? -1.0f : 1.0f, 0.5f, 0.5f);
+					SelfAddStep(6, n, COOP_ACT_JUMP, 0.1f, 0.35f);
+				}
+				SelfAddStep(7, n, CHK_BODY | nK, 0, nKind == 4 ? 0.35f : 3.2f);
+				if (nKind == 4)
+					SelfAddStep(7, n, CHK_BODY | (1 << 16) | nK, 0, 4.0f);
+				SelfAddStep(7, n, CHK_BODY | (2 << 16) | nK, 0, 1.5f);
+				SelfAddStep(7, n, CHK_BODY | (3 << 16) | nK, 0, 0.3f);
+			}
+		for (int nStep = 0; nStep < 4; nStep++)
+		{
+			if (nStep == 1)
+				continue;
+			for (int n = nUp + 1; n <= COOP_MAX_PLAYERS; n++)
+				if (m_players[n - 1].bActive)
+					SelfAddStep(7, n, CHK_BODY | (nStep << 16) | (5 << 20), 0, 0.02f);
+			SelfAddStep(7, 0, CHK_BODY | (15 << 16), 0, nStep == 0 ? 3.2f : 1.5f);      // (only the wait)
+		}
+		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
+		return;
 	}
 	if (strcmp(s_stMode, "weapons") == 0)
 	{
@@ -3020,6 +3067,17 @@ void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
 
 void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 {
+	if ((nCheck & 0xffff) == CHK_BODY)
+	{
+		int nStep = (nCheck >> 16) & 15;
+		if (nStep > 3 || nPlayer < 1)
+			return;
+		char szText[256] = "";
+		int nR = BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1);
+		if (nR >= 0)
+			SelfResult("bodies", nPlayer, nR, "%s", szText);
+		return;
+	}
 	// (the weapon checks carry the weapon's number above bit 16)
 	if (nCheck > CHK_TEAM && (nCheck & 0xffff) != CHK_WPN && nCheck != CHK_WPN_PRE)
 	{
@@ -4549,6 +4607,9 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	pPlayer->m_stats.health = 1;
 	pPlayer->m_stats.aiming = false;
 	p.bSlideStopped = false;
+	p.fBodyAt = Now();
+	p.fBodyPutAt = p.fBodyLookAt = p.fBodyTall = 0;
+	p.nBodyPut = p.nBodyFixes = 0;
 	// Down in a game seat (driver, gunner, passenger): out of the vehicle first,
 	// beside it, then down as anywhere else (player 1 stayed at the wheel, b133).
 	if (pPlayer->m_pVehicle && pPlayer->m_pVehicle->GetEntity())
@@ -4567,25 +4628,24 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	float fSurface = 0;
 	if (!pPlayer->m_pVehicle && OverWater(p.vDownPos, pPlayer->GetEntity(), fSurface) && p.vDownPos.z > fSurface - 0.4f)
 		p.vDownPos.z = fSurface - 0.4f;
+	else if (!pPlayer->m_pVehicle)
+	{
+		// Hit in a jump or a fall: the place is the floor below, not a point in the air.
+		float fZ = 0;
+		if (FloorUnder(p.vDownPos + Vec3(0, 0, 0.5f), 250.0f, pPlayer->GetEntity(), fZ) && fZ < p.vDownPos.z - 0.2f)
+		{
+			if (fZ < p.vDownPos.z - 1.0f)
+				CoopTrack("P%d hit in the air, floor %.1f m below", nSlot + 1, p.vDownPos.z - fZ);
+			p.vDownPos.z = fZ + 0.05f;
+		}
+	}
 	p.bRagdoll = bBodyDone || (coop_down_ragdoll->GetIVal() != 0 && !pPlayer->m_pVehicle);
 	// Weapon away (the body drops it from its hands).
 	if (pPlayer->GetSelectedWeaponId() >= 0 && !pPlayer->m_pVehicle)
 		pPlayer->SelectWeapon(-1, false);
 	if (p.bRagdoll && !bBodyDone)
 	{
-		// Limp body, as the game's dead body (MakeDeadbody without the death).
-		char szCode[768];
-		_snprintf(szCode, sizeof(szCode),
-			"local e = System:GetEntity(%d);"
-			"if (e) then "
-			" e:KillCharacter(0);"
-			" if (e.DeadBodyParams) then "
-			"  e:SetPhysicParams(PHYSICPARAM_SIMULATION, e.DeadBodyParams);"
-			"  e:SetPhysicParams(PHYSICPARAM_ARTICULATED, e.DeadBodyParams);"
-			"  e:SetPhysicParams(PHYSICPARAM_BUOYANCY, e.DeadBodyParams);"
-			" end;"
-			"end;", (int)pPlayer->GetEntity()->GetId());
-		RunScript(szCode);
+		MakeLimp(pPlayer->GetEntity(), false);
 	}
 	else if (!p.bRagdoll)
 		pPlayer->GoProne();
@@ -4630,12 +4690,8 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	p.bRagdoll = false;
 	if (bWasRagdoll)
 	{
-		// Stand up where the body lies (a little above, so not in the ground),
-		// with the living physics, stance sizes and animations of a new player.
-		Vec3 vPos = pEnt->GetPos() + Vec3(0, 0, 0.25f);
-		// (a body that still ended up far from where they went down: up there)
-		if ((pEnt->GetPos() - p.vDownPos).GetLength() > 2.5f)
-			vPos = p.vDownPos + Vec3(0, 0, 0.25f);
+		// Stand up there, with the living physics, stance sizes and animations of a new player.
+		Vec3 vPos = ReviveSpot(nSlot, pEnt);
 		// In deep water: up at the surface, head out.
 		float fSurface = 0;
 		if (OverWater(vPos, pEnt, fSurface) && vPos.z < fSurface - 1.3f)
@@ -4757,7 +4813,7 @@ void CCoopManager::CorrectAIFire(IEntity *pShooter, Vec3 &vFireDir)
 bool CCoopManager::IsNextToDowned(int nSlot) const
 {
 	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
-		if (j != nSlot && m_players[j].bActive && m_players[j].bDowned && (m_players[j].nReviver == nSlot || m_players[j].nHelperNear == nSlot))
+		if (j != nSlot && m_players[j].bActive && m_players[j].bDowned && (m_players[j].nReviver == nSlot || m_nReviveTarget[nSlot] == j))
 			return true;
 	return false;
 }
@@ -5749,37 +5805,8 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		return;
 	}
 	pPlayer->m_stats.health = 1;
-	// A limp body on a slope slid away (Pier cliff, b133: 67 m down, out of
-	// reach): put back where they went down and held still.
 	if (p.bRagdoll && !p.bBledOut)
-	{
-		IEntity *pBody = pPlayer->GetEntity();
-		IPhysicalEntity *pPhys = pBody->GetPhysics();
-		Vec3 d = pBody->GetPos() - p.vDownPos;
-		bool bSlid = d.z < -1.2f || d.x * d.x + d.y * d.y > 1.5f * 1.5f;
-		if (pPhys && (bSlid || Now() - p.fDownedTime > 1.5f))
-		{
-			if (bSlid)
-			{
-				pe_params_pos pp;
-				pp.pos = vectorf(p.vDownPos + Vec3(0, 0, 0.3f));
-				pPhys->SetParams(&pp);
-				pBody->SetPos(p.vDownPos + Vec3(0, 0, 0.3f));
-				if (!p.bSlideStopped)
-					CoopTrack("P%d limp body slid %.1f m away (%.1f m down): put back where they went down and held still", nSlot + 1, sqrtf(d.x * d.x + d.y * d.y), -d.z);
-				p.bSlideStopped = true;
-			}
-			if (bSlid || p.bSlideStopped)
-			{
-				// held still: no velocity, asleep (a settled body is left alone)
-				pe_action_reset ar;
-				pPhys->Action(&ar);
-				pe_action_awake aw;
-				aw.bAwake = 0;
-				pPhys->Action(&aw);
-			}
-		}
-	}
+		UpdateLimpBody(nSlot, pPlayer);
 	// The look of a downed player only turns their camera: keep it in range.
 	{
 		CXEntityProcessingCmd *pCmd = (nSlot == 0) ? (m_pGame->m_pClient ? &m_pGame->m_pClient->m_PlayerProcessingCmd : 0) : &p.cmd;
@@ -5933,6 +5960,9 @@ bool CCoopManager::ReviveTargetNear(int nSlot)
 
 void CCoopManager::UpdateRevive(float fFrameTime)
 {
+	// Each player helps one teammate at a time (two bodies side by side, USE revived both).
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		m_nReviveTarget[j] = PickReviveTarget(j);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &d = m_players[i];
@@ -5977,7 +6007,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 				if (m_pGame->m_pClient && m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
 					bUse = true;
 			}
-			if (bUse && !bReviving)
+			if (bUse && !bReviving && m_nReviveTarget[j] == i)
 			{
 				bReviving = true;
 				d.nReviver = j;
@@ -6769,17 +6799,13 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 		}
 		else
 		{
-			for (int i = 0; i < COOP_MAX_PLAYERS && nOther < 0; i++)
+			nOther = m_nReviveTarget[s];
+			if (nOther >= 0 && (!m_players[nOther].bDowned || m_players[nOther].bBledOut))
+				nOther = -1;   // (just revived)
+			if (nOther >= 0)
 			{
-				const SCoopPlayer &d = m_players[i];
-				if (i == s || !d.bActive || !d.bDowned)
-					continue;
-				if (d.nReviver == s || d.nHelperNear == s)
-				{
-					nOther = i;
-					bActive = d.nReviver == s;
-					fProgress = d.fReviveProgress;
-				}
+				bActive = m_players[nOther].nReviver == s;
+				fProgress = m_players[nOther].fReviveProgress;
 			}
 			if (nOther < 0)
 				continue;
