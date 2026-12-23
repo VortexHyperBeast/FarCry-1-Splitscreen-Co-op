@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.54 (test build, test tools only)
+## v1.55 (test build)
+- The gun of a vehicle no longer ends up in anybody's hands. With nobody armed (Training) and one player at the wheel of the buggy, the others were given that player's "weapon", the buggy's gun, and carried it on foot from level to level to the end of the campaign; a player whose level ended in a vehicle could take it along too. Only weapons a person can hold are copied and taken along now, and one still carried on foot (from an older save) is taken away.
+- Self-test `coop_selftest=weapons`: every player fires every weapon at an enemy held in front of them, and the enemy must be hurt.
+- Route runner: a player without any gun gets one before a kill step, and the result says so.
+
+## v1.54 (coop-run232, test tools only)
 - Route runner: when an enemy is not hurt for 5 seconds, the tracker says what the gun points at and what is on the straight line to the enemy, and the player goes to a place from which a shot arrives. On build 230 players 2 and 3 fired 75 seconds each at two mutants in Cooler without one hit, while the mutants clawed at player 2; on 216 the same two died from the same players' shots. Cause open until this has run once.
 - Routes: Boat (one player walks over all three explosives), Dam (step 9), Treehouse (step 11).
 - Self-test `ff`: everybody is whole again before every hit. On build 229 the friendly fire ON hits of player 1's round added up on the others and put them down, so their rounds were skipped; nothing got through with friendly fire off. New: a real hand grenade of every player.

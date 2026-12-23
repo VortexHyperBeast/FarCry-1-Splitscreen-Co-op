@@ -68,11 +68,24 @@ bool CCoopManager::SaveAllPlayers(tPlayerPersistentData *pP1Data)
 		if (p.bDowned && pPlayer->IsAlive())
 			ReviveSlot(i, pPlayer, "end of the level");
 		SavePlayerElementsOf(pPlayer, &d, pSS);
+		// The gun of the vehicle they sit in stays with the vehicle.
+		for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
+			if (d.m_vWeaponSlots[k] && !IsHandWeapon(d.m_vWeaponSlots[k]))
+			{
+				d.m_mapWeapons.erase(d.m_vWeaponSlots[k]);
+				d.m_vWeaponSlots[k] = 0;
+			}
+		if (d.m_nSelectedWeaponID != -1 && !IsHandWeapon(d.m_nSelectedWeaponID))
+		{
+			d.m_mapWeapons.erase(d.m_nSelectedWeaponID);
+			d.m_nSelectedWeaponID = -1;
+		}
 		// Weapon put away (riding along, just revived): the one they had before.
 		if (d.m_nSelectedWeaponID == -1)
 		{
-			int nWant[3] = { p.idRide ? p.nRideWeapon : -1, p.nFootWeapon, p.nLastWeapon };
-			for (int k = 0; k < 3 && d.m_nSelectedWeaponID == -1; k++)
+			int nFirst = d.m_mapWeapons.empty() ? -1 : d.m_mapWeapons.begin()->first;
+			int nWant[4] = { p.idRide ? p.nRideWeapon : -1, p.nFootWeapon, p.nLastWeapon, nFirst };
+			for (int k = 0; k < 4 && d.m_nSelectedWeaponID == -1; k++)
 				if (nWant[k] > 0 && d.m_mapWeapons.find(nWant[k]) != d.m_mapWeapons.end())
 				{
 					d.m_nSelectedWeaponID = nWant[k];

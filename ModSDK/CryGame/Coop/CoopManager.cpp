@@ -1299,14 +1299,62 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 }
 
 // Same weapons as the teammate, with the current weapon's ammo.
+// Whoever drives a buggy or stands at a mounted gun has that gun in a weapon slot.
+// It is not theirs to copy or to take along.
+bool CCoopManager::IsHandWeapon(int nWeapon) const
+{
+	static const char *s_fixed[] = { "VehicleMountedMG", "VehicleMountedRocketMG", "VehicleMountedRocket", "VehicleMountedAutoMG",
+		"MG", "Mortar", "MutantMG", "MutantShotgun", "COVERRL", 0 };
+	if (nWeapon <= 0)
+		return false;
+	for (int i = 0; s_fixed[i]; i++)
+		if (m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(s_fixed[i]) == nWeapon)
+			return false;
+	return true;
+}
+
+int CCoopManager::CountHandWeapons(CPlayer *pP) const
+{
+	int n = 0;
+	for (int i = 0; pP && i < PLAYER_MAX_WEAPONS; i++)
+		if (IsHandWeapon(pP->m_vWeaponSlots[i]))
+			n++;
+	return n;
+}
+
+// A vehicle's gun still carried on foot (also from a save made up to v1.54) goes.
+void CCoopManager::DropVehicleGuns()
+{
+	static int s_nSeen[COOP_MAX_PLAYERS];
+	static DWORD s_dwAt = 0;
+	if (GetTickCount() - s_dwAt < 500)
+		return;
+	s_dwAt = GetTickCount();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pP = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		int nGun = 0;
+		if (pP && pP->IsAlive() && !m_players[i].bDowned && !m_players[i].idRide && !pP->m_pVehicle && !pP->m_pMountedWeapon)
+			for (int k = 0; k < PLAYER_MAX_WEAPONS && !nGun; k++)
+				if (pP->m_vWeaponSlots[k] && !IsHandWeapon(pP->m_vWeaponSlots[k]))
+					nGun = pP->m_vWeaponSlots[k];
+		// (a second: getting in and out takes a moment)
+		s_nSeen[i] = nGun ? s_nSeen[i] + 1 : 0;
+		if (s_nSeen[i] < 3)
+			continue;
+		s_nSeen[i] = 0;
+		pP->MakeWeaponAvailable(nGun, false);
+		if (i > 0)
+			m_players[i].fWeaponRefreshAt = Now() + 0.2f;
+		CoopTrack("P%d carried a vehicle's gun (weapon %d) on foot: taken away, %d weapon(s) left, in hand %d", i + 1, nGun, CountHandWeapons(pP), pP->GetSelectedWeaponId());
+	}
+}
+
 void CCoopManager::CopyLoadout(CPlayer *pFrom, CPlayer *pTo)
 {
 	if (!pFrom || !pTo)
 		return;
-	int nFrom = 0;
-	for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
-		if (pFrom->m_vWeaponSlots[i])
-			nFrom++;
+	int nFrom = CountHandWeapons(pFrom);
 	if (nFrom > 0)
 	{
 		// The level's own start weapons go first: with the copies on top a player
@@ -1317,10 +1365,10 @@ void CCoopManager::CopyLoadout(CPlayer *pFrom, CPlayer *pTo)
 			pTo->m_vWeaponSlots[i] = 0;
 	}
 	for (int i = 0; i < PLAYER_MAX_WEAPONS; i++)
-		if (pFrom->m_vWeaponSlots[i])
+		if (IsHandWeapon(pFrom->m_vWeaponSlots[i]))
 			pTo->MakeWeaponAvailable(pFrom->m_vWeaponSlots[i], true);
 	int nWeapon = pFrom->GetSelectedWeaponId();
-	if (nWeapon != -1)
+	if (IsHandWeapon(nWeapon))
 	{
 		pTo->SelectWeapon(nWeapon);
 		pTo->m_stats.ammo = pFrom->m_stats.ammo;
@@ -1342,6 +1390,7 @@ static bool CoopNowhere(IEntity *pE)
 // Spawns missing players, respawns dead ones and follows P1's entity.
 void CCoopManager::CheckPlayers()
 {
+	DropVehicleGuns();
 	EntityId idP1 = GetP1Id();
 	if (idP1 != m_players[0].id)
 	{
@@ -1398,10 +1447,7 @@ void CCoopManager::CheckPlayers()
 			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 			{
 				CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? idP1 : m_players[i].id) : 0;
-				int n = 0;
-				for (int w = 0; pi && w < PLAYER_MAX_WEAPONS; w++)
-					if (pi->m_vWeaponSlots[w])
-						n++;
+				int n = CountHandWeapons(pi);
 				if (n > nBest)
 				{
 					nBest = n;
@@ -1426,11 +1472,7 @@ void CCoopManager::CheckPlayers()
 				CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? idP1 : m_players[i].id) : 0;
 				if (!pi || pi == pBest || !pi->IsAlive() || m_players[i].bDowned || pi->m_pVehicle || m_players[i].idRide)
 					continue;
-				int n = 0;
-				for (int w = 0; w < PLAYER_MAX_WEAPONS; w++)
-					if (pi->m_vWeaponSlots[w])
-						n++;
-				if (n == 0)
+				if (CountHandWeapons(pi) == 0)
 				{
 					CopyLoadout(pBest, pi);
 					if (i > 0)
@@ -1854,7 +1896,10 @@ static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
 enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY,
 	CHK_TEAM = 100, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
-	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF };
+	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN };
+bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat);   // CoopRoute.cpp
+static const char *s_wpNames[] = { "Falcon", "AG36", "MP5", "Shotgun", "SniperRifle", "OICW", "P90", "M4", "M249", "RL", 0 };
+static int s_wpHealth, s_wpClip;
 static int s_stPass, s_stFail, s_stSkip;
 static EntityId s_stTagged = 0;
 static int s_stBefore[COOP_MAX_PLAYERS], s_stPickBefore[COOP_MAX_PLAYERS];
@@ -2527,9 +2572,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
-		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
+		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -2551,6 +2596,26 @@ void CCoopManager::StartSelfTest(const char *szMode)
 			SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
 			return;
 		}
+	}
+	if (strcmp(s_stMode, "weapons") == 0)
+	{
+		// every player fires every weapon at an enemy held in front of them
+		for (int n = 1; n <= COOP_MAX_PLAYERS; n++)
+		{
+			if (!GetPlayer(n == 1 ? GetP1Id() : (m_players[n - 1].bActive ? m_players[n - 1].id : 0)))
+				continue;
+			SelfAddStep(3, n, 1, 0, 1.0f);
+			for (int w = 0; s_wpNames[w]; w++)
+			{
+				SelfAddStep(9, n, 0, 0, 1.3f, s_wpNames[w]);
+				SelfAddStep(12, n, 0, 0, 0.5f);
+				SelfAddStep(7, n, CHK_WPN_PRE, 0, 0.1f, s_wpNames[w]);
+				SelfAddStep(6, n, COOP_ACT_FIRE, 0.6f, 1.3f);
+				SelfAddStep(7, n, CHK_WPN | (w << 16), 0, 0.1f);
+			}
+		}
+		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
+		return;
 	}
 	bool bTag = strcmp(s_stMode, "tag") == 0, bDrop = strcmp(s_stMode, "drop") == 0;
 	if (strcmp(s_stMode, "remap") == 0)
@@ -2953,12 +3018,56 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		return;
 	}
 	int n = nPlayer - 1;
+	int nWpn = nCheck >> 16;
+	nCheck &= 0xffff;
 	ISystem *pSystem = m_pGame->GetSystem();
 	IEntitySystem *pES = pSystem->GetIEntitySystem();
 	EntityId idMe = (n == 0) ? GetP1Id() : ((n > 0 && n < COOP_MAX_PLAYERS) ? m_players[n].id : 0);
 	CPlayer *pMe = (n >= 0 && idMe) ? GetPlayer(idMe) : 0;
 	switch (nCheck)
 	{
+	case CHK_WPN_PRE:
+	{
+		CPlayer *pE = (pMe && s_fetchId[n]) ? GetPlayer(s_fetchId[n]) : 0;
+		if (!pE)
+			break;
+		s_pinId = s_fetchId[n];                              // (held for the next shots)
+		s_pinEnd = GetTickCount() * 0.001f + 8.0f;
+		pE->m_stats.health = s_wpHealth = 5000;              // (lives through all of them)
+		if (pMe->m_stats.ammo_in_clip < 5)
+			pMe->m_stats.ammo_in_clip = 5;
+		s_wpClip = pMe->m_stats.ammo_in_clip;
+		break;
+	}
+	case CHK_WPN:
+	{
+		const char *szW = s_wpNames[nWpn];
+		CPlayer *pE = (pMe && s_fetchId[n]) ? GetPlayer(s_fetchId[n]) : 0;
+		if (!pE || !pE->GetEntity() || !pMe->GetEntity())
+		{
+			SelfResult("weapons", nPlayer, 2, "%s: no enemy in front of them (see the 'fetch:' line)", szW);
+			break;
+		}
+		int nHurt = s_wpHealth - (int)pE->m_stats.health, nShots = s_wpClip - (int)pMe->m_stats.ammo_in_clip;
+		int nId = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(szW);
+		if (pMe->GetSelectedWeaponId() != nId)
+			SelfResult("weapons", nPlayer, 2, "%s: not in hand (weapon %d is), this level may not have it", szW, (int)pMe->GetSelectedWeaponId());
+		else if (nHurt > 0)
+			SelfResult("weapons", nPlayer, 0, "%s: %d damage, clip %d -> %d", szW, nHurt, s_wpClip, (int)pMe->m_stats.ammo_in_clip);
+		else
+		{
+			char szMet[300];
+			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles);
+			CoopWayBullet(pSystem->GetIPhysicalWorld(), pMe->m_vEyePos, pMe->m_vEyePos + vGun * 14.0f, pMe->GetEntity()->GetPhysics(), pE->GetEntity(), szMet, sizeof(szMet));
+			CoopTrack("weapons: P%d with %s points at %s; %s is at %.1f %.1f %.1f, they at %.1f %.1f %.1f", nPlayer, szW, szMet, pE->GetEntity()->GetName(),
+				pE->GetEntity()->GetPos().x, pE->GetEntity()->GetPos().y, pE->GetEntity()->GetPos().z, pMe->GetEntity()->GetPos().x, pMe->GetEntity()->GetPos().y, pMe->GetEntity()->GetPos().z);
+			SelfResult("weapons", nPlayer, 1, "%s: no damage, %s", szW, nShots > 0 ? "though it fired" : "and it may not have fired (clip the same)");
+		}
+		pE->m_stats.health = 100;
+		if (!s_wpNames[nWpn + 1])
+			s_pinId = 0;
+		break;
+	}
 	case CHK_MSG:
 		SelfResult(s_stMode, nPlayer, 2, "player %d is not in the game", nPlayer);
 		break;

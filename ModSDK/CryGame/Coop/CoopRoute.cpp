@@ -157,7 +157,7 @@ static int WayRay(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEnt
 
 // A bullet's way from a towards b, as the game's guns cast it (glass, railings and people
 // count): true = it reaches pTarget. szWhat = what it met, for the tracker.
-static bool WayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat)
+bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat)
 {
 	ray_hit hits[5];
 	memset(hits, 0, sizeof(hits));
@@ -1183,7 +1183,7 @@ bool CCoopManager::RouteWarpToShoot(int nSlot, IEntity *pT, const Vec3 &vChest)
 			if (!WayFloor(pW, v, 0.6f, 2.4f, pMe->GetPhysics(), z))
 				continue;
 			v.z = z;
-			if (InBadZone(v) || BodyBlockedAt(v, pMe, pMe) || !WayBullet(pW, v + Vec3(0, 0, 1.6f), vChest, pMe->GetPhysics(), pT, 0, 0))
+			if (InBadZone(v) || BodyBlockedAt(v, pMe, pMe) || !CoopWayBullet(pW, v + Vec3(0, 0, 1.6f), vChest, pMe->GetPhysics(), pT, 0, 0))
 				continue;
 			_snprintf(sz, sizeof(sz), "%.2f %.2f %.2f", v.x, v.y, v.z);
 			if (!WarpOne(nSlot, sz, 1))
@@ -1501,8 +1501,8 @@ void CCoopManager::RouteStepTick()
 			char szA[400], szB[400];
 			IPhysicalEntity *pPh = pEnt->GetPhysics();
 			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles);
-			WayBullet(pW, pMe->m_vEyePos, pMe->m_vEyePos + vGun * max(1.0f, fD), pPh, pT, szA, sizeof(szA));
-			WayBullet(pW, vEye, vChest, pPh, pT, szB, sizeof(szB));
+			CoopWayBullet(pW, pMe->m_vEyePos, pMe->m_vEyePos + vGun * max(1.0f, fD), pPh, pT, szA, sizeof(szA));
+			CoopWayBullet(pW, vEye, vChest, pPh, pT, szB, sizeof(szB));
 			CoopTrack("route: P%d at %.1f %.1f %.1f does not hurt %s (health %d) at %.1f %.1f %.1f, %.1f m away: the gun points at %s", n + 1,
 				pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z, pT->GetName(), nHealth, vAt.x, vAt.y, vAt.z, fD, szA);
 			CoopTrack("route: P%d: straight to its body is %s; box %.1f %.1f %.1f to %.1f %.1f %.1f, weapon %d, clip %d", n + 1, szB,
@@ -1734,6 +1734,13 @@ void CCoopManager::RouteGun(CPlayer *pMe, int nNot)
 			continue;
 		if (pMe->GetSelectedWeaponId() != nId)
 			pMe->SelectWeapon(nId);
+		return;
+	}
+	if (nNot < 0 && pMe->GetEntity())
+	{
+		// (jumped past every pickup of the level: the test's doing, so the test helps)
+		s_rt.szNote += s_rt.szNote.empty() ? "had no gun, the test gave an AG36" : "; had no gun, the test gave an AG36";
+		TestGive(GetSlotOfEntity(pMe->GetEntity()->GetId()) + 1, "AG36");
 		return;
 	}
 	if (pMe->GetSelectedWeaponId() < 0)
