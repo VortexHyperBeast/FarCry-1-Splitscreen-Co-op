@@ -94,6 +94,9 @@ struct SRouteRun
 	float fRealStart, fPausedAt, fSkipAt, fSaidAt;
 	int nSkipPad;
 	size_t nSeenFrom;
+	EntityId idHurt;            // kill: whose health is watched
+	int nHurt;                  // it, when it last went down
+	float fHurtAt;
 };
 static SRouteRun s_rt;
 static float s_fRouteBox[3];
@@ -150,6 +153,42 @@ static int WayRay(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEnt
 	if (pW->RayWorldIntersection(vectorf(a), vectorf(b - a), kWallMask, kRayFlags, &hit, 1, pMe) <= 0)
 		return 0;
 	return (!hit.bTerrain && WayDoor(hit.pCollider)) ? 1 : 2;
+}
+
+// A bullet's way from a towards b, as the game's guns cast it (glass, railings and people
+// count): true = it reaches pTarget. szWhat = what it met, for the tracker.
+static bool WayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat)
+{
+	ray_hit hits[5];
+	memset(hits, 0, sizeof(hits));
+	Vec3 vDir = b - a;
+	float f = vDir.Length();
+	if (szWhat)
+		_snprintf(szWhat, nWhat, "nothing at all");
+	if (!pW || f < 0.01f)
+		return false;
+	vDir = vDir * ((f + 2.0f) / f);
+	pW->RayWorldIntersection(vectorf(a), vectorf(vDir), ent_all, rwi_separate_important_hits, hits, 5, pMe);
+	int nAt = 0;
+	bool bIt = false;
+	for (int i = 0; i < 5; i++)
+	{
+		if (hits[i].dist <= 0 || (!hits[i].pCollider && !hits[i].bTerrain))
+			continue;
+		int nType = hits[i].pCollider ? hits[i].pCollider->GetiForeignData() : -1;
+		IEntity *pE = nType == OT_ENTITY ? (IEntity *)hits[i].pCollider->GetForeignData(OT_ENTITY) : 0;
+		IEntityRender *pS = nType == OT_STAT_OBJ ? (IEntityRender *)hits[i].pCollider->GetForeignData(OT_STAT_OBJ) : 0;
+		if (pE && pE == pTarget)
+			bIt = true;
+		if (szWhat && nAt < nWhat - 90)
+		{
+			const char *szName = pE ? pE->GetName() : (pS ? pS->GetName() : (hits[i].bTerrain ? "terrain" : "level geometry"));
+			_snprintf(szWhat + nAt, nWhat - nAt, "%s%.60s (material %d) at %.1f m", nAt ? ", " : "", szName ? szName : "?", (int)hits[i].surface_idx, hits[i].dist);
+			szWhat[nWhat - 1] = 0;
+			nAt = (int)strlen(szWhat);
+		}
+	}
+	return bIt;
 }
 
 static bool WayFloor(IPhysicalWorld *pW, const Vec3 &v, float fUp, float fDown, IPhysicalEntity *pMe, float &z)
@@ -1126,6 +1165,36 @@ bool CCoopManager::RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy)
 	return true;
 }
 
+// Shooting does nothing: a place around the enemy from which a bullet does arrive.
+bool CCoopManager::RouteWarpToShoot(int nSlot, IEntity *pT, const Vec3 &vChest)
+{
+	static const float s_d[] = { 2.5f, 1.8f, 3.5f, 1.3f, 5.0f, 0 };
+	IEntity *pMe = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+	if (!pMe || !pT || !pW)
+		return false;
+	Vec3 vAt = pT->GetPos();
+	char sz[160];
+	for (int i = 0; s_d[i] > 0; i++)
+		for (int k = 0; k < 16; k++)
+		{
+			float a = k * gf_PI / 8.0f, z;
+			Vec3 v = vAt + Vec3(cosf(a) * s_d[i], sinf(a) * s_d[i], 0);
+			if (!WayFloor(pW, v, 0.6f, 2.4f, pMe->GetPhysics(), z))
+				continue;
+			v.z = z;
+			if (InBadZone(v) || BodyBlockedAt(v, pMe, pMe) || !WayBullet(pW, v + Vec3(0, 0, 1.6f), vChest, pMe->GetPhysics(), pT, 0, 0))
+				continue;
+			_snprintf(sz, sizeof(sz), "%.2f %.2f %.2f", v.x, v.y, v.z);
+			if (!WarpOne(nSlot, sz, 1))
+				continue;
+			_snprintf(sz, sizeof(sz), "%swarped to %.1f m from it (shots did not arrive)", s_rt.szNote.empty() ? "" : "; ", s_d[i]);
+			s_rt.szNote += sz;
+			return true;
+		}
+	return false;
+}
+
 void CCoopManager::RoutePhase(int n)
 {
 	s_rt.nPhase = n;
@@ -1419,6 +1488,33 @@ void CCoopManager::RouteStepTick()
 			CoopTrack("route: P%d's weapon %d is empty, takes %d", n + 1, nWas, pMe->GetSelectedWeaponId());
 		}
 		RouteFace(n, vChest, false);
+		// Is it hurt at all? If not for 5 s: what the shots meet, then another place.
+		int nHealth = pEnemy->m_stats.health;
+		if (s_rt.idHurt != s_rt.idTarget || nHealth < s_rt.nHurt)
+		{
+			s_rt.idHurt = s_rt.idTarget;
+			s_rt.nHurt = nHealth;
+			s_rt.fHurtAt = fNow;
+		}
+		if (bSight && fNow - s_rt.fHurtAt > 5.0f)
+		{
+			char szA[400], szB[400];
+			IPhysicalEntity *pPh = pEnt->GetPhysics();
+			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles);
+			WayBullet(pW, pMe->m_vEyePos, pMe->m_vEyePos + vGun * max(1.0f, fD), pPh, pT, szA, sizeof(szA));
+			WayBullet(pW, vEye, vChest, pPh, pT, szB, sizeof(szB));
+			CoopTrack("route: P%d at %.1f %.1f %.1f does not hurt %s (health %d) at %.1f %.1f %.1f, %.1f m away: the gun points at %s", n + 1,
+				pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z, pT->GetName(), nHealth, vAt.x, vAt.y, vAt.z, fD, szA);
+			CoopTrack("route: P%d: straight to its body is %s; box %.1f %.1f %.1f to %.1f %.1f %.1f, weapon %d, clip %d", n + 1, szB,
+				vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, (int)pMe->GetSelectedWeaponId(), (int)pMe->m_stats.ammo_in_clip);
+			s_rt.fHurtAt = fNow;
+			if (RouteWarpToShoot(n, pT, vChest))
+			{
+				RoutePhase(1);
+				return;
+			}
+			CoopTrack("route: no place around %s from which a shot arrives", pT->GetName());
+		}
 		// bursts, so one-shot weapons fire again too
 		float st4[4] = { 0, 0, 0, 0 };
 		if (bSight && fmodf(fNow, 0.5f) < 0.35f)

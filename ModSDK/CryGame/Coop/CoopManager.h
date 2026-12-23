@@ -519,6 +519,7 @@ private:
 	void RouteSolid(const Vec3 &v);
 	bool RouteSpot(IEntity *pMe, const Vec3 &vAt, float fMin, Vec3 &vOut);
 	bool RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy);
+	bool RouteWarpToShoot(int nSlot, IEntity *pT, const Vec3 &vChest);
 	void RouteBeside(int i, int n);
 	void RouteBesideEnt(int i, IEntity *pN);
 	void RouteGun(CPlayer *pMe, int nNot = -1);

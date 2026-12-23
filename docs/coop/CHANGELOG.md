@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
-## Next (not released, test tools only)
+## v1.54 (test build, test tools only)
+- Route runner: when an enemy is not hurt for 5 seconds, the tracker says what the gun points at and what is on the straight line to the enemy, and the player goes to a place from which a shot arrives. On build 230 players 2 and 3 fired 75 seconds each at two mutants in Cooler without one hit, while the mutants clawed at player 2; on 216 the same two died from the same players' shots. Cause open until this has run once.
+- Routes: Boat (one player walks over all three explosives), Dam (step 9), Treehouse (step 11).
 - Self-test `ff`: everybody is whole again before every hit. On build 229 the friendly fire ON hits of player 1's round added up on the others and put them down, so their rounds were skipped; nothing got through with friendly fire off. New: a real hand grenade of every player.
 - Tracker: "P1 threw a grenade (rock)" names what was thrown; Training starts with rocks, which don't explode.
 

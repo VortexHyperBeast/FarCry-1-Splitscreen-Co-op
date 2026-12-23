@@ -30,7 +30,7 @@
 		"walk P3 1590.0 1155.0 26.5\n"
 		"team P3\n"
 		"pick P2 1592.5 1153.4 25.1\n"
-		"pick P3 1592.5 1152.9 25.1\n"
+		"pick P3 1592.5 1152.9 25.1 opt\n"
 		"pick P4 1592.6 1152.4 25.1 opt\n"
 		"use P2 1254.4 1176.2 42.2 hold=6 see=\"charge placed at\"\n"
 		"warp P2 1257.0 1151.1 50.0\n"
@@ -163,7 +163,7 @@
 		"wait 3\n"
 		"drive P4 Buggy1 951.9 1128.8 40 r=15 opt\n"
 		"walk P2 869.8 1317.4 33.2 opt\n"
-		"walk P3 701.3 1426.7 49.7\n"
+		"warp P3 701.3 1426.7 49.7\n"
 		"team P3\n"
 		"end P4 702.0 1418.3 51.4\n" },
 	{ "factory",

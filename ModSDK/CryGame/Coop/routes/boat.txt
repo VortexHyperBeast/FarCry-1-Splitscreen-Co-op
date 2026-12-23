@@ -2,7 +2,7 @@ drive P1 Zodiac0 1627.0 1218.0 26.0 r=12 t=150
 walk P3 1590.0 1155.0 26.5
 team P3
 pick P2 1592.5 1153.4 25.1
-pick P3 1592.5 1152.9 25.1
+pick P3 1592.5 1152.9 25.1 opt
 pick P4 1592.6 1152.4 25.1 opt
 use P2 1254.4 1176.2 42.2 hold=6 see="charge placed at"
 warp P2 1257.0 1151.1 50.0
