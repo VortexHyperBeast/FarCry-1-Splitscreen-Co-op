@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.67 (not published yet)
+## v1.67 (coop-run265)
+- Test driver: real conditions, `coop_selftest=route:LEVEL:real` (also `route:LEVEL:one:real` = only that level, `route:real`): no god mode, normal ammo, enemy health 100%. The players shoot at enemies within 40 m they can hit, reload, change guns, fetch ammo or another gun (within 40 m) and health; the nearest teammate walks to who is down and holds USE; who bled out with the respawn option on is replaced in the steps until they are back; after a checkpoint restart the route goes on from the step at that checkpoint. Help it needs is counted: ammo from the test when none is near for 15 s, rescuers over 25 m away are moved closer, god mode after 4 restarts at one checkpoint until the next.
+- At the end of a level two lines "ROUTE LEVEL: REAL CONDITIONS ..." (tracker and coop_route_results.txt): downs per player, revives, bled out, respawns, restarts, out of ammo, play time, longest stuck, longest step, help from the test.
 - Self-test `seats`: the FAILs on 262 were the test. The settings file, read again during the run, put the 25 s / 60 s back, so nobody had bled out yet when the test gave up; and players still sat in the vehicle of the level's start or of the last case. Its settings are kept up now, and everybody gets out before each case.
 - `seats` rerun on 262: Training 7 PASS 0 FAIL 2 SKIPPED; Fort 7 PASS 2 FAIL 2 SKIPPED with 4 and with 2 players. Both FAILs: `coop_warp` waits while player 1 sits in a vehicle, so everybody still sat in Zodiac0: the respawned player was put back into it (riders have their hands free), and a seated player can't drive another vehicle.
 - Tester `coop_warp`: gets player 1 out of a vehicle after 3 tries instead of waiting for ever.

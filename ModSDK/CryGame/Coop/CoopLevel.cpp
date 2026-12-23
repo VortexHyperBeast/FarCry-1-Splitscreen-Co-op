@@ -408,6 +408,7 @@ int CCoopManager::PrepareSave()
 {
 	if (!ReviveForSave())
 		return -2;
+	RouteSaved();
 	int nChanged = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{

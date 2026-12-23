@@ -3663,6 +3663,34 @@ function Coop_RoutePick(id, pid)
 	local e, p = System:GetEntity(id), System:GetEntity(pid);
 	if (type(e) == "table" and type(p) == "table" and type(BasePickup) == "table") then BasePickup.AttemptPick(e, p, 1); end
 end
+-- Runs under real conditions: a carried gun with bullets left, the one in hand first
+-- (g_CoopRoutePick, 0 = none), and how many guns there are (g_CoopRouteGuns).
+g_CoopGunNames = { "AG36", "M4", "OICW", "MP5", "P90", "M249", "Falcon", "Shotgun", "SniperRifle" };
+function Coop_RouteBullets(pid)
+	g_CoopRoutePick = 0; g_CoopRouteGuns = 0; g_CoopRouteKind = nil;
+	local p = System:GetEntity(pid);
+	if (type(p) ~= "table" or not p.cnt or type(p.Ammo) ~= "table") then return; end
+	local n, own = Coop_Weapons(p);
+	local hand = nil; if (type(p.cnt.weapon) == "table") then hand = p.cnt.weapon.name; end
+	for i, name in g_CoopGunNames do
+		local def, c = WeaponClassesEx[name], getglobal(name);
+		if (own[name] and type(def) == "table" and type(c) == "table" and type(c.FireParams) == "table" and type(c.FireParams[1]) == "table") then
+			g_CoopRouteGuns = g_CoopRouteGuns + 1;
+			local kind = c.FireParams[1].AmmoType;
+			if (not g_CoopRouteKind) then g_CoopRouteKind = kind; end
+			local clip = 0;
+			local st = nil; if (type(p.WeaponState) == "table") then st = p.WeaponState[def.id]; end
+			if (type(st) == "table" and type(st.AmmoInClip) == "table") then clip = st.AmmoInClip[1] or 0; end
+			if (hand == name and p.cnt.firemode == 0) then clip = p.cnt.ammo_in_clip or 0; end
+			if (clip + (Coop_AmmoNow(p, kind) or 0) > 0 and (g_CoopRoutePick == 0 or hand == name)) then g_CoopRoutePick = def.id; end
+		end
+	end
+end
+-- nothing to be found near: 60 rounds for the first gun, from the test
+function Coop_RouteAmmo(pid)
+	Coop_RouteBullets(pid);
+	if (g_CoopRouteKind) then Coop_SetAmmo(System:GetEntity(pid), g_CoopRouteKind, 60); end
+end
 -- a trigger that works once and has gone off
 -- The runner's escort: the nearest enemy who fights a player or the one being
 -- escorted, within 60 m of her, dies by player slot's hand.

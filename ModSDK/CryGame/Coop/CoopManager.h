@@ -543,6 +543,11 @@ private:
 	void RouteOne(const char *szLine);
 	void RouteStop(const char *szWhy);
 	void RouteTick();
+	bool RouteReal(float fDt);        // real conditions: fight, revive, look for ammo. true = the step waits
+	void RouteRealShoot(int n, CPlayer *pMe, IEntity *pFoe);
+	bool RouteRealWarp(int n, const Vec3 &vAt, IEntity *pBeside);
+	void RouteRealSum(const char *szEnd);
+	void RouteSaved();                // a checkpoint is being saved
 	void RouteStay(const SRouteStep &st);
 	void RouteStepTick();
 	void RoutePhase(int n);

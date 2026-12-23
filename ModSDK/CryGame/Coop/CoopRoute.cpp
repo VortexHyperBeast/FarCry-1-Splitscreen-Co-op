@@ -46,6 +46,7 @@
 #include <IPhysics.h>
 #include <vector>
 #include <map>
+#include <set>
 #include <algorithm>
 
 static const struct { const char *szLevel; const char *szSteps; } s_routes[] =
@@ -75,6 +76,7 @@ struct SRouteStep
 struct SRouteRun
 {
 	bool bOn, bWhole, bChain;
+	bool bReal;                 // no god mode, normal ammo (route:LEVEL:real)
 	string szLevel;             // whose steps these are ("" = one step by hand)
 	string szWant;              // the level still to be started
 	std::vector<SRouteStep> steps;
@@ -86,7 +88,7 @@ struct SRouteRun
 	int nTries, nReloads;
 	int nCount[4], nAll[4], nPushed;
 	bool bEndForced;
-	int nGod, nAmmo;       // (coop_god, coop_test_ammo before the run)
+	int nGod, nAmmo, nEnemy;       // (coop_god, coop_test_ammo, coop_enemy_health before the run)
 	bool bCheats, bWarped, bForcedOff, bBegun;
 	string szNote;
 	EntityId idTarget;
@@ -138,6 +140,53 @@ struct SWalk
 	string szWhy;
 };
 static SWalk s_walk;       // one player walks at a time
+
+// A run under real conditions (route:LEVEL:real): the players fight, revive each other
+// and look for ammo; what happened is counted for the line at the end of the level.
+struct SRealMan
+{
+	EntityId idFoe, idBad;      // whom they shoot at; whom shots do not hurt (left alone for a while)
+	int nHp;                    // the foe's health when it last went down
+	float fHurtAt, fBadUntil, fLookAt, fGunAt, fReloadAt, fBout, fRestUntil, fQuestAt;
+	int nBest;                  // a carried gun with bullets (0 = none)
+	bool bDry;
+	float fDryAt;
+	Vec3 vRef;                  // stuck: where they were when they last got on
+	float fRefAt, fSeenAt;
+};
+struct SRealRun
+{
+	SRealMan man[COOP_MAX_PLAYERS];
+	std::vector<EntityId> foes;
+	float fScanAt;
+	int nBody, nHelper, nHelpPhase, nHelpTries;      // who is down, who goes there
+	float fHelpAt;
+	int nQuest, nQuestPhase;                         // who walks to a pickup
+	EntityId idQuest;
+	float fQuestFrom, fQuestAt;
+	std::set<EntityId> tried;
+	bool bHeld, bHijack;                             // the step waits; its walk was replaced
+	int nSaveStep, nSame;                            // the step at the last checkpoint, loads since then
+	bool bHelp, bRestart;                            // god mode until the next checkpoint; a restart is on its way
+	// counted for the level
+	int nDown[COOP_MAX_PLAYERS], nRevived, nBled, nRespawn, nRestart, nDry, nGiven, nMoved, nHelped;
+	float fStuck, fStepMax;
+	int nStuckWho, nStepMax;
+	Vec3 vStuck;
+	SRealRun() { memset(man, 0, sizeof(man)); fScanAt = 0; nBody = nHelper = nQuest = -1; nHelpPhase = nHelpTries = nQuestPhase = 0; fHelpAt = fQuestFrom = fQuestAt = 0;
+		idQuest = 0; bHeld = bHijack = bHelp = bRestart = false; nSaveStep = nSame = 0; ClearCounts(); }
+	void ClearCounts() { memset(nDown, 0, sizeof(nDown)); nRevived = nBled = nRespawn = nRestart = nDry = nGiven = nMoved = nHelped = 0; fStuck = fStepMax = 0; nStuckWho = nStepMax = -1; vStuck = Vec3(0, 0, 0); }
+	void ClearState()          // after a load: nobody is where they were
+	{
+		memset(man, 0, sizeof(man));
+		foes.clear();
+		tried.clear();
+		fScanAt = 0;
+		nBody = nHelper = nQuest = -1;
+		bHeld = bHijack = bRestart = false;
+	}
+};
+static SRealRun s_real;
 
 static bool WayDoor(IPhysicalEntity *pHit)
 {
@@ -429,6 +478,22 @@ int CCoopManager::RouteWalkTick(int nSlot)
 	}
 
 	Vec3 vMe = pMe->GetPos();
+	if (s_rt.bReal)
+	{
+		SRealMan &m = s_real.man[nSlot];
+		if (s_rt.fClock > m.fSeenAt + 0.5f || (vMe - m.vRef).len2() > 1.0f || w.idShoot)
+		{
+			m.vRef = vMe;
+			m.fRefAt = s_rt.fClock;
+		}
+		else if (s_rt.fClock - m.fRefAt > s_real.fStuck)
+		{
+			s_real.fStuck = s_rt.fClock - m.fRefAt;
+			s_real.nStuckWho = nSlot;
+			s_real.vStuck = vMe;
+		}
+		m.fSeenAt = s_rt.fClock;
+	}
 	if (w.idShoot)
 	{
 		CPlayer *pE = GetPlayer(w.idShoot);
@@ -811,8 +876,28 @@ static bool RouteRead(const string &szLevel, std::vector<SRouteStep> &out)
 //--------------------------------------------------------------------
 void CoopRouteSeen(const char *szText)
 {
-	if (s_rt.bOn && strncmp(szText, "ROUTE", 5) != 0 && s_seen.size() < 4000)
+	if (!s_rt.bOn || strncmp(szText, "ROUTE", 5) == 0)
+		return;
+	if (s_seen.size() < 4000)
 		s_seen.push_back(szText);
+	if (!s_rt.bReal)
+		return;
+	if (strncmp(szText, "RESTART from", 12) == 0)
+	{
+		s_real.nRestart++;
+		s_real.bRestart = true;
+	}
+	int n = szText[0] == 'P' ? szText[1] - '1' : -1;
+	if (n < 0 || n >= COOP_MAX_PLAYERS)
+		return;
+	if (strncmp(szText + 2, " DOWN at", 8) == 0)
+		s_real.nDown[n]++;
+	else if (strncmp(szText + 2, " BACK UP (revived", 17) == 0)
+		s_real.nRevived++;
+	else if (strncmp(szText + 2, " BLED OUT", 9) == 0)
+		s_real.nBled++;
+	else if (strncmp(szText + 2, " is back (respawn", 17) == 0)
+		s_real.nRespawn++;
 }
 
 // The triggers that went off during the step, for its result line.
@@ -869,6 +954,8 @@ void CCoopManager::RouteStop(const char *szWhy)
 		return;
 	s_rt.bOn = false;
 	s_walk.bOn = false;
+	if (s_rt.bReal && !s_rt.szLevel.empty())
+		RouteRealSum("stopped before its end");
 	if (s_rt.bWhole)
 	{
 		char sz[300];
@@ -884,6 +971,8 @@ void CCoopManager::RouteStop(const char *szWhy)
 			coop_god->Set(s_rt.nGod);
 		if (coop_test_ammo)
 			coop_test_ammo->Set(s_rt.nAmmo);
+		if (s_rt.bReal && coop_enemy_health)
+			coop_enemy_health->Set(s_rt.nEnemy);
 		CoopTrack("ROUTE: god mode %d and endless ammo %d, as before the run", s_rt.nGod, s_rt.nAmmo);
 	}
 	s_seen.clear();
@@ -894,13 +983,30 @@ void CCoopManager::RouteStop(const char *szWhy)
 // its 0 came back, and the players shot their guns empty (River on build 222).
 void CCoopManager::RouteCheats()
 {
+	if (s_rt.bReal)
+	{
+		// (god mode only where the players died at the same checkpoint again and again)
+		int nGod = s_real.bHelp ? 1 : 0;
+		if (coop_god && coop_god->GetIVal() != nGod)
+			coop_god->Set(nGod);
+		if (coop_test_ammo && coop_test_ammo->GetIVal())
+			coop_test_ammo->Set(0);
+		if (coop_test_cheats && coop_test_cheats->GetIVal())
+			coop_test_cheats->Set(0);
+		if (coop_test_damage && coop_test_damage->GetFVal() != 1.0f)
+			coop_test_damage->Set(1);
+		if (coop_enemy_health && coop_enemy_health->GetIVal())
+			coop_enemy_health->Set(0);
+		return;
+	}
 	if (coop_god && !coop_god->GetIVal())
 		coop_god->Set(1);
 	if (coop_test_ammo && !coop_test_ammo->GetIVal())
 		coop_test_ammo->Set(1);
 }
 
-// coop_selftest=route, route:LEVEL, route:LEVEL:STEP, route:one (this level only), route:stop
+// coop_selftest=route, route:LEVEL, route:LEVEL:STEP, route:one (this level only), route:stop;
+// with :one (only that level) and :real (no god mode, normal ammo) after it, as in route:fort:one:real
 void CCoopManager::RouteStart(const char *szArg)
 {
 	string szLevel = szArg ? szArg : "";
@@ -917,28 +1023,36 @@ void CCoopManager::RouteStart(const char *szArg)
 	RouteStop("another run started");
 	s_rt = SRouteRun();
 	s_rt.bOn = s_rt.bWhole = s_rt.bChain = true;
-	size_t nCol = szLevel.find(':');
-	if (nCol != string::npos)
+	string szParts = szLevel;
+	szLevel = "";
+	while (!szParts.empty())
 	{
-		s_rt.nFirst = atoi(szLevel.c_str() + nCol + 1) - 1;
-		if (s_rt.nFirst < 0)
-			s_rt.nFirst = 0;
-		szLevel = szLevel.substr(0, nCol);
+		size_t nCol = szParts.find(':');
+		string szPart = nCol == string::npos ? szParts : szParts.substr(0, nCol);
+		szParts = nCol == string::npos ? string("") : szParts.substr(nCol + 1);
+		if (stricmp(szPart.c_str(), "one") == 0)
+			s_rt.bChain = false;
+		else if (stricmp(szPart.c_str(), "real") == 0)
+			s_rt.bReal = true;
+		else if (!szPart.empty() && isdigit((unsigned char)szPart.c_str()[0]))
+			s_rt.nFirst = max(0, atoi(szPart.c_str()) - 1);
+		else
+			szLevel = szPart;
 	}
-	if (stricmp(szLevel.c_str(), "one") == 0)
-	{
-		s_rt.bChain = false;
-		szLevel = "";
-	}
+	s_real = SRealRun();
 	s_rt.szWant = RouteLower(szLevel.c_str());
 	s_rt.nLevel = -1;
 	s_rt.fLast = s_rt.fRealStart = CoopSeconds();
 	s_seen.clear();
 	s_rt.nGod = coop_god ? coop_god->GetIVal() : 0;
 	s_rt.nAmmo = coop_test_ammo ? coop_test_ammo->GetIVal() : 0;
+	s_rt.nEnemy = coop_enemy_health ? coop_enemy_health->GetIVal() : 0;
 	s_rt.bCheats = true;
 	RouteCheats();
-	CoopTrack("ROUTE: started%s%s, god mode and endless ammo on, %d player(s)", szLevel.empty() ? "" : " with ", szLevel.c_str(), GetPlayerCount());
+	CoopTrack("ROUTE: started%s%s, %s, %d player(s)", szLevel.empty() ? "" : " with ", szLevel.c_str(),
+		s_rt.bReal ? "REAL CONDITIONS: no god mode, normal ammo, enemy health 100%" : "god mode and endless ammo on", GetPlayerCount());
+	if (s_rt.bReal)
+		CoopTrack("ROUTE: bled out = %s", coop_death_restart->GetIVal() ? "everybody back to the checkpoint" : "back with the team after the wait");
 }
 
 // coop_event=walk:N TARGET, do:N KIND TARGET: one step by hand
@@ -971,6 +1085,11 @@ void CCoopManager::RouteResult(int nRes, const string &szNote)
 	if (s_rt.nStep >= (int)s_rt.steps.size())
 		return;
 	const SRouteStep &st = s_rt.steps[s_rt.nStep];
+	if (s_rt.bReal && st.nKind != RS_WAIT && s_rt.fClock - s_rt.fStepAt > s_real.fStepMax)
+	{
+		s_real.fStepMax = s_rt.fClock - s_rt.fStepAt;
+		s_real.nStepMax = s_rt.nStep;
+	}
 	if (nRes == RES_FAIL && st.bOpt)
 		nRes = RES_SKIPPED;
 	s_rt.nCount[nRes]++;
@@ -1006,6 +1125,8 @@ void CCoopManager::RouteLevelDone(const char *szEnd)
 	sz[sizeof(sz) - 1] = 0;
 	CoopTrack("%s", sz);
 	RouteFileLine(sz);
+	if (s_rt.bReal)
+		RouteRealSum(szEnd);
 	memset(s_rt.nCount, 0, sizeof(s_rt.nCount));
 	s_rt.steps.clear();
 	s_rt.nStep = 0;
@@ -1095,6 +1216,21 @@ static bool RouteOwns(CCoopManager *pMgr, CXGame *pGame, EntityId id, EntityId i
 	int n = 0;
 	CoopGetNumber(pGame->GetSystem()->GetIScriptSystem(), "g_CoopRoutePick", n);
 	return n != 0;
+}
+
+// A gun this player carries that has bullets, the one in hand first (0 = none); nGuns = how many guns.
+static int RouteBullets(CCoopManager *pMgr, CXGame *pGame, EntityId idWho, int &nGuns)
+{
+	char sz[120];
+	_snprintf(sz, sizeof(sz), "g_CoopRoutePick = 0; g_CoopRouteGuns = 0; if (Coop_RouteBullets) then Coop_RouteBullets(%d); end", (int)idWho);
+	sz[sizeof(sz) - 1] = 0;
+	pMgr->RunScript(sz);
+	int n = 0;
+	nGuns = 0;
+	IScriptSystem *pSS = pGame->GetSystem()->GetIScriptSystem();
+	CoopGetNumber(pSS, "g_CoopRoutePick", n);
+	CoopGetNumber(pSS, "g_CoopRouteGuns", nGuns);
+	return n;
 }
 
 // Nothing but waits from step n on (the level may end any moment)?
@@ -1223,6 +1359,8 @@ void CCoopManager::RouteStay(const SRouteStep &st)
 	CPlayer *pHer = pT ? GetPlayer(pT->GetId()) : 0;
 	if (!pMe || !pMe->GetEntity() || !pT || !pHer || !pHer->IsAlive())
 		return;
+	if (m_players[n].bDowned && s_rt.bReal)
+		return;      // (out until they come back: nobody walks with her meanwhile)
 	if (m_players[n].bDowned)
 	{
 		if (s_rt.fClock - s_rt.fPhaseAt > 2.0f)
@@ -1232,7 +1370,7 @@ void CCoopManager::RouteStay(const SRouteStep &st)
 		}
 		return;
 	}
-	if (s_rt.fClock > s_rt.fGuardAt + 1.0f || s_rt.fClock < s_rt.fGuardAt)
+	if ((s_rt.fClock > s_rt.fGuardAt + 1.0f || s_rt.fClock < s_rt.fGuardAt) && (!s_rt.bReal || s_real.bHelp))
 	{
 		s_rt.fGuardAt = s_rt.fClock;
 		char sz[120];
@@ -1333,6 +1471,25 @@ void CCoopManager::RouteStepTick()
 		return;
 	}
 	Vec3 vAt(0, 0, 0);
+	if (s_rt.bReal && st.nPlayer >= 0 && m_players[st.nPlayer].bActive && m_players[st.nPlayer].bDowned)
+	{
+		// (bled out, waiting to come back: another player does it)
+		int nWho = -1;
+		for (int i = 0; i < COOP_MAX_PLAYERS && nWho < 0; i++)
+		{
+			CPlayer *pI = m_players[i].bActive && !m_players[i].bDowned ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+			if (pI && pI->IsAlive())
+				nWho = i;
+		}
+		if (nWho < 0)
+			return;
+		_snprintf(sz, sizeof(sz), "by P%d, P%d is out", nWho + 1, st.nPlayer + 1);
+		s_rt.szNote = sz;
+		st.nPlayer = nWho;
+		if (s_rt.nPhase < 9)
+			RoutePhase(0);
+		return;
+	}
 	if (st.nKind == RS_WARP)
 	{
 		IEntity *pT = RouteTarget(st, vAt);
@@ -1352,7 +1509,7 @@ void CCoopManager::RouteStepTick()
 		}
 		int nDone = 0;
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-			if (m_players[i].bActive && (st.nPlayer < 0 || st.nPlayer == i))
+			if (m_players[i].bActive && (st.nPlayer < 0 || st.nPlayer == i) && !(s_rt.bReal && m_players[i].bDowned))
 			{
 				if (st.nPlayer < 0 && nDone > 0)
 				{
@@ -1402,7 +1559,7 @@ void CCoopManager::RouteStepTick()
 	if (st.nKind == RS_TEAM)
 	{
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-			if (i != n && m_players[i].bActive)
+			if (i != n && m_players[i].bActive && !(s_rt.bReal && m_players[i].bDowned))
 				RouteBeside(i, n);
 		RouteResult(RES_PASS, "");
 		return;
@@ -1542,7 +1699,15 @@ void CCoopManager::RouteStepTick()
 		}
 		// bursts, so one-shot weapons fire again too
 		float st4[4] = { 0, 0, 0, 0 };
-		if (bSight && fmodf(fNow, 0.5f) < 0.35f)
+		if (s_rt.bReal && pMe->m_stats.ammo_in_clip <= 0 && pMe->m_stats.ammo > 0)
+		{
+			if (fNow - s_real.man[n].fReloadAt > 3.0f)
+			{
+				s_real.man[n].fReloadAt = fNow;
+				RoutePad(n, PadBind(n, COOP_ACT_RELOAD), 0.15f, st4);
+			}
+		}
+		else if (bSight && fmodf(fNow, 0.5f) < 0.35f)
 			RoutePad(n, PadBind(n, COOP_ACT_FIRE), 0.1f, st4);
 		if (s_rt.nPhase == 0)
 			RoutePhase(1);
@@ -1791,6 +1956,15 @@ void CCoopManager::RouteStepTick()
 void CCoopManager::RouteGun(CPlayer *pMe, int nNot)
 {
 	static const char *s_guns[] = { "AG36", "M4", "OICW", "MP5", "P90", "M249", "Falcon", "Shotgun", "SniperRifle", 0 };
+	if (s_rt.bReal && pMe->GetEntity())
+	{
+		// (only guns with bullets left; with none RouteReal looks for ammo)
+		int nGuns = 0, nBest = RouteBullets(this, m_pGame, pMe->GetEntity()->GetId(), nGuns);
+		if (nBest > 0 && pMe->GetSelectedWeaponId() != nBest)
+			pMe->SelectWeapon(nBest);
+		if (nGuns > 0)
+			return;
+	}
 	for (int i = 0; s_guns[i]; i++)
 	{
 		int nId = m_pGame->GetWeaponSystemEx()->GetWeaponClassIDByName(s_guns[i]);
@@ -2052,6 +2226,482 @@ void CCoopManager::RouteBesideEnt(int i, IEntity *pN)
 	PlaceNextTo(pI, pN, v);
 }
 
+//--------------------------------------------------------------------
+// Real conditions (route:LEVEL:real).
+//--------------------------------------------------------------------
+// The checkpoint being saved: a restart goes on from the step of this moment.
+void CCoopManager::RouteSaved()
+{
+	if (!s_rt.bOn || !s_rt.bReal || s_rt.szLevel.empty() || s_rt.nPhase == -1 || s_rt.nLevel != m_nLevelCounter)
+		return;
+	s_real.nSaveStep = s_rt.nStep;
+	s_real.nSame = 0;
+	s_real.bHelp = false;
+	CoopTrack("ROUTE %s: checkpoint at step %d", s_rt.szLevel.c_str(), s_rt.nStep + 1);
+}
+
+void CCoopManager::RouteRealSum(const char *szEnd)
+{
+	const SRealRun &r = s_real;
+	char sz[600];
+	int nDown = 0;
+	string szWho;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		nDown += r.nDown[i];
+		if (r.nDown[i])
+		{
+			_snprintf(sz, sizeof(sz), "%sP%d %d", szWho.empty() ? "" : ", ", i + 1, r.nDown[i]);
+			szWho += sz;
+		}
+	}
+	float fTime = s_rt.fClock - s_rt.fLevelAt;
+	_snprintf(sz, sizeof(sz), "ROUTE %s: REAL CONDITIONS (%s) - %d downs%s%s%s, %d revives, %d bled out, %d respawns, %d restarts, %d times out of ammo, %d min %02d s of play",
+		s_rt.szLevel.c_str(), szEnd, nDown, nDown ? " (" : "", szWho.c_str(), nDown ? ")" : "", r.nRevived, r.nBled, r.nRespawn, r.nRestart, r.nDry, (int)fTime / 60, (int)fTime % 60);
+	sz[sizeof(sz) - 1] = 0;
+	CoopTrack("%s", sz);
+	RouteFileLine(sz);
+	char szStuck[100] = "nobody was stuck while walking";
+	if (r.nStuckWho >= 0)
+		_snprintf(szStuck, sizeof(szStuck), "longest stuck: P%d for %.0f s at %.1f %.1f %.1f", r.nStuckWho + 1, r.fStuck, r.vStuck.x, r.vStuck.y, r.vStuck.z);
+	_snprintf(sz, sizeof(sz), "ROUTE %s: %s; longest step: %d with %.0f s; help from the test: ammo %d times, a rescuer moved closer %d times, god mode after repeated restarts %d times",
+		s_rt.szLevel.c_str(), szStuck, r.nStepMax + 1, r.fStepMax, r.nGiven, r.nMoved, r.nHelped);
+	sz[sizeof(sz) - 1] = 0;
+	CoopTrack("%s", sz);
+	RouteFileLine(sz);
+	s_real.ClearCounts();
+}
+
+// A short warp that leaves the step's own notes and box alone.
+bool CCoopManager::RouteRealWarp(int n, const Vec3 &vAt, IEntity *pBeside)
+{
+	Vec3 vBox = s_rt.vBox;
+	string szNote = s_rt.szNote;
+	s_rt.vBox = Vec3(0, 0, 0);
+	bool bOk = false;
+	if (pBeside)
+	{
+		RouteBesideEnt(n, pBeside);
+		bOk = true;
+	}
+	else
+		bOk = RouteWarpNear(n, vAt, "real");
+	s_rt.vBox = vBox;
+	s_rt.szNote = szNote;
+	if (bOk)
+		s_real.nMoved++;
+	return bOk;
+}
+
+static void RealWalk(CCoopManager *pMgr, int n, const Vec3 &vAt, float fR)
+{
+	Vec3 vBox = s_rt.vBox;
+	s_rt.vBox = Vec3(0, 0, 0);
+	pMgr->RouteWalkBegin(n, vAt, fR);
+	s_rt.vBox = vBox;
+	s_real.bHijack = true;
+}
+
+static Vec3 RealChest(IEntity *pE)
+{
+	Vec3 vLo, vHi, v = pE->GetPos();
+	pE->GetBBox(vLo, vHi);
+	return v + Vec3(0, 0, max(0.35f, min(1.15f, (vHi.z - v.z) * 0.62f)));
+}
+
+// Stands, aims, fires in bursts, reloads.
+void CCoopManager::RouteRealShoot(int n, CPlayer *pMe, IEntity *pFoe)
+{
+	SRealMan &m = s_real.man[n];
+	float fNow = s_rt.fClock;
+	float st4[4] = { 0, 0, 0, 0 };
+	RouteFace(n, RealChest(pFoe), false);
+	if (pMe->m_stats.ammo_in_clip <= 0)
+	{
+		if (pMe->m_stats.ammo > 0 && fNow - m.fReloadAt > 3.0f)
+		{
+			m.fReloadAt = fNow;
+			RoutePad(n, PadBind(n, COOP_ACT_RELOAD), 0.15f, st4);
+		}
+	}
+	else if (fmodf(fNow + n * 0.12f, 0.5f) < 0.35f)
+		RoutePad(n, PadBind(n, COOP_ACT_FIRE), 0.1f, st4);
+	// not hurt for 10 s (the level made him invulnerable, something is in between): somebody else
+	CPlayer *pE = GetPlayer(pFoe->GetId());
+	int nHp = pE ? pE->m_stats.health : 0;
+	if (nHp < m.nHp)
+	{
+		m.nHp = nHp;
+		m.fHurtAt = fNow;
+	}
+	else if (fNow - m.fHurtAt > 10.0f)
+	{
+		CoopTrack("route: P%d does not hurt %s (health %d, weapon %d, clip %d): left alone for 25 s", n + 1, pFoe->GetName(), nHp, (int)pMe->GetSelectedWeaponId(), (int)pMe->m_stats.ammo_in_clip);
+		m.idBad = m.idFoe;
+		m.fBadUntil = fNow + 25.0f;
+		m.idFoe = 0;
+	}
+}
+
+bool CCoopManager::RouteReal(float fDt)
+{
+	SRealRun &r = s_real;
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+	float fNow = s_rt.fClock;
+	float st4[4] = { 0, 0, 0, 0 };
+	SRouteStep *pSt = s_rt.nStep < (int)s_rt.steps.size() ? &s_rt.steps[s_rt.nStep] : 0;
+	// (a plain wait goes on whatever the players do)
+	bool bFree = !pSt || pSt->nKind == RS_EVENT || (pSt->nKind == RS_WAIT && pSt->szTarget.empty());
+	int nMine = bFree ? -1 : max(0, pSt->nPlayer);
+	CPlayer *pl[COOP_MAX_PLAYERS];
+	bool bUp[COOP_MAX_PLAYERS];
+	int nUp = 0;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		pl[i] = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		if (pl[i] && !pl[i]->GetEntity())
+			pl[i] = 0;
+		bUp[i] = pl[i] && pl[i]->IsAlive() && !m_players[i].bDowned;
+		if (bUp[i])
+			nUp++;
+	}
+	if (nUp == 0 || m_fRestartAt > 0 || r.bRestart || !pW)
+		return true;
+
+	// Who can be fought: twice a second.
+	if (fNow - r.fScanAt > 0.5f || fNow < r.fScanAt)
+	{
+		r.fScanAt = fNow;
+		r.foes.clear();
+		IEntityItPtr pIt = pES->GetEntityIterator();
+		IEntity *pE;
+		while ((pE = pIt->Next()) != 0)
+		{
+			bool bNear = false;
+			for (int i = 0; i < COOP_MAX_PLAYERS && !bNear; i++)
+				bNear = bUp[i] && (pl[i]->GetEntity()->GetPos() - pE->GetPos()).len2() < 40.0f * 40.0f;
+			if (bNear && !pE->IsGarbage() && IsTaggableEnemy(pE))
+				r.foes.push_back(pE->GetId());
+		}
+	}
+	bool bAfoot[COOP_MAX_PLAYERS];
+	float fFoe[COOP_MAX_PLAYERS];
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SRealMan &m = r.man[i];
+		bAfoot[i] = bUp[i] && !pl[i]->m_pVehicle && !m_players[i].idRide;
+		fFoe[i] = 1e9f;
+		if (!bAfoot[i])
+		{
+			m.idFoe = 0;
+			m.fBout = 0;
+			continue;
+		}
+		IEntity *pMe = pl[i]->GetEntity();
+		if (fNow - m.fLookAt > 0.25f || fNow < m.fLookAt)
+		{
+			// the nearest one a bullet reaches; the one they are at stays, if so
+			m.fLookAt = fNow;
+			EntityId idWas = m.idFoe, idNow = 0;
+			float fBest = 1e9f;
+			Vec3 vEye = pMe->GetPos() + Vec3(0, 0, 1.6f);
+			for (size_t k = 0; k < r.foes.size(); k++)
+			{
+				IEntity *pE = pES->GetEntity(r.foes[k]);
+				CPlayer *pP = pE ? GetPlayer(r.foes[k]) : 0;
+				if (!pP || !pP->IsAlive() || (r.foes[k] == m.idBad && fNow < m.fBadUntil))
+					continue;
+				Vec3 vC = RealChest(pE);
+				float f = (vC - vEye).Length();
+				if (f > 40.0f || (r.foes[k] == idWas ? f * 0.5f : f) >= fBest || !CoopWayBullet(pW, vEye, vC, pMe->GetPhysics(), pE, 0, 0))
+					continue;
+				fBest = r.foes[k] == idWas ? f * 0.5f : f;
+				idNow = r.foes[k];
+			}
+			m.idFoe = idNow;
+			if (idNow && idNow != idWas)
+			{
+				m.nHp = GetPlayer(idNow)->m_stats.health;
+				m.fHurtAt = fNow;
+			}
+		}
+		IEntity *pFoe = m.idFoe ? pES->GetEntity(m.idFoe) : 0;
+		if (!pFoe || !GetPlayer(m.idFoe) || !GetPlayer(m.idFoe)->IsAlive())
+			m.idFoe = 0;
+		else
+			fFoe[i] = (pFoe->GetPos() - pMe->GetPos()).Length();
+		// bullets left? another gun when this one is empty
+		if (fNow - m.fGunAt > 1.0f || fNow < m.fGunAt)
+		{
+			m.fGunAt = fNow;
+			int nGuns = 0;
+			m.nBest = RouteBullets(this, m_pGame, pMe->GetId(), nGuns);
+			if (m.nBest > 0)
+			{
+				if (m.bDry)
+					CoopTrack("route: P%d has bullets again", i + 1);
+				m.bDry = false;
+				if (m.idFoe && pl[i]->GetSelectedWeaponId() != m.nBest)
+					pl[i]->SelectWeapon(m.nBest);
+			}
+			else if (nGuns > 0 && !m.bDry)
+			{
+				m.bDry = true;
+				m.fDryAt = fNow;
+				r.nDry++;
+				CoopTrack("route: P%d has no bullets left in any gun", i + 1);
+			}
+			// a pause in the fight: a full clip
+			if (!m.idFoe && i != nMine && i != r.nHelper && i != r.nQuest && pl[i]->m_stats.ammo_in_clip < 6 && pl[i]->m_stats.ammo > 0 && fNow - m.fReloadAt > 5.0f)
+			{
+				m.fReloadAt = fNow;
+				RoutePad(i, PadBind(i, COOP_ACT_RELOAD), 0.15f, st4);
+			}
+		}
+	}
+
+	bool bHold = false;
+	int nBusy = -1;
+
+	// A teammate down: the nearest one up goes there and holds USE.
+	if (r.nBody >= 0 && (!pl[r.nBody] || !m_players[r.nBody].bDowned || m_players[r.nBody].bBledOut))
+		r.nBody = r.nHelper = -1;
+	if (r.nBody < 0)
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (pl[i] && m_players[i].bDowned && !m_players[i].bBledOut && (r.nBody < 0 || m_players[i].fDownedTime < m_players[r.nBody].fDownedTime))
+				r.nBody = i;
+	if (r.nBody >= 0)
+	{
+		IEntity *pBody = pl[r.nBody]->GetEntity();
+		Vec3 vAt = DownedPlace(r.nBody, pBody);
+		if (r.nHelper < 0 || !bUp[r.nHelper])
+		{
+			float fBest = 1e9f;
+			r.nHelper = -1;
+			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+				if (bUp[i] && (pl[i]->GetEntity()->GetPos() - vAt).Length() < fBest)
+				{
+					fBest = (pl[i]->GetEntity()->GetPos() - vAt).Length();
+					r.nHelper = i;
+				}
+			r.nHelpPhase = r.nHelpTries = 0;
+			r.fHelpAt = fNow;
+			r.nQuest = -1;
+			s_walk.bOn = false;
+			r.bHijack = true;
+		}
+		int h = r.nHelper;
+		IEntity *pH = pl[h]->GetEntity();
+		float fD = (pH->GetPos() - vAt).Length(), fIn = fNow - r.fHelpAt;
+		float fLeft = coop_bleedout_time->GetFVal() > 0 ? coop_bleedout_time->GetFVal() - (Now() - m_players[r.nBody].fDownedTime) : 999.0f;
+		bHold = true;
+		if (InReviveReach(h, pBody, m_players[r.nBody], false))
+		{
+			nBusy = h;
+			s_walk.bOn = false;
+			r.nHelpPhase = 0;
+			LeaveMountedGun(h, pl[h], "route");
+			RouteFace(h, vAt + Vec3(0, 0, 0.3f), false);
+			RoutePad(h, PadBind(h, COOP_ACT_USE), 0.3f, st4);
+		}
+		else if (fFoe[h] < 25.0f && fLeft > 12.0f && r.man[h].nBest > 0)
+		{
+			// (first whoever would shoot them beside the body)
+			s_walk.fLastAt = fNow;
+		}
+		else
+		{
+			nBusy = h;
+			if (r.nHelpPhase == 0)
+			{
+				LeaveMountedGun(h, pl[h], "route");
+				bool bSeat = pl[h]->m_pVehicle || m_players[h].idRide;
+				if (bSeat || fD > 25.0f || r.nHelpTries > 0)
+				{
+					CoopTrack("route: P%d is brought near P%d who is down (%.0f m%s)", h + 1, r.nBody + 1, fD, bSeat ? ", in a vehicle" : (r.nHelpTries ? ", no way on foot" : ""));
+					if (r.nHelpTries > 1 || !RouteRealWarp(h, vAt, 0))
+						RouteRealWarp(h, vAt, pBody);
+					r.nHelpPhase = 1;
+				}
+				else
+				{
+					RealWalk(this, h, vAt, 1.0f);
+					r.nHelpPhase = 2;
+				}
+				r.nHelpTries++;
+				r.fHelpAt = fNow;
+			}
+			else if (r.nHelpPhase == 1 && fIn > 0.7f)
+			{
+				RealWalk(this, h, vAt, 1.0f);
+				r.nHelpPhase = 2;
+				r.fHelpAt = fNow;
+			}
+			else if (r.nHelpPhase == 2)
+			{
+				int nW = RouteWalkTick(h);
+				if (nW)
+				{
+					if (nW == 2)
+						CoopTrack("route: P%d on the way to P%d who is down: %s", h + 1, r.nBody + 1, s_walk.szWhy.c_str());
+					r.nHelpPhase = 0;
+				}
+			}
+		}
+	}
+
+	// No bullets, or badly hurt: the nearest pickup lying around.
+	if (r.nBody < 0 && r.nQuest < 0)
+		for (int i = 0; i < COOP_MAX_PLAYERS && r.nQuest < 0; i++)
+		{
+			SRealMan &m = r.man[i];
+			bool bHurt = bAfoot[i] && pl[i]->m_stats.health < pl[i]->m_stats.maxHealth * 0.4f;
+			if (!bAfoot[i] || (m.idFoe && !m.bDry) || !(m.bDry || bHurt) || fNow < m.fQuestAt)
+				continue;
+			static const char *s_what[] = { "Assault", "AG36", "M4", "OICW", "MP5", "SMG", "P90", "M249", "Falcon", "Pistol", "Shotgun", "Sniper", 0 };
+			float fBest = m.bDry ? 40.0f : 15.0f;
+			EntityId id = 0;
+			IEntityItPtr pIt = pES->GetEntityIterator();
+			IEntity *pE;
+			while ((pE = pIt->Next()) != 0)
+			{
+				const char *szC = pE->GetEntityClassName();
+				Vec3 d = pE->GetPos() - pl[i]->GetEntity()->GetPos();
+				if (!szC || pE->IsGarbage() || pE->IsHidden() || d.Length() >= fBest || fabsf(d.z) > 6.0f || r.tried.count(pE->GetId()))
+					continue;
+				bool bIt = false;
+				if (!m.bDry)
+					bIt = strcmp(szC, "Health") == 0;
+				else if ((strncmp(szC, "Ammo", 4) == 0 && !strstr(szC, "Grenade")) || strncmp(szC, "Pickup", 6) == 0)
+					for (int k = 0; s_what[k] && !bIt; k++)
+						bIt = strstr(szC, s_what[k]) != 0;
+				if (!bIt || !RoutePickThere(this, m_pGame, pE->GetId()))
+					continue;
+				fBest = d.Length();
+				id = pE->GetId();
+			}
+			if (id)
+			{
+				r.tried.insert(id);
+				r.nQuest = i;
+				r.idQuest = id;
+				r.nQuestPhase = 0;
+				r.fQuestFrom = fNow;
+				CoopTrack("route: P%d goes to %s (%s), %.0f m away", i + 1, pES->GetEntity(id)->GetName(), m.bDry ? "no bullets" : "badly hurt", fBest);
+				RealWalk(this, i, pES->GetEntity(id)->GetPos(), 0.45f);
+			}
+			else
+			{
+				m.fQuestAt = fNow + (m.bDry ? 3.0f : 15.0f);
+				if (m.bDry && fNow - m.fDryAt > 15.0f)
+				{
+					char sz[100];
+					_snprintf(sz, sizeof(sz), "if (Coop_RouteAmmo) then Coop_RouteAmmo(%d); end", (int)pl[i]->GetEntity()->GetId());
+					RunScript(sz);
+					r.nGiven++;
+					CoopTrack("route: P%d found no ammo near, the test gives 60 rounds", i + 1);
+					m.fDryAt = fNow;
+				}
+			}
+		}
+	if (r.nQuest >= 0)
+	{
+		int q = r.nQuest;
+		SRealMan &m = r.man[q];
+		IEntity *pItem = pES->GetEntity(r.idQuest);
+		bool bThere = pItem && RoutePickThere(this, m_pGame, r.idQuest);
+		bool bDone = !bAfoot[q] || fNow - r.fQuestFrom > 30.0f || (!bThere && r.nQuestPhase == 0);
+		if (!bDone && m.idFoe && !m.bDry)
+			bDone = true;       // (a fight comes first)
+		if (!bDone && r.nQuestPhase == 0)
+		{
+			int nW = RouteWalkTick(q);
+			if (nW == 2)
+				bDone = true;
+			else if (nW == 1)
+			{
+				r.nQuestPhase = 1;
+				r.fQuestAt = fNow;
+			}
+		}
+		else if (!bDone && r.nQuestPhase == 1 && fNow - r.fQuestAt > 1.5f)
+		{
+			if (!m.bDry || !bThere || strncmp(pItem->GetEntityClassName(), "Pickup", 6) != 0)
+				bDone = true;
+			else
+			{
+				// a gun with the slots full: swapped by holding the weapon button
+				RoutePad(q, PadBind(q, COOP_ACT_WEAPON), 1.0f, st4);
+				r.nQuestPhase = 2;
+				r.fQuestAt = fNow;
+			}
+		}
+		else if (!bDone && r.nQuestPhase == 2 && fNow - r.fQuestAt > 2.2f)
+			bDone = true;
+		if (bDone)
+		{
+			s_walk.bOn = false;
+			r.nQuest = -1;
+			m.fGunAt = 0;
+			m.fQuestAt = fNow + (m.bDry ? 1.5f : 10.0f);
+		}
+		else
+			nBusy = q;
+		bHold = true;
+	}
+
+	// Everybody else shoots at whom they see.
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SRealMan &m = r.man[i];
+		if (!bAfoot[i] || i == nBusy || !m.idFoe || m.bDry)
+		{
+			m.fBout = 0;
+			continue;
+		}
+		if (i == nMine)
+		{
+			// the one the step is about: a while, then on with it for some seconds
+			bool bOwn = pSt->nKind == RS_KILL && m.idFoe == s_rt.idTarget && s_rt.nPhase > 0;
+			if (!bHold && (bOwn || fNow < m.fRestUntil))
+				continue;
+			m.fBout += fDt;
+			if (m.fBout > 20.0f)
+			{
+				m.fBout = 0;
+				m.fRestUntil = fNow + 8.0f;
+			}
+			bHold = true;
+		}
+		RouteRealShoot(i, pl[i], pES->GetEntity(m.idFoe));
+	}
+	if (bFree)
+		bHold = false;
+
+	if (bHold)
+	{
+		s_walk.fLastAt = r.bHijack ? s_walk.fLastAt : fNow;
+		r.bHeld = true;
+		return true;
+	}
+	if (r.bHeld)
+	{
+		// on with the step; its way is looked for again if somebody else has walked meanwhile
+		r.bHeld = false;
+		if (r.bHijack && s_rt.bBegun && s_rt.nPhase > 0)
+		{
+			bool bDriving = pSt && pSt->nKind == RS_DRIVE && s_rt.nPhase >= 3;
+			bool bTaken = pSt && pSt->nKind == RS_PICK && s_rt.idTarget && !RoutePickThere(this, m_pGame, s_rt.idTarget);
+			if (!bDriving)
+				RoutePhase(bTaken ? 4 : 0);
+			s_rt.bWarped = false;
+		}
+	}
+	r.bHijack = false;
+	return false;
+}
+
 // Every frame (HandleConsoleCommands).
 void CCoopManager::RouteTick()
 {
@@ -2156,7 +2806,32 @@ void CCoopManager::RouteTick()
 		s_walk.bOn = false;
 		s_rt.nPhase = -1;
 		s_rt.fPhaseAt = s_rt.fClock;
-		if (!s_rt.szLevel.empty() && szNow == s_rt.szLevel)
+		bool bAgain = s_rt.bReal && s_real.bRestart && !s_rt.szLevel.empty();
+		if (s_rt.bReal)
+			s_real.ClearState();
+		if (bAgain && szNow != s_rt.szLevel)
+		{
+			CoopTrack("ROUTE %s: the last checkpoint is in %s, from its first step again", s_rt.szLevel.c_str(), szNow.c_str());
+			s_rt.szLevel = "";
+			s_rt.steps.clear();
+			s_rt.nFirst = 0;
+			s_real.nSaveStep = 0;
+		}
+		else if (bAgain)
+		{
+			int nWas = s_rt.nStep;
+			s_rt.nStep = min(s_rt.nStep, s_real.nSaveStep);
+			s_rt.bEndForced = false;
+			CoopTrack("ROUTE %s: back at the checkpoint, from step %d to step %d", szNow.c_str(), nWas + 1, s_rt.nStep + 1);
+			if (++s_real.nSame >= 4 && !s_real.bHelp)
+			{
+				s_real.bHelp = true;
+				s_real.nHelped++;
+				CoopTrack("ROUTE %s: %d restarts at this checkpoint, god mode until the next one", szNow.c_str(), s_real.nSame);
+			}
+			s_rt.fStepAt = s_rt.fClock + 6.0f;
+		}
+		else if (!s_rt.szLevel.empty() && szNow == s_rt.szLevel)
 		{
 			CoopTrack("ROUTE %s: the level was loaded again at step %d", szNow.c_str(), s_rt.nStep + 1);
 			if (++s_rt.nReloads > 2)
@@ -2214,6 +2889,9 @@ void CCoopManager::RouteTick()
 		}
 		s_rt.szLevel = RouteLevelName(m_pGame->GetSystem()->GetIScriptSystem());
 		s_rt.fLevelAt = s_rt.fClock;
+		s_real.nSaveStep = s_rt.nFirst;
+		s_real.nSame = 0;
+		s_real.bHelp = false;
 		s_rt.nStep = 0;
 		s_rt.bBegun = false;
 		if (!RouteRead(s_rt.szLevel, s_rt.steps))
@@ -2229,6 +2907,13 @@ void CCoopManager::RouteTick()
 		else if (s_rt.nFirst > 0 && s_rt.nFirst < (int)s_rt.steps.size())
 			s_rt.nStep = s_rt.nFirst;
 		CoopTrack("ROUTE %s: LEVEL STARTED, %d player(s), step %d first", s_rt.szLevel.c_str(), GetPlayerCount(), s_rt.nStep + 1);
+	}
+	if (s_rt.bReal && RouteReal(fDt))
+	{
+		s_rt.fStepAt += fDt;
+		s_rt.fPhaseAt += fDt;
+		s_rt.fHurtAt += fDt;
+		return;
 	}
 	if (s_rt.nStep < (int)s_rt.steps.size())
 	{
