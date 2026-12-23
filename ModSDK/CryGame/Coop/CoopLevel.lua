@@ -185,6 +185,44 @@ function Coop_StatsEnd()
 	g_CoopStat = {};
 end
 
+-- The HUD's own values that belong to a player, kept per view (CoopRide.cpp,
+-- HudStateIn / HudStateOut). Run for every view and frame: no new tables here.
+Coop_HudKeys = {
+	"curr_health", "curr_armor", "curr_stamina", "curr_healthAlpha", "curr_vehicledamage", "curr_stealth",
+	"bBlinkEnergy", "fBlinkEnergyUpdate", "bBlinkArmor", "fBlinkArmorUpdate",
+	-- weapon strip: shown for a while after a weapon change, selected weapon
+	-- latched from the view's player when it appears
+	"weapons_alpha", "curr_weapon", "currnew_weapon", "currpl_weapon",
+	-- red hit-direction edges and the hit blur: each player's own
+	"dmgfront", "dmgback", "dmgleft", "dmgright", "hitdamagecounter" };
+function Coop_HudIn(n, changed, stamina, breath)
+	if (not Hud) then return; end
+	local h = Hud;
+	local s = nil; if (g_CoopHudState) then s = g_CoopHudState[n]; end
+	if (s) then
+		for i, k in Coop_HudKeys do
+			if (s[k] ~= nil) then h[k] = s[k]; end
+		end
+	end
+	-- this player's new hit directions (see CCoopManager::Render)
+	local d = 0;
+	if (type(g_CoopDmgPending) == "table" and g_CoopDmgPending[n]) then d = g_CoopDmgPending[n]; g_CoopDmgPending[n] = 0; end
+	h.dmgindicator = d;
+	-- no saved strip state yet for this view: start closed, not with the value
+	-- another view left behind
+	if ((not s) or s.weapons_alpha == nil) then h.weapons_alpha = 0; end
+	if (changed == 1) then h.weapons_alpha = 1; end
+	if (stamina >= 0) then h.staminalevel = stamina; h.breathlevel = breath; end
+end
+function Coop_HudOut(n)
+	if (not Hud) then return; end
+	if (not g_CoopHudState) then g_CoopHudState = {}; end
+	local s = g_CoopHudState[n];
+	if (not s) then s = {}; g_CoopHudState[n] = s; end
+	local h = Hud;
+	for i, k in Coop_HudKeys do s[k] = h[k]; end
+end
+
 -- Weapon swap. The game's pickups are updated only while something moves in them
 -- (eUT_Physics), and a dropped weapon can be picked up again after 1 s. Standing
 -- still on a new weapon and dropping one therefore did nothing, or gave the

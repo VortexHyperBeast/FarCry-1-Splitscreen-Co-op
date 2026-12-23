@@ -6192,7 +6192,8 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			SCoopRect rc;
 			GetViewRect(v, nViews, rc);
 			float fColor[4] = { 1, 0.75f, 0.2f, 1 };
-			pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.2f, (nViews > 2 ? 1.2f : 1.5f) * CoopTextScale(), fColor, true, "Controller %d is not connected (START on another one takes over)", m_players[s].nPad + 1);
+			pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.2f, (nViews > 2 ? 1.2f : 1.5f) * CoopTextScale(), fColor, true, "Controller %d is not connected", m_players[s].nPad + 1);
+			pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.2f + 18.0f * CoopTextScale(), (nViews > 2 ? 1.0f : 1.2f) * CoopTextScale(), fColor, true, "START on another one takes over");
 		}
 		DrawReviveBars(nViews, slots);
 		DrawStats(nViews, slots);

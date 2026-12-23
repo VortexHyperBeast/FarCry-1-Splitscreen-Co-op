@@ -11,6 +11,8 @@
 - Going down at a mounted gun: the gun lets the player go. It held on to a downed gunner
   and put the body back behind the gun every frame. BACK, T and the level's own moves
   work from a mounted gun too.
+- A little less work per frame: the per-view HUD values are kept by one script function
+  (before, 8 script texts were compiled every frame with 4 players).
 
 ## v1.38 (test build)
 - Binoculars, flashlight and heat goggles go to the whole team when anybody picks them

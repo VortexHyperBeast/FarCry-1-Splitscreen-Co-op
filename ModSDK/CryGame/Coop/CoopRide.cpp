@@ -762,14 +762,7 @@ void CCoopManager::UpdatePlayerFixes(int nSlot, CPlayer *pPlayer)
 // view's player in turn: bars half grey, never settling. Each player has their
 // own set now.
 //////////////////////////////////////////////////////////////////////
-static const char *s_hudKeys[] = {
-	"curr_health", "curr_armor", "curr_stamina", "curr_healthAlpha", "curr_vehicledamage", "curr_stealth",
-	"bBlinkEnergy", "fBlinkEnergyUpdate", "bBlinkArmor", "fBlinkArmorUpdate",
-	// weapon strip: shown for a while after a weapon change, selected weapon
-	// latched from the view's player when it appears
-	"weapons_alpha", "curr_weapon", "currnew_weapon", "currpl_weapon",
-	// red hit-direction edges and the hit blur: each player's own
-	"dmgfront", "dmgback", "dmgleft", "dmgright", "hitdamagecounter", 0 };
+// (Coop_HudIn / Coop_HudOut in CoopLevel.lua.)
 
 // Weapon each view's player had at its last HUD draw. The game opens the
 // weapon strip from the weapon-select event, on the one shared HUD, for player
@@ -798,74 +791,22 @@ void CCoopManager::HudStateIn(int nSlot)
 		s_nHudWeapon[nSlot] = nWeapon;
 	}
 
-	char szN[8];
-	_snprintf(szN, sizeof(szN), "%d", nSlot + 1);
-	// whose view the HUD is drawing (player 1's screen layers only in view 1)
-	string szCode = string("g_CoopHudSlot = ") + szN + "; ";
-	szCode += "if (Hud and g_CoopHudState) then local s = g_CoopHudState[";
-	szCode += szN;
-	szCode += "]; if (s) then ";
-	for (int k = 0; s_hudKeys[k]; k++)
-	{
-		szCode += "if (s.";
-		szCode += s_hudKeys[k];
-		szCode += " ~= nil) then Hud.";
-		szCode += s_hudKeys[k];
-		szCode += " = s.";
-		szCode += s_hudKeys[k];
-		szCode += "; end; ";
-	}
-	szCode += "end; end;";
-	// This player's new hit directions (see CCoopManager::Render).
-	szCode += "if (Hud) then local d = 0; if (type(g_CoopDmgPending) == \"table\" and g_CoopDmgPending[";
-	szCode += szN;
-	szCode += "]) then d = g_CoopDmgPending[";
-	szCode += szN;
-	szCode += "]; g_CoopDmgPending[";
-	szCode += szN;
-	szCode += "] = 0; end; Hud.dmgindicator = d; end;";
-	// No saved strip state yet for this view: start closed, not with the value
-	// another view left behind.
-	szCode += "if (Hud and ((not g_CoopHudState) or (not g_CoopHudState[";
-	szCode += szN;
-	szCode += "]) or g_CoopHudState[";
-	szCode += szN;
-	szCode += "].weapons_alpha == nil)) then Hud.weapons_alpha = 0; end;";
-	if (bWeaponChanged)
-		szCode += "if (Hud) then Hud.weapons_alpha = 1; end;";
 	// Stamina and breath bars: the game sets Hud.staminalevel / breathlevel from
 	// player 1's script timer only, so every view showed player 1's stamina.
-	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS)
-	{
-		CPlayer *pView = GetPlayer((nSlot == 0) ? m_players[0].id : m_players[nSlot].id);
-		if (pView)
-		{
-			char szSt[128];
-			_snprintf(szSt, sizeof(szSt), "if (Hud) then Hud.staminalevel = %.3f; Hud.breathlevel = %.3f; end;",
-				pView->m_StaminaTable.StaminaHUD, pView->m_StaminaTable.BreathHUD);
-			szSt[sizeof(szSt) - 1] = 0;
-			szCode += szSt;
-		}
-	}
-	RunScript(szCode.c_str());
+	CPlayer *pView = (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS) ? GetPlayer((nSlot == 0) ? m_players[0].id : m_players[nSlot].id) : 0;
+	// g_CoopHudSlot: whose view the HUD is drawing (player 1's screen layers only in view 1)
+	char szCode[192];
+	_snprintf(szCode, sizeof(szCode), "g_CoopHudSlot = %d; if (Coop_HudIn) then Coop_HudIn(%d, %d, %.3f, %.3f); end",
+		nSlot + 1, nSlot + 1, bWeaponChanged ? 1 : 0, pView ? pView->m_StaminaTable.StaminaHUD : -1.0f, pView ? pView->m_StaminaTable.BreathHUD : -1.0f);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
 }
 
 void CCoopManager::HudStateOut(int nSlot)
 {
-	string szCode = "g_CoopHudSlot = nil; if (Hud) then if (not g_CoopHudState) then g_CoopHudState = {}; end; g_CoopHudState[";
-	char szN[8];
-	_snprintf(szN, sizeof(szN), "%d", nSlot + 1);
-	szCode += szN;
-	szCode += "] = { ";
-	for (int k = 0; s_hudKeys[k]; k++)
-	{
-		szCode += s_hudKeys[k];
-		szCode += " = Hud.";
-		szCode += s_hudKeys[k];
-		szCode += ", ";
-	}
-	szCode += "}; end;";
-	RunScript(szCode.c_str());
+	char szCode[96];
+	_snprintf(szCode, sizeof(szCode), "g_CoopHudSlot = nil; if (Coop_HudOut) then Coop_HudOut(%d); end", nSlot + 1);
+	RunScript(szCode);
 }
 
 //////////////////////////////////////////////////////////////////////
