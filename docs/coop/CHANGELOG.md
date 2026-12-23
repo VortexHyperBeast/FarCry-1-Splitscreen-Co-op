@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.66 (not published yet)
+- Ally on 260: respawn self-test Training 21 PASS with 4 and with 2 players, Pier 19 PASS 1 FAIL 1 SKIPPED; checkpoints with player 1 or 2 down saved and loaded, weapons kept. The FAIL and the SKIPPED in Pier: player 1 came back next to player 2, who swam in the sea under the cliff, and the game lets nobody fire while swimming. No other block of shooting was found.
+- Whoever comes back is put next to a teammate on dry ground if there is one, and next to a swimmer only when nobody else is up (before: player 1 or the first partner, swimming or not).
+- Next to a swimmer: 1.4 m beside them at the surface (`SwimSpot`), before 0.7 m, half inside them, as there is no ground to be found there.
+- Self-test `respawn` says when the player swims and judges that by the swum distance.
+
 ## v1.65 (coop-run260)
 - Asked for by Vortex: option PLAYER MARKERS: ON / OFF on the co-op game page (`coop_markers`, on by default, saved, by controller too; tester `option:markers=0`). Off hides the teammates' tags and the BACK IN countdown; DOWN stays, or nobody would find who needs help. TEXT and TEST CHEATS moved one place down.
 - FIX: a checkpoint reached while player 1 was down could not be loaded again (the game does not save limp bodies, a save without player 1 stops it with "player id NOT FOUND"); players 2-4 lost their own weapons the same way. With the 60 s respawn this was likely. Now a checkpoint gets everyone who is down or out up again (`ReviveForSave`); with nobody up nothing is saved.

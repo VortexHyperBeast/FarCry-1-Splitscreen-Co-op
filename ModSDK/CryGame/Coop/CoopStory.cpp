@@ -1415,7 +1415,7 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 			Vec3 vGun = ConvertToRadAngles(pMe->m_vEyeAngles);
 			bLine = CoopWayBullet(m_pGame->GetSystem()->GetIPhysicalWorld(), pMe->m_vEyePos, pMe->m_vEyePos + vGun * 14.0f, pMe->GetEntity()->GetPhysics(), pE->GetEntity(), 0, 0);
 		}
-		_snprintf(szText, nText, "after the respawn: weapon %d %s (clip %d -> %d), %s", pMe->GetSelectedWeaponId(), bShot ? "fires" : "does NOT fire", s_nClip, (int)pMe->m_stats.ammo_in_clip,
+		_snprintf(szText, nText, "after the respawn: weapon %d %s (clip %d -> %d), %s", pMe->GetSelectedWeaponId(), bShot ? "fires" : (pMe->IsSwimming() ? "does not fire: swimming (the game's rule)" : "does NOT fire"), s_nClip, (int)pMe->m_stats.ammo_in_clip,
 			!pE ? "no enemy near to hit" : (nBefore < 0 ? "the enemy was dead before the shot" : (nHurt > 0 ? "the enemy is hurt" : (bLine ? "the enemy is NOT hurt" : "the enemy was not in the line of fire"))));
 		if (pE && nHurt > 0)
 			_snprintf(szText + strlen(szText), nText - strlen(szText), " (%d damage)", nHurt);
@@ -1427,8 +1427,9 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 		Vec3 d = pMe->GetEntity()->GetPos() - s_vWas;
 		float fWay = sqrtf(d.x * d.x + d.y * d.y);
 		s_nWpn = pMe->GetSelectedWeaponId();
-		_snprintf(szText, nText, "after the respawn: walked %.1f m in 0.9 s", fWay);
-		return fWay > 1.0f ? 0 : 1;
+		bool bSwims = pMe->IsSwimming();
+		_snprintf(szText, nText, "after the respawn: %s %.1f m in 0.9 s", bSwims ? "in deep water, swam" : "walked", fWay);
+		return fWay > (bSwims ? 0.3f : 1.0f) ? 0 : 1;
 	}
 	case 11:
 		_snprintf(szText, nText, "after the respawn: weapon button: %d -> %d (%d carried)", s_nWpn, pMe->GetSelectedWeaponId(), CountHandWeapons(pMe));

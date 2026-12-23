@@ -301,6 +301,7 @@ private:
 	IEntity *LivingAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB, float fRadius);
 	IEntity *BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB);
 	int  PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut);
+	bool SwimSpot(IEntity *pTarget, IEntity *pMe, Vec3 &vOut);
 	int  UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel);   // use-button triggers (buttons, elevators)
 	// Riding along in vehicles (players 2-4).
 	IEntity *FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNeedCoopUser);

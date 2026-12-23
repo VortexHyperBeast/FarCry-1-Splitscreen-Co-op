@@ -5699,6 +5699,36 @@ IEntity *CCoopManager::BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity
 	return 0;
 }
 
+// Beside a swimmer: 1.4 m off, nothing in between, no other player there. False: vOut as it was.
+bool CCoopManager::SwimSpot(IEntity *pTarget, IEntity *pMe, Vec3 &vOut)
+{
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	Vec3 vT = pTarget->GetPos();
+	float fYaw = DEG2RAD(pTarget->GetAngles().z);
+	for (int k = 0; k < 8; k++)
+	{
+		float a = fYaw + (float)k * gf_PI * 0.25f;
+		Vec3 vOff(1.4f * cry_cosf(a), 1.4f * cry_sinf(a), 0);
+		ray_hit hit;
+		bool bFree = true;
+		for (int h = 0; h < 2 && bFree; h++)
+			if (pWorld->RayWorldIntersection(vectorf(vT + Vec3(0, 0, h ? 1.4f : 0.5f)), vectorf(vOff * 1.35f), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid | ent_living,
+				rwi_stop_at_pierceable, &hit, 1, pTarget->GetPhysics(), pMe->GetPhysics()))
+				bFree = false;
+		for (int j = 0; j < COOP_MAX_PLAYERS && bFree; j++)
+		{
+			IEntity *pOther = m_players[j].bActive ? GetEntity(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (pOther && pOther != pMe && pOther != pTarget && (pOther->GetPos() - vT - vOff).Length() < 0.9f)
+				bFree = false;
+		}
+		if (!bFree)
+			continue;
+		vOut = vT + vOff;
+		return true;
+	}
+	return false;
+}
+
 int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
 {
 	LeaveMountedGun(GetSlotOfEntity(pMe->GetEntity()->GetId()), pMe, "moved");
@@ -5714,6 +5744,17 @@ int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
 		float fA = DEG2RAD(120.0f * (float)(nSlot < 1 ? 1 : nSlot));
 		vOut = pTarget->GetPos() + Vec3(0.7f * cry_cosf(fA), 0.7f * cry_sinf(fA), 0.1f);
 		n = 999;
+	}
+	// The teammate swims: no ground is needed, 1.4 m beside them at the surface, not on
+	// the sea floor and not on top of them.
+	int nMate = GetSlotOfEntity(pTarget->GetId());
+	CPlayer *pMate = nMate >= 0 ? GetPlayer(pTarget->GetId()) : 0;
+	if (pMate && pMate->IsSwimming())
+	{
+		if (n == 999)
+			SwimSpot(pTarget, pMe->GetEntity(), vOut);
+		if (vOut.z < pTarget->GetPos().z)
+			vOut.z = pTarget->GetPos().z;
 	}
 	pMe->GetEntity()->SetPos(vOut);
 	Vec3 vAng = pMe->GetEntity()->GetAngles();
@@ -6232,22 +6273,22 @@ static bool CoopSteady(CPlayer *pPlayer)
 	return pPhys && pPhys->GetType() == PE_LIVING && pPhys->GetStatus(&sl) && !sl.bFlying && !pPlayer->m_stats.onLadder;
 }
 
-// Who bled out stands up next to a teammate: on foot first (player 1 first), else beside a
-// teammate's vehicle and, players 2-4, into it. bNow: without such a teammate they stand up
+// Who bled out stands up next to a teammate: on dry ground first (player 1 first; a swimmer
+// can't shoot), else next to one who swims, else beside a teammate's vehicle and, players 2-4, into it. bNow: without such a teammate they stand up
 // where they lie. False: nobody to come back to at the moment.
 bool CCoopManager::BackToTeam(int nSlot, CPlayer *pPlayer, const char *szHow, bool bNow)
 {
 	SCoopPlayer &p = m_players[nSlot];
 	int nTo = -1;
 	IEntity *pVehicle = 0;
-	for (int nPass = 0; nPass < 2 && nTo < 0; nPass++)
+	for (int nPass = 0; nPass < 3 && nTo < 0; nPass++)
 		for (int j = 0; j < COOP_MAX_PLAYERS && nTo < 0; j++)
 		{
 			CPlayer *pj = (j != nSlot && m_players[j].bActive && !m_players[j].bDowned) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
 			if (!pj || !pj->GetEntity() || !pj->IsAlive() || m_bHeld[j] || CoopNowhere(pj->GetEntity()))
 				continue;
 			IEntity *pV = pj->m_pVehicle ? pj->m_pVehicle->GetEntity() : (m_players[j].idRide ? GetEntity(m_players[j].idRide) : 0);
-			if (nPass == 0 ? (!pV && CoopSteady(pj)) : (pV && !pV->IsGarbage() && stricmp(pV->GetEntityClassName(), "Paraglider") != 0))
+			if (nPass < 2 ? (!pV && CoopSteady(pj) && pj->IsSwimming() == (nPass == 1)) : (pV && !pV->IsGarbage() && stricmp(pV->GetEntityClassName(), "Paraglider") != 0))
 			{
 				nTo = j;
 				pVehicle = pV;
