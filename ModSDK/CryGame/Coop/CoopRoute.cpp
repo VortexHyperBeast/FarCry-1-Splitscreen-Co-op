@@ -147,7 +147,7 @@ struct SRealMan
 {
 	EntityId idFoe, idBad;      // whom they shoot at; whom shots do not hurt (left alone for a while)
 	int nHp;                    // the foe's health when it last went down
-	float fHurtAt, fBadUntil, fLookAt, fGunAt, fReloadAt, fBout, fRestUntil, fQuestAt;
+	float fFoeAt, fHurtAt, fBadUntil, fLookAt, fGunAt, fReloadAt, fBout, fRestUntil, fQuestAt;
 	int nBest;                  // a carried gun with bullets (0 = none)
 	bool bDry;
 	float fDryAt;
@@ -170,18 +170,24 @@ struct SRealRun
 	bool bHelp, bRestart;                            // god mode until the next checkpoint; a restart is on its way
 	// counted for the level
 	int nDown[COOP_MAX_PLAYERS], nRevived, nBled, nRespawn, nRestart, nDry, nGiven, nMoved, nHelped;
+	int nHits, nHurt;                                // by enemies, all players
+	string szFrom[COOP_MAX_PLAYERS];                 // who hurt them last
+	std::map<string, int> by;                        // downs by cause
+	string szCharge;                                 // a charge that is ticking
+	float fChargeAt;
 	float fStuck, fStepMax;
 	int nStuckWho, nStepMax;
 	Vec3 vStuck;
 	SRealRun() { memset(man, 0, sizeof(man)); fScanAt = 0; nBody = nHelper = nQuest = -1; nHelpPhase = nHelpTries = nQuestPhase = 0; fHelpAt = fQuestFrom = fQuestAt = 0;
-		idQuest = 0; bHeld = bHijack = bHelp = bRestart = false; nSaveStep = nSame = 0; ClearCounts(); }
-	void ClearCounts() { memset(nDown, 0, sizeof(nDown)); nRevived = nBled = nRespawn = nRestart = nDry = nGiven = nMoved = nHelped = 0; fStuck = fStepMax = 0; nStuckWho = nStepMax = -1; vStuck = Vec3(0, 0, 0); }
+		idQuest = 0; fChargeAt = 0; bHeld = bHijack = bHelp = bRestart = false; nSaveStep = nSame = 0; ClearCounts(); }
+	void ClearCounts() { memset(nDown, 0, sizeof(nDown)); nRevived = nBled = nRespawn = nRestart = nDry = nGiven = nMoved = nHelped = nHits = nHurt = 0; by.clear(); fStuck = fStepMax = 0; nStuckWho = nStepMax = -1; vStuck = Vec3(0, 0, 0); }
 	void ClearState()          // after a load: nobody is where they were
 	{
 		memset(man, 0, sizeof(man));
 		foes.clear();
 		tried.clear();
 		fScanAt = 0;
+		szCharge = "";
 		nBody = nHelper = nQuest = -1;
 		bHeld = bHijack = bRestart = false;
 	}
@@ -887,11 +893,37 @@ void CoopRouteSeen(const char *szText)
 		s_real.nRestart++;
 		s_real.bRestart = true;
 	}
+	if (strncmp(szText, "charge placed at ", 17) == 0)
+	{
+		const char *szCd = strstr(szText, "countdown ");
+		s_real.szCharge = string(szText + 17);
+		s_real.szCharge = s_real.szCharge.substr(0, s_real.szCharge.find(' '));
+		s_real.fChargeAt = s_rt.fClock + (szCd ? (float)atof(szCd + 10) : 5.0f);
+	}
 	int n = szText[0] == 'P' ? szText[1] - '1' : -1;
 	if (n < 0 || n >= COOP_MAX_PLAYERS)
 		return;
-	if (strncmp(szText + 2, " DOWN at", 8) == 0)
+	if (strncmp(szText + 2, " damage from ", 13) == 0)
+	{
+		string szBy = szText + 15;
+		szBy = szBy.substr(0, szBy.find(": "));
+		const char *szHp = strstr(szText, "health ");
+		int a = 0, b = 0;
+		if (szHp && sscanf(szHp, "health %d -> %d", &a, &b) == 2 && a > b)
+		{
+			s_real.szFrom[n] = szBy;
+			if (strstr(szBy.c_str(), "(enemy)"))
+			{
+				s_real.nHits++;
+				s_real.nHurt += a - b;
+			}
+		}
+	}
+	else if (strncmp(szText + 2, " DOWN at", 8) == 0)
+	{
 		s_real.nDown[n]++;
+		s_real.by[s_real.szFrom[n].empty() ? string("?") : s_real.szFrom[n]]++;
+	}
 	else if (strncmp(szText + 2, " BACK UP (revived", 17) == 0)
 		s_real.nRevived++;
 	else if (strncmp(szText + 2, " BLED OUT", 9) == 0)
@@ -2261,10 +2293,20 @@ void CCoopManager::RouteRealSum(const char *szEnd)
 	sz[sizeof(sz) - 1] = 0;
 	CoopTrack("%s", sz);
 	RouteFileLine(sz);
+	string szBy;
+	for (std::map<string, int>::const_iterator it = r.by.begin(); it != r.by.end() && szBy.length() < 380; ++it)
+	{
+		_snprintf(sz, sizeof(sz), "%s%.60s x%d", szBy.empty() ? "" : ", ", it->first.c_str(), it->second);
+		szBy += sz;
+	}
+	_snprintf(sz, sizeof(sz), "ROUTE %s: hit by enemies %d times (%d health); downs by: %s", s_rt.szLevel.c_str(), r.nHits, r.nHurt, szBy.empty() ? "-" : szBy.c_str());
+	sz[sizeof(sz) - 1] = 0;
+	CoopTrack("%s", sz);
+	RouteFileLine(sz);
 	char szStuck[100] = "nobody was stuck while walking";
 	if (r.nStuckWho >= 0)
 		_snprintf(szStuck, sizeof(szStuck), "longest stuck: P%d for %.0f s at %.1f %.1f %.1f", r.nStuckWho + 1, r.fStuck, r.vStuck.x, r.vStuck.y, r.vStuck.z);
-	_snprintf(sz, sizeof(sz), "ROUTE %s: %s; longest step: %d with %.0f s; help from the test: ammo %d times, a rescuer moved closer %d times, god mode after repeated restarts %d times",
+	_snprintf(sz, sizeof(sz), "ROUTE %s: %s; longest step: %d with %.0f s; help from the test: ammo %d times, a player moved %d times, god mode after repeated restarts %d times",
 		s_rt.szLevel.c_str(), szStuck, r.nStepMax + 1, r.fStepMax, r.nGiven, r.nMoved, r.nHelped);
 	sz[sizeof(sz) - 1] = 0;
 	CoopTrack("%s", sz);
@@ -2309,13 +2351,22 @@ static Vec3 RealChest(IEntity *pE)
 	return v + Vec3(0, 0, max(0.35f, min(1.15f, (vHi.z - v.z) * 0.62f)));
 }
 
-// Stands, aims, fires in bursts, reloads.
+// Stands, aims, fires in bursts, reloads. As a person with a controller: a second until the
+// first shot, and off the mark by 3 degrees at first, 1 after 3 s (on 266 four players with a
+// perfect aim killed everybody in Fort before one enemy had hit anybody).
 void CCoopManager::RouteRealShoot(int n, CPlayer *pMe, IEntity *pFoe)
 {
 	SRealMan &m = s_real.man[n];
 	float fNow = s_rt.fClock;
 	float st4[4] = { 0, 0, 0, 0 };
-	RouteFace(n, RealChest(pFoe), false);
+	float fOn = fNow - m.fFoeAt;
+	if (fOn < 0.4f)
+		return;
+	Vec3 vAim = RealChest(pFoe), vTo = vAim - (pMe->GetEntity()->GetPos() + Vec3(0, 0, 1.6f));
+	float fD = max(1.0f, vTo.Length()), fOff = fD * tanf(DEG2RAD(max(1.0f, 3.0f - fOn * 0.67f)));
+	float fSide = fOff * sinf(fNow * 1.7f + n * 2.0f);
+	vAim = vAim + Vec3(-vTo.y / fD * fSide, vTo.x / fD * fSide, fOff * 0.7f * sinf(fNow * 2.3f + n));
+	RouteFace(n, vAim, false);
 	if (pMe->m_stats.ammo_in_clip <= 0)
 	{
 		if (pMe->m_stats.ammo > 0 && fNow - m.fReloadAt > 3.0f)
@@ -2324,9 +2375,9 @@ void CCoopManager::RouteRealShoot(int n, CPlayer *pMe, IEntity *pFoe)
 			RoutePad(n, PadBind(n, COOP_ACT_RELOAD), 0.15f, st4);
 		}
 	}
-	else if (fmodf(fNow + n * 0.12f, 0.5f) < 0.35f)
+	else if (fOn > 1.0f && fmodf(fNow + n * 0.3f, 1.2f) < 0.6f)
 		RoutePad(n, PadBind(n, COOP_ACT_FIRE), 0.1f, st4);
-	// not hurt for 10 s (the level made him invulnerable, something is in between): somebody else
+	// not hurt for 15 s (the level made him invulnerable, something is in between): somebody else
 	CPlayer *pE = GetPlayer(pFoe->GetId());
 	int nHp = pE ? pE->m_stats.health : 0;
 	if (nHp < m.nHp)
@@ -2334,7 +2385,7 @@ void CCoopManager::RouteRealShoot(int n, CPlayer *pMe, IEntity *pFoe)
 		m.nHp = nHp;
 		m.fHurtAt = fNow;
 	}
-	else if (fNow - m.fHurtAt > 10.0f)
+	else if (fNow - m.fHurtAt > 15.0f)
 	{
 		CoopTrack("route: P%d does not hurt %s (health %d, weapon %d, clip %d): left alone for 25 s", n + 1, pFoe->GetName(), nHp, (int)pMe->GetSelectedWeaponId(), (int)pMe->m_stats.ammo_in_clip);
 		m.idBad = m.idFoe;
@@ -2423,6 +2474,7 @@ bool CCoopManager::RouteReal(float fDt)
 			if (idNow && idNow != idWas)
 			{
 				m.nHp = GetPlayer(idNow)->m_stats.health;
+				m.fFoeAt = fNow;
 				m.fHurtAt = fNow;
 			}
 		}
@@ -2458,6 +2510,34 @@ bool CCoopManager::RouteReal(float fDt)
 				m.fReloadAt = fNow;
 				RoutePad(i, PadBind(i, COOP_ACT_RELOAD), 0.15f, st4);
 			}
+		}
+	}
+
+	// A charge about to go off: away from it, to a teammate who is out of its reach.
+	if (!r.szCharge.empty() && fNow > r.fChargeAt - 3.0f)
+	{
+		IEntity *pC = pES->GetEntity(r.szCharge.c_str());
+		r.szCharge = "";
+		int nR = 0;
+		if (pC)
+		{
+			char sz[160];
+			_snprintf(sz, sizeof(sz), "g_CoopRoutePick = 0; local e = System:GetEntity(%d); if (type(e) == \"table\" and e.Properties and e.Properties.explRadius) then g_CoopRoutePick = e.Properties.explRadius; end", (int)pC->GetId());
+			sz[sizeof(sz) - 1] = 0;
+			RunScript(sz);
+			CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopRoutePick", nR);
+			int nOut = -1;
+			for (int i = 0; i < COOP_MAX_PLAYERS && nOut < 0; i++)
+				if (bUp[i] && (pl[i]->GetEntity()->GetPos() - pC->GetPos()).Length() > nR + 3.0f)
+					nOut = i;
+			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+				if (bUp[i] && (pl[i]->GetEntity()->GetPos() - pC->GetPos()).Length() <= nR + 3.0f)
+				{
+					CoopTrack("route: P%d is %.0f m from the charge (reach %d m), %s", i + 1, (pl[i]->GetEntity()->GetPos() - pC->GetPos()).Length(), nR,
+						nOut >= 0 ? "brought to the others" : "nobody is out of its reach");
+					if (nOut >= 0)
+						RouteRealWarp(i, Vec3(0, 0, 0), pl[nOut]->GetEntity());
+				}
 		}
 	}
 

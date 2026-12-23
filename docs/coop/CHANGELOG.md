@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.68 (coop-run267)
+- First real-conditions run (Fort on 266): real end, 71 PASS, but 16 downs and 4 restarts. All 16 from the team's own charge (PlaceableExplo1, reach 20 m, 10 s): the test's route left everybody beside it, player 2 at 18 m. Not the mod. Enemies hit nobody in the whole run: four players with a perfect aim killed each within a second (the same enemies hit the players some hundred times on 246 and 251).
+- Test driver: in a fight the players need a second until the first shot and aim as a person with a controller; Fort's route goes into the tunnel once the charge ticks; 3 s before a charge goes off whoever is still in its reach is brought to a teammate outside it; summary line with the hits by enemies and what caused each down.
+
 ## v1.67 (coop-run266)
 - Test driver: real conditions, `coop_selftest=route:LEVEL:real` (also `route:LEVEL:one:real` = only that level, `route:real`): no god mode, normal ammo, enemy health 100%. The players shoot at enemies within 40 m they can hit, reload, change guns, fetch ammo or another gun (within 40 m) and health; the nearest teammate walks to who is down and holds USE; who bled out with the respawn option on is replaced in the steps until they are back; after a checkpoint restart the route goes on from the step at that checkpoint. Help it needs is counted: ammo from the test when none is near for 15 s, rescuers over 25 m away are moved closer, god mode after 4 restarts at one checkpoint until the next.
 - At the end of a level two lines "ROUTE LEVEL: REAL CONDITIONS ..." (tracker and coop_route_results.txt): downs per player, revives, bled out, respawns, restarts, out of ammo, play time, longest stuck, longest step, help from the test.

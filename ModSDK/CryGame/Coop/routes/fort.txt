@@ -18,10 +18,9 @@ kill P2 commander_talking_to_krieger_ai
 wait 1
 pick P3 702.6 1111.5 125.9 opt
 use P3 712.5 1122.6 129.2
-pick P4 710.3 1122.9 128.9
+pick P3 710.3 1122.9 128.9
 warp ALL 711.1 1131.0 127.5
 use P4 711.1 1133.9 127.3 hold=6 see="charge placed at"
-walk P2 729.5 1131.5 127.6
-wait 8
-warp P2 744.0 1131.5 128.2
+warp ALL 744.0 1131.5 128.2
+wait 10
 end P2 748.4 1131.7 127.6
