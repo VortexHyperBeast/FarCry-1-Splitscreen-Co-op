@@ -1,5 +1,16 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.37 (test build)
+- The whole co-op screen works with a controller. Co-op game page: D-pad or left stick
+  goes from button to button, A presses it (the options and LOAD CO-OP SAVE needed the
+  mouse before). RB opens the players settings and from there the controls, LB goes back.
+  A line at the bottom of each page says what the buttons do.
+- UP / DOWN on the co-op game page no longer changes the look speed unseen, and X or A
+  there no longer removes or adds a player.
+- Tester: `coop_event=load`, `load:2`, `load:NAME` (as the pause menu's LOAD),
+  `coop_event=option:NAME[=VALUE]` (an option of the co-op game page as if chosen there),
+  `coop_selftest=pages` (every item of the co-op pages with a simulated controller).
+
 ## v1.36 (test build)
 - Valerie (Swamp, Factory) no longer stays in cover for good after a fight. The game
   sends her on only when an enemy dies within 30 m of her or one she knows of does; an

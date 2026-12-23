@@ -355,6 +355,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	}
 	m_fLastClock = 0;
 	m_nMenuRespawn = m_nMenuText = 0;
+	m_nGameSel = -1;
 	m_bFinalEnd = false;
 	m_vP1LastPos = Vec3(0, 0, 0);
 	m_bSpotNoFront = false;
@@ -2463,14 +2464,14 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
-	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0)
+	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap or menu)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu or pages)");
 		return;
 	}
-	if (strcmp(s_stMode, "menu") == 0)
+	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
 	{
-		MenuSelfTestStart();
+		MenuSelfTestStart(strcmp(s_stMode, "pages") == 0);
 		return;
 	}
 	bool bTag = strcmp(s_stMode, "tag") == 0, bDrop = strcmp(s_stMode, "drop") == 0;

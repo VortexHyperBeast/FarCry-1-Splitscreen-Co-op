@@ -325,8 +325,14 @@ private:
 	bool PadWidgetCentre(CUISystem *pUI, CUIWidget *w, float &cx, float &cy);
 	bool PadWidgetClickable(CUISystem *pUI, CUIWidget *w);
 	CUIWidget *PadBackTarget(CUISystem *pUI, float &cx, float &cy);
-	void MenuSelfTestStart();   // coop_selftest=menu
+	void MenuSelfTestStart(bool bPages);   // coop_selftest=menu / pages
 	void MenuSelfTestTick();
+	void PagesTestTick();       // coop_selftest=pages
+	int  MenuGameNext(int nFrom, int nDx, int nDy) const;   // co-op game page: the button a D-pad press goes to
+	int *MenuOptionValue(int nButton);                      // the value behind an option button (0: not an option)
+	void TestMenuOption(const char *szWhat);                // tester: coop_event=option:NAME[=VALUE]
+	void TestLoadSave(const char *szWhich);                 // tester: coop_event=load[:N|:NAME]
+	void LoadCheckpoint(const char *szSave);                // the pause menu's LOAD
 	void MenuSignature(CUISystem *pUI, char *szOut, int nSize);
 	void ScanLevels();
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
@@ -508,6 +514,7 @@ private:
 	int          m_nDragPad;                       // controller chip held by the mouse, -1 = none
 	float        m_fDragDX, m_fDragDY;
 	bool         m_menuStickLatch[COOP_MAX_PADS];
+	int          m_nGameSel;                       // co-op game page: the button the controllers are on
 	float        m_fPadFlash[COOP_MAX_PADS];       // last time a button was pressed on the pad
 
 	ICVar *coop_enable;            // 0 = splitscreen off (single player as before)

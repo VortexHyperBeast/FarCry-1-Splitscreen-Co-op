@@ -427,6 +427,10 @@ void CCoopManager::UpdateWarp()
 				CoopTrack("event '%s': player %d downed for a test", szEv, n + 1);
 			}
 		}
+		else if (!pSp && strnicmp(szEv, "option:", 7) == 0)
+			TestMenuOption(szEv + 7);
+		else if (!pSp && (stricmp(szEv, "load") == 0 || strnicmp(szEv, "load:", 5) == 0))
+			TestLoadSave(szEv[4] ? szEv + 5 : "");
 		else if (!pSp && strnicmp(szEv, "freeze:", 7) == 0)
 		{
 			// Tester: the game stands still for N seconds (the freeze notes, CoopWatchdog.cpp).

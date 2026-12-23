@@ -1221,6 +1221,8 @@ void CCoopManager::MenuPressButton(int nButton)
 		m_nMenuPage = PAGE_GAME;
 		m_nDragPad = -1;
 		m_bCountListOpen = false;
+		// (during a game NEW CO-OP GAME would end it: a second A must not)
+		m_nGameSel = IsGameRunning() ? MENU_BTN_GAME_CLOSE : MENU_BTN_START;
 		break;
 	case MENU_BTN_SETTINGS: m_nMenuPage = 1; m_nDragPad = -1; m_bCountListOpen = false; break;
 	case MENU_BTN_BACK:     m_nMenuPage = 0; break;
@@ -1402,6 +1404,7 @@ void CCoopManager::UpdateMenu()
 	// Controllers: each one moves its own chip and changes its own player's settings.
 	if (m_nFrame == m_nMenuOpenFrame)
 		return;
+	static bool s_bStickY[COOP_MAX_PADS] = { false, false, false, false };
 	if (m_nMenuPage == PAGE_CONTROLS)
 		MenuControlsUpdate();
 	for (int k = 0; k < COOP_MAX_PADS; k++)
@@ -1457,6 +1460,46 @@ void CCoopManager::UpdateMenu()
 		{
 			MenuPressButton(MENU_BTN_LEVEL);
 			CoopTrack("co-op screen: controller %d RB -> level %d", k + 1, m_nMenuLevel);
+		}
+
+		// Co-op game page: the D-pad or left stick goes from button to button, A
+		// presses it. (Before, its options and LOAD needed the mouse, and UP / DOWN
+		// changed the look speed unseen.)
+		if (m_nMenuPage == PAGE_GAME)
+		{
+			int nDy = pad.Pressed(COOP_PAD_DOWN) ? 1 : (pad.Pressed(COOP_PAD_UP) ? -1 : 0);
+			if (fabsf(pad.lx) < 0.3f && fabsf(pad.ly) < 0.3f)
+				s_bStickY[k] = false;
+			else if (!nDir && !s_bStickY[k] && fabsf(pad.ly) > 0.6f && fabsf(pad.ly) > fabsf(pad.lx))
+			{
+				nDy = pad.ly > 0 ? -1 : 1;
+				s_bStickY[k] = true;
+			}
+			if (nDir || nDy)
+			{
+				int n = MenuGameNext(m_nGameSel, nDir, nDir ? 0 : nDy);
+				if (n >= 0)
+					m_nGameSel = n;
+			}
+			else if (pad.Pressed(COOP_PAD_A) && m_nGameSel >= 0 && MenuButtonVisible(m_nGameSel))
+			{
+				CoopTrack("co-op screen: controller %d A on button %d", k + 1, m_nGameSel);
+				MenuPressButton(m_nGameSel);
+				if (!m_bMenuOpen || m_nMenuPage != PAGE_GAME)
+					return;
+			}
+			continue;
+		}
+		// Players page -> players settings -> controls with RB, back with LB.
+		if (pad.Pressed(COOP_PAD_RB))
+		{
+			MenuPressButton(m_nMenuPage == PAGE_PLAYERS ? MENU_BTN_SETTINGS : MENU_BTN_CONTROLS);
+			return;
+		}
+		if (pad.Pressed(COOP_PAD_LB) && m_nMenuPage == PAGE_SETTINGS)
+		{
+			MenuPressButton(MENU_BTN_BACK);
+			return;
 		}
 
 		int nCur = MenuSlotOfPad(k);
@@ -1897,6 +1940,16 @@ void CCoopManager::DrawMenu()
 		}
 	}
 
+	bool bAnyPad = false;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		if (m_input.GetPad(k).connected)
+			bAnyPad = true;
+	if (bAnyPad && !bControls)
+		MenuText(20, 586, 760, 11, bGame ? "D-PAD: CHOOSE     A: CHANGE / PRESS     LB/RB: LEVEL     RT: NEW GAME     START: SAVE & CLOSE     B: BACK" :
+			(bSettings ? "D-PAD UP/DOWN: LOOK SPEED     R3: INVERT LOOK     L3: RUMBLE     RB: CONTROLS     LB / B: BACK     START: CO-OP GAME" :
+			"D-PAD LEFT/RIGHT: SKIN     A: JOIN     X: LEAVE     BACK: PLAYERS     RB: SETTINGS     START: CONTINUE     B: CANCEL"),
+			9, 0.85f, 0.85f, 0.85f, 1, 1);
+
 	// Buttons.
 	for (int nOrder = 0; nOrder < MENU_BTN_COUNT; nOrder++)
 	{
@@ -1908,6 +1961,8 @@ void CCoopManager::DrawMenu()
 		if (bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4)
 			MenuRect(rc[0], rc[1], rc[2], rc[3], 0.05f, 0.05f, 0.05f, 1);
 		bool bHover = m_nDragPad < 0 && InRect(m_fCursorX, m_fCursorY, rc[0], rc[1], rc[2], rc[3]);
+		if (bGame && bAnyPad && bn == m_nGameSel)
+			bHover = true;
 		bool bSelected = (bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4 && bn - MENU_BTN_P1 + 1 == m_nMenuCount) ||
 			(bn == MENU_BTN_CLAIM && m_bClaimPads) || (bn == MENU_BTN_HORIZONTAL && m_nMenuLayout == 0) || (bn == MENU_BTN_VERTICAL && m_nMenuLayout == 1);
 		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START || bn == MENU_BTN_BACK || bn == MENU_BTN_CTL_BACK || bn == MENU_BTN_GAME_CLOSE || (bn == MENU_BTN_LOAD && !m_saves.empty());
@@ -2694,20 +2749,172 @@ void CCoopManager::UpdateCheckpointClick()
 	if (CoopGetNumber(pSS, "g_CoopLoadReq", nReq) && nReq)
 	{
 		pSS->SetGlobalValue("g_CoopLoadReq", 0);
-		// the same way as a load from the co-op screen: stays a co-op game
-		m_nPendingSession = 1;
-		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-		{
-			m_players[i].bDowned = false; m_players[i].bBledOut = false;
-			m_players[i].fDownedTime = 0;
-			m_players[i].fReviveProgress = 0;
-		}
-		RunScript(
-			"UI:TerminateGame();"
-			"setglobal(\"g_LevelStated\", 0);"
-			"setglobal(\"g_GameType\", \"Default\");"
-			"Game:SendMessage(\"LoadGame \"..tostring(g_CoopLoadName));");
+		LoadCheckpoint(0);
 	}
+}
+
+// The pause menu's LOAD: the save in g_CoopLoadName, or the given one. The same
+// way as a load from the co-op screen: stays a co-op game.
+void CCoopManager::LoadCheckpoint(const char *szSave)
+{
+	m_nPendingSession = 1;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		m_players[i].bDowned = false; m_players[i].bBledOut = false;
+		m_players[i].fDownedTime = 0;
+		m_players[i].fReviveProgress = 0;
+	}
+	if (szSave)
+		m_pGame->GetSystem()->GetIScriptSystem()->SetGlobalValue("g_CoopLoadName", szSave);
+	RunScript(
+		"UI:TerminateGame();"
+		"setglobal(\"g_LevelStated\", 0);"
+		"setglobal(\"g_GameType\", \"Default\");"
+		"Game:SendMessage(\"LoadGame \"..tostring(g_CoopLoadName));");
+}
+
+// Tester: coop_event=load (the newest co-op save), load:2 (the second newest),
+// load:NAME (a save's or level's name, or a part of it; the newest that fits).
+void CCoopManager::TestLoadSave(const char *szWhich)
+{
+	ScanCoopSaves();
+	int nPick = -1;
+	bool bNumber = szWhich[0] != 0;
+	for (const char *p = szWhich; *p; p++)
+		if (!isdigit((unsigned char)*p))
+			bNumber = false;
+	if (!szWhich[0])
+		nPick = 0;
+	else if (bNumber)
+		nPick = atoi(szWhich) - 1;
+	for (int i = 0; i < (int)m_saves.size() && szWhich[0] && !bNumber && nPick < 0; i++)
+	{
+		string a = m_saves[i].szFile + "|" + m_saves[i].szLevel, b = szWhich;
+		for (size_t c = 0; c < a.size(); c++) a[c] = (char)tolower((unsigned char)a[c]);
+		for (size_t c = 0; c < b.size(); c++) b[c] = (char)tolower((unsigned char)b[c]);
+		if (strstr(a.c_str(), b.c_str()))
+			nPick = i;
+	}
+	for (int i = 0; i < (int)m_saves.size() && i < 6; i++)
+		CoopTrack("co-op save %d: %s (%s)", i + 1, m_saves[i].szFile.c_str(), m_saves[i].szLabel.c_str());
+	if (nPick < 0 || nPick >= (int)m_saves.size())
+	{
+		CoopTrack("event 'load:%s': no such co-op save (%d there)", szWhich, (int)m_saves.size());
+		return;
+	}
+	string szSave = m_saves[nPick].szFile;
+	CoopTrack("event 'load:%s': loading %s as the pause menu does%s", szWhich, szSave.c_str(), m_fRestartAt > 0 ? " (a restart was due)" : "");
+	if (IsGameRunning())
+		LoadCheckpoint(szSave.c_str());
+	else
+	{
+		// from the main menu: LOAD CO-OP SAVE on the co-op screen
+		OpenMenu();
+		for (int i = 0; i < (int)m_saves.size(); i++)
+			if (m_saves[i].szFile == szSave)
+				m_nMenuSave = i;
+		MenuPressButton(MENU_BTN_LOAD);
+	}
+}
+
+int *CCoopManager::MenuOptionValue(int nButton)
+{
+	switch (nButton)
+	{
+	case MENU_BTN_DIFFICULTY:  return &m_nMenuDifficulty;
+	case MENU_BTN_AUTOBALANCE: return &m_nMenuAutoBalance;
+	case MENU_BTN_ENEMY:       return &m_nMenuEnemy;
+	case MENU_BTN_FRIENDLY:    return &m_nMenuFriendly;
+	case MENU_BTN_CHEATS:      return &m_nMenuCheats;
+	case MENU_BTN_RESPAWN:     return &m_nMenuRespawn;
+	case MENU_BTN_TEXT:        return &m_nMenuText;
+	case MENU_BTN_LEVEL:       return &m_nMenuLevel;
+	case MENU_BTN_SAVE:        return &m_nMenuSave;
+	}
+	return 0;
+}
+
+static const struct { const char *szName; int nButton; } s_optNames[] =
+{
+	{ "difficulty", MENU_BTN_DIFFICULTY }, { "autobalance", MENU_BTN_AUTOBALANCE }, { "enemy", MENU_BTN_ENEMY },
+	{ "friendly", MENU_BTN_FRIENDLY }, { "cheats", MENU_BTN_CHEATS }, { "respawn", MENU_BTN_RESPAWN }, { "text", MENU_BTN_TEXT },
+	{ "level", MENU_BTN_LEVEL }, { "save", MENU_BTN_SAVE }, { 0, 0 }
+};
+
+// Tester: an option of the co-op game page as if it was chosen there: the screen
+// opened, CONTINUE, the button pressed (until it shows VALUE), SAVE / APPLY & CLOSE.
+void CCoopManager::TestMenuOption(const char *szWhat)
+{
+	char sz[64];
+	_snprintf(sz, sizeof(sz), "%s", szWhat);
+	sz[sizeof(sz) - 1] = 0;
+	char *pEq = strchr(sz, '=');
+	int nWant = -1;
+	if (pEq)
+	{
+		*pEq = 0;
+		nWant = atoi(pEq + 1);
+	}
+	int nButton = -1;
+	for (int i = 0; s_optNames[i].szName; i++)
+		if (stricmp(s_optNames[i].szName, sz) == 0)
+			nButton = s_optNames[i].nButton;
+	if (nButton < 0)
+	{
+		CoopTrack("event 'option:%s': unknown (difficulty, autobalance, enemy, friendly, cheats, respawn, text, level, save; =VALUE from 0)", szWhat);
+		return;
+	}
+	if (!m_bMenuOpen)
+		OpenMenu();
+	if (!m_bMenuOpen)
+	{
+		CoopTrack("event 'option:%s': the co-op screen could not be opened now", szWhat);
+		return;
+	}
+	MenuPressButton(MENU_BTN_DONE);
+	int *pVal = MenuOptionValue(nButton);
+	int nOld = *pVal;
+	for (int i = 0; i < 64; i++)
+	{
+		if (nWant >= 0 && *pVal == nWant)
+			break;
+		MenuPressButton(nButton);
+		if (nWant < 0)
+			break;
+	}
+	int nNew = *pVal;
+	MenuPressButton(MENU_BTN_GAME_CLOSE);
+	CoopTrack("event 'option:%s': %d -> %d%s, saved and closed", szWhat, nOld, nNew, nWant >= 0 && nNew != nWant ? " (NOT the value asked for)" : "");
+}
+
+// The nearest button of the co-op game page in a direction. From nothing: the first.
+int CCoopManager::MenuGameNext(int nFrom, int nDx, int nDy) const
+{
+	if (nFrom < 0 || (int)s_btnRect[nFrom][0] != PAGE_GAME)
+		return MENU_BTN_DIFFICULTY;
+	const float *a = s_btnRect[nFrom] + 1;
+	int nBest = -1;
+	float fBest = 1e9f;
+	for (int b = 0; b < MENU_BTN_COUNT; b++)
+	{
+		if (b == nFrom || (int)s_btnRect[b][0] != PAGE_GAME)
+			continue;
+		const float *c = s_btnRect[b] + 1;
+		float fAlong = nDx > 0 ? c[0] - (a[0] + a[2]) : (nDx < 0 ? a[0] - (c[0] + c[2]) : (nDy > 0 ? c[1] - (a[1] + a[3]) : a[1] - (c[1] + c[3])));
+		if (fAlong < -1.0f)
+			continue;
+		// how far off to the side: nothing while they overlap
+		float fLo = nDx ? max(a[1], c[1]) : max(a[0], c[0]), fHi = nDx ? min(a[1] + a[3], c[1] + c[3]) : min(a[0] + a[2], c[0] + c[2]);
+		float fSide = fLo > fHi ? fLo - fHi : 0.0f;
+		float fMid = nDx ? fabsf((c[1] + c[3] * 0.5f) - (a[1] + a[3] * 0.5f)) : fabsf((c[0] + c[2] * 0.5f) - (a[0] + a[2] * 0.5f));
+		float f = fAlong + 2.0f * fSide + 0.1f * fMid;
+		if (f < fBest)
+		{
+			fBest = f;
+			nBest = b;
+		}
+	}
+	return nBest;
 }
 
 void CCoopManager::ShowCoopMenuButtons()
@@ -3548,6 +3755,8 @@ static struct SMenuTest
 	char  szSig[96];
 	int   nPadA, nPadStart, nRound;     // pad holding A / pad pressing START (leak check), round 0 or 1
 	bool  bFoundOpt, bFoundQuit;
+	bool  bPages;                        // coop_selftest=pages
+	int   nItem, nOld, nPress, nPadType;
 } s_mt;
 
 static void MenuTestResult(int nKind, const char *szFmt, ...)
@@ -3560,7 +3769,7 @@ static void MenuTestResult(int nKind, const char *szFmt, ...)
 	sz[sizeof(sz) - 1] = 0;
 	static const char *k[3] = { "PASS", "FAIL", "SKIPPED" };
 	if (nKind == 0) s_mt.nPass++; else if (nKind == 1) s_mt.nFail++; else s_mt.nSkip++;
-	CoopTrack("SELFTEST menu: %s - %s", k[nKind], sz);
+	CoopTrack("SELFTEST %s: %s - %s", s_mt.bPages ? "pages" : "menu", k[nKind], sz);
 }
 
 // A short description of what the menu shows: focus screen name and how many
@@ -3579,11 +3788,17 @@ void CCoopManager::MenuSignature(CUISystem *pUI, char *szOut, int nSize)
 	szOut[nSize - 1] = 0;
 }
 
-void CCoopManager::MenuSelfTestStart()
+void CCoopManager::MenuSelfTestStart(bool bPages)
 {
 	memset(&s_mt, 0, sizeof(s_mt));
 	s_mt.bOn = true;
+	s_mt.bPages = bPages;
 	s_mt.fNext = 0;
+	if (bPages)
+	{
+		CoopTrack("SELFTEST pages: started (game running: %d)", IsGameRunning() ? 1 : 0);
+		return;
+	}
 	CoopTrack("SELFTEST menu: started (menu up: %d, game running: %d)", m_pGame->m_bMenuOverlay ? 1 : 0, IsGameRunning() ? 1 : 0);
 }
 
@@ -3605,6 +3820,11 @@ void CCoopManager::MenuSelfTestTick()
 	float fNow = RealTime(m_pGame);
 	if (fNow < s_mt.fNext && fNow > s_mt.fNext - 30.0f)
 		return;
+	if (s_mt.bPages)
+	{
+		PagesTestTick();
+		return;
+	}
 	CUISystem *pUI = m_pGame->GetUISystem();
 	bool bRun = IsGameRunning();
 	if (s_mt.nStep < 10 && (!pUI || !m_pGame->m_bMenuOverlay || m_bMenuOpen))
@@ -3778,6 +3998,242 @@ void CCoopManager::MenuSelfTestTick()
 	default:
 		s_pm.bBlockA = false;
 		CoopTrack("SELFTEST menu: DONE - %d PASS, %d FAIL, %d SKIPPED", s_mt.nPass, s_mt.nFail, s_mt.nSkip);
+		s_mt.bOn = false;
+		break;
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Self-test coop_selftest=pages: every item of the co-op screen with player 1's
+// controller (simulated presses through the normal input), in the main menu or
+// in a game. Each option is walked to with the D-pad, pressed with A until it has
+// its old value again; NEW GAME, LOAD and the close buttons are only walked to.
+// Ends with B, so nothing is saved.
+//////////////////////////////////////////////////////////////////////
+static const struct { int nButton; const char *szName; bool bPress; } s_pageItems[] =
+{
+	{ MENU_BTN_DIFFICULTY, "DIFFICULTY", true }, { MENU_BTN_AUTOBALANCE, "AI AUTO-BALANCE", true }, { MENU_BTN_ENEMY, "ENEMY HEALTH", true },
+	{ MENU_BTN_FRIENDLY, "FRIENDLY FIRE", true }, { MENU_BTN_CHEATS, "TEST CHEATS", true }, { MENU_BTN_RESPAWN, "BLED OUT", true },
+	{ MENU_BTN_TEXT, "CO-OP TEXT", true }, { MENU_BTN_LEVEL, "LEVEL >", true }, { MENU_BTN_LEVEL_PREV, "LEVEL <", false },
+	{ MENU_BTN_SAVE, "SAVE >", true }, { MENU_BTN_SAVE_PREV, "SAVE <", false }, { MENU_BTN_LOAD, "LOAD CO-OP SAVE", false },
+	{ MENU_BTN_START, "NEW CO-OP GAME", false }, { MENU_BTN_GAME_BACK, "BACK", false }, { MENU_BTN_GAME_CLOSE, "CLOSE", false }
+};
+
+void CCoopManager::PagesTestTick()
+{
+	float fNow = RealTime(m_pGame);
+	const int nItems = sizeof(s_pageItems) / sizeof(s_pageItems[0]);
+	if (s_mt.nStep > 0 && s_mt.nStep < 50 && !m_bMenuOpen)
+	{
+		MenuTestResult(1, "the co-op screen closed by itself (step %d)", s_mt.nStep);
+		s_mt.nStep = 50;
+	}
+	int nPad = CLAMP(m_menuPads[0], 0, COOP_MAX_PADS - 1);
+	s_mt.fNext = fNow + 0.4f;
+	switch (s_mt.nStep)
+	{
+	case 0:
+		if (!m_bMenuOpen)
+			OpenMenu();
+		if (!m_bMenuOpen)
+		{
+			MenuTestResult(2, "the co-op screen could not be opened now");
+			s_mt.nStep = 50;
+			break;
+		}
+		if (m_menuPads[0] < 0)
+			MenuPlacePad(0, 0);
+		nPad = CLAMP(m_menuPads[0], 0, COOP_MAX_PADS - 1);
+		s_mt.nPadType = coop_padtype[0] ? coop_padtype[0]->GetIVal() : -1;
+		s_mt.nOld = m_menuSkin[0];
+		m_input.Simulate(nPad, COOP_PAD_RIGHT, 0.1f, 0);
+		s_mt.nStep = 1;
+		break;
+	case 1:
+		MenuTestResult(m_menuSkin[0] != s_mt.nOld ? 0 : 1, "players page, D-pad RIGHT: skin %d -> %d", s_mt.nOld, m_menuSkin[0]);
+		m_input.Simulate(nPad, COOP_PAD_LEFT, 0.1f, 0);
+		s_mt.nStep = 2;
+		break;
+	case 2:
+		s_mt.nOld = m_nMenuCount;
+		m_input.Simulate(nPad, COOP_PAD_BACK, 0.1f, 0);
+		s_mt.nStep = 3;
+		break;
+	case 3:
+		MenuTestResult(m_nMenuCount == s_mt.nOld % COOP_MAX_PLAYERS + 1 ? 0 : 1, "players page, BACK: %d -> %d players", s_mt.nOld, m_nMenuCount);
+		MenuSetCount(s_mt.nOld);
+		m_input.Simulate(nPad, COOP_PAD_RB, 0.1f, 0);
+		s_mt.nStep = 4;
+		break;
+	case 4:
+		MenuTestResult(m_nMenuPage == PAGE_SETTINGS ? 0 : 1, "RB: players settings (page %d)", m_nMenuPage);
+		s_mt.nOld = m_menuLook[0];
+		m_input.Simulate(nPad, m_menuLook[0] >= 400 ? COOP_PAD_DOWN : COOP_PAD_UP, 0.1f, 0);
+		s_mt.nStep = 5;
+		break;
+	case 5:
+		MenuTestResult(m_menuLook[0] != s_mt.nOld ? 0 : 1, "look speed %d -> %d", s_mt.nOld, m_menuLook[0]);
+		s_mt.nOld = m_menuInvert[0];
+		m_input.Simulate(nPad, COOP_PAD_RTHUMB, 0.1f, 0);
+		s_mt.nStep = 6;
+		break;
+	case 6:
+		MenuTestResult(m_menuInvert[0] != s_mt.nOld ? 0 : 1, "R3: invert look %d -> %d", s_mt.nOld, m_menuInvert[0]);
+		s_mt.nOld = m_menuRumble[0];
+		m_input.Simulate(nPad, COOP_PAD_LTHUMB, 0.1f, 0);
+		s_mt.nStep = 7;
+		break;
+	case 7:
+		MenuTestResult(m_menuRumble[0] != s_mt.nOld ? 0 : 1, "L3: rumble %d -> %d", s_mt.nOld, m_menuRumble[0]);
+		m_input.Simulate(nPad, COOP_PAD_RB, 0.1f, 0);
+		s_mt.nStep = 8;
+		break;
+	case 8:
+		MenuTestResult(m_nMenuPage == PAGE_CONTROLS ? 0 : 1, "RB: controls (page %d)", m_nMenuPage);
+		s_mt.nPress = 0;
+		s_mt.nItem = 0;
+		s_mt.nOld = m_ctlRow[0];
+		m_input.Simulate(nPad, COOP_PAD_DOWN, 0.1f, 0);
+		s_mt.nStep = 9;
+		break;
+	case 9:   // every action row once around
+		if (m_ctlRow[0] == (s_mt.nOld + 1) % COOP_ACT_COUNT)
+			s_mt.nItem++;
+		s_mt.nOld = m_ctlRow[0];
+		if (++s_mt.nPress < COOP_ACT_COUNT)
+		{
+			m_input.Simulate(nPad, COOP_PAD_DOWN, 0.1f, 0);
+			break;
+		}
+		MenuTestResult(s_mt.nItem == COOP_ACT_COUNT ? 0 : 1, "controls page: %d of %d actions reached with the D-pad", s_mt.nItem, (int)COOP_ACT_COUNT);
+		s_mt.nOld = m_menuPadType[0];
+		m_input.Simulate(nPad, COOP_PAD_RB, 0.1f, 0);
+		s_mt.nStep = 10;
+		break;
+	case 10:
+		MenuTestResult(m_menuPadType[0] != s_mt.nOld ? 0 : 1, "controls page, RB: pad picture %d -> %d", s_mt.nOld, m_menuPadType[0]);
+		m_input.Simulate(nPad, COOP_PAD_LB, 0.1f, 0);
+		s_mt.nStep = 11;
+		break;
+	case 11:
+		m_input.Simulate(nPad, COOP_PAD_B, 0.1f, 0);
+		s_mt.nStep = 12;
+		break;
+	case 12:
+		MenuTestResult(m_nMenuPage == PAGE_SETTINGS ? 0 : 1, "B: back from the controls (page %d)", m_nMenuPage);
+		m_input.Simulate(nPad, COOP_PAD_LB, 0.1f, 0);
+		s_mt.nStep = 13;
+		break;
+	case 13:
+		MenuTestResult(m_nMenuPage == PAGE_PLAYERS ? 0 : 1, "LB: back to the players (page %d)", m_nMenuPage);
+		m_input.Simulate(nPad, COOP_PAD_START, 0.1f, 0);
+		s_mt.nStep = 14;
+		break;
+	case 14:
+		MenuTestResult(m_nMenuPage == PAGE_GAME ? 0 : 1, "START: co-op game page (page %d)", m_nMenuPage);
+		if (m_nMenuPage != PAGE_GAME)
+		{
+			s_mt.nStep = 40;
+			break;
+		}
+		s_mt.nItem = 0;
+		s_mt.nWalk = 0;
+		s_mt.nPress = 0;
+		s_mt.nStep = 15;
+		s_mt.fNext = fNow;
+		break;
+	case 15:   // walk to the item: the shortest way over the buttons
+	{
+		int nTo = s_pageItems[s_mt.nItem].nButton;
+		if (m_nGameSel == nTo)
+		{
+			int *pVal = s_pageItems[s_mt.nItem].bPress ? MenuOptionValue(nTo) : 0;
+			bool bEmpty = (nTo == MENU_BTN_SAVE && m_saves.size() < 2) || (nTo == MENU_BTN_LEVEL && m_levels.size() < 2);
+			if (!pVal || bEmpty)
+			{
+				MenuTestResult(0, "%s reached in %d presses%s", s_pageItems[s_mt.nItem].szName, s_mt.nWalk, bEmpty ? ", nothing to choose from" : "");
+				s_mt.nStep = 17;
+				s_mt.fNext = fNow;
+				break;
+			}
+			s_mt.nOld = *pVal;
+			s_mt.nPress = 1;
+			m_input.Simulate(nPad, COOP_PAD_A, 0.1f, 0);
+			s_mt.nStep = 16;
+			break;
+		}
+		static const int s_dx[4] = { 1, -1, 0, 0 }, s_dy[4] = { 0, 0, 1, -1 };
+		static const unsigned int s_btn[4] = { COOP_PAD_RIGHT, COOP_PAD_LEFT, COOP_PAD_DOWN, COOP_PAD_UP };
+		int nFirst[MENU_BTN_COUNT];
+		std::vector<int> queue;
+		for (int i = 0; i < MENU_BTN_COUNT; i++)
+			nFirst[i] = -1;
+		int nFrom = m_nGameSel >= 0 ? m_nGameSel : (int)MENU_BTN_DIFFICULTY;
+		queue.push_back(nFrom);
+		for (size_t q = 0; q < queue.size() && nFirst[nTo] < 0; q++)
+			for (int d = 0; d < 4; d++)
+			{
+				int n = MenuGameNext(queue[q], s_dx[d], s_dy[d]);
+				if (n < 0 || n == nFrom || nFirst[n] >= 0)
+					continue;
+				nFirst[n] = queue[q] == nFrom ? d : nFirst[queue[q]];
+				queue.push_back(n);
+			}
+		if (nFirst[nTo] < 0 || s_mt.nWalk > 20)
+		{
+			MenuTestResult(1, "%s cannot be reached with the D-pad (%s)", s_pageItems[s_mt.nItem].szName, nFirst[nTo] < 0 ? "no way there" : "the presses do not move");
+			s_mt.nStep = 17;
+			s_mt.fNext = fNow;
+			break;
+		}
+		m_input.Simulate(nPad, s_btn[nFirst[nTo]], 0.1f, 0);
+		s_mt.nWalk++;
+		break;
+	}
+	case 16:   // pressed: another value each time, back to the old one in the end
+	{
+		int nTo = s_pageItems[s_mt.nItem].nButton;
+		int nVal = *MenuOptionValue(nTo);
+		if (s_mt.nPress == 1 && nVal == s_mt.nOld)
+			MenuTestResult(1, "%s: A changes nothing (stays %d)", s_pageItems[s_mt.nItem].szName, nVal);
+		else if (nVal != s_mt.nOld && s_mt.nPress < 40 && nTo != MENU_BTN_LEVEL && nTo != MENU_BTN_SAVE)
+		{
+			s_mt.nPress++;
+			m_input.Simulate(nPad, COOP_PAD_A, 0.1f, 0);
+			break;
+		}
+		else
+			MenuTestResult(0, "%s reached in %d presses, A: %d other value(s)", s_pageItems[s_mt.nItem].szName, s_mt.nWalk, nVal != s_mt.nOld ? s_mt.nPress : s_mt.nPress - 1);
+		*MenuOptionValue(nTo) = s_mt.nOld;   // (the picked level is kept even when the screen is cancelled)
+		s_mt.nStep = 17;
+		s_mt.fNext = fNow;
+		break;
+	}
+	case 17:
+		s_mt.nWalk = 0;
+		s_mt.fNext = fNow;
+		s_mt.nStep = ++s_mt.nItem < nItems ? 15 : 40;
+		break;
+	case 40:   // out again without saving
+		m_input.Simulate(nPad, COOP_PAD_B, 0.1f, 0);
+		s_mt.nStep = 41;
+		break;
+	case 41:
+		if (m_nMenuPage != PAGE_PLAYERS)
+			MenuTestResult(1, "B does not go back to the players (page %d)", m_nMenuPage);
+		CloseMenu(false);
+		s_mt.nStep = 50;
+		break;
+	default:
+		if (m_bMenuOpen)
+			CloseMenu(false);
+		// (the controls page applies the picture at once)
+		if (s_mt.nItem && coop_padtype[0] && coop_padtype[0]->GetIVal() != s_mt.nPadType)
+		{
+			coop_padtype[0]->Set(s_mt.nPadType);
+			SaveCoopSettings();
+		}
+		CoopTrack("SELFTEST pages: DONE - %d PASS, %d FAIL, %d SKIPPED", s_mt.nPass, s_mt.nFail, s_mt.nSkip);
 		s_mt.bOn = false;
 		break;
 	}
