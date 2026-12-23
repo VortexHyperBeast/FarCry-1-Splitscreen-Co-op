@@ -1286,4 +1286,102 @@ int CCoopManager::BodyTestStep(int nStep, int nKind, int nSlot, char *szText, in
 	}
 }
 
+// ---- Self-test "respawn" ----------------------------------------------------------------------
+// The option BLED-OUT RESPAWN: off after DEFAULTS; off = the checkpoint is announced (called off
+// here, so the test goes on); on = back next to a teammate after coop_respawn_time seconds.
+// Returns as BodyTestStep.
+int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
+{
+	static int s_nWasRestart = -1;
+	static float s_fWasBleed = 25.0f, s_fStep = 0, s_fOutAt = 0;
+	static int s_nLevel = -1;
+	SCoopPlayer &p = m_players[nSlot];
+	CPlayer *pMe = p.bActive ? GetPlayer(nSlot == 0 ? GetP1Id() : p.id) : 0;
+	if (nStep == 7)
+	{
+		if (s_nWasRestart >= 0)
+		{
+			coop_death_restart->Set(s_nWasRestart);
+			coop_bleedout_time->Set(s_fWasBleed);
+			CoopTrack("respawn test: settings as before (coop_death_restart %d, coop_bleedout_time %g)", s_nWasRestart, s_fWasBleed);
+			s_nWasRestart = -1;
+		}
+		return -1;
+	}
+	if (nStep == 0)
+	{
+		s_nWasRestart = coop_death_restart->GetIVal() ? 1 : 0;
+		s_fWasBleed = coop_bleedout_time->GetFVal();
+		s_nLevel = m_nLevelCounter;
+		int nDef = RespawnDefault();
+		float fTime = coop_respawn_time->GetFVal();
+		_snprintf(szText, nText, "DEFAULTS sets the option to %s, the time is %g s, the option is %s now", nDef < 0 ? "? (no co-op screen now)" : (nDef ? "ON" : "off"), fTime, s_nWasRestart ? "off" : "ON");
+		return nDef < 0 ? 2 : (nDef == 0 && fTime == 60.0f ? 0 : 1);
+	}
+	if (!pMe || !pMe->GetEntity() || s_nWasRestart < 0 || s_nLevel != m_nLevelCounter)
+	{
+		_snprintf(szText, nText, "step %d: %s", nStep, !pMe ? "player not there" : "the level was loaded again meanwhile");
+		return nStep == 2 || nStep == 5 ? 1 : -1;
+	}
+	float fNow = CoopSeconds();
+	switch (nStep)
+	{
+	case 1:
+	case 3:
+		coop_death_restart->Set(nStep == 1 ? 1 : 0);
+		coop_bleedout_time->Set(3.0f);
+		s_fStep = fNow;
+		s_fOutAt = 0;
+		BodyTestDown(nSlot);
+		return -1;
+	case 2:
+		if (m_fRestartAt <= 0 && fNow - s_fStep < 8.0f)
+			return -2;
+		_snprintf(szText, nText, "option off: bled out, %s", m_fRestartAt > 0 ? "everyone goes back to the checkpoint" : "but NO restart came");
+		{
+			bool bOk = m_fRestartAt > 0 && p.bBledOut;
+			m_fRestartAt = 0;            // (called off: the test goes on here)
+			if (p.bDowned)
+				ReviveSlot(nSlot, pMe, "self-test");
+			return bOk ? 0 : 1;
+		}
+	case 4:
+		if (p.bDowned && !p.bBledOut && fNow - s_fStep < 8.0f)
+			return -2;
+		if (p.bBledOut)
+			s_fOutAt = fNow - (Now() - p.fDownedTime);
+		return -1;
+	case 5:
+	{
+		float fWant = coop_respawn_time->GetFVal();
+		if (s_fOutAt > 0 && p.bDowned && fNow - s_fOutAt < fWant + 6.0f)
+			return -2;
+		if (s_fOutAt <= 0)
+			_snprintf(szText, nText, "option on: did not bleed out (%s)", p.bDowned ? "still down" : "up");
+		else if (p.bDowned)
+			_snprintf(szText, nText, "option on: NOT back %.0f s after bleeding out", fNow - s_fOutAt);
+		else
+			_snprintf(szText, nText, "option on: back %.1f s after bleeding out (%g s set)", fNow - s_fOutAt, fWant);
+		bool bOk = s_fOutAt > 0 && !p.bDowned && fNow - s_fOutAt > fWant - 0.6f && fNow - s_fOutAt < fWant + 1.6f;
+		if (p.bDowned)
+			ReviveSlot(nSlot, pMe, "self-test");
+		return bOk ? 0 : 1;
+	}
+	default:
+	{
+		float fNear = 1e9f;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		{
+			CPlayer *pj = (j != nSlot && m_players[j].bActive) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (pj && pj->GetEntity())
+				fNear = min(fNear, (pj->GetEntity()->GetPos() - pMe->GetEntity()->GetPos()).Length());
+		}
+		int nWpn = pMe->GetSelectedWeaponId();
+		bool bWpn = p.nLastWeapon < 0 || nWpn == p.nLastWeapon;
+		_snprintf(szText, nText, "option on: %s, %.1f m from a teammate, weapon %d in hand (before: %d), health %d", pMe->IsAlive() && !p.bDowned ? "up" : "NOT up", fNear, nWpn, p.nLastWeapon, (int)pMe->m_stats.health);
+		return pMe->IsAlive() && !p.bDowned && fNear < 8.0f && bWpn ? 0 : 1;
+	}
+	}
+}
+
 #endif // FC_LOCAL_COOP

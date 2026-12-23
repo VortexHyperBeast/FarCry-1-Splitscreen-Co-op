@@ -278,6 +278,8 @@ private:
 	bool BodyRests(int nSlot) const;
 	Vec3 DownedPlace(int nSlot, IEntity *pEnt);
 	void BodyTestDown(int nSlot);                // self-test "bodies"
+	int  RespawnTestStep(int nStep, int nSlot, char *szText, int nText);
+	int  RespawnDefault();                       // what DEFAULTS on the co-op screen makes of BLED-OUT RESPAWN (0 = off), -1: no screen now
 	int  BodyTestStep(int nStep, int nKind, int nSlot, char *szText, int nText);   // -1 nothing to say, 0 PASS, 1 FAIL, 2 SKIPPED
 	int  m_nReviveTarget[4];                     // per player: whom they would revive now (-1 nobody)
 	void CountStat(int nSlot, const char *szWhat);

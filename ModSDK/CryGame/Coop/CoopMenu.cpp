@@ -124,15 +124,15 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_GAME, 230, 552, 160, 34 },           // back
 	{ PAGE_GAME, 410, 552, 160, 34 },           // save players and close
 	{ PAGE_PLAYERS, 16, 552, 146, 34 },         // controllers join by pressing A
-	{ PAGE_GAME, kOptX, 228, kOptW, 30 },       // test cheats
+	{ PAGE_GAME, kOptX, 372, kOptW, 30 },       // test cheats (last: not for a normal game)
 	{ PAGE_SETTINGS, 170, 552, 150, 34 },       // controls
 	{ PAGE_CONTROLS, 230, 552, 160, 34 },       // back
 	{ PAGE_CONTROLS, 410, 552, 160, 34 },       // reset this player
 	{ PAGE_CONTROLS, 590, 66, 170, 24 },        // controller picture
-	{ PAGE_GAME, kOptX, 264, kOptW, 30 },       // bled out: checkpoint or respawn
-	{ PAGE_GAME, kOptX, 300, kOptW, 30 },       // text size
-	{ PAGE_GAME, kOptX, 336, kOptW, 30 },       // ammo pickups
-	{ PAGE_GAME, kOptX, 372, kOptW, 30 },       // health packs
+	{ PAGE_GAME, kOptX, 228, kOptW, 30 },       // bled-out respawn
+	{ PAGE_GAME, kOptX, 336, kOptW, 30 },       // text size
+	{ PAGE_GAME, kOptX, 264, kOptW, 30 },       // ammo pickups
+	{ PAGE_GAME, kOptX, 300, kOptW, 30 },       // health packs
 	{ PAGE_PLAYERS, 620, 46, 164, 26 },         // players controls, below players settings
 };
 
@@ -2038,7 +2038,14 @@ void CCoopManager::DrawMenu()
 			_snprintf(szLabel, sizeof(szLabel), "TEST CHEATS: %s", m_nMenuCheats ? "ON" : "OFF");
 			break;
 		case MENU_BTN_RESPAWN:
-			_snprintf(szLabel, sizeof(szLabel), "BLED OUT: %s", m_nMenuRespawn ? "BACK WITH TEAM" : "CHECKPOINT");
+		{
+			// (off: everyone goes back to the checkpoint)
+			int nSec = coop_respawn_time ? (int)coop_respawn_time->GetFVal() : 60;
+			if (nSec % 60 == 0)
+				_snprintf(szLabel, sizeof(szLabel), "BLED-OUT RESPAWN (%d MIN): %s", nSec / 60, m_nMenuRespawn ? "ON" : "OFF");
+			else
+				_snprintf(szLabel, sizeof(szLabel), "BLED-OUT RESPAWN (%d S): %s", nSec, m_nMenuRespawn ? "ON" : "OFF");
+		}
 			break;
 		case MENU_BTN_TEXT:
 			_snprintf(szLabel, sizeof(szLabel), "CO-OP TEXT: %s", m_nMenuText ? "LARGE" : "NORMAL");
@@ -2935,6 +2942,22 @@ void CCoopManager::TestMenuOption(const char *szWhat)
 	int nNew = *pVal;
 	MenuPressButton(MENU_BTN_GAME_CLOSE);
 	CoopTrack("event 'option:%s': %d -> %d%s, saved and closed", szWhat, nOld, nNew, nWant >= 0 && nNew != nWant ? " (NOT the value asked for)" : "");
+}
+
+int CCoopManager::RespawnDefault()
+{
+	if (!m_bMenuOpen)
+		OpenMenu();
+	if (!m_bMenuOpen)
+		return -1;
+	m_nMenuRespawn = 1;
+	MenuPressButton(MENU_BTN_DEFAULTS);
+	int n = m_nMenuRespawn;
+	// (closing keeps the players' buttons even with CANCEL: everything from the settings again first)
+	m_bMenuOpen = false;
+	OpenMenu();
+	MenuPressButton(MENU_BTN_CANCEL);
+	return n;
 }
 
 // The nearest button of the co-op game page in a direction. From nothing: the first.
@@ -4063,7 +4086,7 @@ void CCoopManager::MenuSelfTestTick()
 static const struct { int nButton; const char *szName; bool bPress; } s_pageItems[] =
 {
 	{ MENU_BTN_DIFFICULTY, "DIFFICULTY", true }, { MENU_BTN_AUTOBALANCE, "AI AUTO-BALANCE", true }, { MENU_BTN_ENEMY, "ENEMY HEALTH", true },
-	{ MENU_BTN_FRIENDLY, "FRIENDLY FIRE", true }, { MENU_BTN_CHEATS, "TEST CHEATS", true }, { MENU_BTN_RESPAWN, "BLED OUT", true },
+	{ MENU_BTN_FRIENDLY, "FRIENDLY FIRE", true }, { MENU_BTN_CHEATS, "TEST CHEATS", true }, { MENU_BTN_RESPAWN, "BLED-OUT RESPAWN", true },
 	{ MENU_BTN_TEXT, "CO-OP TEXT", true }, { MENU_BTN_AMMO, "AMMO PICKUPS", true }, { MENU_BTN_HEALTH, "HEALTH PACKS", true }, { MENU_BTN_LEVEL, "LEVEL >", true }, { MENU_BTN_LEVEL_PREV, "LEVEL <", false },
 	{ MENU_BTN_SAVE, "SAVE >", true }, { MENU_BTN_SAVE_PREV, "SAVE <", false }, { MENU_BTN_LOAD, "LOAD CO-OP SAVE", false },
 	{ MENU_BTN_START, "NEW CO-OP GAME", false }, { MENU_BTN_GAME_BACK, "BACK", false }, { MENU_BTN_GAME_CLOSE, "CLOSE", false }

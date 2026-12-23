@@ -117,6 +117,7 @@ Single player stays the game's own: **SINGLEPLAYER** is plain single player with
 - Stand next to them and hold **USE** (RB on a controller, F on the keyboard). A bar shows the progress in both views.
 - A revived player stands up with their weapon and all controls back, and takes no damage for the first 2.5 seconds.
 - A red ring shows the **25-second bleed-out**. A bleed-out, or the whole team going down, sends everyone back to the last checkpoint.
+- Prefer not to restart? Turn on **BLED-OUT RESPAWN (1 MIN)** on the co-op game page (off by default): who bleeds out comes back next to a teammate after 60 seconds, as long as someone is still up.
 
 ### Teammate markers
 
