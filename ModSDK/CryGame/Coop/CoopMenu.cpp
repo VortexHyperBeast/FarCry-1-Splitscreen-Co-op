@@ -85,12 +85,13 @@ enum
 	MENU_BTN_CLAIM,           // players page: controllers join in the order their A is pressed
 	MENU_BTN_CHEATS,          // co-op game page: test cheats on/off
 	MENU_BTN_CONTROLS,        // players settings: the controls page
-	MENU_BTN_CTL_BACK,        // controls page: back to players settings
+	MENU_BTN_CTL_BACK,        // controls page: back to where it was opened from
 	MENU_BTN_CTL_RESET,       // controls page: this player's buttons back to the defaults
 	MENU_BTN_CTL_TYPE,        // controls page: controller picture (Xbox / PlayStation / Switch)
 	MENU_BTN_RESPAWN,         // co-op game page: what happens to who bleeds out
 	MENU_BTN_TEXT,            // co-op game page: size of the co-op texts
 	MENU_BTN_AMMO,            // co-op game page: ammo pickups shared or not
+	MENU_BTN_PLAYERS_CONTROLS, // players page: straight to the controls page
 	MENU_BTN_COUNT
 };
 
@@ -130,6 +131,7 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_GAME, kOptX, 264, kOptW, 30 },       // bled out: checkpoint or respawn
 	{ PAGE_GAME, kOptX, 300, kOptW, 30 },       // text size
 	{ PAGE_GAME, kOptX, 336, kOptW, 30 },       // ammo pickups
+	{ PAGE_PLAYERS, 620, 46, 164, 26 },         // players controls, below players settings
 };
 
 // Players settings: one box per player.
@@ -575,6 +577,7 @@ void CCoopManager::OpenControlsPage(int nSlot)
 		MenuSetCount(nSlot + 1);
 	if (m_menuPads[nSlot] < 0)
 		MenuPlacePad(nSlot, nSlot);
+	m_nCtlFrom = PAGE_SETTINGS;
 	m_nMenuPage = PAGE_CONTROLS;
 	m_ctlSlot = nSlot;
 	m_nDragPad = -1;
@@ -1241,6 +1244,10 @@ void CCoopManager::MenuPressButton(int nButton)
 	case MENU_BTN_SETTINGS: m_nMenuPage = 1; m_nDragPad = -1; m_bCountListOpen = false; break;
 	case MENU_BTN_BACK:     m_nMenuPage = 0; break;
 	case MENU_BTN_CONTROLS:
+	case MENU_BTN_PLAYERS_CONTROLS:
+		m_nCtlFrom = nButton == MENU_BTN_PLAYERS_CONTROLS ? PAGE_PLAYERS : PAGE_SETTINGS;   // leaving goes back there
+		m_nDragPad = -1;
+		m_bCountListOpen = false;
 		m_nMenuPage = PAGE_CONTROLS;
 		m_ctlSlot = 0;
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -1248,7 +1255,7 @@ void CCoopManager::MenuPressButton(int nButton)
 		break;
 	case MENU_BTN_CTL_BACK:
 		MenuApplyBinds();
-		m_nMenuPage = PAGE_SETTINGS;
+		m_nMenuPage = m_nCtlFrom;
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 			m_ctlListen[i] = false;
 		break;
@@ -1344,7 +1351,7 @@ void CCoopManager::UpdateMenu()
 						if (m_ctlListen[i])
 							bAny = true, m_ctlListen[i] = false;
 					if (!bAny)
-						m_nMenuPage = PAGE_SETTINGS;
+						MenuPressButton(MENU_BTN_CTL_BACK);
 				}
 				else if (m_nMenuPage != 0)
 					m_nMenuPage = 0;
@@ -1512,15 +1519,16 @@ void CCoopManager::UpdateMenu()
 			}
 			continue;
 		}
-		// Players page -> players settings -> controls with RB, back with LB.
+		// Players page -> players settings -> controls with RB, back with LB;
+		// LB on the players page: straight to the controls.
 		if (pad.Pressed(COOP_PAD_RB))
 		{
 			MenuPressButton(m_nMenuPage == PAGE_PLAYERS ? MENU_BTN_SETTINGS : MENU_BTN_CONTROLS);
 			return;
 		}
-		if (pad.Pressed(COOP_PAD_LB) && m_nMenuPage == PAGE_SETTINGS)
+		if (pad.Pressed(COOP_PAD_LB))
 		{
-			MenuPressButton(MENU_BTN_BACK);
+			MenuPressButton(m_nMenuPage == PAGE_PLAYERS ? MENU_BTN_PLAYERS_CONTROLS : MENU_BTN_BACK);
 			return;
 		}
 
@@ -1969,7 +1977,7 @@ void CCoopManager::DrawMenu()
 	if (bAnyPad && !bControls)
 		MenuText(20, 586, 760, 11, bGame ? "D-PAD: CHOOSE     A: CHANGE / PRESS     LB/RB: LEVEL     RT: NEW GAME     START: SAVE & CLOSE     B: BACK" :
 			(bSettings ? "D-PAD UP/DOWN: LOOK SPEED     R3: INVERT LOOK     L3: RUMBLE     RB: CONTROLS     LB / B: BACK     START: CO-OP GAME" :
-			"D-PAD LEFT/RIGHT: SKIN     A: JOIN     X: LEAVE     BACK: PLAYERS     RB: SETTINGS     START: CONTINUE     B: CANCEL"),
+			"D-PAD LEFT/RIGHT: SKIN     A: JOIN     X: LEAVE     BACK: PLAYERS     RB: SETTINGS     LB: CONTROLS     START: CONTINUE     B: CANCEL"),
 			9, 0.85f, 0.85f, 0.85f, 1, 1);
 
 	// Buttons.
@@ -2063,6 +2071,7 @@ void CCoopManager::DrawMenu()
 		}
 		case MENU_BTN_SETTINGS:   strcpy(szLabel, "PLAYERS SETTINGS"); break;
 		case MENU_BTN_CONTROLS:   strcpy(szLabel, "CONTROLS"); break;
+		case MENU_BTN_PLAYERS_CONTROLS: strcpy(szLabel, "PLAYERS CONTROLS"); break;
 		case MENU_BTN_CTL_BACK:   strcpy(szLabel, "BACK"); break;
 		case MENU_BTN_CTL_RESET:
 			_snprintf(szLabel, sizeof(szLabel), "RESET PLAYER %d", CLAMP(m_ctlSlot, 0, COOP_MAX_PLAYERS - 1) + 1);
@@ -2075,7 +2084,7 @@ void CCoopManager::DrawMenu()
 		}
 		szLabel[sizeof(szLabel) - 1] = 0;
 		bool bDim = (bn == MENU_BTN_LOAD || bn == MENU_BTN_SAVE || bn == MENU_BTN_SAVE_PREV) && m_saves.empty();
-		bool bSmall = bn == MENU_BTN_SETTINGS || bn == MENU_BTN_CTL_TYPE || bn == MENU_BTN_CLAIM || bn == MENU_BTN_PLAYERS || bn == MENU_BTN_HORIZONTAL || bn == MENU_BTN_VERTICAL ||
+		bool bSmall = bn == MENU_BTN_SETTINGS || bn == MENU_BTN_PLAYERS_CONTROLS || bn == MENU_BTN_CTL_TYPE || bn == MENU_BTN_CLAIM || bn == MENU_BTN_PLAYERS || bn == MENU_BTN_HORIZONTAL || bn == MENU_BTN_VERTICAL ||
 			(bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4);
 		if (bn == MENU_BTN_DIFFICULTY)
 			MenuText(rc[0] + 10, rc[1], 90, rc[3], "DIFFICULTY", 11, 0.85f, 0.85f, 0.85f, 1, 0);
@@ -2341,7 +2350,7 @@ void CCoopManager::MenuControlsUpdate()
 			m_menuPadType[i] = (m_menuPadType[i] + 1) % COOP_PADTYPE_COUNT, m_menuPadTypeAuto[i] = false, m_ctlSlot = i;
 		if (pad.Pressed(COOP_PAD_B) || pad.Pressed(COOP_PAD_START))
 		{
-			// B or START: done, back to the settings page (the buttons are already applied)
+			// B or START: done, back to the page it was opened from (the buttons are already applied)
 			s_nCtlLeaveFrame = m_nFrame;
 			MenuApplyBinds();
 			MenuPressButton(MENU_BTN_CTL_BACK);
@@ -4157,6 +4166,16 @@ void CCoopManager::PagesTestTick()
 		break;
 	case 13:
 		MenuTestResult(m_nMenuPage == PAGE_PLAYERS ? 0 : 1, "LB: back to the players (page %d)", m_nMenuPage);
+		m_input.Simulate(nPad, COOP_PAD_LB, 0.1f, 0);
+		s_mt.nStep = 45;
+		break;
+	case 45:
+		MenuTestResult(m_nMenuPage == PAGE_CONTROLS ? 0 : 1, "LB: players controls from the players page (page %d)", m_nMenuPage);
+		m_input.Simulate(nPad, COOP_PAD_B, 0.1f, 0);
+		s_mt.nStep = 46;
+		break;
+	case 46:
+		MenuTestResult(m_nMenuPage == PAGE_PLAYERS ? 0 : 1, "B: back to the players page (page %d)", m_nMenuPage);
 		m_input.Simulate(nPad, COOP_PAD_START, 0.1f, 0);
 		s_mt.nStep = 14;
 		break;

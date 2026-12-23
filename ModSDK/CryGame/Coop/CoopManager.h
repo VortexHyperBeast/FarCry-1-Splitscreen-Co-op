@@ -539,6 +539,7 @@ private:
 	void PadHintText(int nSlot, const char *szIn, string &szOut);   // "Press USE" hints in this player's own button names   // this player's button for an action
 	int          m_nMenuLayout;
 	int          m_nMenuPage;                      // 0 = players and skins, 1 = players settings, 2 = co-op game, 3 = controls
+	int          m_nCtlFrom;                       // page the controls page was opened from (0 or 1)
 	bool         m_bCountListOpen;                 // the PLAYERS 1-4 list is open
 	ICryCharInstance *m_pSkinModel[16];     // skin previews, loaded when first shown
 	bool         m_bSkinModelTried[16];

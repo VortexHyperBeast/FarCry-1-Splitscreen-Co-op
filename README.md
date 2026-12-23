@@ -96,7 +96,7 @@ All 18 campaign levels have been played with four players, and no crashes were f
 - **Players and inputs screen:** choose 1 to 4 players and the 2-player split, then drag a **PAD** onto a player's part of the monitor. Press any button on a controller to see which PAD it is.
 - **A character skin per player**, picked with left and right on that player's controller.
 - **Player settings:** look speed, invert look and rumble, saved per player.
-- **Controls page for every player:** under **settings > CONTROLS**, each player can put 14 actions on the buttons they like and choose an Xbox, PlayStation or Switch controller picture.
+- **Controls page for every player:** under **PLAYERS CONTROLS** (top right on the co-op screen, or LB), each player can put 14 actions on the buttons they like and choose an Xbox, PlayStation or Switch controller picture.
 - **Co-op game page:** difficulty, AI auto-balance, enemy health, friendly fire, level select, new co-op game and co-op saves.
 - The player setup and pad assignment are remembered for the next session.
 
@@ -214,7 +214,7 @@ Put your backed-up `Bin32\CryGame.dll` back, or use Steam's **Properties → Ins
 
 ### Controller (every player)
 
-These are the default buttons. Every player can change theirs on the co-op screen under **settings > CONTROLS**; START and BACK stay fixed.
+These are the default buttons. Every player can change theirs on the co-op screen under **PLAYERS CONTROLS**; START and BACK stay fixed.
 
 | Button | Action | Button | Action |
 | --- | --- | --- | --- |
