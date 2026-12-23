@@ -3158,6 +3158,13 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			break;
 		s_pinId = s_fetchId[n];                              // (held for the next shots)
 		s_pinEnd = GetTickCount() * 0.001f + 8.0f;
+		if (pE->m_stats.health <= 0)
+		{
+			// (killed since the fetch, Pier b244: by another enemy's grenade. Healed, the dead
+			// body passed for a living one that nothing hurts, for every shot after it.)
+			s_wpHealth = -1;
+			break;
+		}
 		pE->m_stats.health = s_wpHealth = 255;               // (the most the game keeps)
 		if (pMe->m_stats.ammo_in_clip < 5)
 			pMe->m_stats.ammo_in_clip = 5;
@@ -3171,6 +3178,12 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		if (!pE || !pE->GetEntity() || !pMe->GetEntity())
 		{
 			SelfResult("weapons", nPlayer, 2, "%s: no enemy in front of them (see the 'fetch:' line)", szW);
+			break;
+		}
+		if (s_wpHealth < 0)
+		{
+			SelfResult("weapons", nPlayer, 2, "%s: %s was killed by someone else before the shot", szW, pE->GetEntity()->GetName());
+			s_pinId = 0;
 			break;
 		}
 		int nHurt = s_wpHealth - (int)pE->m_stats.health, nShots = s_wpClip - (int)pMe->m_stats.ammo_in_clip;
