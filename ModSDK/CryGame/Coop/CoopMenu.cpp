@@ -90,6 +90,7 @@ enum
 	MENU_BTN_CTL_TYPE,        // controls page: controller picture (Xbox / PlayStation / Switch)
 	MENU_BTN_RESPAWN,         // co-op game page: what happens to who bleeds out
 	MENU_BTN_TEXT,            // co-op game page: size of the co-op texts
+	MENU_BTN_AMMO,            // co-op game page: ammo pickups shared or not
 	MENU_BTN_COUNT
 };
 
@@ -128,6 +129,7 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_CONTROLS, 590, 66, 170, 24 },        // controller picture
 	{ PAGE_GAME, kOptX, 264, kOptW, 30 },       // bled out: checkpoint or respawn
 	{ PAGE_GAME, kOptX, 300, kOptW, 30 },       // text size
+	{ PAGE_GAME, kOptX, 336, kOptW, 30 },       // ammo pickups
 };
 
 // Players settings: one box per player.
@@ -464,6 +466,7 @@ void CCoopManager::OpenMenu()
 	m_nMenuEnemy = CLAMP(coop_enemy_health->GetIVal(), 0, 2);
 	m_nMenuFriendly = coop_friendly_fire && coop_friendly_fire->GetIVal() ? 1 : 0;
 	m_nMenuRespawn = coop_death_restart && !coop_death_restart->GetIVal() ? 1 : 0;
+	m_nMenuAmmo = coop_share_ammo && !coop_share_ammo->GetIVal() ? 0 : 1;
 	m_nMenuText = coop_text_size && coop_text_size->GetIVal() ? 1 : 0;
 	m_nMenuCheats = coop_test_cheats && coop_test_cheats->GetIVal() ? 1 : 0;
 	m_nDragPad = -1;
@@ -599,6 +602,7 @@ void CCoopManager::CloseMenu(bool bApply)
 	if (coop_test_cheats) coop_test_cheats->Set(m_nMenuCheats);
 	if (coop_death_restart) coop_death_restart->Set(m_nMenuRespawn ? 0 : 1);
 	if (coop_text_size) coop_text_size->Set(m_nMenuText);
+	if (coop_share_ammo) coop_share_ammo->Set(m_nMenuAmmo);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		if (coop_model[i] && m_menuSkin[i] >= 0)
@@ -1196,6 +1200,7 @@ void CCoopManager::MenuPressButton(int nButton)
 	case MENU_BTN_CHEATS:     m_nMenuCheats = !m_nMenuCheats; break;
 	case MENU_BTN_RESPAWN:    m_nMenuRespawn = !m_nMenuRespawn; break;
 	case MENU_BTN_TEXT:       m_nMenuText = !m_nMenuText; break;
+	case MENU_BTN_AMMO:       m_nMenuAmmo = !m_nMenuAmmo; break;
 	case MENU_BTN_SAVE_PREV:
 		if (!m_saves.empty())
 			m_nMenuSave = (m_nMenuSave + (int)m_saves.size() - 1) % (int)m_saves.size();
@@ -1288,6 +1293,7 @@ void CCoopManager::MenuPressButton(int nButton)
 		m_nMenuCheats = 0;
 		m_nMenuRespawn = 0;
 		m_nMenuText = 0;
+		m_nMenuAmmo = 1;
 		break;
 	}
 }
@@ -2007,6 +2013,9 @@ void CCoopManager::DrawMenu()
 		case MENU_BTN_TEXT:
 			_snprintf(szLabel, sizeof(szLabel), "CO-OP TEXT: %s", m_nMenuText ? "LARGE" : "NORMAL");
 			break;
+		case MENU_BTN_AMMO:
+			_snprintf(szLabel, sizeof(szLabel), "AMMO PICKUPS: %s", m_nMenuAmmo ? "WHOLE TEAM" : "OWN");
+			break;
 		case MENU_BTN_LEVEL_PREV: strcpy(szLabel, "<"); break;
 		case MENU_BTN_LEVEL:
 			_snprintf(szLabel, sizeof(szLabel), "%s  >", m_levels.empty() ? "(none)" : m_levels[m_nMenuLevel].c_str());
@@ -2596,6 +2605,11 @@ void CCoopManager::OnStartOrLoad(bool bStartLevel)
 	if (m_nPendingSession < 0)
 		return;   // a level change or a checkpoint reload: the same kind of game
 	bool bCoop = m_nPendingSession == 1;
+	if (bStartLevel)
+	{
+		RunScript("g_CoopStat = {};");   // a new game counts from zero
+		m_bStatsWait = false;
+	}
 	m_nPendingSession = -1;
 	m_bCoopSession = bCoop;
 	ClearCarried();   // a new game: nothing from the game before
@@ -2828,6 +2842,7 @@ int *CCoopManager::MenuOptionValue(int nButton)
 	case MENU_BTN_CHEATS:      return &m_nMenuCheats;
 	case MENU_BTN_RESPAWN:     return &m_nMenuRespawn;
 	case MENU_BTN_TEXT:        return &m_nMenuText;
+	case MENU_BTN_AMMO:        return &m_nMenuAmmo;
 	case MENU_BTN_LEVEL:       return &m_nMenuLevel;
 	case MENU_BTN_SAVE:        return &m_nMenuSave;
 	}
@@ -2837,7 +2852,7 @@ int *CCoopManager::MenuOptionValue(int nButton)
 static const struct { const char *szName; int nButton; } s_optNames[] =
 {
 	{ "difficulty", MENU_BTN_DIFFICULTY }, { "autobalance", MENU_BTN_AUTOBALANCE }, { "enemy", MENU_BTN_ENEMY },
-	{ "friendly", MENU_BTN_FRIENDLY }, { "cheats", MENU_BTN_CHEATS }, { "respawn", MENU_BTN_RESPAWN }, { "text", MENU_BTN_TEXT },
+	{ "friendly", MENU_BTN_FRIENDLY }, { "cheats", MENU_BTN_CHEATS }, { "respawn", MENU_BTN_RESPAWN }, { "text", MENU_BTN_TEXT }, { "ammo", MENU_BTN_AMMO },
 	{ "level", MENU_BTN_LEVEL }, { "save", MENU_BTN_SAVE }, { 0, 0 }
 };
 
@@ -2861,7 +2876,7 @@ void CCoopManager::TestMenuOption(const char *szWhat)
 			nButton = s_optNames[i].nButton;
 	if (nButton < 0)
 	{
-		CoopTrack("event 'option:%s': unknown (difficulty, autobalance, enemy, friendly, cheats, respawn, text, level, save; =VALUE from 0)", szWhat);
+		CoopTrack("event 'option:%s': unknown (difficulty, autobalance, enemy, friendly, cheats, respawn, text, ammo, level, save; =VALUE from 0)", szWhat);
 		return;
 	}
 	if (!m_bMenuOpen)
@@ -4014,7 +4029,7 @@ static const struct { int nButton; const char *szName; bool bPress; } s_pageItem
 {
 	{ MENU_BTN_DIFFICULTY, "DIFFICULTY", true }, { MENU_BTN_AUTOBALANCE, "AI AUTO-BALANCE", true }, { MENU_BTN_ENEMY, "ENEMY HEALTH", true },
 	{ MENU_BTN_FRIENDLY, "FRIENDLY FIRE", true }, { MENU_BTN_CHEATS, "TEST CHEATS", true }, { MENU_BTN_RESPAWN, "BLED OUT", true },
-	{ MENU_BTN_TEXT, "CO-OP TEXT", true }, { MENU_BTN_LEVEL, "LEVEL >", true }, { MENU_BTN_LEVEL_PREV, "LEVEL <", false },
+	{ MENU_BTN_TEXT, "CO-OP TEXT", true }, { MENU_BTN_AMMO, "AMMO PICKUPS", true }, { MENU_BTN_LEVEL, "LEVEL >", true }, { MENU_BTN_LEVEL_PREV, "LEVEL <", false },
 	{ MENU_BTN_SAVE, "SAVE >", true }, { MENU_BTN_SAVE_PREV, "SAVE <", false }, { MENU_BTN_LOAD, "LOAD CO-OP SAVE", false },
 	{ MENU_BTN_START, "NEW CO-OP GAME", false }, { MENU_BTN_GAME_BACK, "BACK", false }, { MENU_BTN_GAME_CLOSE, "CLOSE", false }
 };

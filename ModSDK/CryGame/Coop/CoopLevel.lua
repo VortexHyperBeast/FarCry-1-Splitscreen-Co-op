@@ -67,6 +67,8 @@ function Coop_PickupAttempt(self, collider, entering)
 	local st = nil; if (self.GetState) then st = self:GetState(); end
 	local s = nil; if (type(collider) == "table") then s = Coop_Slot(collider); end
 	local r;
+	local had = nil;
+	if (s and g_CoopShareAmmo == 1 and g_CoopOn == 1 and (not g_CoopOwnDrop[self.id])) then had = Coop_AmmoOf(collider); end
 	if (s and s > 1 and Server and type(Server.GetServerSlotByEntityId) == "function" and Server.GetServerSlotByEntityId ~= Coop_PickSlot) then
 		Coop_PickSlotOrig = Server.GetServerSlotByEntityId;
 		Coop_PickSlotFor = collider.id;
@@ -78,6 +80,7 @@ function Coop_PickupAttempt(self, collider, entering)
 	else
 		r = Coop_PickupOrig(self, collider, entering);
 	end
+	if (had) then call(Coop_ShareAmmo, { collider, s, had; n = 3 }, "x", Coop_PickError); end
 	if (Game.CoopTrack and self.GetState and st ~= "Picked" and self:GetState() == "Picked" and type(collider) == "table") then
 		local who = tostring(collider.GetName and collider:GetName());
 		if (s) then who = "P"..s; end
@@ -104,6 +107,82 @@ function Coop_PickupAttempt(self, collider, entering)
 		end
 	end
 	return r;
+end
+
+-- Ammo for the whole team (coop_share_ammo): what a player picks up, every
+-- teammate gets too, up to what they can carry. Not from a weapon a teammate
+-- dropped (dropping and taking it back would make ammo). Health and armor stay
+-- with who takes them.
+g_CoopOwnDrop = {};   -- ids of weapon pickups dropped by a co-op player
+function Coop_AmmoNow(p, kind)
+	local c = p.cnt;
+	local wi = p.weapon_info;
+	if (c.weapon and wi and wi.FireMode and type(c.weapon.FireParams) == "table") then
+		local fp = c.weapon.FireParams[wi.FireMode + 1];
+		if (type(fp) == "table" and fp.AmmoType == kind) then return c.ammo, "hand"; end
+	end
+	if (GrenadesClasses and c.grenadetype ~= 1 and GrenadesClasses[c.grenadetype] == kind) then return c.numofgrenades, "grenade"; end
+	return p.Ammo[kind], "bag";
+end
+function Coop_AmmoOf(p)
+	if (type(p.Ammo) ~= "table" or type(MaxAmmo) ~= "table" or (not p.cnt)) then return nil; end
+	local t = {};
+	for kind, m in MaxAmmo do t[kind] = Coop_AmmoNow(p, kind); end
+	return t;
+end
+function Coop_ShareAmmo(who, slot, had)
+	if (type(who.Ammo) ~= "table" or type(g_CoopSlots) ~= "table") then return; end
+	for kind, m in MaxAmmo do
+		local n = Coop_AmmoNow(who, kind);
+		if (type(n) == "number" and type(had[kind]) == "number" and n > had[kind]) then
+			local s = "";
+			for id, k in g_CoopSlots do
+				local p = System:GetEntity(id);
+				if (k ~= slot and type(p) == "table" and p.cnt and p.cnt.health > 0 and type(p.Ammo) == "table") then
+					local have, where = Coop_AmmoNow(p, kind);
+					if (type(have) == "number" and type(m) == "number" and have < m) then
+						local to = have + n - had[kind];
+						if (to > m) then to = m; end
+						if (where == "hand") then p.cnt.ammo = to; elseif (where == "grenade") then p.cnt.numofgrenades = to; end
+						p.Ammo[kind] = to;
+						-- empty-handed: ready to throw; else they keep the kind they chose
+						if (where == "bag" and p.cnt.grenadetype == 1 and GrenadesClasses and BasicPlayer) then
+							for i, g in GrenadesClasses do
+								if (g == kind) then BasicPlayer.SelectGrenade(p, kind); end
+							end
+						end
+						s = s.." P"..k.." "..have.." -> "..to;
+					end
+				end
+			end
+			if (s ~= "") then Coop_Log("team ammo: P"..slot.." picked up "..(n - had[kind]).." "..kind..", also"..s); end
+		end
+	end
+end
+
+-- Kills, downs and revives of each player in this level, shown at the start of the
+-- next one (coop_stats).
+if (not g_CoopStat) then g_CoopStat = {}; end
+function Coop_Stat(slot, what)
+	if (not slot) then return; end
+	local t = g_CoopStat[slot];
+	if (type(t) ~= "table") then t = { kill = 0, down = 0, revive = 0 }; g_CoopStat[slot] = t; end
+	t[what] = t[what] + 1;
+end
+function Coop_StatsEnd()
+	for k = 1, 4 do
+		local t = g_CoopStat[k];
+		if (type(t) ~= "table") then t = { kill = 0, down = 0, revive = 0 }; end
+		local s = "";
+		if (type(g_CoopSlots) == "table") then
+			for id, n in g_CoopSlots do
+				if (n == k) then s = "Player "..k..":  "..t.kill.." kills,  "..t.revive.." revives,  "..t.down.." times down"; end
+			end
+		end
+		setglobal("g_CoopStatLine"..k, s);
+		if (s ~= "") then Coop_Log("level result: "..s); end
+	end
+	g_CoopStat = {};
 end
 
 -- Weapon swap. The game's pickups are updated only while something moves in them
@@ -202,6 +281,7 @@ function Coop_IsJustDropped(pickup, player)
 	local w = g_CoopSwaps[player.id];
 	if (w and (not w.dropped) and pickup.weapon == w.weapon and (not w.before[pickup.id])) then
 		w.dropped = pickup.id;
+		g_CoopOwnDrop[pickup.id] = 1;
 		g_CoopNoPick[pickup.id] = { p = player.id, at = _time };
 		return 1;
 	end
@@ -226,6 +306,7 @@ function Coop_SwapTick()
 						local d = Coop_Dist(p, v);
 						if (d < 8) then
 							w.dropped = pid;
+							g_CoopOwnDrop[pid] = 1;
 							g_CoopNoPick[pid] = { p = id, at = now };
 						end
 					end
@@ -2193,6 +2274,7 @@ function Coop_LogHit(t, hit, h0)
 	if (h1 <= 0) then
 		local q = t:GetPos();
 		Coop_HitAt[key] = nil;
+		if (slot and (not friend)) then Coop_Stat(slot, "kill"); end
 		Game:CoopTrack("KILL: "..tag..nm.." killed by "..shn.." ("..format("%.0f", dmg).." damage"..Coop_HitHow(hit)..") at "..format("%.1f %.1f %.1f", q.x, q.y, q.z));
 		return;
 	end
@@ -2543,6 +2625,7 @@ g_CoopTouch = {};
 function Coop_ResetLevel()
 	g_CoopSwaps = {};
 	g_CoopNoPick = {};
+	g_CoopOwnDrop = {};
 	g_CoopWpnPickups = {};
 	g_CoopWpnPickupsAt = -100;
 	g_CoopCharges = {};
@@ -2714,6 +2797,15 @@ function Coop_LeaveVehicle(id)
 	local p = System:GetEntity(id);
 	if (type(p) ~= "table" or type(p.theVehicle) ~= "table" or not VC or not VC.ReleaseUserOnShutdown) then return 0; end
 	Coop_CallAs(p, VC.ReleaseUserOnShutdown, { p.theVehicle, p; n = 2 });
+	return 1;
+end
+
+-- Off a mounted gun: down, or moved away from it.
+function Coop_LeaveGun(id)
+	local p = System:GetEntity(id);
+	local g = type(p) == "table" and p.current_mounted_weapon;
+	if (type(g) ~= "table" or type(g.AbortUse) ~= "function") then return 0; end
+	Coop_CallAs(p, g.AbortUse, { g; n = 1 });
 	return 1;
 end
 

@@ -355,6 +355,10 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	}
 	m_fLastClock = 0;
 	m_nMenuRespawn = m_nMenuText = 0;
+	m_nMenuAmmo = 1;
+	m_bStatsWait = false;
+	m_fStatsUntil = 0;
+	memset(m_szStats, 0, sizeof(m_szStats));
 	m_nGameSel = -1;
 	m_bFinalEnd = false;
 	m_vP1LastPos = Vec3(0, 0, 0);
@@ -518,6 +522,8 @@ void CCoopManager::Init()
 	coop_death_restart = pConsole->CreateVariable("coop_death_restart", "1", VF_DUMPTODISK, "1: when a player dies (not revived in time) everyone restarts from the last checkpoint; 0: players 2-4 respawn next to a teammate");
 	coop_respawn_time  = pConsole->CreateVariable("coop_respawn_time", "8", VF_DUMPTODISK, "Seconds before a dead player 2-4 comes back next to a teammate");
 	coop_text_size     = pConsole->CreateVariable("coop_text_size", "0", VF_DUMPTODISK, "Co-op texts in the views (messages, revive, teammate markers): 0 = normal, 1 = large");
+	coop_share_ammo    = pConsole->CreateVariable("coop_share_ammo", "1", VF_DUMPTODISK, "1: ammo and grenades a player picks up go to every teammate too (0 = only to who picks them up)");
+	coop_stats         = pConsole->CreateVariable("coop_stats", "1", VF_DUMPTODISK, "1: kills, revives and downs of the last level are shown at the start of the next one");
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");
 	coop_borderless    = pConsole->CreateVariable("coop_borderless", "1", VF_DUMPTODISK, "Windowed mode (r_Fullscreen 0) becomes a borderless window covering the whole monitor");
 	coop_light_scissor = pConsole->CreateVariable("coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the renderer's scissor (r_Scissor): it clips lamp light to the top-left view's rectangle in every view");
@@ -617,7 +623,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_bleedout_time", "coop_text_size", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_bleedout_time", "coop_text_size", "coop_share_ammo", "coop_stats", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -642,6 +648,7 @@ static const char *CoopCheckedValue(const char *szName, const char *szVal, char 
 		{ "coop_count", 1, 4, "2" }, { "coop_difficulty", 0, 4, "1" }, { "coop_autobalance", 0, 1, "0" }, { "coop_layout", 0, 1, "0" },
 		{ "coop_enemy_health", 0, 2, "0" }, { "coop_death_restart", 0, 1, "1" }, { "coop_respawn_time", 1, 120, "8" },
 		{ "coop_revive_time", 0.5f, 30, "4" }, { "coop_bleedout_time", 0, 600, "25" }, { "coop_text_size", 0, 1, "0" },
+		{ "coop_share_ammo", 0, 1, "1" }, { "coop_stats", 0, 1, "1" },
 		{ "coop_markers", 0, 1, "1" }, { "coop_dropin", 0, 1, "1" }, { "coop_p1_pad", 0, 1, "1" }, { "coop_friendly_fire", 0, 1, "1" },
 		{ "coop_view_lights", 0, 1, "1" }, { "coop_view_first", 0, 3, "0" }, { "coop_light_vis", 0, 1, "1" }, { "coop_light_scissor", 0, 1, "1" },
 		{ "coop_split_unfocused", 0, 1, "0" }, { "coop_drop_hold", 0.2f, 3, "0.6" },
@@ -3301,7 +3308,13 @@ void CCoopManager::UpdateBeforeClient()
 
 	// Drop-in: START on a controller nobody plays with. The player it is saved for
 	// joins, otherwise the first free player. Not in menus or cutscenes, and not right after a spawn.
-	if (bCoop && bInGame && coop_dropin->GetIVal() && fNow - m_players[0].fJoinTime > kJoinDelay)
+	// A player whose controller is gone (empty battery, another USB port) is taken
+	// over the same way: START on a controller nobody plays with.
+	static bool s_bPadSeen[COOP_MAX_PADS];
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		if (m_input.GetPad(k).connected)
+			s_bPadSeen[k] = true;
+	if (bCoop && bInGame && fNow - m_players[0].fJoinTime > kJoinDelay)
 	{
 		for (int nPad = 0; nPad < COOP_MAX_PADS; nPad++)
 		{
@@ -3310,6 +3323,31 @@ void CCoopManager::UpdateBeforeClient()
 				continue;
 			if (m_players[0].nPad == nPad || GetSlotOfPad(nPad, true) >= 0)
 				continue;   // player 1's controller, or already playing
+			int nLost = -1;
+			for (int i = 0; i < COOP_MAX_PLAYERS && nLost < 0; i++)
+			{
+				int nHad = m_players[i].nPad;
+				// (player 1 may play with the keyboard: only if they had a controller)
+				if (m_players[i].bActive && (nHad >= 0 ? !m_input.GetPad(nHad).connected && (i > 0 || s_bPadSeen[nHad]) : i > 0))
+					nLost = i;
+			}
+			if (nLost >= 0)
+			{
+				CoopTrack("P%d had controller %d, not connected: controller %d takes over", nLost + 1, m_players[nLost].nPad + 1, nPad + 1);
+				for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+					if (m_players[i].nPad == nPad)
+						m_players[i].nPad = -1;   // (saved for somebody who is not playing)
+				m_players[nLost].nPad = nPad;
+				m_players[nLost].fBackHeld = 0;
+				m_nPadSwallow[nPad] |= COOP_PAD_START;   // (START is also USE)
+				SavePadAssignment();
+				_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d now plays with controller %d", nLost + 1, nPad + 1);
+				m_szNotice[sizeof(m_szNotice) - 1] = 0;
+				m_fNoticeTime = Now(); m_nNoticeSlot = nLost;
+				continue;
+			}
+			if (!coop_dropin->GetIVal())
+				continue;
 			int nSlot = GetSlotOfPad(nPad, false);
 			for (int i = 1; i < COOP_MAX_PLAYERS && nSlot < 1; i++)
 			{
@@ -3989,6 +4027,7 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	SCoopPlayer &p = m_players[nSlot];
 	if (p.idRide)
 		EndRide(nSlot, pPlayer, "went down");
+	LeaveMountedGun(nSlot, pPlayer, "went down");
 	p.bDowned = true;
 	p.bBledOut = false;
 	p.vDownPos = pPlayer->GetEntity()->GetPos();
@@ -4050,12 +4089,26 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	}
 	else if (!p.bRagdoll)
 		pPlayer->GoProne();
+	CountStat(nSlot, "down");
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is down! Hold USE next to them to revive", nSlot + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] P%d down at %.1f %.1f %.1f, weapon %d, %s", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, p.nLastWeapon,
 		p.bRagdoll ? "limp body" : "prone");
 	CoopTrack("P%d DOWN at %.1f %.1f %.1f, weapon %d, %s, in vehicle %d", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, p.nLastWeapon,
 		p.bRagdoll ? "limp body" : "prone", pPlayer->m_pVehicle ? 1 : 0);
+}
+
+// Off a mounted gun. The gun lets go of a dead gunner only (a downed player has 1
+// health) and puts its gunner back behind it every frame, so going down there and
+// every teleport from there ended in a fight between the two.
+void CCoopManager::LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWhy)
+{
+	if (nSlot < 0 || !pPlayer || !pPlayer->m_pMountedWeapon || pPlayer->m_pVehicle)
+		return;   // (a vehicle's gunner leaves with Coop_LeaveVehicle)
+	char szCode[96];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_LeaveGun) then Coop_LeaveGun(%d); end", (int)pPlayer->GetEntity()->GetId());
+	RunScript(szCode);
+	CoopTrack("P%d off the mounted gun (%s): %s, weapon %d", nSlot + 1, szWhy, pPlayer->m_pMountedWeapon ? "still held" : "ok", pPlayer->GetSelectedWeaponId());
 }
 
 // Back up: everything a living player has, as before going down.
@@ -4389,6 +4442,7 @@ void CCoopManager::UpdateDamageHook()
 		szSlots += coop_hit_fix && coop_hit_fix->GetIVal() ? "}; g_CoopHitFix = 1;" : "}; g_CoopHitFix = 0;";
 		szSlots += coop_friendly_fire && coop_friendly_fire->GetIVal() ? " g_CoopFriendlyFire = 1;" : " g_CoopFriendlyFire = 0;";
 		bool bCheats = coop_test_cheats && coop_test_cheats->GetIVal();
+		szSlots += (coop_share_ammo && coop_share_ammo->GetIVal()) ? " g_CoopShareAmmo = 1;" : " g_CoopShareAmmo = 0;";
 		szSlots += (bCheats || (coop_god && coop_god->GetIVal())) ? " g_CoopGod = 1;" : " g_CoopGod = 0;";
 		{
 			char szT[64];
@@ -4768,6 +4822,7 @@ IEntity *CCoopManager::BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity
 
 int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
 {
+	LeaveMountedGun(GetSlotOfEntity(pMe->GetEntity()->GetId()), pMe, "moved");
 	if (I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine())
 		p3D->CheckPhysicalized(pTarget->GetPos() - Vec3(2, 2, 2), pTarget->GetPos() + Vec3(2, 2, 2));
 	int n = FindFreeSpot(pTarget, pMe->GetEntity(), 90.0f, 1.4f, vOut);
@@ -5411,6 +5466,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 				float fSurface = 0;
 				bool bWet = OverWater(d.vDownPos, pDowned->GetEntity(), fSurface);
 				ReviveSlot(i, pDowned, szHow);
+				CountStat(nBy, "revive");
 				// from a boat: pulled in, on a free place
 				CPlayer *pBy = GetPlayer(nBy == 0 ? GetP1Id() : m_players[nBy].id);
 				IEntity *pBoat = (pBy && pBy->m_pVehicle) ? pBy->m_pVehicle->GetEntity() : (m_players[nBy].idRide ? GetEntity(m_players[nBy].idRide) : 0);
@@ -6136,9 +6192,10 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			SCoopRect rc;
 			GetViewRect(v, nViews, rc);
 			float fColor[4] = { 1, 0.75f, 0.2f, 1 };
-			pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.2f, (nViews > 2 ? 1.2f : 1.5f) * CoopTextScale(), fColor, true, "Controller %d is not connected", m_players[s].nPad + 1);
+			pRenderer->Draw2dLabel(rc.x + rc.w * 0.5f, rc.y + rc.h * 0.2f, (nViews > 2 ? 1.2f : 1.5f) * CoopTextScale(), fColor, true, "Controller %d is not connected (START on another one takes over)", m_players[s].nPad + 1);
 		}
 		DrawReviveBars(nViews, slots);
+		DrawStats(nViews, slots);
 		// Co-op messages: top left of each player's own view, under the P1-P4 tag.
 		if (m_szNotice[0] && Now() - m_fNoticeTime < 4.0f)
 		{

@@ -255,6 +255,9 @@ private:
 	void BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &pad, CXEntityProcessingCmd &cmd, float fFrameTime);
 	void UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime);
 	void UpdateRevive(float fFrameTime);
+	void CountStat(int nSlot, const char *szWhat);
+	void DrawStats(int nViews, const int *slots);
+	void LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWhy);
 	void GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone = false);
 	void ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow);
 	void UpdateDamageHook();
@@ -433,6 +436,10 @@ private:
 	bool         m_bPadSeen[COOP_MAX_PLAYERS];
 	int          m_nMenuRespawn;                   // co-op game page: bled out = 0 checkpoint, 1 back next to a teammate
 	int          m_nMenuText;                      // co-op game page: large co-op texts
+	int          m_nMenuAmmo;                      // co-op game page: ammo pickups for the whole team
+	bool         m_bStatsWait;                     // the level's results are in Lua (g_CoopStatLineN)
+	float        m_fStatsUntil;                    // shown until then (real time)
+	char         m_szStats[COOP_MAX_PLAYERS][96];
 	int          m_nFrame;
 	int          m_nLevelCounter;                  // +1 at each level unload (load, checkpoint, level change)
 	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
@@ -537,6 +544,8 @@ private:
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
 	ICVar *coop_death_restart;     // 1: a player's death restarts everyone from the last checkpoint
 	ICVar *coop_respawn_time;      // seconds before a dead player 2-4 respawns next to a teammate
+	ICVar *coop_share_ammo;        // ammo pickups go to the whole team
+	ICVar *coop_stats;             // the last level's kills / revives / downs at the next start
 	ICVar *coop_text_size;         // co-op texts in the views: 0 normal, 1 large
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
 	ICVar *coop_level;             // last level started from the co-op screen

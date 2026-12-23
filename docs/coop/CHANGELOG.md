@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.39 (test build)
+- Ammo and grenades a player picks up go to every teammate too, up to what they can
+  carry. Off: co-op game page, AMMO PICKUPS: OWN (`coop_share_ammo 0`). Not from a
+  weapon a player dropped; health and armor stay with who takes them.
+- Kills, revives and downs of each player in the last level are shown for 12 seconds
+  at the start of the next one (`coop_stats 0` turns it off).
+- A player whose controller is gone (empty battery) can go on with another one: START on
+  a controller nobody plays with takes the player over. Before, a new player joined.
+- Going down at a mounted gun: the gun lets the player go. It held on to a downed gunner
+  and put the body back behind the gun every frame. BACK, T and the level's own moves
+  work from a mounted gun too.
+
 ## v1.38 (test build)
 - Binoculars, flashlight and heat goggles go to the whole team when anybody picks them
   up. A partner who picked them up used the item up and got nothing (only player 1's

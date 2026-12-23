@@ -40,6 +40,7 @@ struct SCarried
 	int nLevel;   // m_nLevelCounter of the level they were saved in
 	SCarried() : nLevel(-1) { data.m_bDataSaved = false; }
 };
+static int s_nStatsLevel = -1;   // the level the results are from
 static SCarried s_carried[COOP_MAX_PLAYERS];   // players 2-4 (player 1's is the game's own)
 
 IEntity *CCoopManager::GetP1Entity() const
@@ -105,7 +106,65 @@ bool CCoopManager::SaveAllPlayers(tPlayerPersistentData *pP1Data)
 			s_carried[i].nLevel = m_nLevelCounter;
 		CoopTrack("end of the level: P%d takes %d weapon(s) along, in hand %d, armor %d", i + 1, (int)d.m_mapWeapons.size(), d.m_nSelectedWeaponID, d.m_nArmor);
 	}
+	// (read in the new level: a script is running now)
+	RunScript("if (Coop_StatsEnd) then Coop_StatsEnd(); end");
+	m_bStatsWait = GetPlayerCount() > 1;
+	s_nStatsLevel = m_nLevelCounter;
 	return true;
+}
+
+void CCoopManager::CountStat(int nSlot, const char *szWhat)
+{
+	char szCode[64];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_Stat) then Coop_Stat(%d, \"%s\"); end", nSlot + 1, szWhat);
+	RunScript(szCode);
+}
+
+// The level before: kills, revives and downs per player, in every view for the
+// first seconds of the new one.
+void CCoopManager::DrawStats(int nViews, const int *slots)
+{
+	if (IsCutscene())
+		return;
+	float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+	if (m_bStatsWait && s_nStatsLevel != m_nLevelCounter)
+	{
+		m_bStatsWait = false;
+		IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+		bool bAny = false;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			char szVar[32];
+			_snprintf(szVar, sizeof(szVar), "g_CoopStatLine%d", i + 1);
+			const char *sz = 0;
+			m_szStats[i][0] = 0;
+			if (pSS->GetGlobalValue(szVar, sz) && sz)
+				_snprintf(m_szStats[i], sizeof(m_szStats[i]), "%s", sz);
+			m_szStats[i][sizeof(m_szStats[i]) - 1] = 0;
+			bAny = bAny || m_szStats[i][0];
+		}
+		m_fStatsUntil = bAny && coop_stats->GetIVal() ? fReal + 12.0f : 0;
+	}
+	if (fReal > m_fStatsUntil)
+		return;
+	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+	float fSize = (nViews > 2 ? 1.1f : 1.4f) * CoopTextScale();
+	for (int v = 0; v < nViews; v++)
+	{
+		SCoopRect rc;
+		GetViewRect(v, nViews, rc);
+		float x = rc.x + 10.0f, y = rc.y + rc.h * 0.35f, fStep = 11.0f * fSize;
+		float fHead[4] = { 1, 0.9f, 0.4f, 1 };
+		pRenderer->Draw2dLabel(x, y, fSize, fHead, false, "Last level");
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			if (!m_szStats[i][0])
+				continue;
+			y += fStep;
+			float fOwn[4] = { 1, 1, 1, 1 }, fOther[4] = { 0.7f, 0.7f, 0.7f, 1 };
+			pRenderer->Draw2dLabel(x, y, fSize, i == slots[v] ? fOwn : fOther, false, "%s", m_szStats[i]);
+		}
+	}
 }
 
 void CCoopManager::ClearCarried()

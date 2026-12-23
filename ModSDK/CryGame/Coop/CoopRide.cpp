@@ -338,6 +338,7 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	// Nobody rides along on a glider (each player has their own, see UpdateGliders).
 	if (stricmp(pVehicle->GetEntityClassName(), "Paraglider") == 0)
 		return false;
+	LeaveMountedGun(nSlot, pPlayer, "into a vehicle");
 	// The vehicle's own free seat first (a jeep has a gunner and 5 passengers,
 	// the truck 9): riding along on it is for a full vehicle.
 	if (TakeGameSeat(nSlot, pPlayer, pVehicle, szWhy) > 0)
