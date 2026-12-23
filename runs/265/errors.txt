@@ -1,0 +1,1 @@
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\Coop\CoopRoute.cpp(2300,8): error C2248: 'CCoopManager::RouteWalkBegin': cannot access private member declared in class 'CCoopManager' [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
