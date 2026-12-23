@@ -141,7 +141,7 @@ Final level, mutants, Krieger.
 - Pier: last guard of the group dead -> endmission_trigger switched on -> enter, 5 s.
 - Steam: ProximityTrigger31 -> sequence spawn_papers switches on ProximityTrigger33
   (1617.7 753.4 51.1) -> plans cutscene -> ProximityTrigger20 (1616.2 792.0 54.9).
-- Boat: Gunship0 dead, 25 s later the end cutscene -> AreaTrigger19.
+- Boat: Gunship0 dead, 25 s later the end cutscene -> AreaTrigger19. Any player's hits count; take the rocket launcher (465.9 692.0, before the charge: the blast removes it), then the front of the ship 463 618.
 - Swamp: Valerie in ProximityTrigger15 and a player in ProximityTrigger11.
 - River: jack_stands_on_crowe / val_search_crowe cutscene -> river.bik -> Swamp.
 - Factory: AreaTrigger3 -> factory1.bik -> Dam (weapons are taken away on purpose).
