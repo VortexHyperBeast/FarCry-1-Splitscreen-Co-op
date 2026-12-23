@@ -27,7 +27,7 @@ walk P1 597 1119 33.8 opt
 wait 40
 walk P1 585 1116 33 opt
 walk P1 ProximityTrigger_ArmouryMessage
-wait see="trigger ProximityTrigger_NowThatsWhat entered" t=75 else="ProximityTrigger_NowThatsWhat Enter"
+wait see="trigger ProximityTrigger_NowThatsWhat entered" t=40 opt
 walk P1 585 1096 32 opt
 wait see="trigger ProximityTrigger16 entered" t=75 else="ProximityTrigger16 Enter"
 wait 4

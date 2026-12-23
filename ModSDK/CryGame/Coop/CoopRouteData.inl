@@ -26,7 +26,7 @@
 		"use P3 318.6 1137.6 88.9\n"
 		"wait 25\n" },
 	{ "boat",
-		"drive P1 Zodiac0 1627.0 1218.0 26.0 r=12 t=150\n"
+		"drive P1 Zodiac0 1627.0 1218.0 26.0 r=30 t=150\n"
 		"walk P3 1590.0 1155.0 26.5\n"
 		"team P3\n"
 		"pick P2 1592.5 1153.4 25.1\n"
@@ -391,7 +391,7 @@
 		"wait 40\n"
 		"walk P1 585 1116 33 opt\n"
 		"walk P1 ProximityTrigger_ArmouryMessage\n"
-		"wait see=\"trigger ProximityTrigger_NowThatsWhat entered\" t=75 else=\"ProximityTrigger_NowThatsWhat Enter\"\n"
+		"wait see=\"trigger ProximityTrigger_NowThatsWhat entered\" t=40 opt\n"
 		"walk P1 585 1096 32 opt\n"
 		"wait see=\"trigger ProximityTrigger16 entered\" t=75 else=\"ProximityTrigger16 Enter\"\n"
 		"wait 4\n"
