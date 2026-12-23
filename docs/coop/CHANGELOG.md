@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.65
+## v1.65 (coop-run260)
 - Asked for by Vortex: option PLAYER MARKERS: ON / OFF on the co-op game page (`coop_markers`, on by default, saved, by controller too; tester `option:markers=0`). Off hides the teammates' tags and the BACK IN countdown; DOWN stays, or nobody would find who needs help. TEXT and TEST CHEATS moved one place down.
 - FIX: a checkpoint reached while player 1 was down could not be loaded again (the game does not save limp bodies, a save without player 1 stops it with "player id NOT FOUND"); players 2-4 lost their own weapons the same way. With the 60 s respawn this was likely. Now a checkpoint gets everyone who is down or out up again (`ReviveForSave`); with nobody up nothing is saved.
 - Respawn after bleeding out (`BackToTeam`): not next to a teammate who is falling, on a ladder or on a glider (waits, a minute at most); a teammate in a vehicle: beside it and then in (before: placed inside it); after a cutscene next to the team, not where the body lay; switching the option off during the wait no longer sends everyone to the checkpoint, it counts from the next time.
