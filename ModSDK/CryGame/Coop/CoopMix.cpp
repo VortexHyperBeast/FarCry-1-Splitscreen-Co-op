@@ -36,8 +36,11 @@ static float s_fMixStart = 0, s_fMixLeft = 0;
 // side of the body, player 1 slid down the rock in the middle of the revive).
 Vec3 CCoopManager::TestSpotBeside(int nSlot, IEntity *pEnt)
 {
-	Vec3 vAt = DownedPlace(nSlot, pEnt);
-	for (int r = 0; r < 4; r++)
+	// (beside the body, else beside the place where they went down: a revive works from both)
+	for (int n = 0; n < 8; n++)
+	{
+		Vec3 vAt = n < 4 ? DownedPlace(nSlot, pEnt) : m_players[nSlot].vDownPos;
+		int r = n & 3;
 		for (int a = 0; a < 12; a++)
 		{
 			float fA = DEG2RAD(30.0f * a), fR = 0.9f + 0.25f * r, fZ = 0, fZ2 = 0;
@@ -51,8 +54,16 @@ Vec3 CCoopManager::TestSpotBeside(int nSlot, IEntity *pEnt)
 			if (bOk)
 				return Vec3(v.x, v.y, fZ + 0.1f);
 		}
+	}
+	// A narrow ledge (Pier's start): where a player stood when the test began.
+	for (int i = 0; i < COOP_MAX_PLAYERS && s_bMixOn && s_nMixLevel == m_nLevelCounter; i++)
+	{
+		Vec3 vD = s_vMixHome[i] - m_players[nSlot].vDownPos;
+		if (i != nSlot && m_players[i].bActive && vD.x * vD.x + vD.y * vD.y < 2.5f * 2.5f && fabsf(vD.z) < 1.2f)
+			return s_vMixHome[i] + Vec3(0, 0, 0.1f);
+	}
 	CoopTrack("test: no level ground next to P%d's body", nSlot + 1);
-	return vAt + Vec3(0.9f, 0, 0.3f);
+	return DownedPlace(nSlot, pEnt) + Vec3(0.9f, 0, 0.3f);
 }
 
 // Returns as BodyTestStep: -2 again in half a second, -1 nothing to say, 0 PASS, 1 FAIL, 2 SKIPPED.

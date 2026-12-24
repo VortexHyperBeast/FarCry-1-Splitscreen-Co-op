@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.74 (not published yet)
+- Ally on 280: mix in Pier (both glider cases), pictures 10, respawn 21, seats 7, bodies Training 23 and Pier 38: 0 FAIL but one: "P4 revived by player 1 after that". Player 1 stood on a rock too steep to stand on, beside the body, and both slid down it.
+- Reviving on a slope: the body is held still as soon as somebody revives it (before: only once it had slid 1 m), and a revive that has started survives a slide of up to 3 m down (before 2 m).
+- Test: where there is no level ground beside the body, player 1 stands where the body went down or where a player stood at the start.
+
 ## v1.73 (coop-run280)
 Seen on the pictures of 277:
 - FIX: START and BACK had no name in the texts ("Keep holding ? to leave the game", "press ? to join", "Left behind? Tap ?"). Now START / BACK, OPTIONS / SHARE (PlayStation), PLUS (+) / MINUS (-) (Switch), by the player's own controller type.

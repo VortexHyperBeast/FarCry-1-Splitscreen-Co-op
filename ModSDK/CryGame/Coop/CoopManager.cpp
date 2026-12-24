@@ -6721,7 +6721,7 @@ bool CCoopManager::InReviveReach(int nBy, IEntity *pDowned, const SCoopPlayer &d
 	if (bBusy)
 	{
 		fRange += 2.0f;
-		fZTol += 0.5f;
+		fZTol += 1.5f;     // (both slide down a slope, Pier b280: 2.4 m apart and lost at 20%)
 	}
 	Vec3 vMin, vMax, vBody = pDowned->GetPos();
 	if (CoopBodyBox(pDowned, vMin, vMax))   // (the entity itself sinks with the body's hips)
