@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.70 (coop-run271)
+## v1.70 (coop-run272)
 Asked for by Vortex: the features tested against each other. Found by reading the code for every pair that can meet, NOT yet seen in the game:
 - FIX: going down on a ladder. The game notices the end of the climb only when the body leaves the ladder, and then puts the weapon into the downed player's hands; until then no weight and no shooting. The same after BACK, a respawn or a level event took someone off a ladder (`LeaveLadder`).
 - FIX: a menu or the co-op screen open while a teammate is down: the bleed-out clock ran on, though nobody can revive in a paused game, and they bled out the moment it was closed. Paused time no longer counts, for the respawn wait and the protection after a revive as well (`ShiftDownedClocks`).
