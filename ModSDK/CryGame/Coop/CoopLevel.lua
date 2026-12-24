@@ -75,10 +75,16 @@ function Coop_ClipText(p, name)
 	return ", "..name.." has clip "..tostring(clip)..", spare "..tostring(spare)..hand;
 end
 
+function Coop_IsDown(p)
+	return type(p) == "table" and p.id and g_CoopDownable and g_CoopDownable[p.id] == 0 and p.cnt and (p.cnt.health or 0) <= 1;
+end
+
 function Coop_PickupAttempt(self, collider, entering)
 	if (Coop_PickupOrig == nil) then return; end
 	-- the weapon a player has just dropped stays down until they stepped away from it
 	if (Coop_IsJustDropped(self, collider)) then return; end
+	-- a downed player's body takes nothing (a weapon would end up in its hands)
+	if (Coop_IsDown(collider)) then return; end
 	local st = nil; if (self.GetState) then st = self:GetState(); end
 	local s = nil; if (type(collider) == "table") then s = Coop_Slot(collider); end
 	local r;
@@ -3312,6 +3318,16 @@ function Coop_LeaveVehicle(id)
 	return 1;
 end
 
+-- Off a ladder, as the ladder itself does it when somebody leaves its box.
+function Coop_LeaveLadder(id)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table") then return 0; end
+	local l = p.ladder;
+	if (type(l) ~= "table" or type(l.OnLeaveArea) ~= "function") then p.ladder = nil; return 0; end
+	Coop_CallAs(p, l.OnLeaveArea, { l, p; n = 2 });
+	return 1;
+end
+
 -- Off a mounted gun: down, or moved away from it.
 function Coop_LeaveGun(id)
 	local p = System:GetEntity(id);
@@ -3652,6 +3668,55 @@ function Coop_TestDrive(vid, pid)
 	if (p.cnt) then p.cnt.use_pressed = nil; end
 	v.driverT.entity = p;
 	Coop_CallAs(p, VC.AddUserT, { v, v.driverT; n = 2 });
+end
+
+-- Self-test "mix" (CoopMix.cpp).
+-- the ladder nearest to player id: onto it, 1.5 m up
+function Coop_TestLadder(id)
+	local p = System:GetEntity(id);
+	g_CoopTestLad = nil;
+	if (type(p) ~= "table" or not p.cnt or p.cnt.health <= 1 or p.theVehicle) then Coop_TR(2, "player not up on foot"); return; end
+	local bd = nil;
+	for i, v in System:GetEntities() do
+		if (type(v) == "table" and v.type == "Ladder" and type(v.OnEnterArea) == "function" and v.GetPos and v.GetBBox) then
+			local d, dz = Coop_Dist(p, v);
+			if (not bd or d + dz < bd) then bd = d + dz; g_CoopTestLad = v; end
+		end
+	end
+	if (not g_CoopTestLad) then Coop_TR(2, "no ladder in this level"); return; end
+	local q = g_CoopTestLad:GetPos();
+	local to = { x = q.x, y = q.y, z = q.z };
+	local b = g_CoopTestLad:GetBBox();
+	if (type(b) == "table" and b.min and b.max) then to.x = b.max.x + 0.35; to.z = b.min.z + 1.5; end
+	p:SetPos(to);
+	Coop_CallAs(p, g_CoopTestLad.OnEnterArea, { g_CoopTestLad, p; n = 2 });
+	Coop_TR(0, "ladder "..tostring(g_CoopTestLad:GetName()));
+end
+-- the ladder's own "left" event, late
+function Coop_TestLadderLate(id)
+	local p = System:GetEntity(id);
+	if (type(p) == "table" and g_CoopTestLad) then Coop_CallAs(p, g_CoopTestLad.OnLeaveArea, { g_CoopTestLad, p; n = 2 }); end
+end
+-- has vehicle vid a driver?
+function Coop_TestDriver(vid)
+	local v = System:GetEntity(vid);
+	if (type(v) ~= "table" or type(v.driverT) ~= "table") then Coop_TR(2, "the vehicle is gone"); return; end
+	if (v.driverT.entity) then Coop_TR(1, "its driver's seat is still taken"); else Coop_TR(0, "its driver's seat is free"); end
+end
+-- a weapon pickup touches the body of downed player id
+function Coop_TestPickDown(id)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table" or type(BasePickup) ~= "table") then Coop_TR(2, "player not there"); return; end
+	local n0, own = Coop_Weapons(p);
+	Coop_FindWeaponPickups();
+	local v = nil;
+	for pid, one in g_CoopWpnPickups do
+		local e = System:GetEntity(pid);
+		if (not v and Coop_IsWeaponPickup(e) and e:GetState() == "Active") then v = e; end
+	end
+	if (not v) then Coop_TR(2, "no weapon lies in this level now"); return; end
+	BasePickup.AttemptPick(v, p, 1);
+	if (v:GetState() ~= "Active") then Coop_TR(1, "the body picked up "..tostring(v:GetName())); else Coop_TR(0, tostring(v:GetName()).." stays down"); end
 end
 
 -- Test driver (CoopRoute.cpp): is the pickup still lying there; hand it over.
