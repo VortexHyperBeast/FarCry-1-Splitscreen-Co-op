@@ -457,7 +457,7 @@ void CCoopManager::OpenMenu()
 	{
 		m_menuPads[i] = m_players[i].nPad;
 		// (players who left keep their number: 1, 3 and 4 can be the ones playing)
-		m_menuIn[i] = i == 0 || m_players[i].bActive;
+		m_menuIn[i] = i == 0 || m_players[i].bActive || m_players[i].bJoinWaits;
 		if (m_menuIn[i])
 			m_nMenuCount++;
 		m_carryAt[i] = kNoCarry;
@@ -665,8 +665,18 @@ void CCoopManager::CloseMenu(bool bApply)
 		if (!m_menuIn[i] && p.bActive)
 			Leave(i);
 		p.nPad = nPad;
+		p.bJoinWaits = false;
 		if (m_menuIn[i] && !p.bActive)
-			Join(i, nPad);
+		{
+			// Nobody comes in while a cutscene plays: right after it (UpdateJoins).
+			if (SceneUp())
+			{
+				p.bJoinWaits = true;
+				CoopTrack("player %d was put in on the co-op screen during a cutscene: comes in after it", i + 1);
+			}
+			else
+				Join(i, nPad);
+		}
 	}
 	SavePadAssignment();
 	if (coop_count)
@@ -3636,6 +3646,10 @@ void CCoopManager::MenuStartGame(bool bLoad)
 	int nDifficulty = CLAMP(m_nMenuDifficulty, 0, 4);
 	int nBalance = m_nMenuAutoBalance ? 1 : 0;
 	CloseMenu(true);
+	// (another game starts: the cutscene that plays now is not in it)
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bJoinWaits)
+			Join(i, m_players[i].nPad);
 	m_nPendingSession = 1;
 
 	char szCode[2048];

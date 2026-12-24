@@ -22,12 +22,16 @@
 #include <IEntitySystem.h>
 #include <IScriptSystem.h>
 #include <IInput.h>
+#include <IMovieSystem.h>
 
 const float *CoopPlayerColor(int nSlot);
 
 static const float kJoinDelay     = 3.0f;    // no joining in the first seconds after a spawn
 static const float kLeaveHoldTime = 3.0f;    // hold BACK this long to leave
 static const float kLeaveShowTime = 0.5f;    // from here on the bar is shown (a shorter tap teleports)
+
+static const float kSceneRest     = 1.0f;    // no joining this long after a cutscene: often the next one follows at once
+static float s_fSceneSeen = -100.0f;         // a cutscene played at this time (real time)
 
 static bool s_bPadSeen[COOP_MAX_PADS];       // it was there at some time in this run
 
@@ -53,11 +57,21 @@ static struct SJoinTest
 } s_jt;
 
 // Why nobody can come in now, 0 = they can.
-const char *CCoopManager::JoinBlocked()
+bool CCoopManager::SceneUp()
 {
 	if (s_jt.bOn && s_jt.bBlock)
-		return "after this scene";
-	if (IsCoopOn() && GetPlayer(GetP1Id()) && IsCutscene())
+		return true;
+	if (!IsCoopOn())
+		return false;
+	float fNow = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+	if ((GetPlayer(GetP1Id()) && IsCutscene()) || IsVideoUp())
+		s_fSceneSeen = fNow;
+	return fNow >= s_fSceneSeen && fNow - s_fSceneSeen < kSceneRest;
+}
+
+const char *CCoopManager::JoinBlocked()
+{
+	if (SceneUp())
 		return "after this scene";
 	if (m_bMenuOpen || m_pGame->m_bMenuOverlay)
 		return "when the game goes on";
@@ -169,7 +183,7 @@ void CCoopManager::UpdateJoins()
 			m_bJoinSeen[k] = m_input.GetPad(k).connected;
 		}
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-			m_players[i].bLeftPlace = false;
+			m_players[i].bLeftPlace = m_players[i].bJoinWaits = false;
 		m_fKbUse = m_fP1PadUse = 0;
 		m_nJoinHintLevel = -1;
 		return;
@@ -201,6 +215,28 @@ void CCoopManager::UpdateJoins()
 	if (bSayAll)
 		m_nJoinHintLevel = m_nLevelCounter;
 	bool bMenu = m_bMenuOpen || m_nFrame == m_nMenuCloseFrame;
+	// Put in on the co-op screen while a cutscene played: before anybody with START.
+	bool bCameIn = false;
+	for (int i = 1; i < COOP_MAX_PLAYERS && !szBlocked; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (!p.bJoinWaits)
+			continue;
+		p.bJoinWaits = false;
+		if (p.bActive)
+			continue;
+		int nPad = GetSlotOfPad(p.nPad, true) >= 0 ? -1 : p.nPad;   // (somebody plays with it by now)
+		p.nPad = nPad;
+		Join(i, nPad);
+		bCameIn = true;
+		if (nPad >= 0)
+		{
+			m_fJoinAsked[nPad] = 0;
+			m_nPadSwallow[nPad] |= m_input.GetPad(nPad).buttons;
+		}
+	}
+	if (bCameIn)
+		SavePadAssignment();
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 	{
 		const SCoopPadState &pad = m_input.GetPad(k);
@@ -345,6 +381,15 @@ void CCoopManager::DrawJoinTexts()
 		CoopLabel(rcAll, W * 0.5f, y * fUnit, fSize, fColor, true, "%s", szText);
 		y += fLine;
 	}
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (!m_players[i].bJoinWaits || m_players[i].bActive || !szBlocked)
+			continue;
+		const float *c = CoopPlayerColor(i);
+		float fColor[4] = { 0.4f + 0.6f * c[0], 0.4f + 0.6f * c[1], 0.4f + 0.6f * c[2], 1 };
+		CoopLabel(rcAll, W * 0.5f, y * fUnit, fSize, fColor, true, "Player %d joins %s", i + 1, szBlocked);
+		y += fLine;
+	}
 	if (bCut)
 		return;
 
@@ -426,8 +471,9 @@ void CCoopManager::JoinTestStart(const char *szTest)
 	}
 	s_jt = SJoinTest();
 	s_jt.bOn = true;
-	s_jt.szName = strcmp(szTest, "shared") == 0 ? "shared" : (szTest[0] == 's' ? "slots" : (szTest[0] == 'p' ? "pictures" : "dropin"));
-	s_jt.nStep = strcmp(szTest, "shared") == 0 ? 300 : (szTest[0] == 's' ? 100 : (szTest[0] == 'p' ? 200 : 0));
+	bool bScene = strcmp(szTest, "scene") == 0;
+	s_jt.szName = bScene ? "scene" : strcmp(szTest, "shared") == 0 ? "shared" : (szTest[0] == 's' ? "slots" : (szTest[0] == 'p' ? "pictures" : "dropin"));
+	s_jt.nStep = bScene ? 400 : strcmp(szTest, "shared") == 0 ? 300 : (szTest[0] == 's' ? 100 : (szTest[0] == 'p' ? 200 : 0));
 	ICVar *pFake = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_fakepad");
 	s_jt.nWasFake = pFake ? pFake->GetIVal() : 0;
 	if (pFake)
@@ -762,6 +808,287 @@ int CCoopManager::SharedTestStep()
 		return -1;
 	}
 	#undef MAN
+	return -1;
+}
+
+// coop_selftest=scene: nobody comes in while a cutscene plays. The level's camera goes to
+// an entity as a cutscene's does (the mod sees no difference), so every moment can be
+// tried in any level: before, during, the end, a skip, two scenes in a row.
+void CCoopManager::SceneTestCamera(bool bOn)
+{
+	CXClient *pClient = m_pGame->m_pClient;
+	if (!pClient)
+		return;
+	SCameraParams cam;
+	IEntity *pP1 = GetEntity(GetP1Id());
+	if (bOn && pP1)
+	{
+		IEntityCamera *pCam = pP1->GetCamera();
+		cam.nCameraId = (unsigned short)pP1->GetId();
+		cam.fFOV = pCam ? pCam->GetFov() : DEG2RAD(90.0f);
+	}
+	pClient->SetEntityCamera(cam);
+}
+
+int CCoopManager::SceneTestStep()
+{
+	const int n = s_jt.nSlot, nPad = s_jt.nPad;
+	if (s_jt.nStep > 400 && (s_jt.nLevel != m_nLevelCounter || !GetPlayer(GetP1Id())))
+	{
+		SceneTestCamera(false);
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			m_players[i].nPad = s_jt.pads[i];
+		JoinTestResult(2, "another level or a load in the middle of it");
+		return -1;
+	}
+	SCoopPlayer &p = m_players[n];
+	CPlayer *pMe = n > 0 && p.bActive ? GetPlayer(p.id) : 0;
+	bool bBody = pMe && pMe->GetEntity();
+	bool bUp = bBody && pMe->IsAlive() && !pMe->GetEntity()->IsHidden() && p.nPad == nPad && GetPlayerCount() == s_jt.nCount;
+	bool bOut = !p.bActive && !bBody && GetPlayerCount() == s_jt.nCount - 1;
+	bool bAsked = m_fJoinAsked[nPad < 0 ? 0 : nPad] > 0;
+	char szState[128];
+	_snprintf(szState, sizeof(szState), "player %d %s, %d player(s), START %s", n + 1, !p.bActive ? "is out" : (!bBody ? "is in, no body yet" : (pMe->GetEntity()->IsHidden() ? "is in, hidden" : "is in")),
+		GetPlayerCount(), bAsked ? "remembered" : "not waiting");
+	szState[sizeof(szState) - 1] = 0;
+	#define START() m_input.Simulate(nPad, COOP_PAD_START, 0.2f, 0)
+
+	switch (s_jt.nStep)
+	{
+	case 400:
+	{
+		int nLast = 0;
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && GetPlayer(m_players[i].id))
+				nLast = i;
+		if (!IsCoopOn() || !InGameNow() || m_bMenuOpen || !nLast)
+		{
+			JoinTestResult(2, "needs a loaded level and two players or more");
+			return -1;
+		}
+		s_jt.nLevel = m_nLevelCounter;
+		s_jt.nSlot = nLast;
+		s_jt.nCount = GetPlayerCount();
+		s_jt.nMask = 0;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			s_jt.pads[i] = m_players[i].nPad;
+			if (m_players[i].bActive)
+				s_jt.nMask |= 1 << i;
+			if (m_players[i].bActive && m_players[i].nPad < 0)
+				for (int k = 0; k < COOP_MAX_PADS && m_players[i].nPad < 0; k++)
+					if (GetSlotOfPad(k, true) < 0)
+						m_players[i].nPad = k;
+		}
+		s_jt.nPad = m_players[nLast].nPad;
+		s_jt.nP1Pad = m_players[0].nPad;
+		if (s_jt.nPad < 0)
+		{
+			JoinTestResult(2, "player %d has no controller", nLast + 1);
+			return -1;
+		}
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 3.0f;
+		SeatsEverybodyOut();
+		return 25;
+	}
+	case 401:
+		Leave(n);
+		return 10;
+	case 402:
+		START();
+		return 45;
+	case 403:
+		JoinTestResult(bUp ? 0 : 1, "no cutscene, START: joins (%s)", szState);
+		Leave(n);
+		return 10;
+
+	// during
+	case 404:
+		SceneTestCamera(true);
+		return 3;
+	case 405:
+	case 406:
+		START();
+		return s_jt.nStep == 405 ? 5 : 10;
+	case 407:
+		JoinTestResult(IsCutscene() && bOut && bAsked ? 0 : 1, "START twice during a cutscene: nobody comes in (%s)", szState);
+		SceneTestCamera(false);
+		return 4;
+	case 408:
+		JoinTestResult(bOut ? 0 : 1, "0.4 s after its end: not yet (%s)", szState);
+		return 40;
+	case 409:
+		JoinTestResult(bUp ? 0 : 1, "after it: joins once (%s)", szState);
+		Leave(n);
+		return 10;
+
+	// just before
+	case 410:
+		START();
+		return 1;
+	case 411:
+		SceneTestCamera(true);
+		return 3;
+	case 412:
+		s_jt.nA = bBody ? 1 : 0;
+		return 12;
+	case 413:
+		JoinTestResult((bBody ? 1 : 0) == s_jt.nA && (!bBody || pMe->GetEntity()->IsHidden()) ? 0 : 1, "START 0.1 s before a cutscene: nobody appears during it (body at its start %d, now %d; %s)", s_jt.nA, bBody ? 1 : 0, szState);
+		SceneTestCamera(false);
+		return 45;
+	case 414:
+		JoinTestResult(bUp ? 0 : 1, "after it (%s)", szState);
+		Leave(n);
+		return 10;
+
+	// in the frame it ends
+	case 415:
+		SceneTestCamera(true);
+		return 12;
+	case 416:
+		SceneTestCamera(false);
+		START();
+		return 4;
+	case 417:
+		JoinTestResult(bOut ? 0 : 1, "START in the frame a cutscene ends: not at once (%s)", szState);
+		return 40;
+	case 418:
+		JoinTestResult(bUp ? 0 : 1, "a moment later: joins (%s)", szState);
+		Leave(n);
+		return 10;
+
+	// right after a skip
+	case 419:
+		SceneTestCamera(true);
+		return 5;
+	case 420:
+		if (s_jt.nP1Pad >= 0)
+			m_input.Simulate(s_jt.nP1Pad, COOP_PAD_A, 1.0f, 0);
+		return 10;
+	case 421:
+		SceneTestCamera(false);
+		return 1;
+	case 422:
+		START();
+		return 3;
+	case 423:
+		JoinTestResult(bOut ? 0 : 1, "START right after a cutscene was skipped with A: not at once (%s)", szState);
+		return 40;
+	case 424:
+		JoinTestResult(bUp ? 0 : 1, "a moment later: joins (%s)", szState);
+		Leave(n);
+		return 10;
+
+	// two cutscenes with a short gap
+	case 425:
+		SceneTestCamera(true);
+		return 5;
+	case 426:
+		START();
+		return 8;
+	case 427:
+		SceneTestCamera(false);
+		return 4;
+	case 428:
+		SceneTestCamera(true);
+		return 12;
+	case 429:
+		JoinTestResult(bOut && bAsked ? 0 : 1, "two cutscenes 0.4 s apart: nobody comes in between (%s)", szState);
+		SceneTestCamera(false);
+		return 50;
+	case 430:
+		JoinTestResult(bUp ? 0 : 1, "after the second: joins (%s)", szState);
+		Leave(n);
+		return 10;
+
+	// the co-op screen
+	case 431:
+		SceneTestCamera(true);
+		return 8;
+	case 432:
+		OpenMenu();
+		if (!m_bMenuOpen)
+		{
+			JoinTestResult(2, "the co-op screen could not be opened during a cutscene");
+			START();
+			return 8;
+		}
+		MenuAddPlayer(n);
+		MenuPlacePad(nPad, n);
+		CloseMenu(true);
+		JoinTestResult(!p.bActive && p.bJoinWaits ? 0 : 1, "put in on the co-op screen during a cutscene: %s", p.bActive ? "IS IN at once" : (p.bJoinWaits ? "waits" : "FORGOTTEN"));
+		return 10;
+	case 433:
+		JoinTestResult(bOut ? 0 : 1, "still during it (%s)", szState);
+		SceneTestCamera(false);
+		return 50;
+	case 434:
+		JoinTestResult(bUp ? 0 : 1, "after it: in the game (%s)", szState);
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			Leave(i);
+		return 10;
+
+	// everybody at once
+	case 435:
+		SceneTestCamera(true);
+		return 8;
+	case 436:
+		s_jt.nB = 0;
+		for (int k = 0; k < COOP_MAX_PADS; k++)
+			if (k != s_jt.nP1Pad && m_input.GetPad(k).connected && s_jt.nB < COOP_MAX_PLAYERS - 1)
+			{
+				m_input.Simulate(k, COOP_PAD_START, 0.2f, 0);
+				s_jt.nB++;
+			}
+		return 12;
+	case 437:
+	{
+		int nAsked = 0;
+		for (int k = 0; k < COOP_MAX_PADS; k++)
+			nAsked += m_fJoinAsked[k] > 0 ? 1 : 0;
+		JoinTestResult(GetPlayerCount() == 1 && nAsked == s_jt.nB ? 0 : 1, "START on %d controllers during a cutscene: %d player(s) in, %d wait", s_jt.nB, GetPlayerCount(), nAsked);
+		SceneTestCamera(false);
+		return 60;
+	}
+	case 438:
+	case 439:
+	{
+		int nBodies = 0;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+			if (pi && pi->IsAlive() && !pi->GetEntity()->IsHidden())
+				nBodies++;
+		}
+		if (s_jt.nStep == 439)
+		{
+			JoinTestResult(nBodies == s_jt.nCount && GetPlayerCount() == s_jt.nCount ? 0 : 1, "as at the start: %d player(s), %d standing there", GetPlayerCount(), nBodies);
+			Leave(n);
+			return 10;
+		}
+		JoinTestResult(nBodies == s_jt.nB + 1 && GetPlayerCount() == nBodies ? 0 : 1, "after it all come in, each once: %d player(s), %d standing there", GetPlayerCount(), nBodies);
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (!(s_jt.nMask & (1 << i)))
+				Leave(i);
+		m_players[n].nPad = nPad;
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if ((s_jt.nMask & (1 << i)) && !m_players[i].bActive)
+				Join(i);
+		return 45;
+	}
+	case 440:
+		START();
+		return 45;
+	case 441:
+		JoinTestResult(bUp ? 0 : 1, "no cutscene, START again at the end: joins (%s)", szState);
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			m_players[i].nPad = s_jt.pads[i];
+		SavePadAssignment();
+		return -1;
+	}
+	#undef START
+	SceneTestCamera(false);
 	return -1;
 }
 
@@ -1440,6 +1767,8 @@ int CCoopManager::JoinTestStep()
 		JoinTestPicture("joined-again");
 		return -1;
 	}
+	if (s_jt.nStep >= 400)
+		return SceneTestStep();
 	if (s_jt.nStep >= 300)
 		return SharedTestStep();
 	#undef HOLD

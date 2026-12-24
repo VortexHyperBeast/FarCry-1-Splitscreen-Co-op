@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.77 (coop-run285), test build, UNTESTED in game (v1.76 = 284 stays the release candidate)
+- Nobody comes in while a cutscene or story video plays. START was refused then already (remembered, "joins after this scene"). Two gaps closed:
+  - A player put in on the co-op screen (F2) during a cutscene counted as playing at once. Now they wait, with the same text, and come in after it. The console's `coop_join` says "not during a cutscene".
+  - Joining opens again only 1 second after a cutscene. Two cutscenes in a row can have a short gap, where a waiting player could have come in.
+- A controller taking over a player who lost theirs still works during a cutscene: nobody is added by that.
+- Self-test `coop_selftest=scene` (2+ players, any level, about 1.5 minutes): START during, 0.1 s before, in the frame it ends, right after a skip, between two cutscenes, the co-op screen, all controllers at once, normal joining before and after.
+
 ## v1.76 (coop-run284), release candidate
 - Ally on 284: shared in Fort (3 players) 12, Treehouse and Regulator (2 players) 10 each, Factory route (4 players) 29: 0 FAIL. Full campaign with 2 players (runner, god mode): 20 of 20 real ends, 428 PASS, 0 FAIL, 1 FORCED (Regulator step 35, the runner found no way to walk there).
 - FIX: two players at one card slot: only the one who came first could use it (the game's trigger knows one user). Now everybody standing there can, with the card the team has.

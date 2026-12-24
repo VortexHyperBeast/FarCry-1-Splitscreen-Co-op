@@ -400,6 +400,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.id = INVALID_WID;
 		p.nPad = i;
 		p.bLeftPlace = false;
+		p.bJoinWaits = false;
 		m_menuPads[i] = i;
 		coop_pad[i] = 0;
 		coop_look[i] = coop_invert[i] = coop_rumble[i] = coop_model[i] = coop_binds[i] = coop_padtype[i] = 0;
@@ -1161,7 +1162,7 @@ void CCoopManager::Join(int nSlot, int nPad)
 				m_players[i].nPad = -1;
 	}
 	p.bActive = true;
-	p.bLeftPlace = false;
+	p.bLeftPlace = p.bJoinWaits = false;
 	p.nPad = nPad;
 	p.id = INVALID_WID;   // spawned by CheckPlayers()
 	p.fJoinTime = Now();
@@ -2883,7 +2884,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	_snprintf(s_stMode, sizeof(s_stMode), "%s", szMode ? szMode : "");
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
-	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0 || strcmp(s_stMode, "pictures") == 0 || strcmp(s_stMode, "shared") == 0)
+	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0 || strcmp(s_stMode, "pictures") == 0 || strcmp(s_stMode, "shared") == 0 || strcmp(s_stMode, "scene") == 0)
 	{
 		JoinTestStart(s_stMode);
 		return;
@@ -2892,7 +2893,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
 		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared, scene)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -4333,6 +4334,8 @@ void CCoopManager::HandleConsoleCommands()
 			pLog->LogToConsole("[Coop] coop_join: player %d is already playing", nSlot + 1);
 		else if (InGameNow() && !m_bCoopSession)
 			pLog->LogToConsole("[Coop] coop_join: this is a single-player game; start co-op from SPLITSCREEN CO-OP");
+		else if (SceneUp())
+			pLog->LogToConsole("[Coop] coop_join: not during a cutscene, try again after it");
 		else
 		{
 			Join(nSlot);

@@ -70,6 +70,7 @@ struct SCoopPlayer
 	float       fSwapLabelUntil;
 	string      szNearLabel;     // "open the door" text for a door they touch (2-4), a button somebody else stands at (all)
 	float       fBackHeld;       // seconds BACK has been held (leave game)
+	bool        bJoinWaits;      // put in on the co-op screen during a cutscene: comes in after it
 	bool        bLeftPlace;      // not playing now, but they did: their controller gets this place back
 	Vec3        vDownPos;        // where they went down (revive there or at the body)
 	int         nReviver;        // slot holding USE on this downed player now (-1 = nobody)
@@ -558,6 +559,9 @@ private:
 	float        m_fKbUse, m_fP1PadUse;            // seconds of player 1's keyboard / controller use, fading
 	float        m_fJoinTick;
 	void         UpdateJoins();
+	bool         SceneUp();                        // a cutscene plays, or has ended less than a second ago
+	int          SceneTestStep();   // coop_selftest=scene
+	void         SceneTestCamera(bool bOn);
 	const char  *JoinBlocked();                    // why nobody can come in now (0 = they can)
 	bool         JoinByPad(int nPad);
 	int          PadFreeFor(int nPad);             // what START on this controller does: the slot, -1 nothing (it plays), -2 the game is full
