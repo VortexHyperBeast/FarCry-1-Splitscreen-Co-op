@@ -68,7 +68,7 @@ struct SCoopPlayer
 	float       fSwapHintUntil;
 	string      szSwapLabel;     // players 2-4: HUD use text set during their turn
 	float       fSwapLabelUntil;
-	string      szNearLabel;     // players 2-4: "open the door" text for a door they touch
+	string      szNearLabel;     // "open the door" text for a door they touch (2-4), a button somebody else stands at (all)
 	float       fBackHeld;       // seconds BACK has been held (leave game)
 	bool        bLeftPlace;      // not playing now, but they did: their controller gets this place back
 	Vec3        vDownPos;        // where they went down (revive there or at the body)
@@ -567,6 +567,9 @@ private:
 	void         JoinTestStart(const char *szTest);
 	void         JoinTestResult(int nKind, const char *szFormat, ...);
 	int          JoinTestStep();
+	int          SharedTestStep();   // coop_selftest=shared
+	int          SharedAsk(EntityId id, const char *szOp, const char *szResult);
+	bool         SharedFindPlace();
 	void         JoinTestPicture(const char *szWhat);
 public:
 	void         DrawJoinTexts();                  // over the picture, with one view or several

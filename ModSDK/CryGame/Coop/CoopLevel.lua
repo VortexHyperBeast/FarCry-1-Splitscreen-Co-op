@@ -3151,6 +3151,7 @@ function Coop_ResetLevel()
 	g_CoopOutside = {};
 	g_CoopProbed = {};
 	g_CoopEarlyDriver = {};
+	g_CoopSh = nil;
 	g_CoopTouch = {};
 	g_CoopEscort = { quiet = 0, at = -100, said = -100, pushed = -100 };
 	g_CoopCalled = nil;
@@ -3841,11 +3842,139 @@ function Coop_AtUseTrigger(id, pid)
 	if (d.bTriggerOnce == 1 and t.bTriggered == 1) then return 0; end
 	-- a card slot without the card: the vehicle may have the button
 	if (t.bLocked ~= nil and t.bLocked ~= 0 and d.iNeededKey and not (type(p.keycards) == "table" and p.keycards[d.iNeededKey] == 1)) then return 0; end
+	if (Coop_AtTrigger(t, p)) then return 1; end
+	return 0;
+end
+
+-- Player p at trigger t: the game counts them as inside, or their body reaches its box.
+function Coop_AtTrigger(t, p)
+	local d = t.Properties;
 	local q = t:GetPos();
 	local x = q.x; local y = q.y; local z = q.z;
 	local m = p:GetPos();
-	if (abs(m.x - x) > d.DimX / 2 + 0.4 or abs(m.y - y) > d.DimY / 2 + 0.4 or m.z > z + d.DimZ / 2 or m.z + 1.8 < z - d.DimZ / 2) then return 0; end
+	local g = 0.4;
+	if (type(t.CoopIn) == "table" and t.CoopIn[p.id]) then g = 0.9; end   -- (0.9: never somebody who has been moved away)
+	if (abs(m.x - x) > d.DimX / 2 + g or abs(m.y - y) > d.DimY / 2 + g or m.z > z + d.DimZ / 2 or m.z + 1.8 < z - d.DimZ / 2) then return nil; end
 	return 1;
+end
+
+-- Two players at one button or card slot. The game's trigger knows one user (Who, the
+-- first who came in) and looks at their USE only; here another player presses it
+-- (press 1), or gets its text (press 0). Also for a button the level switched on while
+-- somebody stood there: nobody "came in" then. g_CoopTrig: 1 pressed, 2 has a text.
+function Coop_SharedUse(id, pid, press)
+	g_CoopTrig = 0; g_CoopTrigText = nil;
+	local t, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(t) ~= "table" or type(p) ~= "table" or type(t.Properties) ~= "table" or not t.GetState or not p.cnt) then return; end
+	local d = t.Properties;
+	if (d.bActivateWithUseButton ~= 1 or d.bOnlyAI == 1 or d.bOnlySpecialAI == 1 or d.bInVehicleOnly == 1) then return; end
+	-- (Properties.bEnabled is only how it starts: off now = "Inactive")
+	local st = t:GetState();
+	if (st ~= "Empty" and st ~= "OccupiedUse") then return; end
+	if (d.bTriggerOnce == 1 and t.bTriggered == 1) then return; end
+	if (st == "OccupiedUse" and t.Who == p) then return; end   -- the game's own turn
+	if (not Coop_AtTrigger(t, p)) then return; end
+	if (press ~= 1) then
+		g_CoopTrig = 2; g_CoopTrigText = d.TextInstruction;
+		return;
+	end
+	local key = nil;
+	if (t.Event_Unlocked and t.bLocked and t.bLocked ~= 0) then
+		key = d.iNeededKey;
+		if (type(p.keycards) ~= "table" or p.keycards[key] ~= 1) then
+			Coop_Log("P"..tostring(Coop_Slot(p)).." has no card for "..tostring(t:GetName()));
+			return;
+		end
+	end
+	local who = nil;
+	if (st == "OccupiedUse" and type(t.Who) == "table") then who = Coop_Slot(t.Who); end
+	Coop_Log("P"..tostring(Coop_Slot(p)).." presses "..tostring(t:GetName())..((who and ", P"..who.." stood there first") or ", nobody had come in"));
+	t.Who = p;
+	if (key) then
+		if (d.bKeepKeycardAfterUse == 0) then p.keycards[key] = 0; end
+		t:Event_Unlocked(t);
+	end
+	local inside = type(t.CoopIn) == "table" and t.CoopIn[pid];
+	t:GotoState("Occupied");
+	-- nobody inside who could walk out of it again: it is let go by itself
+	if (not inside and d.bKillOnTrigger ~= 1) then t:SetTimer(1000); end
+	g_CoopTrig = 1;
+end
+
+-- Self-test "shared": a button or card slot of the level is lent for the test. It is
+-- moved to x y z with none of its effects, and gets everything back at the end.
+function Coop_ShTest(id, op, x, y, z)
+	local t = System:GetEntity(id);
+	g_CoopShOk = 0;
+	if (type(t) ~= "table" or type(t.Properties) ~= "table" or not t.GetState) then return; end
+	local d = t.Properties;
+	if (op == "free") then
+		local st = t:GetState();
+		if (d.bActivateWithUseButton == 1 and d.bOnlyAI ~= 1 and d.bInVehicleOnly ~= 1 and t.bTriggered ~= 1 and (st == "Empty" or st == "Inactive")) then g_CoopShOk = 1; end
+		return;
+	end
+	if (op == "begin") then
+		local s = { id = id, st = t:GetState(), trig = t.bTriggered, lock = t.bLocked, ev = t.Events, d = {}, cards = {} };
+		for k, v in d do s.d[k] = v; end
+		local q = t:GetPos();
+		s.x = q.x; s.y = q.y; s.z = q.z;
+		if (t.Event_Unlocked) then
+			for pid, slot in g_CoopSlots do
+				local p = System:GetEntity(pid);
+				if (type(p) == "table" and type(p.keycards) == "table") then s.cards[pid] = p.keycards[d.iNeededKey] or 0; end
+			end
+		end
+		g_CoopSh = s;
+		t.Events = {};
+		d.ScriptCommand = ""; d.PlaySequence = ""; d.aianchorAIAction = "";
+		d.DimX = 0.6; d.DimY = 0.6; d.DimZ = 0.6;
+		d.EnterDelay = 0; d.ExitDelay = 0; d.bKillOnTrigger = 0; d.bTriggerOnce = 1;
+		d.TextInstruction = "@insert_keycard";
+		t:SetPos({ x = x, y = y, z = z });
+		g_CoopShOk = 1;
+		return;
+	end
+	local s = g_CoopSh;
+	if (type(s) ~= "table" or s.id ~= id) then return; end
+	if (op == "off" or op == "on") then
+		-- as it is when a level starts: switched off, or working and empty
+		if (op == "on") then d.bEnabled = 1; else d.bEnabled = 0; end
+		t.CoopIn = nil;
+		t:OnReset();
+		Coop_ShCards(t, s, 1);
+		g_CoopShOk = 1;
+	elseif (op == "switch") then
+		t:Event_Enable(t);   -- (what the level does to one that starts switched off)
+		g_CoopShOk = 1;
+	elseif (op == "look") then
+		g_CoopShWho = 0; g_CoopShIn = 0; g_CoopShDone = 0;
+		if (type(t.Who) == "table") then g_CoopShWho = Coop_Slot(t.Who) or 0; end
+		if (type(t.CoopIn) == "table") then for k, v in t.CoopIn do g_CoopShIn = g_CoopShIn + 1; end end
+		if (t.bTriggered == 1 and t.Entered == 1 and t:GetState() == "Occupied" and not (t.Event_Unlocked and t.bLocked ~= 0)) then g_CoopShDone = 1; end
+		g_CoopShOk = 1;
+	elseif (op == "end") then
+		for k, v in s.d do d[k] = v; end
+		t:SetPos({ x = s.x, y = s.y, z = s.z });
+		t.CoopIn = nil;
+		t:OnReset();
+		t.bTriggered = s.trig; t.bLocked = s.lock;
+		if (t:GetState() ~= s.st) then t:GotoState(s.st); end
+		t.Events = s.ev;
+		Coop_ShCards(t, s, nil);
+		g_CoopSh = nil;
+		g_CoopShOk = 1;
+	end
+end
+
+-- The card of slot t: one for everybody (n), or as it was (nil).
+function Coop_ShCards(t, s, n)
+	if (not t.Event_Unlocked) then return; end
+	local key = t.Properties.iNeededKey;
+	for pid, v in s.cards do
+		local p = System:GetEntity(pid);
+		if (type(p) == "table" and type(p.keycards) == "table") then p.keycards[key] = n or v; end
+		if (type(g_CoopInv) == "table" and type(g_CoopInv.keycards) == "table") then g_CoopInv.keycards[key] = n or v; end
+	end
 end
 
 -- Self-test "mix": the glider nearest to player id that nobody flies (g_CoopTestVeh, 0 = none).

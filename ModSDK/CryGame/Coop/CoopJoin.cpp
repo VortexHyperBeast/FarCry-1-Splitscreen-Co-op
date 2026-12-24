@@ -45,6 +45,10 @@ static struct SJoinTest
 	int   pads[COOP_MAX_PLAYERS];
 	bool  in[COOP_MAX_PLAYERS];
 	int   nA, nB, nLow;
+	EntityId idT[2], idOn;           // shared: a card slot, a button, the one in use
+	int   nCase, nMan[3], nText;
+	float fWalk;
+	Vec3  vMid, vDir;
 	Vec3  vA, vB;
 } s_jt;
 
@@ -422,8 +426,8 @@ void CCoopManager::JoinTestStart(const char *szTest)
 	}
 	s_jt = SJoinTest();
 	s_jt.bOn = true;
-	s_jt.szName = szTest[0] == 's' ? "slots" : (szTest[0] == 'p' ? "pictures" : "dropin");
-	s_jt.nStep = szTest[0] == 's' ? 100 : (szTest[0] == 'p' ? 200 : 0);
+	s_jt.szName = strcmp(szTest, "shared") == 0 ? "shared" : (szTest[0] == 's' ? "slots" : (szTest[0] == 'p' ? "pictures" : "dropin"));
+	s_jt.nStep = strcmp(szTest, "shared") == 0 ? 300 : (szTest[0] == 's' ? 100 : (szTest[0] == 'p' ? 200 : 0));
 	ICVar *pFake = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_fakepad");
 	s_jt.nWasFake = pFake ? pFake->GetIVal() : 0;
 	if (pFake)
@@ -494,6 +498,271 @@ void CCoopManager::JoinTestTick()
 	if (pFake)
 		pFake->Set(s_jt.nWasFake);
 	CoopTrack("SELFTEST %s: DONE - %d PASS, %d FAIL, %d SKIPPED", s_jt.szName, s_jt.nPass, s_jt.nFail, s_jt.nSkip);
+}
+
+// coop_selftest=shared: two players at one card slot or button. Both walk to it, one
+// after the other; each of them must be able to use it while the other one stands there.
+struct SSharedCase { int nKind, nFirst, nSecond, nPress; };   // kind: 0 card slot, 1 button, 2 button switched on later
+static const SSharedCase s_shared[] =
+{
+	{ 0, 0, 1, 1 }, { 0, 0, 1, 0 }, { 0, 1, 0, 0 }, { 0, 1, 0, 1 }, { 0, 1, 2, 2 },
+	{ 1, 0, 1, 1 }, { 1, 0, 1, 0 }, { 1, 1, 0, 0 }, { 1, 1, 0, 1 }, { 1, 1, 2, 2 },
+	{ 2, 0, 1, 1 }, { 2, 0, 1, 0 },
+};
+static const int kSharedCases = sizeof(s_shared) / sizeof(s_shared[0]);
+
+int CCoopManager::SharedAsk(EntityId id, const char *szOp, const char *szResult)
+{
+	char szCode[200];
+	_snprintf(szCode, sizeof(szCode), "g_CoopShOk = 0; if (Coop_ShTest) then Coop_ShTest(%d, \"%s\", %.3f, %.3f, %.3f); end", (int)id, szOp, s_jt.vMid.x, s_jt.vMid.y, s_jt.vMid.z + 1.0f);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
+	int n = 0;
+	CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), szResult ? szResult : "g_CoopShOk", n);
+	return n;
+}
+
+// A level line, 5 m long, for two players to walk towards each other.
+bool CCoopManager::SharedFindPlace()
+{
+	IEntity *pP1 = GetEntity(GetP1Id());
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	if (!pP1 || !pWorld)
+		return false;
+	Vec3 vHome = pP1->GetPos();
+	for (int c = 0; c < 25; c++)
+	{
+		float fC = DEG2RAD(45.0f * c), fR = c ? 2.0f * (1 + (c - 1) / 8) : 0.0f, fZ0 = 0, fZ = 0;
+		Vec3 vC = vHome + Vec3(fR * cry_cosf(fC), fR * cry_sinf(fC), 0);
+		if (!FloorUnder(vC + Vec3(0, 0, 1.0f), 2.2f, pP1, fZ0))
+			continue;
+		vC.z = fZ0;
+		for (int a = 0; a < 6; a++)
+		{
+			Vec3 vD(cry_cosf(DEG2RAD(30.0f * a)), cry_sinf(DEG2RAD(30.0f * a)), 0);
+			Vec3 vSide(-vD.y, vD.x, 0);
+			bool bOk = true;
+			for (int k = -6; k <= 6 && bOk; k++)
+				for (int s = -1; s <= 1 && bOk; s++)
+					bOk = FloorUnder(vC + vD * (k * 0.4f) + vSide * (s * 0.35f) + Vec3(0, 0, 1.0f), 1.6f, pP1, fZ) && fabsf(fZ - fZ0) < 0.25f;
+			for (int s = -1; s <= 1 && bOk; s++)
+				for (int h = 0; h < 2 && bOk; h++)
+				{
+					ray_hit hit;
+					bOk = !pWorld->RayWorldIntersection(vectorf(vC - vD * 2.6f + vSide * (s * 0.35f) + Vec3(0, 0, h ? 1.5f : 0.5f)), vectorf(vD * 5.2f),
+						ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hit, 1);
+				}
+			for (int j = 0; j < COOP_MAX_PLAYERS && bOk; j++)
+			{
+				IEntity *pj = m_players[j].bActive && j != s_jt.nMan[0] && j != s_jt.nMan[1] && j != s_jt.nMan[2] ? GetEntity(m_players[j].id) : 0;
+				bOk = !pj || (pj->GetPos() - vC).Length() > 3.2f;
+			}
+			if (bOk)
+			{
+				s_jt.vMid = vC;
+				s_jt.vDir = vD;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+int CCoopManager::SharedTestStep()
+{
+	static const char *s_kind[3] = { "card slot", "button", "button switched on later" };
+	if (s_jt.nStep > 300 && s_jt.nLevel != m_nLevelCounter)
+	{
+		JoinTestResult(2, "another level or a load in the middle of it");
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			m_players[i].nPad = s_jt.pads[i];
+		return -1;
+	}
+	const SSharedCase &c = s_shared[min(s_jt.nCase, kSharedCases - 1)];
+	int nFirst = s_jt.nMan[c.nFirst], nSecond = s_jt.nMan[c.nSecond], nPress = s_jt.nMan[c.nPress];
+	#define MAN(slot) ((slot) < 0 ? 0 : GetEntity((slot) == 0 ? GetP1Id() : m_players[slot].id))
+
+	switch (s_jt.nStep)
+	{
+	case 300:
+		s_jt.nLevel = m_nLevelCounter;
+		s_jt.nCase = 0;
+		s_jt.idT[0] = s_jt.idT[1] = s_jt.idOn = 0;
+		s_jt.nMan[0] = 0; s_jt.nMan[1] = s_jt.nMan[2] = -1;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			s_jt.pads[i] = m_players[i].nPad;
+			if (i > 0 && m_players[i].bActive && GetPlayer(m_players[i].id) && s_jt.nMan[2] < 0)
+				s_jt.nMan[s_jt.nMan[1] < 0 ? 1 : 2] = i;
+		}
+		if (!IsCoopOn() || !InGameNow() || m_bMenuOpen || s_jt.nMan[1] < 0)
+		{
+			JoinTestResult(2, "needs a loaded level and two players or more");
+			return -1;
+		}
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && m_players[i].nPad < 0)
+				for (int k = 0; k < COOP_MAX_PADS && m_players[i].nPad < 0; k++)
+					if (GetSlotOfPad(k, false) < 0)
+						m_players[i].nPad = k;
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 90.0f;
+		SeatsEverybodyOut();
+		return 25;
+	case 301:
+	{
+		// a card slot and a button nobody has used yet
+		string szDummy;
+		m_fNextTriggerScan = 0;
+		if (CPlayer *pP1 = GetPlayer(GetP1Id()))
+			UseTriggers(0, pP1, false, &szDummy);
+		for (size_t k = 0; k < m_keyTriggers.size() && !s_jt.idT[0]; k++)
+			if (SharedAsk(m_keyTriggers[k], "free", 0))
+				s_jt.idT[0] = m_keyTriggers[k];
+		for (size_t k = 0; k < m_useTriggers.size() && !s_jt.idT[1]; k++)
+			if (SharedAsk(m_useTriggers[k], "free", 0))
+				s_jt.idT[1] = m_useTriggers[k];
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (IEntity *pi = m_players[i].bActive ? MAN(i) : 0)
+				s_jt.vHome[i] = pi->GetPos();
+		if (!s_jt.idT[0])
+			JoinTestResult(2, "%s: this level has none that is still unused", s_kind[0]);
+		if (!s_jt.idT[1])
+			JoinTestResult(2, "%s: this level has none that is still unused", s_kind[1]);
+		if (!s_jt.idT[0] && !s_jt.idT[1])
+		{
+			s_jt.nStep = 320;
+			return 0;
+		}
+		if (!SharedFindPlace())
+		{
+			JoinTestResult(2, "no level place 5 m long near player 1: go to open ground");
+			s_jt.nStep = 320;
+			return 0;
+		}
+		return 2;
+	}
+	case 302:
+	{
+		// the next case: the trigger between the two, both 2.2 m from it
+		if (s_jt.nCase >= kSharedCases)
+		{
+			s_jt.nStep = 320;
+			return 1;
+		}
+		EntityId idT = s_jt.idT[c.nKind ? 1 : 0];
+		if (!idT || nFirst < 0 || nSecond < 0 || !MAN(nFirst) || !MAN(nSecond))
+		{
+			s_jt.nCase++;
+			s_jt.nStep = 303;
+			return 0;
+		}
+		if (s_jt.idOn != idT)
+		{
+			if (s_jt.idOn)
+				SharedAsk(s_jt.idOn, "end", 0);
+			s_jt.idOn = SharedAsk(idT, "begin", 0) ? idT : 0;
+			if (!s_jt.idOn)
+			{
+				JoinTestResult(2, "%s: could not be used for the test", s_kind[c.nKind]);
+				s_jt.idT[c.nKind ? 1 : 0] = 0;
+				s_jt.nStep = 303;
+				return 0;
+			}
+		}
+		for (int i = 0; i < 3; i++)
+			if (IEntity *pi = MAN(s_jt.nMan[i]))
+			{
+				int nS = s_jt.nMan[i];
+				Vec3 v = nS == nFirst ? s_jt.vMid - s_jt.vDir * 2.2f : (nS == nSecond ? s_jt.vMid + s_jt.vDir * 2.2f : s_jt.vHome[nS]);
+				if (nS != nFirst && nS != nSecond && (v - s_jt.vMid).Length() < 3.0f)
+					v = s_jt.vMid + Vec3(-s_jt.vDir.y, s_jt.vDir.x, 0) * 2.0f;
+				pi->SetPos(v + Vec3(0, 0, 0.1f));
+			}
+		SharedAsk(s_jt.idOn, c.nKind == 2 ? "off" : "on", 0);
+		s_jt.nStep = 304;
+		return 8;
+	}
+	case 303:
+		s_jt.nStep = 302;
+		return 0;
+	case 304:      // the first one walks to it
+	case 307:      // the second one, the first still stands there
+		s_jt.fWalk = CoopSeconds() + 4.0f;
+		return 0;
+	case 305:
+	case 308:
+	{
+		int nWho = s_jt.nStep == 305 ? nFirst : nSecond;
+		IEntity *pi = MAN(nWho);
+		Vec3 v = pi ? pi->GetPos() - s_jt.vMid : Vec3(0, 0, 0);
+		if (pi && v.x * v.x + v.y * v.y > 0.6f * 0.6f && CoopSeconds() < s_jt.fWalk)
+		{
+			float st[4] = { 0, 0.5f, 0, 0 };
+			RouteFace(nWho, s_jt.vMid + Vec3(0, 0, 1.6f), true);
+			RoutePad(nWho, 0, 0.12f, st);
+			s_jt.nStep = s_jt.nStep == 305 ? 330 : 331;   // (again in the next frame)
+			return 0;
+		}
+		return 5;
+	}
+	case 330:
+		s_jt.nStep = 305;
+		return 0;
+	case 331:
+		s_jt.nStep = 308;
+		return 0;
+	case 306:
+		s_jt.nA = SharedAsk(s_jt.idOn, "look", "g_CoopShWho") - 1;
+		return 0;
+	case 309:
+		if (c.nKind == 2)
+			SharedAsk(s_jt.idOn, "switch", 0);
+		return 4;
+	case 310:
+	{
+		// (the text for the one the game does not look at)
+		s_jt.nB = SharedAsk(s_jt.idOn, "look", "g_CoopShWho") - 1;
+		int nReads = c.nKind == 2 ? nPress : nSecond;
+		s_jt.nText = nReads == s_jt.nB || !m_players[nReads].szNearLabel.empty() ? 1 : 0;
+		RouteFace(nPress, s_jt.vMid + Vec3(0, 0, 1.0f), true);
+		m_input.Simulate(m_players[nPress].nPad, PadBind(nPress, COOP_ACT_USE), 0.2f, 0);
+		return 8;
+	}
+	case 311:
+	{
+		int nWho = SharedAsk(s_jt.idOn, "look", "g_CoopShWho") - 1, nDone = 0;
+		CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopShDone", nDone);
+		float fOff[2] = { 99.0f, 99.0f };
+		for (int i = 0; i < 2; i++)
+			if (IEntity *pi = MAN(i ? nSecond : nFirst))
+				fOff[i] = sqrtf((pi->GetPos().x - s_jt.vMid.x) * (pi->GetPos().x - s_jt.vMid.x) + (pi->GetPos().y - s_jt.vMid.y) * (pi->GetPos().y - s_jt.vMid.y));
+		// not a judgement: the players did not get there, or the game did not see the first one come in
+		if (fOff[0] > 0.7f || fOff[1] > 0.7f)
+			JoinTestResult(2, "%s, player %d presses: the players stood %.1f m and %.1f m from it (pushed, or no way)", s_kind[c.nKind], nPress + 1, fOff[0], fOff[1]);
+		else if (c.nKind != 2 && s_jt.nA != nFirst)
+			JoinTestResult(2, "%s, player %d presses: the game did not notice player %d coming in first (it has player %d)", s_kind[c.nKind], nPress + 1, nFirst + 1, s_jt.nA + 1);
+		else
+			JoinTestResult(nDone && nWho == nPress && s_jt.nText ? 0 : 1, "%s, player %d there first, player %d beside them, player %d presses: %s (by player %d), its text %s", s_kind[c.nKind],
+				nFirst + 1, nSecond + 1, nPress + 1, nDone ? "it works" : "NO ANSWER", nWho + 1, s_jt.nText ? "is shown to the other one too" : "is NOT shown to the other one");
+		s_jt.nCase++;
+		s_jt.nStep = 302;
+		return 3;
+	}
+	case 320:
+		if (s_jt.idOn)
+			SharedAsk(s_jt.idOn, "end", 0);
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			if (IEntity *pi = m_players[i].bActive ? MAN(i) : 0)
+				pi->SetPos(s_jt.vHome[i] + Vec3(0, 0, 0.1f));
+			m_players[i].nPad = s_jt.pads[i];
+		}
+		m_fNoFollowUntil = Now() + 3.0f;
+		return -1;
+	}
+	#undef MAN
+	return -1;
 }
 
 int CCoopManager::JoinTestStep()
@@ -1171,6 +1440,8 @@ int CCoopManager::JoinTestStep()
 		JoinTestPicture("joined-again");
 		return -1;
 	}
+	if (s_jt.nStep >= 300)
+		return SharedTestStep();
 	#undef HOLD
 	return -1;
 }

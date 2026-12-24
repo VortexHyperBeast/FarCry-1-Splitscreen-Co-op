@@ -2883,7 +2883,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	_snprintf(s_stMode, sizeof(s_stMode), "%s", szMode ? szMode : "");
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
-	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0 || strcmp(s_stMode, "pictures") == 0)
+	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0 || strcmp(s_stMode, "pictures") == 0 || strcmp(s_stMode, "shared") == 0)
 	{
 		JoinTestStart(s_stMode);
 		return;
@@ -2892,7 +2892,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
 		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -4778,10 +4778,19 @@ void CCoopManager::UpdateAfterClient()
 				if (fabsf(p.fZoom - fTarget) < 0.01f)
 					p.fZoom = fTarget;
 			}
-			// Player 1 in a use trigger that another player came into first.
-			if (GetPlayerCount() > 1 && !p.bDowned && pPlayer->IsAlive() && m_pGame->m_pClient &&
-				m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
-				UseTriggers(0, pPlayer, true, 0);
+			// Player 1 at a button or card slot that another player came to first.
+			// (one press counts once: a lift button works again after a moment)
+			static bool s_bUseHeld = false;
+			bool bUseNow = m_pGame->m_pClient && m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE);
+			bool bUseEdge = bUseNow && !s_bUseHeld;
+			s_bUseHeld = bUseNow;
+			p.szNearLabel = "";
+			if (GetPlayerCount() > 1 && !p.bDowned && pPlayer->IsAlive() && !pPlayer->m_pVehicle && !pPlayer->m_pMountedWeapon && !IsNextToDowned(0))
+			{
+				if (bUseEdge)
+					UseTriggers(0, pPlayer, true, 0);
+				UseTriggers(0, pPlayer, false, &p.szNearLabel);
+			}
 			continue;   // P1's command goes through the client
 		}
 
@@ -6323,9 +6332,10 @@ int CCoopManager::UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pL
 		}
 	}
 	Vec3 vMe = pPlayer->GetEntity()->GetPos();
-	for (size_t k = 0; k < m_useTriggers.size(); k++)
+	size_t nUse = m_useTriggers.size();
+	for (size_t k = 0; k < nUse + m_keyTriggers.size(); k++)
 	{
-		IEntity *pT = pES->GetEntity(m_useTriggers[k]);
+		IEntity *pT = pES->GetEntity(k < nUse ? m_useTriggers[k] : m_keyTriggers[k - nUse]);
 		IScriptObject *pSO = pT ? pT->GetScriptObject() : 0;
 		if (!pSO || pT->IsGarbage())
 			continue;
@@ -6337,21 +6347,13 @@ int CCoopManager::UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pL
 			soProps->GetValue("DimY", dy);
 			soProps->GetValue("DimZ", dz);
 		}
+		// (roughly near it; Coop_SharedUse looks closely)
 		Vec3 d = vMe - pT->GetPos();
-		if (fabsf(d.x) > dx * 0.5f + 0.3f || fabsf(d.y) > dy * 0.5f + 0.3f || d.z < -dz * 0.5f - 1.5f || d.z > dz * 0.5f + 1.0f)
+		if (fabsf(d.x) > dx * 0.5f + 0.9f || fabsf(d.y) > dy * 0.5f + 0.9f || d.z < -dz * 0.5f - 1.8f || d.z > dz * 0.5f + 0.1f)
 			continue;
-		char szCode[1024];
-		_snprintf(szCode, sizeof(szCode),
-			"g_CoopTrig = 0; g_CoopTrigText = nil;"
-			"local t = System:GetEntity(%d); local p = System:GetEntity(%d);"
-			"if (t and p and t.GetState) then "
-			" local st = t:GetState();"
-			" local en = 1; if (t.Properties.bEnabled ~= nil and t.Properties.bEnabled == 0) then en = 0; end;"
-			" if (en == 1 and t.Who ~= p and (st == \"Empty\" or st == \"OccupiedUse\")) then "
-			"  if (%d == 1) then t.Who = p; t:GotoState(\"Occupied\"); g_CoopTrig = 1;"
-			"  else g_CoopTrig = 2; g_CoopTrigText = t.Properties.TextInstruction; end;"
-			" end;"
-			"end;", (int)pT->GetId(), (int)pPlayer->GetEntity()->GetId(), bUse ? 1 : 0);
+		char szCode[160];
+		_snprintf(szCode, sizeof(szCode), "g_CoopTrig = 0; if (Coop_SharedUse) then Coop_SharedUse(%d, %d, %d); end",
+			(int)pT->GetId(), (int)pPlayer->GetEntity()->GetId(), bUse ? 1 : 0);
 		RunScript(szCode);
 		int nRes = 0;
 		CoopGetNumber(pSS, "g_CoopTrig", nRes);
@@ -7301,7 +7303,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 						SCoopPlayer &pp = m_players[nSlot];
 						if (nSlot > 0 && !pp.szSwapLabel.empty() && Now() < pp.fSwapLabelUntil)
 							szShow = pp.szSwapLabel.c_str();
-						else if (nSlot > 0 && !pp.szNearLabel.empty())
+						else if (!pp.szNearLabel.empty())
 							szShow = pp.szNearLabel.c_str();
 						else if (!pp.szSwapHint.empty() && Now() < pp.fSwapHintUntil && !pp.bDowned)
 							szShow = pp.szSwapHint.c_str();

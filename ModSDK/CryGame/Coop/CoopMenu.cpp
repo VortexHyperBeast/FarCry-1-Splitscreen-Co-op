@@ -2907,6 +2907,7 @@ void CCoopManager::OnStartOrLoad(bool bStartLevel)
 	// to the spawn code, which already handles level changes and loads.
 	m_nLevelCounter++;
 	m_useTriggers.clear();
+	m_keyTriggers.clear();
 	// (team items: everybody gets player 1's started or loaded key cards and explosives)
 	RunScript("g_CoopInvReset = 1; g_CoopFlash1 = 0; g_CoopFlash2 = 0; g_CoopFlash3 = 0; g_CoopFlash4 = 0;");
 	CoopWatchdogLoading();
