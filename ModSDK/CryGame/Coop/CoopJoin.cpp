@@ -65,7 +65,7 @@ const char *CCoopManager::JoinBlocked()
 		CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
 		CVehicle *pV = pi ? pi->m_pVehicle : 0;
 		bool bGlider = pV && pV->GetEntity() && stricmp(pV->GetEntity()->GetEntityClassName(), "Paraglider") == 0;
-		if (pi && pi->IsAlive() && !m_players[i].bDowned && !bGlider)
+		if (pi && pi->IsAlive() && !m_players[i].bDowned && !bGlider && !IsHighUp(pi))
 			return 0;
 	}
 	return "when a teammate has their feet on the ground";
