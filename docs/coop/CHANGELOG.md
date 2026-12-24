@@ -1,6 +1,7 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.75 (coop-run283)
+## v1.75 (coop-run283), release candidate
+- Ally on 283: dropin in Fort with 3 players 29, Training with 4 players 29 and with 2 players 26, slots 18, join 4, mix in Fort with 3 players 19: 0 FAIL.
 - Ally on 282: mix Pier 27, Fort (3 players) 19, Rebellion 27, slots 18, dropin Training 25, bodies 23, seats Fort 11, routes Research 17 and Boat 24: 0 FAIL. dropin in Fort with 3 players: 22 PASS, 3 FAIL, all three from one cause (next line).
 - FIX: START on a controller that has not played yet joined as player 4 while place 3 was free, because the game kept place 3 for the controller saved there. Now it always gets the lowest free place. Who played before and left gets their own place back while it is free (weapons, buttons, colour). The test then went on with nobody in place 3, which made its next lines fail.
 - "PAD 3: press START to join" names no player number for a newcomer: two waiting controllers were promised one each, but the first to press gets it.
