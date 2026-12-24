@@ -1806,7 +1806,9 @@ void CCoopManager::RouteStepTick()
 		s_rt.vGoal = vAt;
 		if (st.nKind == RS_PICK && !RoutePickThere(this, m_pGame, s_rt.idTarget))
 		{
-			if (fIn > 6.0f)
+			if (fIn > 1.0f && s_rt.idTarget && RouteOwns(this, m_pGame, s_rt.idTarget, pEnt->GetId()))
+				RouteResult(RES_SKIPPED, "they carry this weapon already (walked over it on the way, Boat's launcher on 251 and 280)");
+			else if (fIn > 6.0f)
 				RouteResult(RES_FAIL, "not there to take (taken already, or the level has not brought it yet)");
 			return;
 		}

@@ -221,6 +221,7 @@ void CCoopManager::UpdateJoins()
 		{
 			if (nFor == -2)
 			{
+				m_fJoinAsked[k] = 0;
 				_snprintf(m_szNotice, sizeof(m_szNotice), "PAD %d: four players are in the game already", k + 1);
 				m_szNotice[sizeof(m_szNotice) - 1] = 0;
 				m_fNoticeTime = Now(); m_nNoticeSlot = -1;
@@ -233,6 +234,8 @@ void CCoopManager::UpdateJoins()
 					CoopTrack("controller %d START: wants to come in as player %d, %s", k + 1, nFor + 1, fNow < m_fJoinFrom[k] ? "they left while down and wait a little" : szBlocked);
 			}
 		}
+		else if (nFor == -2)
+			m_fJoinAsked[k] = 0;   // (somebody else was faster: not in by itself when one leaves, minutes later)
 		else if (nFor >= 0 && (bSayAll || bNew))
 			m_fJoinHint[k] = fNow + 12.0f;
 		else if (nFor >= 0 && bPlaying && pad.pressed && m_fJoinHint[k] < fNow + 5.0f)
@@ -931,6 +934,9 @@ int CCoopManager::JoinTestStep()
 	case 112:
 	{
 		JoinTestResult(!m_menuIn[3] && m_nMenuCount == 3 ? 0 : 1, "X: player 4 leaves, %d players", m_nMenuCount);
+		// Player 2 has PAD 4: with it off, A on a free one takes player 2's place, else it adds player 4.
+		int nOff = m_menuPads[1] == 3 ? MenuJoinSlot(0x7) : -2, nOn = MenuJoinSlot(0xF);
+		JoinTestResult(nOff == 1 && nOn == 3 ? 0 : 1, "A on a free controller: player %d while PAD 4 is off, player %d while it is on", nOff + 1, nOn + 1);
 		float x = 0, y = 0, w = 0, h = 0;
 		MenuLeaveRect(1, x, y, w, h);
 		int nHit = MenuLeaveAt(x + w * 0.5f, y + h * 0.5f);

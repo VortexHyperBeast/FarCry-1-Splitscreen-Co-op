@@ -661,13 +661,11 @@ void CCoopManager::CloseMenu(bool bApply)
 		SCoopPlayer &p = m_players[i];
 		if (p.bActive && p.nPad != nPad)
 			m_input.SetRumble(p.nPad, 0, 0);
+		// (with their controller still on them: who leaves while down waits before START works again)
+		if (!m_menuIn[i] && p.bActive)
+			Leave(i);
 		p.nPad = nPad;
-		if (!m_menuIn[i])
-		{
-			if (p.bActive)
-				Leave(i);
-		}
-		else if (!p.bActive)
+		if (m_menuIn[i] && !p.bActive)
 			Join(i, nPad);
 	}
 	SavePadAssignment();
@@ -677,7 +675,7 @@ void CCoopManager::CloseMenu(bool bApply)
 
 	int nPlayers = GetPlayerCount();
 	_snprintf(m_szNotice, sizeof(m_szNotice), nPlayers == 1 ? "1 player" : "%d players", nPlayers);
-	m_fNoticeTime = Now();
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] players & inputs saved: P1 pad %d, P2 pad %d, P3 pad %d, P4 pad %d, %d players",
 		m_players[0].nPad + 1, m_players[1].nPad + 1, m_players[2].nPad + 1, m_players[3].nPad + 1, nPlayers);
 }
@@ -1060,6 +1058,24 @@ void CCoopManager::MenuAddPlayer(int nSlot)
 	m_menuPads[nSlot] = nPad;
 }
 
+// A free controller presses A: a player without one (2-4 first, then player 1), a player
+// 2-4 whose own is off, else a new player. -1: no place.
+int CCoopManager::MenuJoinSlot(unsigned int nOn) const
+{
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_menuIn[i] && m_menuPads[i] < 0)
+			return i;
+	if (m_menuPads[0] < 0)
+		return 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_menuIn[i] && !(nOn & (1 << m_menuPads[i])))
+			return i;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (!m_menuIn[i])
+			return i;
+	return -1;
+}
+
 // Players 2-4 out: their part of the screen goes to the others.
 void CCoopManager::MenuRemovePlayer(int nSlot)
 {
@@ -1336,7 +1352,10 @@ void CCoopManager::MenuPressButton(int nButton)
 		m_bClaimPads = !m_bClaimPads;
 		if (m_bClaimPads)
 			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			{
 				m_menuPads[i] = -1;
+				m_carryAt[i] = kNoCarry;
+			}
 		CoopTrack("co-op screen: controllers join by A %s", m_bClaimPads ? "started" : "stopped");
 		break;
 	case MENU_BTN_DEFAULTS:
@@ -1740,21 +1759,16 @@ void CCoopManager::UpdateMenu()
 		}
 		else if (pad.Pressed(COOP_PAD_A) && nCur < 0)
 		{
-			// Join the first player without a controller (2-4 first, then player 1),
-			// or add a player.
-			int s = -1;
-			for (int i = 1; i < COOP_MAX_PLAYERS && s < 0; i++)
-				if (m_menuIn[i] && m_menuPads[i] < 0)
-					s = i;
-			if (s < 0 && m_menuPads[0] < 0)
-				s = 0;
-			for (int i = 1; i < COOP_MAX_PLAYERS && s < 0; i++)
-				if (!m_menuIn[i])
-				{
-					s = i;
-					MenuAddPlayer(i);
-					m_menuPads[i] = -1;
-				}
+			unsigned int nOn = 0;
+			for (int i = 0; i < COOP_MAX_PADS; i++)
+				if (m_input.GetPad(i).connected)
+					nOn |= 1 << i;
+			int s = MenuJoinSlot(nOn);
+			if (s >= 0 && !m_menuIn[s])
+			{
+				MenuAddPlayer(s);
+				m_menuPads[s] = -1;
+			}
 			if (s >= 0)
 				MenuPlacePad(k, s);
 		}

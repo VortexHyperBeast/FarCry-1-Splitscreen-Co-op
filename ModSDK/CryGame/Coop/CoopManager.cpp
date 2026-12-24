@@ -2806,6 +2806,10 @@ void CCoopManager::AddMixTest()
 	MIX(nLast, 50, 0.8f);
 	SelfAddStep(6, 1, COOP_ACT_USE, fRevive + 1.0f, fRevive + 2.5f);
 	MIX(nLast, 54, 0.2f);
+	MIX(1, 1, 1.5f);                           // leaves by the co-op screen while down
+	MIX(nLast, 30, 2.0f);
+	MIX(nLast, 47, 1.5f);
+	MIX(nLast, 23, 4.0f);
 	for (int k = 0; k < 2; k++)                // a checkpoint, a cutscene in the middle of a revive
 	{
 		MIX(1, 1, 1.5f);

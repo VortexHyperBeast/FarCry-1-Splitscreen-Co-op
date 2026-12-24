@@ -449,6 +449,7 @@ private:
 	void DrawControlsPage();
 	void MenuSetCount(int nCount);
 	void MenuAddPlayer(int nSlot);
+	int  MenuJoinSlot(unsigned int nOn) const;   // whom a free controller plays after A (nOn: bit per controller that answers)
 	void MenuRemovePlayer(int nSlot);
 	bool MenuHas(int nSlot) const { return nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && m_menuIn[nSlot]; }
 	bool MenuGrab();                          // the mouse takes the controller icon under the cursor

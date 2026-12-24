@@ -1,9 +1,15 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.74 (not published yet)
+## v1.74 (coop-run282)
+- Full campaign on 280 (runner, 4 players, god mode): Training to the credits in 55 minutes, 20 of 20 real ends, 428 PASS, 1 FAIL, 0 FORCED, no freeze. The FAIL (Boat step 20) was the test: player 2 had walked over the launcher on the way and had it already. SKIPPED from now on.
 - Ally on 280: mix in Pier (both glider cases), pictures 10, respawn 21, seats 7, bodies Training 23 and Pier 38: 0 FAIL but one: "P4 revived by player 1 after that". Player 1 stood on a rock too steep to stand on, beside the body, and both slid down it.
-- Reviving on a slope: the body is held still as soon as somebody revives it (before: only once it had slid 1 m), and a revive that has started survives a slide of up to 3 m down (before 2 m).
-- Test: where there is no level ground beside the body, player 1 stands where the body went down or where a player stood at the start.
+- Reviving on a slope: a body that slides is held still as soon as somebody revives it (before: only once it had slid 1 m; not on lifts and decks), and a revive that has started survives a slide of up to 3 m down (before 2 m).
+Found by reading the code again:
+- FIX: a player taken out on the co-op screen while down could come back at once with START, a free revive. Now they wait as after holding BACK.
+- FIX: START pressed on a fifth controller in a full game stayed remembered if another one had been faster: it joined by itself when somebody left, maybe minutes later.
+- Players page: A on a free controller takes the place of a player whose own controller is off, before it adds a player (as START in the game does).
+- JOIN BY PRESSING A puts back an icon a controller is carrying. "3 players" after closing the screen is shown in every view.
+- Tests: where there is no level ground beside the body, player 1 stands where the body went down or where a player stood at the start; `mix`: leaves by the co-op screen while down; `slots`: A with an off controller.
 
 ## v1.73 (coop-run280)
 Seen on the pictures of 277:

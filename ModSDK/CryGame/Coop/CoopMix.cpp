@@ -323,6 +323,33 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 	case 46:
 		_snprintf(szText, nText, "six options switched over and back while down: %s", p.bDowned && !p.bBledOut ? "still down, can be revived" : "NOT down any more");
 		return p.bDowned && !p.bBledOut ? 0 : 1;
+	// ---- out by the co-op screen while down: no way to a free revive
+	case 47:
+	{
+		int nPad = p.nPad, nCount = coop_count ? coop_count->GetIVal() : 0;
+		float fNow = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+		OpenMenu();
+		s_bMixOk = m_bMenuOpen && p.bDowned && nPad >= 0 && nPad < COOP_MAX_PADS;
+		if (!s_bMixOk)
+		{
+			if (m_bMenuOpen)
+				CloseMenu(false);
+			_snprintf(szText, nText, "leaves by the co-op screen while down: needs a controller and the screen");
+			return 2;
+		}
+		MenuRemovePlayer(nSlot);
+		CloseMenu(true);
+		float fWait = m_fJoinFrom[nPad] - fNow;
+		bool bOut = !p.bActive;
+		// back in for the next cases
+		m_fJoinFrom[nPad] = 0;
+		p.nPad = nPad;
+		SavePadAssignment();
+		if (coop_count && nCount > 0)
+			coop_count->Set(nCount);
+		_snprintf(szText, nText, "leaves by the co-op screen while down: %s, START works again after %.0f s", bOut ? "out" : "STILL in", fWait);
+		return bOut && fWait > 15.0f ? 0 : 1;
+	}
 	// ---- player 1 next to the downed teammate, who then holds USE
 	case 50:
 		m_nP1PosLevel = -1;

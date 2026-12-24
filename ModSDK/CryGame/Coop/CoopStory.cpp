@@ -1038,9 +1038,12 @@ void CCoopManager::UpdateLimpBody(int nSlot, CPlayer *pPlayer)
 	}
 	// Lying, but sliding away down a slope: braked first, so it settles limply on the ground, and
 	// held once it hardly moves. (Put to sleep at once, a body still tumbling hung there, b243.)
-	// (while somebody revives them: at once, so it does not slide away from under their hands)
+	// (while somebody revives them: at once, so it does not slide away from under their hands.
+	// Not on a lift or a deck: asleep it would not go along)
+	float fSolid = 0;
+	bool bHold = p.nReviver >= 0 && w.fSpeed > 0.15f && FloorUnder(vMid, 1.5f, pEnt, fSolid, true);
 	float dx = vMid.x - p.vDownPos.x, dy = vMid.y - p.vDownPos.y;
-	if (bLies && (dx * dx + dy * dy > 1.0f || p.nReviver >= 0))
+	if (bLies && (dx * dx + dy * dy > 1.0f || bHold))
 	{
 		if (!w.bBrake)
 		{
