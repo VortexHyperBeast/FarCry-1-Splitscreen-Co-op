@@ -293,7 +293,13 @@ private:
 	int  m_nReviveTarget[4];                     // per player: whom they would revive now (-1 nobody)
 	void CountStat(int nSlot, const char *szWhat);
 	void DrawStats(int nViews, const int *slots);
-	void LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWhy);
+	void LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWhy);   // and off a ladder
+	void LeaveLadder(int nSlot, CPlayer *pPlayer, const char *szWhy);
+	void ShiftDownedClocks(float fBy);       // time that passed in the pause does not count for who is down
+	void CheckDownedMoved(bool bCutsceneEnd);    // a level event moved a downed player
+	bool IsHighUp(CPlayer *pPlayer);         // on a ladder or in the air: nobody can be put next to them
+	int  MixTestStep(int nStep, int nSlot, char *szText, int nText);   // self-test "mix" (CoopMix.cpp)
+	void AddMixTest();
 	void GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone = false);
 	void ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow);
 	void UpdateDamageHook();

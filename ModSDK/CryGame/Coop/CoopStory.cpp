@@ -215,6 +215,44 @@ bool CCoopManager::LoadCarried(int nSlot, CPlayer *pNew)
 static Vec3 s_vCutP1Pos;            // player 1 when the cutscene started
 static int s_nCutLevel = -1;        // and the level (-1: not known)
 
+// Where each downed player's body was last frame.
+static Vec3 s_vDownSeen[COOP_MAX_PLAYERS];
+static float s_fDownSeen[COOP_MAX_PLAYERS];   // the fBodyAt it belongs to
+
+// A level event or a cutscene moved a downed player (a body does not jump by itself). They
+// stood up where they had gone down, for player 1 back in the part of the level the event had
+// just taken them out of, and the team stayed there with them. Now the new place counts, and
+// player 1 is up there at once, so the team follows as for any other move.
+void CCoopManager::CheckDownedMoved(bool bCutsceneEnd)
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		CPlayer *pMe = (p.bActive && p.bDowned) ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
+		if (!pMe || !pMe->GetEntity() || !pMe->IsAlive() || (p.bBledOut && !p.bWaitsBack))
+		{
+			s_fDownSeen[i] = -1.0f;
+			continue;
+		}
+		Vec3 vNow = pMe->GetEntity()->GetPos();
+		bool bKnown = s_fDownSeen[i] == p.fBodyAt;
+		float fJump = bKnown ? (vNow - s_vDownSeen[i]).Length() : 0.0f;
+		s_vDownSeen[i] = vNow;
+		s_fDownSeen[i] = p.fBodyAt;
+		float fMin = 8.0f;
+		int nLevelMove = 0;
+		if (i == 0 && fJump > 3.0f && CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopLevelMove", nLevelMove) && nLevelMove)
+			fMin = 3.0f;
+		if (fJump < fMin)
+			continue;
+		p.vDownPos = vNow;
+		p.bSlideStopped = false;
+		CoopTrack("P%d was moved %.0f m while down: %.1f %.1f %.1f is their place now", i + 1, fJump, vNow.x, vNow.y, vNow.z);
+		if (i == 0 && !bCutsceneEnd)   // (after a cutscene everybody gets up anyway)
+			ReviveSlot(0, pMe, "the level moved the team");
+	}
+}
+
 void CCoopManager::OnCutscene(bool bStart)
 {
 	CPlayer *pP1 = GetPlayer(GetP1Id());
@@ -233,6 +271,7 @@ void CCoopManager::OnCutscene(bool bStart)
 		m_nPadSwallow[k] |= m_input.GetPad(k).buttons;
 	if (!pP1Ent || !IsCoopOn() || s_nCutLevel != m_nLevelCounter)
 		return;
+	CheckDownedMoved(true);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &p = m_players[i];
@@ -760,6 +799,7 @@ void CCoopManager::UpdateFloors()
 
 void CCoopManager::UpdateStory()
 {
+	CheckDownedMoved(false);
 	UpdateTeamPlaces();
 	UpdateHold();
 	UpdateFloors();

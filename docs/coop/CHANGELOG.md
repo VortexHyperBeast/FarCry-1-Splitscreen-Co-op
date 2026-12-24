@@ -11,6 +11,18 @@
 - Co-op messages are shown with one view too.
 - Self-tests `dropin` and `slots`.
 
+## v1.70 (after coop-run269)
+Asked for by Vortex: the features tested against each other. Found by reading the code for every pair that can meet, NOT yet seen in the game:
+- FIX: going down on a ladder. The game notices the end of the climb only when the body leaves the ladder, and then puts the weapon into the downed player's hands; until then no weight and no shooting. The same after BACK, a respawn or a level event took someone off a ladder (`LeaveLadder`).
+- FIX: a menu or the co-op screen open while a teammate is down: the bleed-out clock ran on, though nobody can revive in a paused game, and they bled out the moment it was closed. Paused time no longer counts, for the respawn wait and the protection after a revive as well (`ShiftDownedClocks`).
+- FIX: a cutscene or level event moves player 1 while player 1 is down: they stood up where they had gone down, back in the part of the level the event had just left, and the team stayed there too. Now they are up at the new place and the team follows (`CheckDownedMoved`).
+- FIX: a downed player's body could take a weapon or an item it lies on (a swap just begun as well).
+- FIX: binoculars stayed up when their user took a mounted gun or began to swim; the game itself allows neither.
+- FIX: BACK to a player 1 on a ladder or high in the air put the player into the air beside them. Refused now with a message; T and BACK twice pick a teammate on the ground.
+- Respawn after bleeding out: a teammate at a mounted gun counts as a place to come back to (before, with only gunners up, the wait went on).
+- Whoever leaves the game at the wheel or at a mounted gun gives the seat free first.
+- New self-test `coop_selftest=mix` (about 4 minutes, 2 to 4 players, `coop_fakepad=1`): all of the above plus options changed while somebody is down, a checkpoint and a cutscene in the middle of a revive, the helper going down in the middle of it.
+
 ## v1.69 (coop-run269)
 - A checkpoint saves nobody with less than 60% health. Swamp and Factory on 267 (real conditions, real ends, 0 FAIL): 4 restarts at one checkpoint each, saved in the middle of a fight with players at 69, 89 and 115 health, so every restart began nearly dead.
 - God mode (TEST CHEATS): Valerie can't die from the bomb she arms in Factory either. An explosion next to the bomb kills her by a level event, god mode ignored the "mission failed", and without her the level could not go on (the two FORCED steps in Factory on 267). Without cheats nothing changes: she dies, everybody goes back to the checkpoint.

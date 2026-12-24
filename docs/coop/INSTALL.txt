@@ -34,9 +34,12 @@ SPLITSCREEN CO-OP SCREEN
   the campaign), enemy health, LEVEL < name >, NEW CO-OP GAME, CO-OP SAVES
   < save >, LOAD CO-OP SAVE. BACK returns, SAVE & CLOSE saves the players and
   closes. CANCEL (B or ESC) closes without saving.
-- On a controller: A joins, left/right changes your skin, X takes your PAD out,
+- On a controller: A joins. A again picks your own PAD up, the stick or the D-pad
+  moves it to another part of the screen, A puts it down there (whoever had that
+  part gets yours), B puts it back. X leaves the game. Left/right changes your skin,
   BACK changes the player count, Y the 2-player split. On CO-OP GAME: LB/RB
-  level, RT new co-op game. Up/down look speed, R3 invert look, L3 rumble.
+  level, RT new co-op game. On PLAYERS SETTINGS: up/down look speed, R3 invert
+  look, L3 rumble.
 - Keyboard and mouse always belong to player 1.
 
 BORDERLESS WINDOW
@@ -49,6 +52,7 @@ PLAYING
 - By default player 1 uses keyboard and mouse plus controller 1, and
   controller N is player N. Change it on the players & inputs screen.
 - In a co-op game, press START on a controller nobody plays with to join.
+  In a cutscene or a menu you join as soon as the game goes on.
 - Players 2-4 leave by holding BACK for 3 seconds (a bar shows it).
 - 2 players: top and bottom. 3 players: P1 on top, P2 and P3 below. 4 players: quarters.
 - Partners appear next to a living teammate with a copy of their weapons.

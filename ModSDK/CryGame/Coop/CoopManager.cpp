@@ -1809,6 +1809,20 @@ void CCoopManager::ResetTimers()
 	}
 }
 
+// The level clock runs on while a menu pauses the game (and in a long hitch). Nobody can
+// revive anybody then: a downed player bled out the moment the menu was closed.
+void CCoopManager::ShiftDownedClocks(float fBy)
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (p.bDowned)
+			p.fDownedTime += fBy;
+		if (p.fProtectUntil > 0)
+			p.fProtectUntil += fBy;
+	}
+}
+
 void CCoopManager::CheckClock()
 {
 	float fNow = Now();
@@ -1817,6 +1831,8 @@ void CCoopManager::CheckClock()
 		CoopTrack("the level clock started again (%.1f -> %.1f)", m_fLastClock, fNow);
 		ResetTimers();
 	}
+	else if (m_fLastClock > 0 && (m_pGame->m_bMenuOverlay || m_bMenuOpen || fNow - m_fLastClock > 1.0f))
+		ShiftDownedClocks(fNow - m_fLastClock);
 	m_fLastClock = fNow;
 }
 
@@ -2010,7 +2026,7 @@ static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
 // self-test bookkeeping
 enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY,
 	CHK_TEAM = 100, CHK_HEAL, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
-	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN, CHK_BODY, CHK_WPN_HOME, CHK_RESPAWN, CHK_SEATS };
+	CHK_PAD_OUT, CHK_PAD_LOST, CHK_PAD_TAKEN, CHK_PAD_MOVES, CHK_LEAVE, CHK_LEFT, CHK_REJOINED, CHK_LEAVE_GUN, CHK_FF, CHK_WPN_PRE, CHK_WPN, CHK_BODY, CHK_WPN_HOME, CHK_RESPAWN, CHK_SEATS, CHK_MIX };
 static Vec3 s_wpHome[COOP_MAX_PLAYERS];
 bool CoopWayBullet(IPhysicalWorld *pW, const Vec3 &a, const Vec3 &b, IPhysicalEntity *pMe, IEntity *pTarget, char *szWhat, int nWhat);   // CoopRoute.cpp
 bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);   // CoopStory.cpp: the space a limp body takes
@@ -2725,6 +2741,96 @@ void CCoopManager::RouteEye(int nSlot, Vec3 &vEye) const
 		vEye = s_vLastCam[nSlot];
 }
 
+// Self-test "mix": the cases are in CoopMix.cpp. Step 1 = everybody up and back to the start.
+void CCoopManager::AddMixTest()
+{
+	int nLast = 0, nPlayers = GetPlayerCount();
+	for (int n = 2; n <= COOP_MAX_PLAYERS; n++)
+		if (m_players[n - 1].bActive)
+			nLast = n;
+	const float fRevive = coop_revive_time->GetFVal();
+	#define MIX(n, nStep, fWait) SelfAddStep(7, n, CHK_MIX | ((nStep) << 16), 0, fWait)
+	for (int n = 1; n <= COOP_MAX_PLAYERS; n++)
+		if (m_players[n - 1].bActive)
+			SelfAddStep(9, n, 0, 0, 0.8f, "MP5");
+	SeatsEverybodyOut();                       // (Fort starts in a boat)
+	MIX(1, 0, 0.1f);
+	for (int k = 0; k < 2; k++)                // down on a ladder: a partner, then player 1
+	{
+		int n = k ? 1 : nLast;
+		MIX(1, 1, 1.5f);
+		MIX(n, 10, 0.4f);
+		MIX(n, 11, 2.5f);
+		MIX(n, 12, 2.0f);
+		MIX(n, 13, 0.2f);
+	}
+	MIX(1, 1, 1.5f);                           // BACK from a ladder, BACK to somebody on a ladder
+	MIX(nLast, 10, 0.5f);
+	MIX(nLast, 14, 1.5f);
+	MIX(nLast, 15, 0.2f);
+	MIX(1, 1, 1.5f);
+	MIX(1, 10, 0.3f);
+	MIX(nLast, 16, 0.3f);
+	MIX(1, 1, 1.5f);                           // leaves the game at the wheel, joins again
+	MIX(nLast, 20, 1.0f);
+	MIX(nLast, 21, 2.5f);
+	MIX(nLast, 22, 1.5f);
+	MIX(nLast, 23, 4.0f);
+	MIX(nLast, 24, 0.2f);
+	for (int k = 0; k < 2; k++)                // player 1 is down and moved by a cutscene, by an event
+	{
+		MIX(1, 1, 1.5f);
+		MIX(1, 30, 2.5f);
+		MIX(1, 31 + k, 1.8f);
+		MIX(1, 33 + k, 0.2f);
+	}
+	MIX(1, 1, 1.5f);                           // the co-op screen open while somebody bleeds out
+	MIX(nLast, 30, 2.0f);
+	MIX(nLast, 40, 0.5f);
+	MIX(nLast, 41, 0.6f);
+	MIX(nLast, 42, 1.5f);
+	MIX(1, 1, 1.5f);                           // options changed while down, then revived
+	MIX(nLast, 30, 2.0f);
+	MIX(nLast, 45, 0.6f);
+	MIX(nLast, 46, 0.2f);
+	MIX(nLast, 50, 0.8f);
+	SelfAddStep(6, 1, COOP_ACT_USE, fRevive + 1.0f, fRevive + 2.5f);
+	MIX(nLast, 54, 0.2f);
+	for (int k = 0; k < 2; k++)                // a checkpoint, a cutscene in the middle of a revive
+	{
+		MIX(1, 1, 1.5f);
+		MIX(nLast, 30, 2.5f);
+		MIX(nLast, 50, 0.8f);
+		SelfAddStep(6, 1, COOP_ACT_USE, 1.6f, 1.0f);
+		MIX(nLast, 51 + k, 2.0f);
+		MIX(nLast, 53, 0.2f);
+	}
+	if (nPlayers > 2)                          // the helper goes down in the middle of a revive
+	{
+		MIX(1, 1, 1.5f);
+		MIX(nLast, 30, 2.5f);
+		MIX(nLast, 50, 0.8f);
+		SelfAddStep(6, 1, COOP_ACT_USE, 1.6f, 1.0f);
+		MIX(nLast, 55, 1.0f);
+		MIX(nLast, 56, 0.2f);
+	}
+	MIX(1, 1, 1.5f);                           // a weapon under a downed player
+	MIX(nLast, 30, 2.0f);
+	MIX(nLast, 60, 1.5f);
+	for (int k = 0; k < 2; k++)                // binoculars at a mounted gun, down there
+	{
+		int n = k ? 1 : nLast;
+		MIX(1, 1, 1.5f);
+		MIX(n, 70, 0.6f);
+		MIX(n, 71, 0.2f);
+		MIX(n, 30, 2.0f);
+		MIX(n, 72, 2.0f);
+		MIX(n, 73, 0.2f);
+	}
+	MIX(1, 99, 1.0f);
+	#undef MIX
+}
+
 void CCoopManager::StartSelfTest(const char *szMode)
 {
 	if (szMode && strnicmp(szMode, "route", 5) == 0 && (!szMode[5] || szMode[5] == ':'))
@@ -2744,9 +2850,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	}
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
-		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
+		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, dropin, slots)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -2873,6 +2979,17 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		SEATS_STEP(1, 13, 0, 0.5f);            // settings and places as they were
 		#undef SEATS_STEP
 		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
+		return;
+	}
+	if (strcmp(s_stMode, "mix") == 0)
+	{
+		if (GetPlayerCount() < 2)
+			SelfResult("mix", 0, 2, "needs two players or more");
+		else
+		{
+			AddMixTest();
+			SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
+		}
 		return;
 	}
 	if (strcmp(s_stMode, "bodies") == 0)
@@ -3370,15 +3487,16 @@ EntityId CoopFetchedEnemy(int nSlot, int &nHealthBefore)
 
 void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 {
-	if ((nCheck & 0xffff) == CHK_BODY || (nCheck & 0xffff) == CHK_RESPAWN || (nCheck & 0xffff) == CHK_SEATS)
+	if ((nCheck & 0xffff) == CHK_BODY || (nCheck & 0xffff) == CHK_RESPAWN || (nCheck & 0xffff) == CHK_SEATS || (nCheck & 0xffff) == CHK_MIX)
 	{
+		bool bMix = (nCheck & 0xffff) == CHK_MIX;
 		bool bSeats = (nCheck & 0xffff) == CHK_SEATS;
 		bool bBody = (nCheck & 0xffff) == CHK_BODY;
 		int nStep = (nCheck >> 16) & 15;
 		if ((bBody && nStep > 5) || nPlayer < 1)
 			return;
 		char szText[400] = "";
-		int nR = bSeats ? SeatsTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1) : bBody ? BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1) : RespawnTestStep(nStep == 15 ? 16 + (nCheck >> 20) : nStep, nPlayer - 1, szText, sizeof(szText) - 1);
+		int nR = bMix ? MixTestStep(nCheck >> 16, nPlayer - 1, szText, sizeof(szText) - 1) : bSeats ? SeatsTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1) : bBody ? BodyTestStep(nStep, nCheck >> 20, nPlayer - 1, szText, sizeof(szText) - 1) : RespawnTestStep(nStep == 15 ? 16 + (nCheck >> 20) : nStep, nPlayer - 1, szText, sizeof(szText) - 1);
 		if (nR == -2)
 		{
 			// the body still falls: this step again in half a second, everything after it later
@@ -3393,7 +3511,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			return;
 		}
 		if (nR >= 0)
-			SelfResult(bSeats ? "seats" : (bBody ? "bodies" : "respawn"), nPlayer, nR, "%s", szText);
+			SelfResult(bMix ? "mix" : bSeats ? "seats" : (bBody ? "bodies" : "respawn"), nPlayer, nR, "%s", szText);
 		return;
 	}
 	// (the weapon checks carry the weapon's number above bit 16)
@@ -4995,12 +5113,36 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 // every teleport from there ended in a fight between the two.
 void CCoopManager::LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWhy)
 {
+	LeaveLadder(nSlot, pPlayer, szWhy);
 	if (nSlot < 0 || !pPlayer || !pPlayer->m_pMountedWeapon || pPlayer->m_pVehicle)
 		return;   // (a vehicle's gunner leaves with Coop_LeaveVehicle)
 	char szCode[96];
 	_snprintf(szCode, sizeof(szCode), "if (Coop_LeaveGun) then Coop_LeaveGun(%d); end", (int)pPlayer->GetEntity()->GetId());
 	RunScript(szCode);
 	CoopTrack("P%d off the mounted gun (%s): %s, weapon %d", nSlot + 1, szWhy, pPlayer->m_pMountedWeapon ? "still held" : "ok", pPlayer->GetSelectedWeaponId());
+}
+
+// Off a ladder. The game notices it only when the body leaves the ladder's box, and then puts
+// the weapon back into their hands: into those of a downed player too, and whoever was moved
+// away kept climbing (no weight, no weapon) until then.
+void CCoopManager::LeaveLadder(int nSlot, CPlayer *pPlayer, const char *szWhy)
+{
+	if (nSlot < 0 || !pPlayer || !pPlayer->GetEntity() || !pPlayer->m_stats.onLadder)
+		return;
+	char szCode[96];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_LeaveLadder) then Coop_LeaveLadder(%d); end", (int)pPlayer->GetEntity()->GetId());
+	RunScript(szCode);
+	bool bStill = pPlayer->m_stats.onLadder;
+	pPlayer->m_stats.onLadder = false;
+	SCoopPlayer &p = m_players[nSlot];
+	if (pPlayer->GetSelectedWeaponId() < 0 && p.nFootWeapon >= 0 && !p.bDowned)
+		pPlayer->SelectWeapon(p.nFootWeapon, false);
+	if (nSlot > 0 && !p.bDowned && pPlayer->GetSelectedWeaponId() >= 0)
+	{
+		p.nLastWeapon = pPlayer->GetSelectedWeaponId();
+		p.fWeaponRefreshAt = Now();   // in their own turn, as them
+	}
+	CoopTrack("P%d off the ladder (%s)%s, weapon %d", nSlot + 1, szWhy, bStill ? " (the ladder did not know them)" : "", pPlayer->GetSelectedWeaponId());
 }
 
 // Back up: everything a living player has, as before going down.
@@ -5013,6 +5155,7 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	int nBy = p.nReviver;
 	p.nReviver = p.nHelperNear = -1;
 	p.cmd.Reset();
+	LeaveLadder(nSlot, pPlayer, "revived");   // (a limp body can touch a ladder)
 	int nMax = pPlayer->m_stats.maxHealth > 0 ? pPlayer->m_stats.maxHealth : 255;
 	pPlayer->m_stats.health = max(1, (int)(nMax * kReviveHealthPart));
 
@@ -5804,7 +5947,7 @@ bool CCoopManager::TeleportP1ToTeammate()
 		for (int j = 1; j < COOP_MAX_PLAYERS; j++)
 		{
 			CPlayer *pj = m_players[j].bActive ? GetPlayer(m_players[j].id) : 0;
-			if (!pj || !pj->IsAlive() || m_players[j].bDowned || m_players[j].idRide || pj->m_pVehicle)
+			if (!pj || !pj->IsAlive() || m_players[j].bDowned || m_players[j].idRide || pj->m_pVehicle || IsHighUp(pj))
 				continue;
 			float d = (pj->GetEntity()->GetPos() - pMe->GetEntity()->GetPos()).Length();
 			if (d < fBest)
@@ -5859,6 +6002,15 @@ bool CCoopManager::TeleportP1ToTeammate()
 	return true;
 }
 
+
+// On a ladder, or in the air with nothing close below: whoever is put next to them falls.
+bool CCoopManager::IsHighUp(CPlayer *pPlayer)
+{
+	if (!pPlayer || !pPlayer->GetEntity() || pPlayer->m_pVehicle || pPlayer->m_pMountedWeapon || pPlayer->IsSwimming())
+		return false;
+	float fZ = 0;
+	return pPlayer->m_stats.onLadder || !FloorUnder(pPlayer->GetEntity()->GetPos() + Vec3(0, 0, 0.5f), 4.0f, pPlayer->GetEntity(), fZ);
+}
 
 // Players 2-4: next to player 1, on the ground with nothing in between, not
 // inside them. Not while down, in a vehicle, or when player 1 is down or dead.
@@ -6018,6 +6170,8 @@ bool CCoopManager::TeleportToP1(int nSlot)
 			return true;
 		szWhy = "no room in player 1's vehicle";
 	}
+	else if (IsHighUp(pP1))
+		szWhy = "player 1 is climbing or falling, try again";
 	else if (Now() < p.fNextTeleport)
 		szWhy = "wait a moment";
 	char szMsg[96];
@@ -6290,7 +6444,7 @@ static bool CoopSteady(CPlayer *pPlayer)
 {
 	IPhysicalEntity *pPhys = pPlayer->GetEntity()->GetPhysics();
 	pe_status_living sl;
-	if (pPlayer->IsSwimming())
+	if (pPlayer->IsSwimming() || pPlayer->m_pMountedWeapon)   // (a gunner's body has no physics)
 		return true;
 	return pPhys && pPhys->GetType() == PE_LIVING && pPhys->GetStatus(&sl) && !sl.bFlying && !pPlayer->m_stats.onLadder;
 }
@@ -7443,6 +7597,10 @@ void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
 			szWhy = "no binoculars picked up";
 		else if (pPlayer->m_pVehicle || p.idRide)
 			szWhy = "not in a vehicle";
+		else if (pPlayer->m_pMountedWeapon)
+			szWhy = "not at a mounted gun";
+		else if (pPlayer->IsSwimming())
+			szWhy = "not while swimming";
 		else
 			p.bBinoc = true;
 		if (szWhy)
@@ -7517,6 +7675,11 @@ void CCoopManager::UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime)
 	if ((pPlayer->m_pVehicle || p.idRide) && p.bBinoc)
 	{
 		CoopTrack("P%d in a vehicle: binoculars off", nSlot + 1);
+		p.bBinoc = false;
+	}
+	if (p.bBinoc && (pPlayer->m_pMountedWeapon || pPlayer->IsSwimming()))
+	{
+		CoopTrack("P%d %s: binoculars off", nSlot + 1, pPlayer->m_pMountedWeapon ? "at a mounted gun" : "swims");
 		p.bBinoc = false;
 	}
 	if (!p.bHeat)
