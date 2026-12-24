@@ -208,6 +208,8 @@ void CCoopManager::UpdateJoins()
 		bool bNew = !m_bJoinSeen[k];
 		m_bJoinSeen[k] = true;
 		int nFor = PadFreeFor(k);
+		// (another controller for somebody who is in the game needs no place: also in a cutscene)
+		bool bNow = !szBlocked || (nFor >= 0 && m_players[nFor].bActive && !m_bMenuOpen && !m_pGame->m_bMenuOverlay);
 		if (nFor == -1)
 		{
 			m_fJoinAsked[k] = m_fJoinHint[k] = 0;
@@ -226,7 +228,7 @@ void CCoopManager::UpdateJoins()
 			{
 				m_fJoinAsked[k] = fNow > 0 ? fNow : 0.001f;
 				m_fJoinHint[k] = 0;
-				if (szBlocked || fNow < m_fJoinFrom[k])
+				if ((szBlocked && !bNow) || fNow < m_fJoinFrom[k])
 					CoopTrack("controller %d START: wants to come in as player %d, %s", k + 1, nFor + 1, fNow < m_fJoinFrom[k] ? "they left while down and wait a little" : szBlocked);
 			}
 		}
@@ -235,7 +237,7 @@ void CCoopManager::UpdateJoins()
 		else if (nFor >= 0 && bPlaying && pad.pressed && m_fJoinHint[k] < fNow + 5.0f)
 			m_fJoinHint[k] = fNow + 5.0f;
 
-		if (m_fJoinAsked[k] > 0 && nFor >= 0 && !szBlocked && fNow >= m_fJoinFrom[k])
+		if (m_fJoinAsked[k] > 0 && nFor >= 0 && bNow && (fNow >= m_fJoinFrom[k] || m_players[nFor].bActive))
 		{
 			m_fJoinAsked[k] = 0;
 			m_fJoinFrom[k] = 0;
@@ -401,8 +403,49 @@ void CCoopManager::JoinTestStart(bool bSlots)
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", bSlots ? "slots" : "dropin", GetPlayerCount());
 }
 
+// A self-test started while the level's opening scene plays judged a game that stands still.
+// It waits until the players can play.
+static char s_szTestWaits[64];
+static float s_fTestOkFrom, s_fTestWaitEnd;
+
+bool CCoopManager::SelfTestWait(const char *szMode)
+{
+	static const char *s_any[] = { "menu", "pages", "slots", "binds", "controls", 0 };   // need no running game
+	for (int i = 0; s_any[i]; i++)
+		if (szMode && stricmp(szMode, s_any[i]) == 0)
+			return false;
+	if (!szMode || !szMode[0] || !IsCoopOn() || !GetPlayer(GetP1Id()) || m_bMenuOpen || m_pGame->m_bMenuOverlay || !JoinBlocked())
+		return false;
+	_snprintf(s_szTestWaits, sizeof(s_szTestWaits), "%s", szMode);
+	s_szTestWaits[sizeof(s_szTestWaits) - 1] = 0;
+	s_fTestOkFrom = 0;
+	s_fTestWaitEnd = CoopSeconds() + 180.0f;
+	CoopTrack("SELFTEST %s: waits, a scene plays or the level has just started", s_szTestWaits);
+	return true;
+}
+
 void CCoopManager::JoinTestTick()
 {
+	if (s_szTestWaits[0])
+	{
+		float fNow = CoopSeconds();
+		if (JoinBlocked())
+			s_fTestOkFrom = 0;
+		else if (s_fTestOkFrom <= 0)
+			s_fTestOkFrom = fNow;
+		if (fNow > s_fTestWaitEnd)
+		{
+			CoopTrack("SELFTEST %s: not started, nobody could play for 3 minutes", s_szTestWaits);
+			s_szTestWaits[0] = 0;
+		}
+		else if (s_fTestOkFrom > 0 && fNow - s_fTestOkFrom > 2.0f)
+		{
+			char szMode[64];
+			strcpy(szMode, s_szTestWaits);
+			s_szTestWaits[0] = 0;
+			StartSelfTest(szMode);
+		}
+	}
 	if (!s_jt.bOn || CoopSeconds() < s_jt.fNext)
 		return;
 	int nWas = s_jt.nStep;
@@ -477,7 +520,11 @@ int CCoopManager::JoinTestStep()
 			JoinTestResult(2, "player %d has no controller", nLast + 1);
 			return -1;
 		}
-		return 5;
+		// (some levels start in a boat)
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 3.0f;
+		SeatsEverybodyOut();
+		return 25;
 	}
 	case 1:
 		HOLD(nPad, COOP_PAD_BACK | COOP_PAD_LB, 3.8f);

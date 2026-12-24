@@ -503,6 +503,18 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 	SCoopPlayer &p = m_players[nSlot];
 	if (nSlot <= 0)
 		return;
+	if (p.idRide && pPlayer->m_pVehicle)
+	{
+		// A script put them into one of the game's own seats: that one counts. (Both at once
+		// took the vehicle's gun away again on every frame and held them in the old seat.)
+		CoopTrack("P%d vehicle: ride ended, they sit in the game's own seat now", nSlot + 1);
+		p.idRide = 0;
+		p.fRideCheckAt = 0;
+		pPlayer->m_AnimationSystemEnabled = 1;
+		if (p.nRideWeapon >= 0)
+			p.nLastWeapon = p.nRideWeapon;
+		p.nRideWeapon = -1;
+	}
 	if (p.idRide)
 	{
 		IEntity *pVehicle = GetEntity(p.idRide);

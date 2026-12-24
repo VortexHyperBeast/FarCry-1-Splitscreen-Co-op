@@ -555,6 +555,7 @@ private:
 	bool         JoinByPad(int nPad);
 	int          PadFreeFor(int nPad);             // what START on this controller does: the slot, -1 nothing (it plays), -2 the game is full
 	void         UpdateLeaveHold(int nSlot, float fFrameTime, bool bInGame);
+	bool         SelfTestWait(const char *szMode);  // true = the test starts later (a cutscene plays)
 	void         JoinTestTick();                   // coop_selftest=dropin / slots
 	void         JoinTestStart(bool bSlots);
 	void         JoinTestResult(int nKind, const char *szFormat, ...);

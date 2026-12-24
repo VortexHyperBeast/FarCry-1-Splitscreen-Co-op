@@ -2838,6 +2838,8 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		RouteStart(szMode[5] ? szMode + 6 : "");
 		return;
 	}
+	if (SelfTestWait(szMode))
+		return;
 	s_stPass = s_stFail = s_stSkip = 0;
 	s_stTagged = 0;
 	_snprintf(s_stMode, sizeof(s_stMode), "%s", szMode ? szMode : "");
