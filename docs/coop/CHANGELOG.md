@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.77 (coop-run285), test build, UNTESTED in game (v1.76 = 284 stays the release candidate)
+## v1.78 (coop-run286), test build, UNTESTED in game (v1.76 = 284 stays the release candidate)
+- FIX: when everybody but player 1 had left a running game, the co-op screen showed the number of players chosen last time. Saving any option there brought them all back. Now it shows player 1 alone. (Main menu: still the players from last time.) Found by `scene` in Fort with 2 players on 285: 2 more players came in than before.
+
+## v1.77 (coop-run285), test build
+- Ally: scene Treehouse (3 players) 19, Training (4) 19, Fort (2) 18 and 1 FAIL (see v1.78); dropin Fort 26, slots 18, join 4; START during Factory's real opening: 0 FAIL, no crash.
 - Nobody comes in while a cutscene or story video plays. START was refused then already (remembered, "joins after this scene"). Two gaps closed:
   - A player put in on the co-op screen (F2) during a cutscene counted as playing at once. Now they wait, with the same text, and come in after it. The console's `coop_join` says "not during a cutscene".
   - Joining opens again only 1 second after a cutscene. Two cutscenes in a row can have a short gap, where a waiting player could have come in.

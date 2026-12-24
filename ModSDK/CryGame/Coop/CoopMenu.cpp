@@ -474,8 +474,10 @@ void CCoopManager::OpenMenu()
 		m_ctlListen[i] = false;
 		m_menuSkin[i] = FindSkin(coop_model[i] ? coop_model[i]->GetString() : "");
 	}
-	if (m_nMenuCount < 2)
+	if (m_nMenuCount < 2 && !CoopGameRunning())
 	{
+		// (In a running game with player 1 alone the screen shows that: the others left,
+		// and saving an option must not bring them back.)
 		// Nobody else in the game (a fresh start, or after MAIN MENU ended
 		// the last one): the players and controllers saved last time, at
 		// least 2 players since that is what the screen is for.
