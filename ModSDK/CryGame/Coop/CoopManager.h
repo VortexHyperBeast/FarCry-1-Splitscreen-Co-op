@@ -70,6 +70,7 @@ struct SCoopPlayer
 	float       fSwapLabelUntil;
 	string      szNearLabel;     // players 2-4: "open the door" text for a door they touch
 	float       fBackHeld;       // seconds BACK has been held (leave game)
+	bool        bLeftPlace;      // not playing now, but they did: their controller gets this place back
 	Vec3        vDownPos;        // where they went down (revive there or at the body)
 	int         nReviver;        // slot holding USE on this downed player now (-1 = nobody)
 	int         nHelperNear;     // slot standing close enough to revive (-1 = nobody)

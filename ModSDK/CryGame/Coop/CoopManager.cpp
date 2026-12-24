@@ -399,6 +399,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bActive = false;
 		p.id = INVALID_WID;
 		p.nPad = i;
+		p.bLeftPlace = false;
 		m_menuPads[i] = i;
 		coop_pad[i] = 0;
 		coop_look[i] = coop_invert[i] = coop_rumble[i] = coop_model[i] = coop_binds[i] = coop_padtype[i] = 0;
@@ -1160,6 +1161,7 @@ void CCoopManager::Join(int nSlot, int nPad)
 				m_players[i].nPad = -1;
 	}
 	p.bActive = true;
+	p.bLeftPlace = false;
 	p.nPad = nPad;
 	p.id = INVALID_WID;   // spawned by CheckPlayers()
 	p.fJoinTime = Now();
@@ -1201,6 +1203,7 @@ void CCoopManager::Leave(int nSlot)
 	m_fPadLost[nSlot] = 0;
 	p.fBackHeld = 0;
 	p.bActive = false;
+	p.bLeftPlace = true;
 	m_input.SetRumble(m_players[nSlot].nPad, 0, 0);
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left", nSlot + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;

@@ -44,7 +44,7 @@ static struct SJoinTest
 	Vec3  vHome[COOP_MAX_PLAYERS];
 	int   pads[COOP_MAX_PLAYERS];
 	bool  in[COOP_MAX_PLAYERS];
-	int   nA, nB;
+	int   nA, nB, nLow;
 	Vec3  vA, vB;
 } s_jt;
 
@@ -95,13 +95,13 @@ int CCoopManager::PadFreeFor(int nPad)
 	if (!coop_dropin->GetIVal())
 		return -1;
 	int nSaved = GetSlotOfPad(nPad, false);
-	if (nSaved > 0 && !m_players[nSaved].bActive)
+	// Who played before gets their own place back (weapons, buttons, colour); everybody
+	// else the lowest free one. (Not the place saved for controller 3 while player 2 is free.)
+	if (nSaved > 0 && !m_players[nSaved].bActive && m_players[nSaved].bLeftPlace)
 		return nSaved;
-	// (a place that is not kept for another controller that is there comes first)
-	for (int nTry = 0; nTry < 2; nTry++)
-		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
-			if (!m_players[i].bActive && (nTry || m_players[i].nPad < 0 || !m_input.GetPad(m_players[i].nPad).connected))
-				return i;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (!m_players[i].bActive)
+			return i;
 	return -2;
 }
 
@@ -164,6 +164,8 @@ void CCoopManager::UpdateJoins()
 			m_fJoinAsked[k] = m_fJoinFrom[k] = m_fJoinHint[k] = 0;
 			m_bJoinSeen[k] = m_input.GetPad(k).connected;
 		}
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			m_players[i].bLeftPlace = false;
 		m_fKbUse = m_fP1PadUse = 0;
 		m_nJoinHintLevel = -1;
 		return;
@@ -235,7 +237,15 @@ void CCoopManager::UpdateJoins()
 			}
 		}
 		else if (nFor == -2)
+		{
+			if (m_fJoinAsked[k] > 0)
+			{
+				_snprintf(m_szNotice, sizeof(m_szNotice), "PAD %d: four players are in the game already", k + 1);
+				m_szNotice[sizeof(m_szNotice) - 1] = 0;
+				m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+			}
 			m_fJoinAsked[k] = 0;   // (somebody else was faster: not in by itself when one leaves, minutes later)
+		}
 		else if (nFor >= 0 && (bSayAll || bNew))
 			m_fJoinHint[k] = fNow + 12.0f;
 		else if (nFor >= 0 && bPlaying && pad.pressed && m_fJoinHint[k] < fNow + 5.0f)
@@ -315,6 +325,8 @@ void CCoopManager::DrawJoinTexts()
 			_snprintf(szText, sizeof(szText), "PAD %d: back in the game in %d s", k + 1, (int)(m_fJoinFrom[k] - fNow) + 1);
 		else if (bAsked && szBlocked)
 			_snprintf(szText, sizeof(szText), "PAD %d joins %s", k + 1, szBlocked);
+		else if (!bAsked && !m_players[nFor].bActive && !m_players[nFor].bLeftPlace)   // (several may read this: the first one gets the place)
+			_snprintf(szText, sizeof(szText), "PAD %d: press %s to join", k + 1, CoopButtonName(COOP_PAD_START, PadTypeOf(nFor)));
 		else if (!bAsked)
 			_snprintf(szText, sizeof(szText), "PAD %d: press %s to %s player %d", k + 1, CoopButtonName(COOP_PAD_START, PadTypeOf(nFor)), m_players[nFor].bActive ? "play as" : "join as", nFor + 1);
 		szText[sizeof(szText) - 1] = 0;
@@ -492,6 +504,7 @@ int CCoopManager::JoinTestStep()
 	CPlayer *pP1 = GetPlayer(GetP1Id());
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+	const int nPlayersIn = GetPlayerCount();
 	char szCode[256];
 
 	// How the tested player is doing.
@@ -764,26 +777,99 @@ int CCoopManager::JoinTestStep()
 		JoinTestResult(GetPlayerCount() == s_jt.nCount - 1 && m_players[0].nPad == s_jt.nP1Pad ? 0 : 1, "player 1 plays with the controller, START adds nobody: %d player(s)", GetPlayerCount());
 		m_fKbUse = 40.0f;
 		m_fP1PadUse = 0;
+		for (s_jt.nLow = 1; s_jt.nLow < COOP_MAX_PLAYERS && m_players[s_jt.nLow].bActive; )
+			s_jt.nLow++;
+		s_jt.nA = -1;
 		HOLD(s_jt.nP1Pad, COOP_PAD_START, 0.2f);
 		return 45;
 	case 29:
 	{
 		int nNew = GetSlotOfPad(s_jt.nP1Pad, true);
+		if (s_jt.nP1Pad < 0)
+			return 40;
 		CPlayer *pNew = nNew > 0 ? GetPlayer(m_players[nNew].id) : 0;
-		if (s_jt.nP1Pad >= 0)
+		JoinTestResult(nNew == s_jt.nLow && pNew && pNew->IsAlive() && m_players[0].nPad == -1 && GetPlayerCount() == s_jt.nCount ? 0 : 1,
+			"player 1 plays with keyboard and mouse, START on controller %d: %s player %d (lowest free place %d), player 1's controller %d", s_jt.nP1Pad + 1, nNew > 0 ? "joins as" : "did NOT join,", nNew + 1, s_jt.nLow + 1, m_players[0].nPad + 1);
+		s_jt.nStep = 140;
+		return 5;
+	}
+	// More controllers than places: all press START in a scene. One is too late, must be
+	// told so and forgotten: it may not come in by itself when somebody leaves.
+	case 140:
+	{
+		if (nPlayersIn == COOP_MAX_PLAYERS)
+			Leave(GetSlotOfPad(s_jt.nP1Pad, true));
+		s_jt.bBlock = true;
+		m_fKbUse = 40.0f;   // (player 1 stays with the keyboard: "their" controller is a free one)
+		m_fP1PadUse = 0;
+		return 10;
+	}
+	case 141:
+	{
+		int nFree = 0;
+		for (int k = 0; k < COOP_MAX_PADS; k++)
+			if (GetSlotOfPad(k, true) <= 0 && m_input.GetPad(k).connected)
+			{
+				HOLD(k, COOP_PAD_START, 0.2f);
+				nFree++;
+			}
+		if (nFree != COOP_MAX_PLAYERS - nPlayersIn + 1)
 		{
-			JoinTestResult(nNew > 0 && pNew && pNew->IsAlive() && m_players[0].nPad == -1 && GetPlayerCount() == s_jt.nCount ? 0 : 1,
-				"player 1 plays with keyboard and mouse, START on controller %d: %s player %d, player 1's controller %d", s_jt.nP1Pad + 1, nNew > 0 ? "joins as" : "did NOT join,", nNew + 1, m_players[0].nPad + 1);
-			m_fKbUse = m_fP1PadUse = 0;
-			m_players[0].nPad = s_jt.nP1Pad;
-			if (nNew > 0)
-				m_players[nNew].nPad = nPad;
-			else if (!p.bActive)
-				Join(n, nPad);
-			SavePadAssignment();
+			JoinTestResult(2, "START on one controller too many: %d free controller(s) for %d free place(s)", nFree, COOP_MAX_PLAYERS - nPlayersIn);
+			s_jt.bBlock = false;
+			s_jt.nStep = 145;
 		}
+		return 10;
+	}
+	case 142:
+	{
+		int nAsked = 0;
+		for (int k = 0; k < COOP_MAX_PADS; k++)
+			nAsked += m_fJoinAsked[k] > 0 ? 1 : 0;
+		JoinTestResult(nAsked == COOP_MAX_PLAYERS - nPlayersIn + 1 ? 0 : 1, "more controllers than places press START in a scene: %d wait for %d place(s)", nAsked, COOP_MAX_PLAYERS - nPlayersIn);
+		m_fKbUse = 40.0f;
+		s_jt.bBlock = false;
+		return 45;
+	}
+	case 143:
+	{
+		s_jt.nA = -1;
+		for (int k = 0; k < COOP_MAX_PADS; k++)
+			if (GetSlotOfPad(k, true) <= 0)
+				s_jt.nA = k;
+		bool bAsked = s_jt.nA >= 0 && m_fJoinAsked[s_jt.nA] > 0;
+		JoinTestResult(nPlayersIn == COOP_MAX_PLAYERS && s_jt.nA >= 0 && !bAsked ? 0 : 1, "the game is full, controller %d was too late: %d players, its START is %s", s_jt.nA + 1, nPlayersIn, bAsked ? "STILL REMEMBERED" : "forgotten");
+		m_fKbUse = 40.0f;
+		m_fP1PadUse = 0;
+		// (a player in the middle: their place is the only free one)
+		s_jt.nB = 2;
+		Leave(s_jt.nB);
 		return 40;
 	}
+	case 144:
+		JoinTestResult(nPlayersIn == COOP_MAX_PLAYERS - 1 && !m_players[s_jt.nB].bActive ? 0 : 1, "player %d leaves, nobody comes in by themselves: %d players", s_jt.nB + 1, nPlayersIn);
+		m_fKbUse = 40.0f;
+		m_fP1PadUse = 0;
+		if (s_jt.nA >= 0)
+			HOLD(s_jt.nA, COOP_PAD_START, 0.2f);
+		return 45;
+	case 145:
+		if (s_jt.nA >= 0)
+			JoinTestResult(nPlayersIn == COOP_MAX_PLAYERS && m_players[s_jt.nB].bActive && m_players[s_jt.nB].nPad == s_jt.nA ? 0 : 1, "START on controller %d again: %s, controller %d, %d players", s_jt.nA + 1,
+				m_players[s_jt.nB].bActive ? "in the free place" : "did NOT join", m_players[s_jt.nB].nPad + 1, nPlayersIn);
+		// Everybody as they were at the start.
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && !(s_jt.nMask & (1 << i)))
+				Leave(i);
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			m_players[i].nPad = s_jt.pads[i];
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (!m_players[i].bActive && (s_jt.nMask & (1 << i)))
+				Join(i, s_jt.pads[i]);
+		m_fKbUse = m_fP1PadUse = 0;
+		SavePadAssignment();
+		s_jt.nStep = 30;
+		return 40;
 	case 30:
 		JoinTestResult(bUp ? 0 : 1, "everybody has their controller again: %s", szState);
 		Leave(n);

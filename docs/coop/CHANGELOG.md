@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.75 (coop-run283)
+- Ally on 282: mix Pier 27, Fort (3 players) 19, Rebellion 27, slots 18, dropin Training 25, bodies 23, seats Fort 11, routes Research 17 and Boat 24: 0 FAIL. dropin in Fort with 3 players: 22 PASS, 3 FAIL, all three from one cause (next line).
+- FIX: START on a controller that has not played yet joined as player 4 while place 3 was free, because the game kept place 3 for the controller saved there. Now it always gets the lowest free place. Who played before and left gets their own place back while it is free (weapons, buttons, colour). The test then went on with nobody in place 3, which made its next lines fail.
+- "PAD 3: press START to join" names no player number for a newcomer: two waiting controllers were promised one each, but the first to press gets it.
+- A START that came too late (the last place was taken in the same moment) is answered with "four players are in the game already".
+- Self-test `dropin`: the place is checked (lowest free); more controllers than places press START in a scene: one is too late, is forgotten, does not come in by itself when a player leaves, and gets the free place (in the middle) when it presses START again.
+
 ## v1.74 (coop-run282)
 - Full campaign on 280 (runner, 4 players, god mode): Training to the credits in 55 minutes, 20 of 20 real ends, 428 PASS, 1 FAIL, 0 FORCED, no freeze. The FAIL (Boat step 20) was the test: player 2 had walked over the launcher on the way and had it already. SKIPPED from now on.
 - Ally on 280: mix in Pier (both glider cases), pictures 10, respawn 21, seats 7, bodies Training 23 and Pier 38: 0 FAIL but one: "P4 revived by player 1 after that". Player 1 stood on a rock too steep to stand on, beside the body, and both slid down it.
