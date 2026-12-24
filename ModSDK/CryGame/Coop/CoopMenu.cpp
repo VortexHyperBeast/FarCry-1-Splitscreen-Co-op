@@ -2127,11 +2127,12 @@ void CCoopManager::DrawMenu()
 			pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
 		}
 
-		// Controller chips, the one being dragged last.
-		for (int n = 0; n <= COOP_MAX_PADS; n++)
+		// Controller chips: the ones in their place, over them the ones carried by
+		// their controller, and the one dragged with the mouse last.
+		for (int n = 0; n <= COOP_MAX_PADS * 2; n++)
 		{
-			int k = (n < COOP_MAX_PADS) ? n : m_nDragPad;
-			if (k < 0 || (n < COOP_MAX_PADS && k == m_nDragPad))
+			int k = (n < COOP_MAX_PADS * 2) ? n % COOP_MAX_PADS : m_nDragPad;
+			if (k < 0 || (n < COOP_MAX_PADS * 2 && (k == m_nDragPad || (m_carryAt[k] != kNoCarry) != (n >= COOP_MAX_PADS))))
 				continue;
 			float x, y, w, h;
 			MenuChipRect(k, x, y, w, h);
@@ -2154,7 +2155,14 @@ void CCoopManager::DrawMenu()
 				}
 				x += 5.0f + 5.0f * k;
 				y += 8.0f + 3.0f * sinf(fNow * 6.0f);
-				MenuText(x - 40, y + h + 1, w + 80, 11, "A: PUT IT HERE     B: BACK", 9, 1, 1, 1, 1, 1);
+				// On its own dark strip, clear of the outline: the character is behind it.
+				char szKeys[64];
+				int nType = PadTypeOf(MenuSlotOfPad(k));
+				_snprintf(szKeys, sizeof(szKeys), "%s: PUT IT HERE     %s: BACK", CoopButtonName(COOP_PAD_A, nType), CoopButtonName(COOP_PAD_B, nType));
+				szKeys[sizeof(szKeys) - 1] = 0;
+				float kw = MenuTextWidth(szKeys, 9) + 14.0f, kx = x + (w - kw) * 0.5f, ky = y + h + 5.0f;
+				MenuRect(kx, ky, kw, 14, 0, 0, 0, 0.9f);
+				MenuText(kx, ky, kw, 14, szKeys, 9, 1, 1, 1, 1, 1);
 			}
 			bool bConnected = m_input.GetPad(k).connected;
 			int nSlot = MenuSlotOfPad(k);

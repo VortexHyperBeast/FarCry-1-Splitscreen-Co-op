@@ -161,6 +161,8 @@ const char *CoopButtonName(unsigned int b, int t)
 	case COOP_PAD_DOWN:   return "D-PAD DOWN";
 	case COOP_PAD_LEFT:   return "D-PAD LEFT";
 	case COOP_PAD_RIGHT:  return "D-PAD RIGHT";
+	case COOP_PAD_START:  return t == COOP_PADTYPE_PLAYSTATION ? "OPTIONS"  : (t == COOP_PADTYPE_SWITCH ? "PLUS (+)" : "START");
+	case COOP_PAD_BACK:   return t == COOP_PADTYPE_PLAYSTATION ? "SHARE"    : (t == COOP_PADTYPE_SWITCH ? "MINUS (-)" : "BACK");
 	}
 	return "?";
 }

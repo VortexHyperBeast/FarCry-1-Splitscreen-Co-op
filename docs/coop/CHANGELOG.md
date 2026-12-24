@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.73 (not published yet)
+Seen on the pictures of 277:
+- FIX: START and BACK had no name in the texts ("Keep holding ? to leave the game", "press ? to join", "Left behind? Tap ?"). Now START / BACK, OPTIONS / SHARE (PlayStation), PLUS (+) / MINUS (-) (Switch), by the player's own controller type.
+- FIX: players page: a controller icon carried to a place another one holds was drawn behind that one. Its line "PUT IT HERE / BACK" has a dark strip of its own and names the buttons of that controller.
+
 ## v1.72 (coop-run277)
 - Ally on 274 (god mode, stand-in controllers): slots 17, dropin in Training 25 (4 players) and 22 (2 players), join 4, controls 12, pages 32, mix in Fort: 0 FAIL. Three FAILs elsewhere, all from how the test was started:
   - dropin in Fort, "their seat is NOT free": player 1 still sat in Zodiac0, where the level starts, and nobody can take a second seat. The test gets everybody out first now.

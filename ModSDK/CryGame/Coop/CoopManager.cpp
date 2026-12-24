@@ -7459,7 +7459,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			GetViewRect(v, nViews, rc);
 			float fColor[4] = { 1, 0.75f, 0.2f, 1 };
 			CoopLabel(rc, rc.w * 0.5f, rc.h * 0.2f, nViews > 2 ? 13.0f : 15.0f, fColor, true, "Controller %d is not connected", m_players[s].nPad + 1);
-			CoopLabel(rc, rc.w * 0.5f, rc.h * 0.2f + 18.0f * CoopTextScale() * fUnit, nViews > 2 ? 11.0f : 12.0f, fColor, true, "START on another one takes over");
+			CoopLabel(rc, rc.w * 0.5f, rc.h * 0.2f + 18.0f * CoopTextScale() * fUnit, nViews > 2 ? 11.0f : 12.0f, fColor, true, "%s on another one takes over", CoopButtonName(COOP_PAD_START, PadTypeOf(s)));
 		}
 		DrawReviveBars(nViews, slots);
 		DrawStats(nViews, slots);
