@@ -118,7 +118,7 @@ Single player stays the game's own: **SINGLEPLAYER** is plain single player with
 - A revived player stands up with their weapon and all controls back, and takes no damage for the first 2.5 seconds.
 - A red ring shows the **25-second bleed-out**. A bleed-out, or the whole team going down, sends everyone back to the last checkpoint.
 - Prefer not to restart? Turn on **BLED-OUT RESPAWN (1 MIN)** on the co-op game page (off by default): who bleeds out comes back next to a teammate (or into their boat or car) after 60 seconds, as long as someone is still up.
-- Reaching a checkpoint gets everyone who is down or out back on their feet.
+- Reaching a checkpoint gets everyone who is down or out back on their feet. After a restart from it nobody has less than 60% health.
 
 ### Teammate markers
 

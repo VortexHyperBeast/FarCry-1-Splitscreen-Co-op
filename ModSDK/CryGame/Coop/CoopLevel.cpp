@@ -401,7 +401,9 @@ void CCoopManager::UpdateGliders()
 
 //////////////////////////////////////////////////////////////////////
 // Saving a checkpoint while a player is down would load them with 1 health
-// (down, but no longer downed): they are saved as if just revived. Players
+// (down, but no longer downed): they are saved as if just revived. Whoever stands
+// with less health than a revive gives is saved with that much too: a checkpoint in
+// the middle of a fight would bring the team back nearly dead each time. Players
 // 2-4 are saved with their own bodies, weapons and ammo.
 //////////////////////////////////////////////////////////////////////
 int CCoopManager::PrepareSave()
@@ -413,13 +415,13 @@ int CCoopManager::PrepareSave()
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		m_nSaveHealth[i] = -1;
-		if (!IsCoopOn() || !m_players[i].bActive || !m_players[i].bDowned)
+		if (!IsCoopOn() || !m_players[i].bActive || (!m_players[i].bDowned && GetPlayerCount() < 2))
 			continue;
 		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : m_players[i].id);
-		if (!pPlayer)
+		if (!pPlayer || (!m_players[i].bDowned && !pPlayer->IsAlive()))
 			continue;
 		int nOld = pPlayer->m_stats.health;
-		int nSafe = (int)(pPlayer->m_stats.maxHealth * 0.35f);
+		int nSafe = (int)(pPlayer->m_stats.maxHealth * kReviveHealthPart);
 		if (nSafe < 30)
 			nSafe = 30;
 		if (nOld < nSafe)
@@ -428,7 +430,8 @@ int CCoopManager::PrepareSave()
 			pPlayer->m_stats.health = nSafe;
 			nChanged++;
 		}
-		CoopTrack("checkpoint saved while P%d is down: saved with health %d (was %d)", i + 1, pPlayer->m_stats.health, nOld);
+		if (m_players[i].bDowned || nOld < nSafe)
+			CoopTrack("checkpoint: P%d saved with health %d (was %d%s)", i + 1, (int)pPlayer->m_stats.health, nOld, m_players[i].bDowned ? ", down" : "");
 	}
 	return nChanged;
 }

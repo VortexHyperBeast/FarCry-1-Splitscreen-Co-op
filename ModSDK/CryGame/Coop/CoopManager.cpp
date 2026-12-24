@@ -56,7 +56,6 @@ SCoopRect CCoopManager::s_viewport = { 0, 0, 0, 0 };
 
 static const float kJoinDelay        = 3.0f;    // no joining in the first seconds after a spawn
 static const float kReviveRange      = 3.0f;    // metres
-static const float kReviveHealthPart = 0.6f;    // health after a revive: 153 = four rifle hits (0.35 = 89 was two and a bit)
 static const float kLeaveHoldTime    = 2.0f;    // hold BACK to leave
 static const float kPauseHoldTime    = 0.6f;    // hold START for the pause menu (a tap uses things)
 
@@ -5234,7 +5233,7 @@ static const char *s_szDamageHook =
 	"  local fr = nil; if (t and t.cnt and Coop_IsFriendlyNpc) then fr = Coop_IsFriendlyNpc(t); end;"
 	// God mode covers Valerie: with the cheats on nobody could see why the
 	// mission stops working once she is dead.
-	"  if (fr and g_CoopGod == 1 and g_CoopSlots and hit and hit.shooter ~= t and hit.damage and hit.damage < 5000 and t.GetName and t:GetName() == \"Valerie\") then return; end;"
+	"  if (fr and g_CoopGod == 1 and g_CoopSlots and hit and not g_CoopTestKill and t.GetName and t:GetName() == \"Valerie\") then return; end;"
 	// Tester damage multiplier (coop_test_damage): co-op players' hits on others
 	"  if (not fr and g_CoopDmgMul and g_CoopDmgMul ~= 1 and hit and hit.damage and hit.shooter and hit.shooter.id and g_CoopSlots and g_CoopSlots[hit.shooter.id]) then"
 	"   hit.damage = hit.damage * g_CoopDmgMul;"

@@ -2526,7 +2526,9 @@ function Coop_KillNamed(e, name, as)
 	local d = sqrt(dx * dx + dy * dy); if (d < 0.1) then dx = 1; dy = 0; d = 1; end
 	local hit = { dir = { x = dx / d, y = dy / d, z = 0.1 }, damage = 100000, target = e, shooter = by, landed = 1,
 		impact_force_mul_final = 5, impact_force_mul = 5, damage_type = "normal" };
+	g_CoopTestKill = 1;   -- (god mode covers Valerie otherwise)
 	Coop_CallAs(by, e.Damage, { e, hit; n = 2 });
+	g_CoopTestKill = nil;
 	local h = e.cnt.health;
 	if (h > 0) then Game:CoopTrack("kill: "..name.." is still alive, health "..tostring(h).." (asleep or not activated by the level yet?)");
 	else Game:CoopTrack("kill: "..name.." is dead (by player "..tostring(Coop_Slot(by))..")"); end

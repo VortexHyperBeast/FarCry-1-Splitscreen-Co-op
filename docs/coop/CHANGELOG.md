@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.69 (not published yet)
+## v1.69 (coop-run269)
+- A checkpoint saves nobody with less than 60% health. Swamp and Factory on 267 (real conditions, real ends, 0 FAIL): 4 restarts at one checkpoint each, saved in the middle of a fight with players at 69, 89 and 115 health, so every restart began nearly dead.
+- God mode (TEST CHEATS): Valerie can't die from the bomb she arms in Factory either. An explosion next to the bomb kills her by a level event, god mode ignored the "mission failed", and without her the level could not go on (the two FORCED steps in Factory on 267). Without cheats nothing changes: she dies, everybody goes back to the checkpoint.
 - Health after a revive 60% (153), before 35% (89). In real-conditions runs on 267 (Fort, Pier, Boat: 92 revives) a rifle hit costs 40 to 43, so 89 was gone after three hits, mostly within seconds of the 2.5 s protection: half of those who went down again did so within 9 s. Also for the respawn after bleeding out and for a checkpoint that gets a downed player up.
 - Test driver: aims at the head when the chest is covered. In Fort nobody ever shot at BACKUP_ONE, who sat behind the mounted machine gun 36 m away and caused 17 of the 24 downs: an ordinary enemy of the level.
 

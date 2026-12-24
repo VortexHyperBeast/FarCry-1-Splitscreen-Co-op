@@ -16,6 +16,10 @@
 
 #define COOP_MAX_PLAYERS 4
 
+// Health after a revive, and the least a checkpoint saves a player with: 153 = four
+// rifle hits (0.35 = 89 was gone after three).
+static const float kReviveHealthPart = 0.6f;
+
 struct IScriptSystem;
 // The engine's IScriptSystem::GetGlobalValue(int/float) reads the wrong stack
 // slot when Lua is running (class loads, script callbacks): numbers are read
