@@ -1,5 +1,16 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.71
+- Joining: START on a controller nobody plays with joins, also when it is pressed in a cutscene, in the pause menu, while a level loads or in the first seconds of a level (before: ignored there). It is remembered and the player joins as soon as it is possible; a line at the top says so. A controller that is plugged in or used shows "PAD 3: press START to join as player 3". With four players: "four players are in the game already".
+- Player 1 plays with keyboard and mouse and somebody presses START on controller 1: they join as a new player (before, controller 1 always belonged to player 1 and could not join).
+- Leaving (players 2-4): hold BACK 3 s (was 2) with nothing else; a bar shows it, any other button calls it off, and it does not count in menus and cutscenes. A tap still teleports to player 1.
+- Leaving in a vehicle or at a mounted gun frees the seat / the gun. Leaving while down: back in after the rest of the respawn wait or 20 s, so it is no free revive. A checkpoint from before a player left no longer brings their empty body back.
+- Joining next to a glider pilot: the new player goes to a teammate on the ground.
+- Players page: controller icons in the player's colour. Mouse: drag them onto a part of the monitor. Controller: A picks the own icon up, stick or D-pad moves it, A puts it down (swaps), B puts it back, X leaves. LEAVE X per player, APPLY & CLOSE during a game.
+- Fixed: after a player in the middle left, the co-op screen brought them back when it closed.
+- Co-op messages are shown with one view too.
+- Self-tests `dropin` and `slots`.
+
 ## v1.69 (coop-run269)
 - A checkpoint saves nobody with less than 60% health. Swamp and Factory on 267 (real conditions, real ends, 0 FAIL): 4 restarts at one checkpoint each, saved in the middle of a fight with players at 69, 89 and 115 health, so every restart began nearly dead.
 - God mode (TEST CHEATS): Valerie can't die from the bomb she arms in Factory either. An explosion next to the bomb kills her by a level event, god mode ignored the "mission failed", and without her the level could not go on (the two FORCED steps in Factory on 267). Without cheats nothing changes: she dies, everybody goes back to the checkpoint.

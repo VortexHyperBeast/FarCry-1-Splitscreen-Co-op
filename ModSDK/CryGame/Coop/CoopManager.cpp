@@ -54,9 +54,7 @@ void CoopBootLog(const char *szText)
 bool      CCoopManager::s_bViewportOverride = false;
 SCoopRect CCoopManager::s_viewport = { 0, 0, 0, 0 };
 
-static const float kJoinDelay        = 3.0f;    // no joining in the first seconds after a spawn
 static const float kReviveRange      = 3.0f;    // metres
-static const float kLeaveHoldTime    = 2.0f;    // hold BACK to leave
 static const float kPauseHoldTime    = 0.6f;    // hold START for the pause menu (a tap uses things)
 
 //////////////////////////////////////////////////////////////////////
@@ -371,6 +369,16 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	m_nP1PosLevel = -1;
 	m_fNoFollowUntil = 0;
 	memset(m_bHeld, 0, sizeof(m_bHeld));
+	m_nJoinHintLevel = -1;
+	m_fKbUse = m_fP1PadUse = m_fJoinTick = 0;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+	{
+		m_fJoinAsked[k] = m_fJoinFrom[k] = m_fJoinHint[k] = 0;
+		m_bJoinSeen[k] = false;
+		m_carryAt[k] = -2;
+		m_carryLatch[k] = false;
+		m_menuIn[k] = k == 0;
+	}
 	m_fWakeAt = 0;
 	m_fWakeLogAt = 0;
 	m_nWakeLogGen = -1;
@@ -1166,8 +1174,32 @@ void CCoopManager::Leave(int nSlot)
 {
 	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !m_players[nSlot].bActive)
 		return;
+	SCoopPlayer &p = m_players[nSlot];
+	CPlayer *pMe = GetPlayer(p.id);
+	// Down and out by the controller, in again with START: that must not be a free
+	// revive. (The rest of the wait after bleeding out, else 20 s.)
+	if (p.nPad >= 0 && p.nPad < COOP_MAX_PADS && p.bDowned && InGameNow())
+	{
+		float fWait = 20.0f;
+		if (p.bBledOut && p.bWaitsBack)
+			fWait = CLAMP(coop_respawn_time->GetFVal() - (Now() - p.fDownedTime), 1.0f, 300.0f);
+		m_fJoinFrom[p.nPad] = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime() + fWait;
+	}
+	// Off the gun and out of the seat first, so both are free for the others.
+	if (pMe && pMe->GetEntity() && !pMe->GetEntity()->IsGarbage())
+	{
+		LeaveMountedGun(nSlot, pMe, "left the game");
+		if (pMe->m_pVehicle)
+		{
+			char szOut[96];
+			_snprintf(szOut, sizeof(szOut), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)p.id);
+			RunScript(szOut);
+		}
+	}
 	RemovePlayerEntity(nSlot);
-	m_players[nSlot].bActive = false;
+	m_fPadLost[nSlot] = 0;
+	p.fBackHeld = 0;
+	p.bActive = false;
 	m_input.SetRumble(m_players[nSlot].nPad, 0, 0);
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left", nSlot + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
@@ -1542,7 +1574,19 @@ void CCoopManager::CheckPlayers()
 	{
 		SCoopPlayer &p = m_players[i];
 		if (!p.bActive)
+		{
+			// Left, and a checkpoint from before that was loaded: their saved body stood
+			// there with nobody in it.
+			char szLeft[32];
+			_snprintf(szLeft, sizeof(szLeft), "CoopPlayer%d", i + 1);
+			IEntity *pLeft = m_pGame->m_pServer ? m_pGame->m_pServer->m_pISystem->GetEntity(szLeft) : 0;
+			if (pLeft && !pLeft->IsGarbage())
+			{
+				CoopTrack("P%d is not in the game: the body from the save (entity %d) goes", i + 1, (int)pLeft->GetId());
+				m_pGame->m_pServer->m_pISystem->RemoveEntity(pLeft->GetId());
+			}
 			continue;
+		}
 
 		// After a level change the old id can belong to something else.
 		IEntity *pCur = GetEntity(p.id);
@@ -1592,10 +1636,17 @@ void CCoopManager::CheckPlayers()
 		// Find a living teammate to spawn next to (P1 first).
 		IEntity *pNear = 0;
 		CPlayer *pNearPlayer = 0;
-		for (int j = 0; j < COOP_MAX_PLAYERS && !pNear; j++)
+		// (who joins in the middle of a level; at its start everybody goes to player 1)
+		bool bLate = fNow - m_players[0].fJoinTime > 10.0f && p.fJoinTime > m_players[0].fJoinTime + 5.0f;
+		for (int nTry = 0; nTry < 2 * COOP_MAX_PLAYERS && !pNear; nTry++)
 		{
+			int j = nTry % COOP_MAX_PLAYERS;
 			EntityId idj = (j == 0) ? idP1 : m_players[j].id;
 			CPlayer *pj = (j == i) ? 0 : GetPlayer(idj);
+			// (first round: not next to somebody on a glider, high up in the air)
+			if (nTry < COOP_MAX_PLAYERS && bLate && pj && pj->m_pVehicle && pj->m_pVehicle->GetEntity() &&
+				stricmp(pj->m_pVehicle->GetEntity()->GetEntityClassName(), "Paraglider") == 0)
+				continue;
 			if (pj && pj->IsAlive() && !m_players[j].bDowned)
 			{
 				// (not yet put on their start place: a moment later)
@@ -1698,6 +1749,8 @@ void CCoopManager::ForgetBodies()
 	m_aiTargetLast.clear();
 	m_szDownable = "";
 	RunScript("g_CoopDownable = {}; g_CoopScriptedKill = 0; g_CoopLevelMove = 0; g_CoopPullBack = 0; if (Coop_ResetLevel) then Coop_ResetLevel(); end");
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		m_fJoinFrom[k] = 0;   // (everybody is up again in a loaded game)
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &p = m_players[i];
@@ -2684,11 +2737,16 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	_snprintf(s_stMode, sizeof(s_stMode), "%s", szMode ? szMode : "");
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
+	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0)
+	{
+		JoinTestStart(s_stMode[0] == 's');
+		return;
+	}
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
 		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, dropin, slots)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -4162,90 +4220,11 @@ void CCoopManager::UpdateBeforeClient()
 	float fNow = Now();
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
 
-	// Drop-in: START on a controller nobody plays with. The player it is saved for
-	// joins, otherwise the first free player. Not in menus or cutscenes, and not right after a spawn.
-	// A player whose controller is gone (empty battery, another USB port) is taken
-	// over the same way: START on a controller nobody plays with.
-	static bool s_bPadSeen[COOP_MAX_PADS];
-	for (int k = 0; k < COOP_MAX_PADS; k++)
-		if (m_input.GetPad(k).connected)
-			s_bPadSeen[k] = true;
-	if (bCoop && bInGame && fNow - m_players[0].fJoinTime > kJoinDelay)
-	{
-		for (int nPad = 0; nPad < COOP_MAX_PADS; nPad++)
-		{
-			const SCoopPadState &pad = m_input.GetPad(nPad);
-			if (!pad.connected || !pad.Pressed(COOP_PAD_START) || pad.Held(COOP_PAD_BACK) || bMenuJustClosed)
-				continue;
-			if (m_players[0].nPad == nPad || GetSlotOfPad(nPad, true) >= 0)
-				continue;   // player 1's controller, or already playing
-			int nLost = -1;
-			for (int i = 0; i < COOP_MAX_PLAYERS && nLost < 0; i++)
-			{
-				int nHad = m_players[i].nPad;
-				// (player 1 may play with the keyboard: only if they had a controller)
-				if (m_players[i].bActive && (nHad >= 0 ? !m_input.GetPad(nHad).connected && (i > 0 || s_bPadSeen[nHad]) : i > 0))
-					nLost = i;
-			}
-			if (nLost >= 0)
-			{
-				CoopTrack("P%d had controller %d, not connected: controller %d takes over", nLost + 1, m_players[nLost].nPad + 1, nPad + 1);
-				for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-					if (m_players[i].nPad == nPad)
-						m_players[i].nPad = -1;   // (saved for somebody who is not playing)
-				m_players[nLost].nPad = nPad;
-				m_players[nLost].fBackHeld = 0;
-				m_nPadSwallow[nPad] |= COOP_PAD_START;   // (START is also USE)
-				SavePadAssignment();
-				_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d now plays with controller %d", nLost + 1, nPad + 1);
-				m_szNotice[sizeof(m_szNotice) - 1] = 0;
-				m_fNoticeTime = Now(); m_nNoticeSlot = nLost;
-				continue;
-			}
-			if (!coop_dropin->GetIVal())
-				continue;
-			int nSlot = GetSlotOfPad(nPad, false);
-			for (int i = 1; i < COOP_MAX_PLAYERS && nSlot < 1; i++)
-			{
-				int nSaved = m_players[i].nPad;
-				if (!m_players[i].bActive && (nSaved < 0 || !m_input.GetPad(nSaved).connected))
-					nSlot = i;
-			}
-			if (nSlot >= 1)
-			{
-				Join(nSlot, nPad);
-				SavePadAssignment();
-			}
-		}
-	}
-
+	// (Joining with START on a free controller: UpdateJoins, CoopJoin.cpp.)
 	// Drop-out: players 2-4 hold BACK. A pad that is unplugged keeps its player.
 	for (int i = 1; i < COOP_MAX_PLAYERS && bCoop; i++)
-	{
-		SCoopPlayer &p = m_players[i];
-		if (!p.bActive || p.nPad < 0)
-			continue;
-		const SCoopPadState &pad = m_input.GetPad(p.nPad);
-		if (pad.connected && pad.Held(COOP_PAD_BACK))
-		{
-			if (pad.pressed & ~COOP_PAD_BACK)
-				p.bBackCombo = true;   // BACK + START (menu) or another button
-			p.fBackHeld += fFrameTime;
-			if (p.fBackHeld >= kLeaveHoldTime)
-			{
-				Leave(i);
-				continue;
-			}
-		}
-		else
-		{
-			// BACK (Share / View) tapped: teleport next to player 1.
-			if (pad.connected && p.fBackHeld > 0 && p.fBackHeld < 0.5f && !p.bBackCombo && bInGame && !m_pGame->m_bMenuOverlay)
-				TeleportToP1(i);
-			p.fBackHeld = 0;
-			p.bBackCombo = false;
-		}
-	}
+		if (m_players[i].bActive && m_players[i].nPad >= 0)
+			UpdateLeaveHold(i, fFrameTime, bInGame);
 
 	// Player 1 has the T key for a teleport to the closest teammate; on the controller
 	// BACK (held: steady the scope) tapped twice does it.

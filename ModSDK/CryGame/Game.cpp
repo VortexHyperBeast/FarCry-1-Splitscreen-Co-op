@@ -1056,6 +1056,10 @@ bool CXGame::Update()
     pTimer->MeasureTime("HUD Up");
 	}
 
+#ifdef FC_LOCAL_COOP
+	if (m_pCoop && bRenderFrame)
+		m_pCoop->DrawJoinTexts();
+#endif
 	if (m_pUISystem && m_pUISystem->IsEnabled())
 	{
 		FRAME_PROFILER("GameUpdate:UI", m_pSystem, PROFILE_GAME);

@@ -437,6 +437,15 @@ private:
 	bool MenuControlsClick();            // controls page: mouse, true = used the click
 	void DrawControlsPage();
 	void MenuSetCount(int nCount);
+	void MenuAddPlayer(int nSlot);
+	void MenuRemovePlayer(int nSlot);
+	bool MenuHas(int nSlot) const { return nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && m_menuIn[nSlot]; }
+	bool MenuGrab();                          // the mouse takes the controller icon under the cursor
+	void MenuDrop();                          // and lets go of it
+	bool MenuCarry(int nPad);                 // a controller carries its own icon
+	int  MenuCarryNext(int nFrom, int nDx, int nDy) const;
+	bool MenuLeaveRect(int nSlot, float &x, float &y, float &w, float &h) const;
+	int  MenuLeaveAt(float x, float y) const;
 	int  MenuDropTarget(float x, float y) const;
 	int  MenuButtonAt(float x, float y) const;
 	void MenuPressButton(int nButton);
@@ -524,6 +533,29 @@ private:
 	int          m_nMenuCloseFrame;               // START that closed it is not a join or pause
 	int          m_menuPads[COOP_MAX_PLAYERS];     // controller per player being edited, -1 = none
 	int          m_nMenuCount;                     // players chosen on the screen (1-4)
+	bool         m_menuIn[COOP_MAX_PLAYERS];       // which ones (after somebody left a game not always 1..N)
+	int          m_carryAt[COOP_MAX_PADS];         // the player whose place a controller carries its icon over (-1 tray, -2 not carrying)
+	bool         m_carryLatch[COOP_MAX_PADS];      // the stick has to come back to the middle first
+	// Joining and leaving in the game (CoopJoin.cpp).
+	float        m_fJoinAsked[COOP_MAX_PADS];      // START pressed on a free controller, not in the game yet (real time, 0 = no)
+	float        m_fJoinFrom[COOP_MAX_PADS];       // not before this time: they left while down (real time, 0 = at once)
+	float        m_fJoinHint[COOP_MAX_PADS];       // "press START to join" is shown until then
+	bool         m_bJoinSeen[COOP_MAX_PADS];       // the controller was there on the last frame
+	int          m_nJoinHintLevel;                 // m_nLevelCounter the free controllers were told in
+	float        m_fKbUse, m_fP1PadUse;            // seconds of player 1's keyboard / controller use, fading
+	float        m_fJoinTick;
+	void         UpdateJoins();
+	const char  *JoinBlocked();                    // why nobody can come in now (0 = they can)
+	bool         JoinByPad(int nPad);
+	int          PadFreeFor(int nPad);             // what START on this controller does: the slot, -1 nothing (it plays), -2 the game is full
+	void         UpdateLeaveHold(int nSlot, float fFrameTime, bool bInGame);
+	void         JoinTestTick();                   // coop_selftest=dropin / slots
+	void         JoinTestStart(bool bSlots);
+	void         JoinTestResult(int nKind, const char *szFormat, ...);
+	int          JoinTestStep();
+public:
+	void         DrawJoinTexts();                  // over the picture, with one view or several
+private:
 	int          m_menuLook[COOP_MAX_PLAYERS];
 	int          m_menuInvert[COOP_MAX_PLAYERS];
 	int          m_menuRumble[COOP_MAX_PLAYERS];

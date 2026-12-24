@@ -29,7 +29,7 @@ Everyone plays in the same game world, and each player gets their own view of it
 - **Split-screen for 2, 3 or 4 players**, each with their own camera, HUD, health, stamina, weapons, aiming, scopes, binoculars (enemies you spot are tagged in red on every player's radar) and heat goggles.
 - **One controller per player**, with keyboard and mouse for player 1.
 - **Every player is visible in the world**, with their own character skin.
-- **Drop in and drop out**: a free controller presses START to join, and players 2 to 4 hold BACK to leave.
+- **Drop in and drop out**: a free controller presses START to join, and players 2 to 4 hold BACK for 3 seconds to leave.
 - **The whole campaign**, from Training to Volcano, with co-op saves kept apart from your single-player saves.
 
 It is a real co-op mode built into the game, not several game windows side by side. It is local co-op on one PC; there is no online co-op.
@@ -231,7 +231,7 @@ These are the default buttons. Every player can change theirs on the co-op scree
 | D-pad up | Flashlight | D-pad down | Change grenade |
 | D-pad left | Binoculars | D-pad right | Heat goggles |
 | START (tap) | Use; a free controller joins | START (hold) | Pause menu (player 1) |
-| BACK (tap) | Teleport to player 1 (players 2–4); tap twice for player 1: to the nearest teammate | BACK (hold 2 s) | Leave the game (players 2–4) |
+| BACK (tap) | Teleport to player 1 (players 2–4); tap twice for player 1: to the nearest teammate | BACK (hold 3 s) | Leave the game (players 2–4) |
 | BACK + START | Open the Splitscreen Co-op screen | | |
 
 ### Keyboard and mouse (player 1)

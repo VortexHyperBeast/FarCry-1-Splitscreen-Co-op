@@ -14,7 +14,7 @@ Please send `log.txt` from the Far Cry folder after testing; lines start with `[
 7. 3 and 4 players (`coop_join 3`, `coop_join 4`): layouts as described.
 8. Enemies notice and shoot at P2.
 9. P2 "dies": goes down, P1 holds E (or RB) next to them to revive.
-10. Hold BACK on controller 2 for 2 s: P2 leaves, screen goes back to full.
+10. Hold BACK on controller 2 for 3 s: P2 leaves, screen goes back to full.
 11. Cutscene: full screen while it plays, splits again after.
 12. Checkpoint / load game: partners come back next to P1.
 13. Frame rate with 2 and 4 views.
