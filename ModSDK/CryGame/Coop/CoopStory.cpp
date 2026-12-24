@@ -246,7 +246,7 @@ void CCoopManager::CheckDownedMoved(bool bCutsceneEnd)
 		if (fJump < fMin)
 			continue;
 		p.vDownPos = vNow;
-		p.bSlideStopped = false;
+		p.bSlideStopped = p.bFalls = p.bFarOff = false;
 		CoopTrack("P%d was moved %.0f m while down: %.1f %.1f %.1f is their place now", i + 1, fJump, vNow.x, vNow.y, vNow.z);
 		if (i == 0 && !bCutsceneEnd)   // (after a cutscene everybody gets up anyway)
 			ReviveSlot(0, pMe, "the level moved the team");
@@ -879,11 +879,11 @@ bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax)
 	return vMax.z - vMin.z > 0.05f && vMax.z - vMin.z < 5.0f;
 }
 
-bool CCoopManager::FloorUnder(const Vec3 &vFrom, float fDepth, IEntity *pSkip, float &fZ)
+bool CCoopManager::FloorUnder(const Vec3 &vFrom, float fDepth, IEntity *pSkip, float &fZ, bool bSolid)
 {
 	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
 	ray_hit hit;
-	if (!pWorld || !pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(Vec3(0, 0, -fDepth)), kCoopGround, rwi_stop_at_pierceable, &hit, 1, pSkip ? pSkip->GetPhysics() : 0))
+	if (!pWorld || !pWorld->RayWorldIntersection(vectorf(vFrom), vectorf(Vec3(0, 0, -fDepth)), bSolid ? (ent_terrain | ent_static) : kCoopGround, rwi_stop_at_pierceable, &hit, 1, pSkip ? pSkip->GetPhysics() : 0))
 		return false;
 	fZ = hit.pt.z;
 	return true;
@@ -1015,6 +1015,8 @@ void CCoopManager::UpdateLimpBody(int nSlot, CPlayer *pPlayer)
 	w.fLookAt = Now();
 	if (fAge < 1.0f)
 		return;
+	if ((p.bFalls || p.bFarOff) && SettleFallen(nSlot, pPlayer, vMin, vMax, w.fSpeed))
+		return;
 	float fHead = HeadOverGround(pPlayer);
 	bool bLies = fHead >= 0 && fHead < 0.7f;
 	pe_action_awake aw;
@@ -1128,7 +1130,25 @@ Vec3 CCoopManager::DownedPlace(int nSlot, IEntity *pEnt)
 	if (!CoopBodyBox(pEnt, vMin, vMax))
 		return pEnt->GetPos();
 	Vec3 vAt((vMin.x + vMax.x) * 0.5f, (vMin.y + vMax.y) * 0.5f, vMin.z);
+	if (p.bFalls)
+		return vAt;
 	return (vAt - p.vDownPos).Length() > 4.0f ? p.vDownPos : vAt;
+}
+
+// A place beside a teammate who stands: who helps them first.
+bool CCoopManager::BesideMate(int nSlot, int nBy, Vec3 &vOut)
+{
+	for (int k = -1; k < COOP_MAX_PLAYERS; k++)
+	{
+		int j = k < 0 ? nBy : k;
+		CPlayer *pj = (j >= 0 && j != nSlot && m_players[j].bActive && !m_players[j].bDowned && !m_players[j].idRide) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+		if (!pj || !pj->GetEntity() || !pj->IsAlive() || pj->m_pVehicle || pj->IsSwimming() || IsHighUp(pj))
+			continue;
+		float fA = DEG2RAD(90.0f * nSlot);
+		if (FindFloorNear(pj->GetEntity()->GetPos() + Vec3(1.2f * cry_cosf(fA), 1.2f * cry_sinf(fA), 0), nSlot, vOut))
+			return true;
+	}
+	return false;
 }
 
 // Where a downed player stands up: where they went down (they stood there), or on the floor under
@@ -1137,6 +1157,13 @@ Vec3 CCoopManager::ReviveSpot(int nSlot, IEntity *pEnt, int nBy)
 {
 	Vec3 vAt = ReviveSpotRaw(nSlot, pEnt, nBy), vFloor;
 	float fSurface = 0;
+	// Up again without help (checkpoint, cutscene) while the body still falls, or lies where
+	// nobody gets to: beside the team at once.
+	if ((m_players[nSlot].bFalls || m_players[nSlot].bFarOff) && nBy < 0 && BesideMate(nSlot, nBy, vFloor))
+	{
+		CoopTrack("P%d fell far from the team: up beside a teammate at %.1f %.1f %.1f", nSlot + 1, vFloor.x, vFloor.y, vFloor.z);
+		return vFloor;
+	}
 	if (OverWater(vAt, pEnt, fSurface))
 		return vAt;
 	// Too steep to stand (hit while running off the edge, Pier b243: they slid down after the
@@ -1146,9 +1173,34 @@ Vec3 CCoopManager::ReviveSpot(int nSlot, IEntity *pEnt, int nBy)
 	bool bFloor = pWorld && pWorld->RayWorldIntersection(vectorf(vAt + Vec3(0, 0, 0.6f)), vectorf(Vec3(0, 0, -1.8f)), kCoopGround, rwi_stop_at_pierceable, &hit, 1, pEnt->GetPhysics());
 	if (bFloor && hit.n.z >= 0.7f)
 		return vAt;
+	const char *szBad = bFloor ? "a slope too steep to stand on" : "no floor";
 	bool bFound = FindFloorNear(vAt, nSlot, vFloor);
-	CoopTrack("P%d revive place %.1f %.1f %.1f has %s: %s %.1f %.1f %.1f", nSlot + 1, vAt.x, vAt.y, vAt.z, bFloor ? "a slope too steep to stand on" : "no floor",
-		bFound ? "up at" : "no better place near", bFound ? vFloor.x : 0.0f, bFound ? vFloor.y : 0.0f, bFound ? vFloor.z : 0.0f);
+	const char *szWhere = "up near it";
+	float fZ = 0;
+	if (!bFound && !bFloor && FloorUnder(vAt + Vec3(0, 0, 0.6f), 300.0f, pEnt, fZ, true))
+	{
+		// High in the air: the ground or the sea below.
+		Vec3 vLow(vAt.x, vAt.y, fZ);
+		szWhere = "up below it";
+		I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+		fSurface = p3D ? p3D->GetWaterLevel(&vLow) : -1000.0f;
+		if (fZ < fSurface - 1.0f)
+		{
+			vFloor = Vec3(vAt.x, vAt.y, fSurface - 0.4f);
+			bFound = true;
+		}
+		else
+			bFound = FindFloorNear(vLow, nSlot, vFloor);
+	}
+	if (!bFound && BesideMate(nSlot, nBy, vFloor))
+	{
+		bFound = true;
+		szWhere = "up beside a teammate";
+	}
+	if (bFound)
+		CoopTrack("P%d revive place %.1f %.1f %.1f has %s: %s at %.1f %.1f %.1f", nSlot + 1, vAt.x, vAt.y, vAt.z, szBad, szWhere, vFloor.x, vFloor.y, vFloor.z);
+	else
+		CoopTrack("P%d revive place %.1f %.1f %.1f has %s, and there is no better one", nSlot + 1, vAt.x, vAt.y, vAt.z, szBad);
 	return bFound ? vFloor : vAt;
 }
 
@@ -1515,7 +1567,7 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 				continue;
 			if (j == 0)
 				m_nP1PosLevel = -1;
-			pj->GetEntity()->SetPos(DownedPlace(nSlot, pMe->GetEntity()) + Vec3(0.9f, 0, 0.3f));
+			pj->GetEntity()->SetPos(TestSpotBeside(nSlot, pMe->GetEntity()));
 			break;
 		}
 		return -1;

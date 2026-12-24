@@ -424,6 +424,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nReviver = p.nHelperNear = -1;
 		m_nReviveTarget[i] = -1;
 		p.bSlideStopped = false; p.fBodyAt = 0;
+		p.bFalls = p.bFarOff = false;
 		p.nBodyFixes = 0;
 		p.nLastWeapon = -1;
 		p.nFootWeapon = -1;
@@ -1229,7 +1230,7 @@ void CCoopManager::RemovePlayerEntity(int nSlot)
 	p.id = INVALID_WID;
 	p.bDowned = false; p.bBledOut = false;
 	// (nothing of the old body for the next one)
-	p.bRagdoll = p.bSlideStopped = false;
+	p.bRagdoll = p.bSlideStopped = p.bFalls = p.bFarOff = false;
 	p.fReviveProgress = 0;
 	p.nReviver = p.nHelperNear = -1;
 	p.fStandUntil = p.fWeaponRefreshAt = p.fWeaponCheckAt = p.fProtectUntil = 0;
@@ -1483,7 +1484,7 @@ void CCoopManager::CheckPlayers()
 		m_players[0].bDowned = false; m_players[0].bBledOut = false;
 		m_players[0].fJoinTime = Now();
 		m_players[0].fWeaponRefreshAt = m_players[0].fWeaponCheckAt = m_players[0].fProtectUntil = 0;
-		m_players[0].bRagdoll = m_players[0].bSlideStopped = false;
+		m_players[0].bRagdoll = m_players[0].bSlideStopped = m_players[0].bFalls = m_players[0].bFarOff = false;
 	}
 	// Everyone down or dead: back to the last checkpoint for everyone. Player 1
 	// dead for real (not down) also restarts: the single-player game cannot go on
@@ -5080,8 +5081,10 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	pPlayer->m_stats.health = 1;
 	pPlayer->m_stats.aiming = false;
 	p.bSlideStopped = false;
+	p.bFalls = p.bFarOff = false;
 	p.fBodyAt = Now();
 	p.nBodyFixes = 0;
+	bool bLeft = false;
 	// Down in a game seat (driver, gunner, passenger): out of the vehicle first,
 	// beside it, then down as anywhere else (player 1 stayed at the wheel, b133).
 	if (pPlayer->m_pVehicle && pPlayer->m_pVehicle->GetEntity())
@@ -5094,10 +5097,11 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 		if (!pPlayer->m_pVehicle && (FindFreeSpot(pVeh, pPlayer->GetEntity(), 90.0f, 2.2f, vOut) >= 0 || FindFreeSpot(pVeh, pPlayer->GetEntity(), -90.0f, 2.2f, vOut) >= 0))
 			pPlayer->GetEntity()->SetPos(vOut);
 		p.vDownPos = pPlayer->GetEntity()->GetPos();
+		bLeft = !pPlayer->m_pVehicle;
 		CoopTrack("P%d went down in %s: %s", nSlot + 1, pVeh->GetName(), pPlayer->m_pVehicle ? "could not get out (stays seated)" : "out of the vehicle, beside it");
 	}
 	// Off a boat: they lie at the surface, not on the sea floor or in the air.
-	float fSurface = 0;
+	float fSurface = 0, fHitZ = p.vDownPos.z;
 	if (!pPlayer->m_pVehicle && OverWater(p.vDownPos, pPlayer->GetEntity(), fSurface))
 	{
 		if (p.vDownPos.z > fSurface - 0.4f)
@@ -5107,8 +5111,15 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	else if (!pPlayer->m_pVehicle)
 	{
 		// Hit in a jump or a fall: the place is the floor (or the sea) below, not a point in the air.
-		float fZ = 0;
-		if (FloorUnder(p.vDownPos + Vec3(0, 0, 0.5f), 250.0f, pPlayer->GetEntity(), fZ) && fZ < p.vDownPos.z - 0.2f)
+		float fZ = 0, fLow = 0;
+		bool bFloor = FloorUnder(p.vDownPos + Vec3(0, 0, 0.5f), 250.0f, pPlayer->GetEntity(), fZ);
+		// (off a glider or a car in the air: the first thing below is that vehicle, Pier b277)
+		if (bLeft && FloorUnder(p.vDownPos + Vec3(0, 0, 0.5f), 400.0f, pPlayer->GetEntity(), fLow, true) && fLow < p.vDownPos.z - 2.5f)
+		{
+			bFloor = true;
+			fZ = fLow;
+		}
+		if (bFloor && fZ < p.vDownPos.z - 0.2f)
 		{
 			Vec3 vW = p.vDownPos;
 			I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
@@ -5122,6 +5133,7 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 		}
 	}
 	p.bRagdoll = bBodyDone || (coop_down_ragdoll->GetIVal() != 0 && !pPlayer->m_pVehicle);
+	p.bFalls = p.bRagdoll && fHitZ - p.vDownPos.z > 4.0f;   // (a long fall drifts: SettleFallen)
 	// Weapon away (the body drops it from its hands).
 	if (pPlayer->GetSelectedWeaponId() >= 0 && !pPlayer->m_pVehicle)
 		pPlayer->SelectWeapon(-1, false);
@@ -5200,6 +5212,9 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	{
 		// Stand up there, with the living physics, stance sizes and animations of a new player.
 		Vec3 vPos = ReviveSpot(nSlot, pEnt, nBy);
+		p.bFalls = p.bFarOff = false;
+		if (nSlot == 0 && (vPos - pEnt->GetPos()).Length() > 8.0f)
+			m_nP1PosLevel = -1;   // the revive put them there, not the level: the team stays
 		// In deep water: up at the surface, head out.
 		float fSurface = 0;
 		if (OverWater(vPos, pEnt, fSurface) && vPos.z < fSurface - 1.3f)
@@ -6541,6 +6556,82 @@ bool CCoopManager::BackToTeam(int nSlot, CPlayer *pPlayer, const char *szHow, bo
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back, next to player %d", nSlot + 1, nTo + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CoopTrack("P%d is back (%s): next to P%d%s%s at %.1f %.1f %.1f", nSlot + 1, szHow, nTo + 1, pVehicle ? " by " : "", pVehicle ? pVehicle->GetName() : "", vTo.x, vTo.y, vTo.z);
+	return true;
+}
+
+// Hit high up in the air. Falling: the body drifts, its place is where it comes to lie. Lying:
+// with nobody who could walk there (the foot of a cliff, out at sea) it is laid next to the
+// nearest teammate who stands; while all of them fly or swim, it waits for the first who lands.
+// True: the body falls or was moved, nothing else to do with it now.
+bool CCoopManager::SettleFallen(int nSlot, CPlayer *pPlayer, const Vec3 &vMin, const Vec3 &vMax, float fSpeed)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	IEntity *pEnt = pPlayer->GetEntity();
+	Vec3 vBody((vMin.x + vMax.x) * 0.5f, (vMin.y + vMax.y) * 0.5f, vMin.z);
+	if (p.bFalls)
+	{
+		float fSurface = 0, fZ = 0;
+		bool bLate = Now() - p.fBodyAt > 20.0f;
+		bool bWet = OverWater(vBody, pEnt, fSurface) && vBody.z < fSurface + 0.3f;
+		bool bGround = FloorUnder(Vec3(vBody.x, vBody.y, vMax.z), vMax.z - vMin.z + 0.6f, pEnt, fZ, true);
+		if (BodyRests(nSlot))
+			bGround = true;       // (on a deck or a lift)
+		if (!bWet && !bGround && !bLate)
+			return true;
+		if (!bWet && !bLate && (fSpeed < 0 || fSpeed > 1.5f))
+			return false;     // (down, but still rolling: UpdateLimpBody brakes it)
+		Vec3 vFloor;
+		p.vDownPos = bWet ? Vec3(vBody.x, vBody.y, fSurface - 0.4f) : (FindFloorNear(vBody, nSlot, vFloor) ? vFloor : vBody);
+		p.bFalls = false;
+		p.bFarOff = true;
+		CoopTrack("P%d fell for %.1f s, lies %s at %.1f %.1f %.1f, place for the revive %.1f %.1f %.1f", nSlot + 1, Now() - p.fBodyAt, bWet ? "in the water" : (bGround ? "on the ground" : "NOT on any ground"),
+			vBody.x, vBody.y, vBody.z, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z);
+		p.fDownedTime = Now();   // (nobody could help during the fall)
+	}
+	if (p.bBledOut)
+	{
+		p.bFarOff = false;
+		return false;
+	}
+	int nTo = -1;
+	float fBest = 1e9f;
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+	{
+		CPlayer *pj = (j != nSlot && m_players[j].bActive && !m_players[j].bDowned) ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+		if (!pj || !pj->GetEntity() || !pj->IsAlive() || m_bHeld[j] || CoopNowhere(pj->GetEntity()) || IsHighUp(pj))
+			continue;
+		IEntity *pV = pj->m_pVehicle ? pj->m_pVehicle->GetEntity() : (m_players[j].idRide ? GetEntity(m_players[j].idRide) : 0);
+		if (pV && stricmp(pV->GetEntityClassName(), "Paraglider") == 0)
+			continue;
+		Vec3 vD = pj->GetEntity()->GetPos() - p.vDownPos;
+		float fFlat = sqrtf(vD.x * vD.x + vD.y * vD.y);
+		if (fFlat < 60.0f && fabsf(vD.z) < 10.0f)
+		{
+			p.bFarOff = false;
+			CoopTrack("P%d lies %.0f m from P%d: near enough", nSlot + 1, fFlat, j + 1);
+			return false;
+		}
+		if (!pV && !pj->IsSwimming() && CoopSteady(pj) && vD.Length() < fBest)
+		{
+			fBest = vD.Length();
+			nTo = j;
+		}
+	}
+	if (nTo < 0)
+		return false;
+	Vec3 vTo, vFrom = p.vDownPos;
+	PlaceNextTo(pPlayer, GetEntity(nTo == 0 ? GetP1Id() : m_players[nTo].id), vTo);
+	if (nSlot == 0)
+		m_nP1PosLevel = -1;
+	p.vDownPos = vTo;
+	p.bFarOff = p.bSlideStopped = false;
+	p.fDownedTime = p.fBodyAt = Now();     // (a new body: it falls down there once more)
+	p.nBodyFixes = 0;
+	MakeLimp(pEnt, true);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d fell out of reach: now next to player %d", nSlot + 1, nTo + 1);
+	m_szNotice[sizeof(m_szNotice) - 1] = 0;
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+	CoopTrack("P%d fell to %.1f %.1f %.1f, %.0f m from the nearest teammate: laid next to P%d at %.1f %.1f %.1f", nSlot + 1, vFrom.x, vFrom.y, vFrom.z, fBest, nTo + 1, vTo.x, vTo.y, vTo.z);
 	return true;
 }
 

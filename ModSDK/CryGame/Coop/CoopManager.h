@@ -80,6 +80,8 @@ struct SCoopPlayer
 	bool        bWaitsBack;      // bled out with BLED-OUT RESPAWN on: comes back after the wait (also when it is switched off meanwhile)
 	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)
 	bool        bSlideStopped;   // the limp body lies and was sliding away: held still
+	bool        bFalls;          // hit high up (off a glider): the body still falls, its place comes when it lies
+	bool        bFarOff;         // it lies now: is a teammate near enough to come? (SettleFallen)
 	float       fBodyAt;         // when the body went limp
 	int         nBodyFixes;      // times made limp again or pushed over
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
@@ -273,7 +275,10 @@ private:
 	void UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime);
 	void UpdateRevive(float fFrameTime);
 	int  PickReviveTarget(int nBy);              // the downed teammate they look at, else the nearest (-1 none)
-	bool FloorUnder(const Vec3 &vFrom, float fDepth, IEntity *pSkip, float &fZ);
+	bool FloorUnder(const Vec3 &vFrom, float fDepth, IEntity *pSkip, float &fZ, bool bSolid = false);   // bSolid: no vehicles and loose things
+	bool BesideMate(int nSlot, int nBy, Vec3 &vOut);
+	bool SettleFallen(int nSlot, CPlayer *pPlayer, const Vec3 &vMin, const Vec3 &vMax, float fSpeed);
+	Vec3 TestSpotBeside(int nSlot, IEntity *pEnt);   // self-tests: level ground next to a downed player
 	void MakeLimp(IEntity *pEnt, bool bAnew);
 	void UpdateLimpBody(int nSlot, CPlayer *pPlayer);
 	void CheckRevivedWeapons();                  // nobody stays empty-handed after a revive

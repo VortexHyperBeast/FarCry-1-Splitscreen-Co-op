@@ -32,6 +32,29 @@ static Vec3 s_vMixTo, s_vMixBoat;
 static EntityId s_idMixVehicle = 0;
 static float s_fMixStart = 0, s_fMixLeft = 0;
 
+// Level ground next to a downed player, not on a cliff's edge (Pier b277: put 0.9 m to one
+// side of the body, player 1 slid down the rock in the middle of the revive).
+Vec3 CCoopManager::TestSpotBeside(int nSlot, IEntity *pEnt)
+{
+	Vec3 vAt = DownedPlace(nSlot, pEnt);
+	for (int r = 0; r < 4; r++)
+		for (int a = 0; a < 12; a++)
+		{
+			float fA = DEG2RAD(30.0f * a), fR = 0.9f + 0.25f * r, fZ = 0, fZ2 = 0;
+			Vec3 v = vAt + Vec3(fR * cry_cosf(fA), fR * cry_sinf(fA), 0);
+			bool bOk = FloorUnder(v + Vec3(0, 0, 1.0f), 2.0f, pEnt, fZ) && fabsf(fZ - vAt.z) < 0.7f;
+			for (int k = 0; k < 8 && bOk; k++)
+			{
+				float fK = DEG2RAD(45.0f * k);
+				bOk = FloorUnder(Vec3(v.x + 0.5f * cry_cosf(fK), v.y + 0.5f * cry_sinf(fK), fZ + 0.8f), 1.6f, pEnt, fZ2) && fabsf(fZ2 - fZ) < 0.35f;
+			}
+			if (bOk)
+				return Vec3(v.x, v.y, fZ + 0.1f);
+		}
+	CoopTrack("test: no level ground next to P%d's body", nSlot + 1);
+	return vAt + Vec3(0.9f, 0, 0.3f);
+}
+
 // Returns as BodyTestStep: -2 again in half a second, -1 nothing to say, 0 PASS, 1 FAIL, 2 SKIPPED.
 int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 {
@@ -293,7 +316,7 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 	case 50:
 		m_nP1PosLevel = -1;
 		m_fNoFollowUntil = Now() + 1.0f;
-		pP1->GetEntity()->SetPos(DownedPlace(nSlot, pEnt) + Vec3(0.9f, 0, 0.3f));
+		pP1->GetEntity()->SetPos(TestSpotBeside(nSlot, pEnt));
 		return -1;
 	case 51:      // a checkpoint in the middle of it
 	case 52:      // a cutscene in the middle of it
@@ -445,9 +468,21 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 		if (CoopBodyBox(pEnt, vMin, vMax))
 			vBody = Vec3((vMin.x + vMax.x) * 0.5f, (vMin.y + vMax.y) * 0.5f, vMin.z);
 		float fHigh = vBody.z - p.vDownPos.z;
-		if (p.bDowned && fHigh > 1.5f && CoopSeconds() - s_fMixStart < 12.0f)
+		if (p.bDowned && (p.bFalls || p.bFarOff || !BodyRests(nSlot)) && CoopSeconds() - s_fMixStart < 30.0f)
 			return -2;
-		bool bOk = p.bDowned && !pMe->m_pVehicle && fabsf(fHigh) < 3.0f && pMe->GetSelectedWeaponId() < 0;
+		// in reach: the place for the revive is near a teammate's, not at the foot of the cliff
+		float fMate = 1e9f, fMateZ = 0;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		{
+			IEntity *pj = (j != nSlot && m_players[j].bActive) ? GetEntity(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+			if (pj && (pj->GetPos() - p.vDownPos).Length() < fMate)
+			{
+				fMate = (pj->GetPos() - p.vDownPos).Length();
+				fMateZ = pj->GetPos().z - p.vDownPos.z;
+			}
+		}
+		CoopTrack("mix: the nearest teammate is %.1f m from the place for the revive (%.1f m higher)", fMate, fMateZ);
+		bool bOk = p.bDowned && !pMe->m_pVehicle && fabsf(fHigh) < 3.0f && pMe->GetSelectedWeaponId() < 0 && fMate < 62.0f && fabsf(fMateZ) < 11.0f;
 		_snprintf(szText, nText, "down on a glider: %s, %s the glider, the body is %.1f m from the place marked for the revive (%.1f m higher) after %.1f s, weapon in hand %d",
 			p.bDowned ? "down" : "NOT down", pMe->m_pVehicle ? "STILL on" : "off", (vBody - p.vDownPos).Length(), fHigh, CoopSeconds() - s_fMixStart, pMe->GetSelectedWeaponId());
 		ReviveSlot(nSlot, pMe, "self-test");

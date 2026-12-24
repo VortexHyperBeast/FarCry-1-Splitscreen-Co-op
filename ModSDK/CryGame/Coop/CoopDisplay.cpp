@@ -930,8 +930,8 @@ void CCoopManager::CheckVehicleExits()
 		EntityId idV = p.idExitVehicle;
 		p.idExitVehicle = 0;
 		IEntity *pV = pES ? pES->GetEntity(idV) : 0;
-		if (!pV || idNow || p.idRide || !pPlayer->IsAlive())
-			continue;
+		if (!pV || idNow || p.idRide || p.bDowned || !pPlayer->IsAlive())
+			continue;   // (a limp body falls by itself)
 		IEntity *pMe = pPlayer->GetEntity();
 		Vec3 vMe = pMe->GetPos(), vLo, vHi;
 		pV->GetBBox(vLo, vHi);
