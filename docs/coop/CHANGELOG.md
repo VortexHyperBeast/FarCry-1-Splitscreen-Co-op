@@ -1,13 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.76 (coop-run284), test build, UNTESTED in game (v1.75 = 283 stays the release candidate)
+## v1.76 (coop-run284), release candidate
+- Ally on 284: shared in Fort (3 players) 12, Treehouse and Regulator (2 players) 10 each, Factory route (4 players) 29: 0 FAIL. Full campaign with 2 players (runner, god mode): 20 of 20 real ends, 428 PASS, 0 FAIL, 1 FORCED (Regulator step 35, the runner found no way to walk there).
 - FIX: two players at one card slot: only the one who came first could use it (the game's trigger knows one user). Now everybody standing there can, with the card the team has.
 - FIX: the same for buttons a level switches on later (Treehouse lift and gate, Research and Factory lifts, Carrier, Volcano...): the second player was refused for good, because the mod looked at how the button starts, not at what it is now. A button switched on while somebody already stands there answers them too.
 - The second player sees the button's text as well, player 1 included (before: players 2-4, at buttons only).
 - Player 1 at a button another player came to first: one press counts once, not again while held, and never while reviving.
 - Self-test `coop_selftest=shared` (loaded level, 2+ players, 3 for all cases, open ground): a card slot and a button of the level are lent for it, without their effects, and put back afterwards.
 
-## v1.75 (coop-run283), release candidate
+## v1.75 (coop-run283)
 - Ally on 283: dropin in Fort with 3 players 29, Training with 4 players 29 and with 2 players 26, slots 18, join 4, mix in Fort with 3 players 19: 0 FAIL.
 - Ally on 282: mix Pier 27, Fort (3 players) 19, Rebellion 27, slots 18, dropin Training 25, bodies 23, seats Fort 11, routes Research 17 and Boat 24: 0 FAIL. dropin in Fort with 3 players: 22 PASS, 3 FAIL, all three from one cause (next line).
 - FIX: START on a controller that has not played yet joined as player 4 while place 3 was free, because the game kept place 3 for the controller saved there. Now it always gets the lowest free place. Who played before and left gets their own place back while it is free (weapons, buttons, colour). The test then went on with nobody in place 3, which made its next lines fail.
