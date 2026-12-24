@@ -1,9 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.72
+## v1.72 (coop-run277)
 - Ally on 274 (god mode, stand-in controllers): slots 17, dropin in Training 25 (4 players) and 22 (2 players), join 4, controls 12, pages 32, mix in Fort: 0 FAIL. Three FAILs elsewhere, all from how the test was started:
   - dropin in Fort, "their seat is NOT free": player 1 still sat in Zodiac0, where the level starts, and nobody can take a second seat. The test gets everybody out first now.
   - pads in Training and mix in Swamp ("down on a ladder: NOT down"): started while the level's opening scene played, in which nobody goes down or joins. Every self-test waits now until the players can play ("SELFTEST ...: waits").
+- Rest of 274: respawn 21, team 25, hint 8, seats in Training 7: 0 FAIL when started after the opening scene.
+- Self-test `mix`: hit while flying a glider (a partner, then player 1; Pier, Rebellion), a cutscene while player 1 in a boat revives a swimmer (levels with a boat and deep water).
+- Self-test `pictures`: the co-op screen with 4, 3 and 2 players, a controller carrying its icon, the bar while BACK is held, the join lines; each for 4 s and as coop_pic_*.jpg in the game folder.
+- Tester: `coop_pad_sim` says when a line waits behind other steps ("test steps: ... waits n s"); `coop_pad_sim=stop` empties the queue.
 - A controller that takes over for one that is gone does so at once, in a cutscene too (274: only after the scene).
 - FIX: a rider whom a script puts into a game's own seat (driver, gunner) kept the ride as well: the vehicle's gun was put away on every frame.
 

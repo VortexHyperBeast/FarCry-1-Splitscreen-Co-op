@@ -3847,3 +3847,19 @@ function Coop_AtUseTrigger(id, pid)
 	if (abs(m.x - x) > d.DimX / 2 + 0.4 or abs(m.y - y) > d.DimY / 2 + 0.4 or m.z > z + d.DimZ / 2 or m.z + 1.8 < z - d.DimZ / 2) then return 0; end
 	return 1;
 end
+
+-- Self-test "mix": the glider nearest to player id that nobody flies (g_CoopTestVeh, 0 = none).
+function Coop_TestGlider(id)
+	local p = System:GetEntity(id);
+	local list = System:GetEntities();
+	g_CoopTestVeh = 0;
+	if (type(p) ~= "table" or type(list) ~= "table") then return; end
+	local bd = nil;
+	for i, v in list do
+		if (type(v) == "table" and v.bParaglider and type(v.driverT) == "table" and v.GetPos) then
+			local taken = type(v.driverT.entity) == "table" and v.driverT.entity.theVehicle == v;
+			local d, dz = Coop_Dist(p, v);
+			if (not taken and (not bd or d + dz < bd)) then bd = d + dz; g_CoopTestVeh = v.id; end
+		end
+	end
+end

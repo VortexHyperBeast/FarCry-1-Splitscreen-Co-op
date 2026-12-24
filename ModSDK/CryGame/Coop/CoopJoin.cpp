@@ -34,7 +34,8 @@ static bool s_bPadSeen[COOP_MAX_PADS];       // it was there at some time in thi
 // The self-tests at the end of this file.
 static struct SJoinTest
 {
-	bool  bOn, bSlots, bBlock;               // bBlock: as if a cutscene played
+	const char *szName;
+	bool  bOn, bBlock;               // bBlock: as if a cutscene played
 	int   nStep, nSlot, nPad, nCount, nLevel, nMask, nP1Pad;
 	int   nPass, nFail, nSkip;
 	float fNext, fWaitEnd;
@@ -379,20 +380,35 @@ void CCoopManager::JoinTestResult(int nKind, const char *szFormat, ...)
 	szMsg[sizeof(szMsg) - 1] = 0;
 	static const char *s_k[3] = { "PASS", "FAIL", "SKIPPED" };
 	if (nKind == 0) s_jt.nPass++; else if (nKind == 1) s_jt.nFail++; else s_jt.nSkip++;
-	CoopTrack("SELFTEST %s: %s - %s", s_jt.bSlots ? "slots" : "dropin", s_k[nKind], szMsg);
+	CoopTrack("SELFTEST %s: %s - %s", s_jt.szName, s_k[nKind], szMsg);
 }
 
-void CCoopManager::JoinTestStart(bool bSlots)
+// The picture on the screen into the game folder.
+void CCoopManager::JoinTestPicture(const char *szWhat)
+{
+	char szFile[96];
+	_snprintf(szFile, sizeof(szFile), "coop_pic_%s.jpg", szWhat);
+	szFile[sizeof(szFile) - 1] = 0;
+	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+	if (pRenderer)
+		pRenderer->ScreenShot(szFile);
+	FILE *f = fopen(szFile, "rb");
+	JoinTestResult(f ? 0 : 2, "%s: %s", szWhat, f ? szFile : "no file was written, take the picture from outside (shown for 4 s)");
+	if (f)
+		fclose(f);
+}
+
+void CCoopManager::JoinTestStart(const char *szTest)
 {
 	if (s_jt.bOn)
 	{
-		CoopTrack("SELFTEST %s: another one is running", bSlots ? "slots" : "dropin");
+		CoopTrack("SELFTEST %s: another one is running", szTest);
 		return;
 	}
 	s_jt = SJoinTest();
 	s_jt.bOn = true;
-	s_jt.bSlots = bSlots;
-	s_jt.nStep = bSlots ? 100 : 0;
+	s_jt.szName = szTest[0] == 's' ? "slots" : (szTest[0] == 'p' ? "pictures" : "dropin");
+	s_jt.nStep = szTest[0] == 's' ? 100 : (szTest[0] == 'p' ? 200 : 0);
 	ICVar *pFake = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_fakepad");
 	s_jt.nWasFake = pFake ? pFake->GetIVal() : 0;
 	if (pFake)
@@ -400,7 +416,7 @@ void CCoopManager::JoinTestStart(bool bSlots)
 	s_jt.nWasDropin = coop_dropin->GetIVal();
 	coop_dropin->Set(1);
 	s_jt.fNext = CoopSeconds() + 1.0f;
-	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", bSlots ? "slots" : "dropin", GetPlayerCount());
+	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", szTest, GetPlayerCount());
 }
 
 // A self-test started while the level's opening scene plays judged a game that stands still.
@@ -462,7 +478,7 @@ void CCoopManager::JoinTestTick()
 	ICVar *pFake = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_fakepad");
 	if (pFake)
 		pFake->Set(s_jt.nWasFake);
-	CoopTrack("SELFTEST %s: DONE - %d PASS, %d FAIL, %d SKIPPED", s_jt.bSlots ? "slots" : "dropin", s_jt.nPass, s_jt.nFail, s_jt.nSkip);
+	CoopTrack("SELFTEST %s: DONE - %d PASS, %d FAIL, %d SKIPPED", s_jt.szName, s_jt.nPass, s_jt.nFail, s_jt.nSkip);
 }
 
 int CCoopManager::JoinTestStep()
@@ -981,6 +997,86 @@ int CCoopManager::JoinTestStep()
 	}
 	case 115:
 		JoinTestResult(m_players[s_jt.nA].nPad == s_jt.pads[s_jt.nA] && m_players[s_jt.nB].nPad == s_jt.pads[s_jt.nB] ? 0 : 1, "everybody has their own controller again");
+		return -1;
+
+	//////////////////////////////////////////////////////////////////
+	// coop_selftest=pictures: shows what cannot be judged by numbers, 4 s each, and
+	// saves a screenshot of it. In a game with two players or more it goes on there.
+	//////////////////////////////////////////////////////////////////
+	case 200:
+		if (!m_bMenuOpen)
+			OpenMenu();
+		if (!m_bMenuOpen)
+		{
+			JoinTestResult(2, "the co-op screen could not be opened now");
+			return -1;
+		}
+		m_nMenuPage = 0;
+		m_bClaimPads = false;
+		m_nMenuLayout = 0;
+		MenuSetCount(1);
+		MenuSetCount(4);
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			m_menuPads[i] = i;
+		return 40;
+	case 201:
+		JoinTestPicture("screen-4-players");
+		HOLD(1, COOP_PAD_A, 0.2f);
+		return 6;
+	case 202:
+		HOLD(1, COOP_PAD_DOWN, 0.2f);
+		return 40;
+	case 203:
+		JoinTestPicture("pad-2-carried-to-bottom-right");
+		HOLD(1, COOP_PAD_A, 0.2f);
+		return 40;
+	case 204:
+		JoinTestPicture("pad-2-plays-bottom-right");
+		MenuSetCount(3);
+		return 40;
+	case 205:
+		JoinTestPicture("screen-3-players");
+		MenuSetCount(2);
+		return 40;
+	case 206:
+		JoinTestPicture("screen-2-players");
+		m_nMenuLayout = 1;
+		return 40;
+	case 207:
+	{
+		JoinTestPicture("screen-2-players-side-by-side");
+		CloseMenu(false);
+		int nLast = 0;
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && GetPlayer(m_players[i].id) && m_players[i].nPad >= 0)
+				nLast = i;
+		if (!CoopGameRunning() || !nLast)
+			return -1;
+		s_jt.nSlot = nLast;
+		s_jt.nPad = m_players[nLast].nPad;
+		return 15;
+	}
+	case 208:
+		HOLD(nPad, COOP_PAD_BACK, 2.4f);
+		return 18;
+	case 209:
+		JoinTestPicture("back-held-bar");
+		return 20;
+	case 210:
+		Leave(n);
+		m_fJoinHint[nPad] = fReal + 12.0f;
+		return 15;
+	case 211:
+		JoinTestPicture("press-start-to-join");
+		s_jt.bBlock = true;
+		HOLD(nPad, COOP_PAD_START, 0.2f);
+		return 20;
+	case 212:
+		JoinTestPicture("joins-after-this-scene");
+		s_jt.bBlock = false;
+		return 40;
+	case 213:
+		JoinTestPicture("joined-again");
 		return -1;
 	}
 	#undef HOLD

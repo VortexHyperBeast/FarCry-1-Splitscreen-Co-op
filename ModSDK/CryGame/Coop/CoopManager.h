@@ -557,9 +557,10 @@ private:
 	void         UpdateLeaveHold(int nSlot, float fFrameTime, bool bInGame);
 	bool         SelfTestWait(const char *szMode);  // true = the test starts later (a cutscene plays)
 	void         JoinTestTick();                   // coop_selftest=dropin / slots
-	void         JoinTestStart(bool bSlots);
+	void         JoinTestStart(const char *szTest);
 	void         JoinTestResult(int nKind, const char *szFormat, ...);
 	int          JoinTestStep();
+	void         JoinTestPicture(const char *szWhat);
 public:
 	void         DrawJoinTexts();                  // over the picture, with one view or several
 private:

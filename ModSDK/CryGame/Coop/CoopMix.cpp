@@ -20,13 +20,15 @@
 #include <I3DEngine.h>
 #include <IPhysics.h>
 
+bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);   // CoopStory.cpp: the space a limp body takes
+
 static bool s_bMixOn = false;
 static bool s_bMixOk = false;          // the case can go on (its first step worked)
 static int s_nMixLevel = -1;
 static float s_fMixBleed = 25.0f;
 static int s_nMixRestart = 1;
 static Vec3 s_vMixHome[COOP_MAX_PLAYERS];
-static Vec3 s_vMixTo;
+static Vec3 s_vMixTo, s_vMixBoat;
 static EntityId s_idMixVehicle = 0;
 static float s_fMixStart = 0, s_fMixLeft = 0;
 
@@ -382,6 +384,160 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 	case 73:
 		_snprintf(szText, nText, "revived after the gun: weapon %d in hand", pMe->GetSelectedWeaponId());
 		return bArmed ? 0 : 1;
+	// ---- hit while flying a glider: off it, down to the ground, revived there
+	case 80:
+	{
+		pSS->SetGlobalValue("g_CoopTestVeh", 0);
+		_snprintf(szCode, sizeof(szCode), "Coop_TestGlider(%d);", (int)pEnt->GetId());
+		RunScript(szCode);
+		int nId = 0;
+		CoopGetNumber(pSS, "g_CoopTestVeh", nId);
+		IEntity *pV = nId > 0 ? GetEntity((EntityId)nId) : 0;
+		s_idMixVehicle = pV ? (EntityId)nId : 0;
+		s_bMixOk = pV != 0;
+		if (!pV)
+		{
+			_snprintf(szText, nText, "down on a glider: no free glider in this level");
+			return 2;
+		}
+		Vec3 vTo;
+		if (FindFreeSpot(pV, pEnt, 90.0f, 2.0f, vTo) < 0)
+			vTo = pV->GetPos() + Vec3(0, 0, 0.5f);
+		pEnt->SetPos(vTo);
+		return -1;
+	}
+	case 81:
+		_snprintf(szCode, sizeof(szCode), "Coop_EnterNearby(%d);", (int)pEnt->GetId());
+		RunScript(szCode);
+		return -1;
+	case 82:      // up into the air
+	{
+		IEntity *pV = pMe->m_pVehicle ? pMe->m_pVehicle->GetEntity() : 0;
+		s_bMixOk = pV != 0;
+		if (!pV)
+		{
+			_snprintf(szText, nText, "down on a glider: they did not get on it (%.1f m away)", GetEntity(s_idMixVehicle) ? (GetEntity(s_idMixVehicle)->GetPos() - pEnt->GetPos()).Length() : -1.0f);
+			return 1;
+		}
+		s_idMixVehicle = pV->GetId();
+		pV->SetPos(pV->GetPos() + Vec3(0, 0, 25.0f));
+		return -1;
+	}
+	case 83:
+	{
+		float fZ = 0, fSurface = 0;
+		bool bFlies = pMe->m_pVehicle != 0;
+		float fAbove = FloorUnder(pEnt->GetPos(), 400.0f, pEnt, fZ) ? pEnt->GetPos().z - fZ : -1.0f;
+		CoopTrack("mix: P%d %s, %.1f m above the floor%s", nSlot + 1, bFlies ? "flies" : "is NOT on the glider", fAbove, OverWater(pEnt->GetPos(), pEnt, fSurface) ? ", over water" : "");
+		s_bMixOk = bFlies;
+		if (!bFlies)
+		{
+			_snprintf(szText, nText, "down on a glider: thrown off it before they were hit");
+			return 1;
+		}
+		BodyTestDown(nSlot);
+		s_fMixStart = CoopSeconds();
+		return -1;
+	}
+	case 84:      // the body comes down to the place where the others can revive it
+	{
+		Vec3 vMin, vMax, vBody = pEnt->GetPos();
+		if (CoopBodyBox(pEnt, vMin, vMax))
+			vBody = Vec3((vMin.x + vMax.x) * 0.5f, (vMin.y + vMax.y) * 0.5f, vMin.z);
+		float fHigh = vBody.z - p.vDownPos.z;
+		if (p.bDowned && fHigh > 1.5f && CoopSeconds() - s_fMixStart < 12.0f)
+			return -2;
+		bool bOk = p.bDowned && !pMe->m_pVehicle && fabsf(fHigh) < 3.0f && pMe->GetSelectedWeaponId() < 0;
+		_snprintf(szText, nText, "down on a glider: %s, %s the glider, the body is %.1f m from the place marked for the revive (%.1f m higher) after %.1f s, weapon in hand %d",
+			p.bDowned ? "down" : "NOT down", pMe->m_pVehicle ? "STILL on" : "off", (vBody - p.vDownPos).Length(), fHigh, CoopSeconds() - s_fMixStart, pMe->GetSelectedWeaponId());
+		ReviveSlot(nSlot, pMe, "self-test");
+		return bOk ? 0 : 1;
+	}
+	case 85:
+	{
+		float fZ = 0;
+		bool bSwims = pMe->IsSwimming();
+		bool bFloor = bSwims || FloorUnder(pEnt->GetPos() + Vec3(0, 0, 0.5f), 3.0f, pEnt, fZ);
+		_snprintf(szText, nText, "revived after the glider: %s, %s, weapon %d in hand", p.bDowned || !pMe->IsAlive() ? "NOT up" : "up", bSwims ? "swims" : (bFloor ? "on the ground" : "IN THE AIR"), pMe->GetSelectedWeaponId());
+		return !p.bDowned && pMe->IsAlive() && bFloor && !pMe->m_pVehicle && (bArmed || bSwims) ? 0 : 1;
+	}
+	// ---- player 1 revives a swimmer from a boat, and a cutscene starts
+	case 90:
+	{
+		pSS->SetGlobalValue("g_CoopTestVeh", 0);
+		_snprintf(szCode, sizeof(szCode), "Coop_TestVehicle(%d, 1);", (int)GetP1Id());
+		RunScript(szCode);
+		int nId = 0;
+		CoopGetNumber(pSS, "g_CoopTestVeh", nId);
+		IEntity *pV = nId > 0 ? GetEntity((EntityId)nId) : 0;
+		s_idMixVehicle = pV ? (EntityId)nId : 0;
+		// deep water around it, with room for the swimmer
+		bool bFound = false;
+		float fSurface = 0, fS2 = 0;
+		Vec3 vW;
+		for (int r = 0; pV && r <= 10 && !bFound; r++)
+			for (int a = 0; a < (r ? 12 : 1) && !bFound; a++)
+			{
+				float fA = DEG2RAD(30.0f * a);
+				vW = pV->GetPos() + Vec3(8.0f * r * cry_cosf(fA), 8.0f * r * cry_sinf(fA), 0);
+				Vec3 vLow = vW;
+				I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+				vLow.z = p3D ? p3D->GetWaterLevel(&vW) + 2.0f : vW.z;
+				bFound = OverWater(vLow, pV, fSurface) && OverWater(vLow + Vec3(5.0f, 0, 0), pV, fS2) && OverWater(vLow + Vec3(-5.0f, 0, 0), pV, fS2);
+			}
+		s_bMixOk = bFound;
+		if (!bFound)
+		{
+			_snprintf(szText, nText, "a cutscene while a boat revives a swimmer: %s", pV ? "no deep water within 80 m of the boat" : "no free boat in this level");
+			return 2;
+		}
+		s_vMixBoat = pV->GetPos();
+		s_vMixTo = Vec3(vW.x, vW.y, fSurface);
+		pV->SetPos(Vec3(vW.x, vW.y, fSurface + 0.3f));
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 12.0f;
+		pP1->GetEntity()->SetPos(Vec3(vW.x, vW.y, fSurface + 2.0f));
+		return -1;
+	}
+	case 91:
+		_snprintf(szCode, sizeof(szCode), "Coop_TestDrive(%d, %d);", (int)s_idMixVehicle, (int)GetP1Id());
+		RunScript(szCode);
+		return -1;
+	case 92:
+	{
+		IEntity *pV = GetEntity(s_idMixVehicle);
+		s_bMixOk = pV && pP1->m_pVehicle;
+		if (!s_bMixOk)
+		{
+			_snprintf(szText, nText, "a cutscene while a boat revives a swimmer: player 1 did not get into the boat");
+			return 2;
+		}
+		pEnt->SetPos(Vec3(pV->GetPos().x + 3.5f, pV->GetPos().y, s_vMixTo.z - 1.2f));
+		return -1;
+	}
+	case 93:
+	{
+		bool bBusy = p.nReviver == 0 && p.fReviveProgress > 0;
+		float fPart = p.fReviveProgress;
+		OnCutscene(true);
+		OnCutscene(false);
+		if (bBusy)
+			return -1;
+		s_bMixOk = false;
+		_snprintf(szText, nText, "a cutscene while a boat revives a swimmer: player 1 was not reviving them (%s, %.0f%%, %.1f m away)", p.bDowned ? "down" : "up", fPart * 100.0f, fToP1);
+		return 1;
+	}
+	case 94:
+	{
+		bool bIn = pP1->m_pVehicle && pP1->m_pVehicle->GetEntity() == GetEntity(s_idMixVehicle);
+		bool bOk = !p.bDowned && pMe->IsAlive() && p.nReviver < 0 && bIn && !m_players[0].bDowned;
+		_snprintf(szText, nText, "a cutscene while a boat revives a swimmer: they are %s, %.1f m from the boat, player 1 is %s the boat", p.bDowned || !pMe->IsAlive() ? "NOT up" : "up", fToP1, bIn ? "still in" : "NOT in");
+		return bOk ? 0 : 1;
+	}
+	case 95:      // the boat goes back (everybody got out in step 1)
+		if (IEntity *pV = GetEntity(s_idMixVehicle))
+			pV->SetPos(s_vMixBoat + Vec3(0, 0, 0.2f));
+		return -1;
 	}
 	#undef MIX_LUA
 	return -1;

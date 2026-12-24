@@ -2045,6 +2045,15 @@ static string s_rmBinds;
 static void QueueTestSteps(const string &szAll)
 {
 	float fNowT = CoopSeconds();
+	if (strnicmp(szAll.c_str(), "stop", 4) == 0)
+	{
+		CoopTrack("test steps: stopped, %d waiting step(s) taken out", (int)s_sim.size());
+		s_sim.clear();
+		s_fSimEnd = 0;
+		return;
+	}
+	if (s_fSimEnd > fNowT + 1.0f)
+		CoopTrack("test steps: '%s' waits %.0f s for the %d step(s) before it (a self-test runs; coop_pad_sim=stop ends it)", szAll.c_str(), s_fSimEnd - fNowT, (int)s_sim.size());
 	size_t nPos = 0;
 	while (nPos <= szAll.size())
 	{
@@ -2827,6 +2836,27 @@ void CCoopManager::AddMixTest()
 		MIX(n, 72, 2.0f);
 		MIX(n, 73, 0.2f);
 	}
+	for (int k = 0; k < 2; k++)                // hit while flying a glider: a partner, then player 1
+	{
+		int n = k ? 1 : nLast;
+		MIX(1, 1, 1.5f);
+		MIX(n, 80, 1.5f);
+		MIX(n, 81, 1.5f);
+		MIX(n, 82, 0.6f);
+		MIX(n, 83, 3.0f);
+		MIX(n, 84, 2.5f);
+		MIX(n, 85, 0.2f);
+	}
+	MIX(1, 1, 1.5f);                           // a cutscene while a boat revives a swimmer
+	MIX(nLast, 90, 1.5f);
+	MIX(nLast, 91, 1.5f);
+	MIX(nLast, 92, 0.8f);
+	MIX(nLast, 30, 2.0f);
+	SelfAddStep(6, 1, COOP_ACT_USE, 1.6f, 1.0f);
+	MIX(nLast, 93, 1.5f);
+	MIX(nLast, 94, 0.2f);
+	MIX(1, 1, 1.0f);
+	MIX(nLast, 95, 0.2f);
 	MIX(1, 99, 1.0f);
 	#undef MIX
 }
@@ -2845,16 +2875,16 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	_snprintf(s_stMode, sizeof(s_stMode), "%s", szMode ? szMode : "");
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
-	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0)
+	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0 || strcmp(s_stMode, "pictures") == 0)
 	{
-		JoinTestStart(s_stMode[0] == 's');
+		JoinTestStart(s_stMode);
 		return;
 	}
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
 		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
