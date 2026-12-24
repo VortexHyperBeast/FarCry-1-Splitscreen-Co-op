@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.71
+## v1.71 (coop-run274)
 - Joining: START on a controller nobody plays with joins, also when it is pressed in a cutscene, in the pause menu, while a level loads or in the first seconds of a level (before: ignored there). It is remembered and the player joins as soon as it is possible; a line at the top says so. A controller that is plugged in or used shows "PAD 3: press START to join as player 3". With four players: "four players are in the game already".
 - Player 1 plays with keyboard and mouse and somebody presses START on controller 1: they join as a new player (before, controller 1 always belonged to player 1 and could not join).
 - Leaving (players 2-4): hold BACK 3 s (was 2) with nothing else; a bar shows it, any other button calls it off, and it does not count in menus and cutscenes. A tap still teleports to player 1.
