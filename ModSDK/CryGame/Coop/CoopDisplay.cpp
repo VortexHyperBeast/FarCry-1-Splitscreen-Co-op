@@ -14,6 +14,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopWatchdog.h"
 #include <map>
 #include "Game.h"
 #include "XClient.h"
@@ -24,6 +25,8 @@
 #include "UIScreen.h"
 #include <IScriptSystem.h>
 #include <IMovieSystem.h>
+
+extern std::vector<string> g_coopEvents;     // CoopManager.cpp
 
 //////////////////////////////////////////////////////////////////////
 // Borderless window. The renderer puts its window frame and size back after
@@ -45,7 +48,11 @@ static int     s_nActivateLeft = 3;        // times to make the window active at
 // The game window becomes the active one, the way alt-tab makes it: at start the
 // game did not always see itself activated (the window was changed while it was
 // starting), and ignored the mouse and keyboard until an alt-tab.
-static void CoopActivateWindow(HWND hWnd, IInput *pInput)
+// nMessages: 0 = only bring it to the front, 1 = and say it is active, 2 = say inactive
+// first, then active. In exclusive fullscreen Direct3D listens to these messages too:
+// "inactive" makes it give up the display and minimize the game, so 2 is only for a
+// window (up to build 237 every fullscreen start lost the display by it, twice).
+static void CoopActivateWindow(HWND hWnd, IInput *pInput, int nMessages)
 {
 	if (!IsWindowVisible(hWnd) || IsIconic(hWnd))
 		return;
@@ -54,7 +61,8 @@ static void CoopActivateWindow(HWND hWnd, IInput *pInput)
 	{
 		// Windows only lets the foreground thread give the focus away: borrow its input.
 		DWORD nFg = hFg ? GetWindowThreadProcessId(hFg, 0) : 0, nMe = GetCurrentThreadId();
-		bool bAttached = nFg && nFg != nMe && AttachThreadInput(nMe, nFg, TRUE);
+		// (never a window that does not answer: the game would wait with it)
+		bool bAttached = nFg && nFg != nMe && !IsHungAppWindow(hFg) && AttachThreadInput(nMe, nFg, TRUE);
 		SetForegroundWindow(hWnd);
 		BringWindowToTop(hWnd);
 		if (bAttached)
@@ -65,10 +73,16 @@ static void CoopActivateWindow(HWND hWnd, IInput *pInput)
 		CryLogAlways("[Coop] window: could not make the game the active window");
 		return;
 	}
-	SendMessage(hWnd, WM_ACTIVATEAPP, FALSE, 0);
-	SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, 0), 0);
-	SendMessage(hWnd, WM_ACTIVATEAPP, TRUE, 0);
-	SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
+	if (nMessages == 2)
+	{
+		SendMessage(hWnd, WM_ACTIVATEAPP, FALSE, 0);
+		SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, 0), 0);
+	}
+	if (nMessages)
+	{
+		SendMessage(hWnd, WM_ACTIVATEAPP, TRUE, 0);
+		SendMessage(hWnd, WM_ACTIVATE, MAKEWPARAM(WA_ACTIVE, 0), 0);
+	}
 	SetFocus(hWnd);
 	// What the game does when it gets the focus back: take the mouse and keyboard.
 	if (pInput)
@@ -78,6 +92,12 @@ static void CoopActivateWindow(HWND hWnd, IInput *pInput)
 		pInput->SetKeyboardExclusive(true);
 	}
 	CryLogAlways("[Coop] window activated");
+}
+
+// For the waiting loop of a lost display (CoopGamma.cpp).
+void CoopActivateGame(HWND hWnd, bool bBothMessages)
+{
+	CoopActivateWindow(hWnd, 0, bBothMessages ? 2 : 1);
 }
 
 static LRESULT CALLBACK CoopWndProc(HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam)
@@ -259,7 +279,8 @@ void CCoopManager::UpdateDisplay()
 		if (hWnd && IsWindow(hWnd))
 		{
 			s_nActivateLeft--;
-			CoopActivateWindow(hWnd, pSystem->GetIInput());
+			CoopActivateWindow(hWnd, pSystem->GetIInput(), pFullscreen->GetIVal() ? 0 : 2);
+			CoopTrack("window: made active (%s)", pFullscreen->GetIVal() ? "fullscreen, no messages" : "in a window");
 		}
 	}
 	if (!coop_borderless->GetIVal() || pFullscreen->GetIVal())
@@ -390,19 +411,61 @@ void CCoopManager::UpdateWarp()
 		}
 		CoopTrack("find '%s': %d found%s", szFind, nFound, nFound >= 80 ? " (first 80)" : "");
 	}
+	if (coop_event && !(coop_event->GetString() && coop_event->GetString()[0]) && !g_coopEvents.empty())
+	{
+		coop_event->Set(g_coopEvents.front().c_str());
+		g_coopEvents.erase(g_coopEvents.begin());
+	}
 	if (coop_event && coop_event->GetString() && coop_event->GetString()[0])
 	{
 		char szEv[128];
 		strncpy(szEv, coop_event->GetString(), sizeof(szEv) - 1);
 		szEv[sizeof(szEv) - 1] = 0;
 		coop_event->Set("");
+		// (" #2" at the end only makes the same line count as a new one)
+		char *pTag = strstr(szEv, " #");
+		if (pTag)
+			*pTag = 0;
+		// Tester: walk:N TARGET, do:N use|pick|kill|drive TARGET (CoopRoute.cpp)
+		if (strnicmp(szEv, "walk:", 5) == 0 || strnicmp(szEv, "do:", 3) == 0)
+		{
+			bool bWalk = szEv[0] == 'w' || szEv[0] == 'W';
+			int nP = atoi(szEv + (bWalk ? 5 : 3));
+			char *pRest = strchr(szEv, ' ');
+			char szKind[16] = "walk", szStep[200];
+			if (pRest && !bWalk)
+			{
+				while (*pRest == ' ') pRest++;
+				int k = 0;
+				for (; *pRest && *pRest != ' ' && k < 15; k++) szKind[k] = *pRest++;
+				szKind[k] = 0;
+			}
+			_snprintf(szStep, sizeof(szStep), "%s P%d%s%s", szKind, nP, pRest && *pRest ? " " : "", pRest ? pRest : "");
+			szStep[sizeof(szStep) - 1] = 0;
+			RouteOne(szStep);
+			szEv[0] = 0;
+		}
 		char *pSp = strchr(szEv, ' ');
-		if (!pSp && strnicmp(szEv, "levelend", 8) == 0 && !strchr(szEv, '"'))
+		if (!szEv[0])
+			;   // (done above)
+		else if (!pSp && strnicmp(szEv, "levelend", 8) == 0 && !strchr(szEv, '"'))
 		{
 			char szCode[160];
 			_snprintf(szCode, sizeof(szCode), "if (Coop_LevelEnd) then Coop_LevelEnd(\"%s\"); end", szEv[8] == ':' ? szEv + 9 : "next");
 			szCode[sizeof(szCode) - 1] = 0;
 			RunScript(szCode);
+		}
+		else if (!pSp && strnicmp(szEv, "lineup", 6) == 0)
+			TestLineUp();
+		else if (!pSp && strnicmp(szEv, "explosives:", 11) == 0)
+		{
+			// Tester: player 1 carries N explosives (shared with the team within a second).
+			char szCode[256];
+			_snprintf(szCode, sizeof(szCode), "local p = System:GetEntity(%d); if (p) then p.explosives = {}; for i = 1, %d do p.explosives[i] = 1; end end",
+				(int)GetP1Id(), CLAMP(atoi(szEv + 11), 0, 4));
+			szCode[sizeof(szCode) - 1] = 0;
+			RunScript(szCode);
+			CoopTrack("event '%s': set for player 1", szEv);
 		}
 		else if (!pSp && strnicmp(szEv, "down:", 5) == 0)
 		{
@@ -414,13 +477,29 @@ void CCoopManager::UpdateWarp()
 				CoopTrack("event '%s': no player %d", szEv, n + 1);
 			else
 			{
-				char szCode[320];
+				char szCode[512];
 				_snprintf(szCode, sizeof(szCode), "local p = System:GetEntity(%d); if (p and p.cnt and GameRules and GameRules.ApplyDamage) then"
-					" local g = g_CoopGod; g_CoopGod = 0; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopGod = g; end", (int)id);
+					" local g = g_CoopGod; g_CoopGod = 0; g_CoopTestHit = 1; GameRules:ApplyDamage(p, p.cnt.health + p.cnt.armor + 10, \"normal\"); g_CoopTestHit = 0; g_CoopGod = g; end", (int)id);
 				szCode[sizeof(szCode) - 1] = 0;
 				RunScript(szCode);
 				CoopTrack("event '%s': player %d downed for a test", szEv, n + 1);
 			}
+		}
+		else if (!pSp && strnicmp(szEv, "option:", 7) == 0)
+			TestMenuOption(szEv + 7);
+		else if (!pSp && (stricmp(szEv, "load") == 0 || strnicmp(szEv, "load:", 5) == 0))
+			TestLoadSave(szEv[4] ? szEv + 5 : "");
+		else if (!pSp && strnicmp(szEv, "displaylost:", 12) == 0)
+			CoopDisplayTestLost(atoi(szEv + 12));
+		else if (!pSp && strnicmp(szEv, "gammahang:", 10) == 0)
+			CoopGammaTestHang(atoi(szEv + 10));
+		else if (!pSp && strnicmp(szEv, "freeze:", 7) == 0)
+		{
+			// Tester: the game stands still for N seconds (the freeze notes, CoopWatchdog.cpp).
+			int n = atoi(szEv + 7);
+			n = n < 1 ? 1 : (n > 90 ? 90 : n);
+			CoopTrack("event '%s': the game stands still for %d s", szEv, n);
+			Sleep(n * 1000);
 		}
 		else if (!pSp)
 			CoopTrack("event '%s': give \"EntityName EventName\", levelend[:Level] or down:N", szEv);
@@ -527,12 +606,14 @@ void CCoopManager::UpdateWarp()
 	szWarp[sizeof(szWarp) - 1] = 0;
 	coop_warp->Set("");
 	CPlayer *pP1 = GetPlayer(GetP1Id());
-	if (!pP1 || !pP1->IsAlive() || pP1->m_pVehicle || IsCutscene())
+	static string s_szWaiting;
+	static int s_nTries = 0;
+	// (in a vehicle: 3 tries, then WarpOne gets them out; Fort starts in a boat, the warp never came on b262)
+	bool bSeated = pP1 && pP1->m_pVehicle && !(s_szWaiting == szWarp && s_nTries >= 3);
+	if (!pP1 || !pP1->IsAlive() || bSeated || IsCutscene())
 	{
 		// tried again every 2 s for a minute (a level that starts in a boat
 		// or a cutscene)
-		static string s_szWaiting;
-		static int s_nTries = 0;
 		if (s_szWaiting != szWarp)
 		{
 			s_szWaiting = szWarp;
@@ -547,6 +628,7 @@ void CCoopManager::UpdateWarp()
 			!pP1 ? "not there yet" : !pP1->IsAlive() ? "down" : pP1->m_pVehicle ? "in a vehicle" : "in a cutscene (the level's intro: the warp runs once it ends)");
 		return;
 	}
+	s_szWaiting = "";
 	// Player 1 first (a vehicle: the driver's door), then the others: a
 	// vehicle's other doors (gunner, passengers), else beside player 1.
 	if (!WarpOne(0, szWarp, 1))
@@ -778,9 +860,15 @@ void CCoopManager::KeepPartnersAwake()
 			if (d < fBest)
 				fBest = d;
 		}
+		bool bPerson = GetSlotOfEntity(pE->GetId()) < 0 && GetPlayer(pE->GetId()) != 0;
 		if (fBest < kR2)
 		{
-			pE->SetSleep(false);
+			// People and mutants wake up when they are first seen, as in the game: every
+			// view draws and so wakes them by itself. Woken by distance they fought each
+			// other behind closed doors, and on Cooler Valerie shot the last two mutants a
+			// floor below the players: the level's final scene came at once (b212).
+			if (!bPerson)
+				pE->SetSleep(false);
 			nNear++;
 		}
 		bool bPlayer = GetSlotOfEntity(pE->GetId()) >= 0;
@@ -842,8 +930,8 @@ void CCoopManager::CheckVehicleExits()
 		EntityId idV = p.idExitVehicle;
 		p.idExitVehicle = 0;
 		IEntity *pV = pES ? pES->GetEntity(idV) : 0;
-		if (!pV || idNow || p.idRide || !pPlayer->IsAlive())
-			continue;
+		if (!pV || idNow || p.idRide || p.bDowned || !pPlayer->IsAlive())
+			continue;   // (a limp body falls by itself)
 		IEntity *pMe = pPlayer->GetEntity();
 		Vec3 vMe = pMe->GetPos(), vLo, vHi;
 		pV->GetBBox(vLo, vHi);
@@ -1076,6 +1164,8 @@ void CCoopManager::CheckSpawnPlaces()
 void CCoopManager::UpdateCutscene()
 {
 	bool bCut = IsCoopOn() && IsCutscene();
+	if (bCut)
+		CutsceneSkip();
 	if (bCut == m_bHiddenForCutscene)
 		return;
 	m_bHiddenForCutscene = bCut;
@@ -1087,6 +1177,7 @@ void CCoopManager::UpdateCutscene()
 		if (pEnt)
 			pEnt->Hide(bCut);
 	}
+	OnCutscene(bCut);
 	CryLogAlways("[Coop] cutscene %s: players 2-4 %s", bCut ? "started" : "ended", bCut ? "hidden" : "shown");
 	// A cutscene can leave an NPC or a vehicle where a player is (Swamp: Val
 	// inside player 2; Factory: the forklift): checked again just after.

@@ -59,6 +59,19 @@ void CCoopManager::OnEntityScriptLoaded(const char *szClass)
 	RunScript(szCode);
 }
 
+// The game is about to drop this player's weapon (pad or key).
+void CCoopManager::OnWeaponDropping(EntityId id, const char *szWeapon)
+{
+	int nSlot = (id == GetP1Id()) ? 0 : GetSlotOfEntity(id);
+	if (!IsCoopOn() || nSlot < 0 || !szWeapon)
+		return;
+	CoopLevelLibrary(m_pGame->GetSystem()->GetIScriptSystem());
+	char szCode[192];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_DropBegin) then Coop_DropBegin(%d, %d, \"%s\"); end", (int)id, nSlot + 1, szWeapon);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
+}
+
 void CCoopManager::UpdateLevelScripts()
 {
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
@@ -73,6 +86,29 @@ void CCoopManager::UpdateLevelScripts()
 		pSS->SetGlobalValue("g_CoopOn", s_nOn);
 		pSS->SetGlobalValue("g_CoopInvReset", 1);
 	}
+	// Weapon swaps also with one player left in a co-op game.
+	{
+		static float s_fNextSwap = 0;
+		float fNowS = Now();
+		if (IsCoopOn() && (fNowS >= s_fNextSwap || fNowS < s_fNextSwap - 5.0f))
+		{
+			s_fNextSwap = fNowS + 0.25f;
+			RunScript("if (Coop_SwapTick) then Coop_SwapTick(); end");
+			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			{
+				char szVar[32];
+				_snprintf(szVar, sizeof(szVar), "g_CoopSwapHint%d", i + 1);
+				const char *szHint = 0;
+				if (pSS->GetGlobalValue(szVar, szHint) && szHint && szHint[0])
+				{
+					m_players[i].szSwapHint = szHint;
+					m_players[i].fSwapHintUntil = fNowS + 0.6f;
+				}
+				else
+					m_players[i].szSwapHint = "";
+			}
+		}
+	}
 	if (!bOn)
 		return;
 	float fNow = Now();
@@ -82,7 +118,28 @@ void CCoopManager::UpdateLevelScripts()
 		s_fNextTick = fNow + 1.0f;
 		CoopLevelLibrary(pSS);
 		pSS->SetGlobalValue("g_CoopOn", 1);
-		RunScript("if (Coop_LevelTick) then Coop_LevelTick(); end");
+		RunScript("g_CoopEscortBring = 0; g_CoopEscortX = 0; g_CoopEscortY = 0; if (Coop_LevelTick) then Coop_LevelTick(); end");
+		int nBring = 0;
+		if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopEscortBring", nBring) && nBring)
+		{
+			// (Coop_EscortLost, Coop_LeadStuck: the number is the player to put her next to)
+			int nTo = (nBring >= 1 && nBring <= COOP_MAX_PLAYERS) ? nBring - 1 : 0;
+			IEntity *pHer = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity("Valerie");
+			IEntity *pTo = GetEntity(nTo == 0 ? GetP1Id() : m_players[nTo].id);
+			Vec3 v;
+			float fDeg = 180.0f, fX = 0, fY = 0;
+			IScriptSystem *pS = m_pGame->GetSystem()->GetIScriptSystem();
+			// (leading: on the side of the point she walks to)
+			if (pTo && CoopGetNumber(pS, "g_CoopEscortX", fX) && CoopGetNumber(pS, "g_CoopEscortY", fY) && (fX != 0 || fY != 0))
+				fDeg = CoopAngle180(RAD2DEG(atan2f(fY - pTo->GetPos().y, fX - pTo->GetPos().x)) - pTo->GetAngles().z + 90.0f);
+			if (pHer && pTo && FindFreeSpot(pTo, pHer, fDeg, 1.6f, v) >= 0)
+			{
+				pHer->SetPos(v);
+				CoopTrack("Valerie: now at %.1f %.1f %.1f, next to player %d", v.x, v.y, v.z, nTo + 1);
+			}
+			else
+				CoopTrack("Valerie: no free place near player %d", nTo + 1);
+		}
 		UpdateGliders();
 	}
 	if (fNow >= s_fNextItems || fNow < s_fNextItems - 5.0f)
@@ -157,7 +214,7 @@ void CCoopManager::UpdateGliders()
 		// (turned too: on the slope a held copy tipped over, 28-37 degrees, and
 		// the game refuses a "flipped" vehicle, b138)
 		Vec3 dA = pC->GetAngles() - pk->second.vAng;
-		for (int c = 0; c < 3; c++) { while (dA[c] > 180.0f) dA[c] -= 360.0f; while (dA[c] < -180.0f) dA[c] += 360.0f; }
+		for (int c = 0; c < 3; c++) { dA[c] = CoopAngle180(dA[c]); }
 		if ((pC->GetPos() - pk->second.vPos).Length() > 0.2f || fabsf(dA.x) > 5.0f || fabsf(dA.y) > 5.0f)
 		{
 			pC->SetPos(pk->second.vPos);
@@ -344,22 +401,27 @@ void CCoopManager::UpdateGliders()
 
 //////////////////////////////////////////////////////////////////////
 // Saving a checkpoint while a player is down would load them with 1 health
-// (down, but no longer downed): they are saved as if just revived. Players
+// (down, but no longer downed): they are saved as if just revived. Whoever stands
+// with less health than a revive gives is saved with that much too: a checkpoint in
+// the middle of a fight would bring the team back nearly dead each time. Players
 // 2-4 are saved with their own bodies, weapons and ammo.
 //////////////////////////////////////////////////////////////////////
 int CCoopManager::PrepareSave()
 {
+	if (!ReviveForSave())
+		return -2;
+	RouteSaved();
 	int nChanged = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		m_nSaveHealth[i] = -1;
-		if (!IsCoopOn() || !m_players[i].bActive || !m_players[i].bDowned)
+		if (!IsCoopOn() || !m_players[i].bActive || (!m_players[i].bDowned && GetPlayerCount() < 2))
 			continue;
 		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : m_players[i].id);
-		if (!pPlayer)
+		if (!pPlayer || (!m_players[i].bDowned && !pPlayer->IsAlive()))
 			continue;
 		int nOld = pPlayer->m_stats.health;
-		int nSafe = (int)(pPlayer->m_stats.maxHealth * 0.35f);
+		int nSafe = (int)(pPlayer->m_stats.maxHealth * kReviveHealthPart);
 		if (nSafe < 30)
 			nSafe = 30;
 		if (nOld < nSafe)
@@ -368,7 +430,8 @@ int CCoopManager::PrepareSave()
 			pPlayer->m_stats.health = nSafe;
 			nChanged++;
 		}
-		CoopTrack("checkpoint saved while P%d is down: saved with health %d (was %d)", i + 1, pPlayer->m_stats.health, nOld);
+		if (m_players[i].bDowned || nOld < nSafe)
+			CoopTrack("checkpoint: P%d saved with health %d (was %d%s)", i + 1, (int)pPlayer->m_stats.health, nOld, m_players[i].bDowned ? ", down" : "");
 	}
 	return nChanged;
 }

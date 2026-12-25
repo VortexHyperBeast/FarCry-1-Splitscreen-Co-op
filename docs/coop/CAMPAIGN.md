@@ -130,3 +130,68 @@ Final level, mutants, Krieger.
   start places on the open floor ahead (v0.85, confirmed build 113).
 - Valerie dying at Krieger fails the mission (normal level logic); hits on her there
   were enemy explosions (build 113). Mutants and Krieger hit all four (build 110).
+
+## How the levels end (from the mission scripts and cutscene data, v1.25)
+- Carrier: Zodiac0 hangs on two chains above the sea and a boat out of water can't be
+  used. Shoot ChainSwing13 and 14 (any player; AI shots don't count), it drops into the
+  sea, swim to it. Driver in -> Message_TheEnd -> Area_Finish switched on -> cross it.
+  Message_TheEnd has to be enabled first: Message_CutScene2 (upper platform with Alex).
+- Catacombs: 2nd explosive PickupExplo4 (room y > 975), plant at PlaceableExplo1 with USE,
+  10 s, then AreaTrigger16 is enabled: the passage behind the rubble.
+- Pier: last guard of the group dead -> endmission_trigger switched on -> enter, 5 s.
+- Steam: ProximityTrigger31 -> sequence spawn_papers switches on ProximityTrigger33
+  (1617.7 753.4 51.1) -> plans cutscene -> ProximityTrigger20 (1616.2 792.0 54.9).
+- Boat: Gunship0 dead, 25 s later the end cutscene -> AreaTrigger19. Any player's hits count; take the rocket launcher (465.9 692.0, before the charge: the blast removes it), then the front of the ship 463 618.
+- Swamp: Valerie in ProximityTrigger15 and a player in ProximityTrigger11.
+- River: jack_stands_on_crowe / val_search_crowe cutscene -> river.bik -> Swamp.
+- Factory: AreaTrigger3 -> factory1.bik -> Dam (weapons are taken away on purpose).
+- Order: Training, Carrier, Fort, Pier, Research, Treehouse, Bunker, Steam, Regulator,
+  Control, Rebellion, Archive, Cooler, Boat, Catacombs, River, Swamp, Factory, Dam, Volcano.
+
+## Real ends, step by step
+
+
+Rules
+- "Val" triggers react only to Valerie. "Player" triggers accept any of the 4 players. "USE" needs the use button.
+- Walk the last metres into a trigger. A teleport into a ProximityTrigger does not fire it.
+- Don't force Val triggers for a real test. If Val stands still, use `coop_event "Valerie Follow"` and note that you did.
+- Val dying = mission failed. Keep the cheats on.
+
+### Swamp
+1. Start cutscene ends, Val follows. Drive her car Val4WD (1818.8 530.3 32.7): get in, it starts its own route 1 s later.
+2. Route ends near 918 1060: cutscene "OutpostCoords", then Val follows on foot.
+3. Player enters AreaTrigger16 (792 1043 36): Val goes to the computer, cutscene "HackingComputer".
+4. Val walks to the fence gate. Player passes PT_LeadCount1 (809.9 1048.5 36.3) and PT_LeadCount2 (806.1 1047.1 32.3). Val reaches ValTrigger_OpenFenceGate (781.4 1051.8 30.8) and opens it.
+5. Player enters PT_LeadCount4 (753.5 1045.5 33.5). Val goes to the control centre (773 1046.5 34).
+6. Only then: player enters AreaTrigger_SataliteControlPlayerActivate (770 1046 34.5): cutscene "ControlCenter".
+7. Player reaches ProximityTrigger_Headqaurter1 (750.3 1007.5 32.4) or ProximityTrigger_Headqaurter2 (770.6 985 33.3). Doors 42/43 are also unlocked by _Headqaurter3 (768.4 985) and _Headqaurter4 (750.3 1005).
+8. Pick up PickupGeneric1 (753.1 947.4 39.8). The key card is at 734.7 991.4 33.4.
+9. Player goes back to ProximityTrigger_ValLeading2 (772.5 1046.1 34): Val leads on. Then player enters AreaTrigger_LeadCount6 (750.1 1023.3 34.3).
+10. Val reaches ProximityTrigger_OpenArmouryGate (715.1 1058.7 34). After about 6 s door 35 opens and she follows.
+11. Go with Val through the armoury: in at door 46 (594.5 1119), 583 1103.5, then ProximityTrigger16 (585 1094): only Val opens door 38 there. On past 585.5 1072 to the end. END: Val in ProximityTrigger15 (599.1 1041.8 37.1) AND a player in ProximityTrigger11 (599.8 1040.3 37.1), in either order. Loads Factory.
+
+### Factory
+1. Player enters ProximityTrigger31 (602.6 1018.3 35.2): start cutscene.
+2. Val walks to ProximityTrigger13 (613.6 997.6) and holds there. Lead the way to the elevator.
+3. Player USE Elevator1_CallElevatorUpTrigger (603.6 876.5 33.3): lift comes up.
+4. Val must be in the lift: ProximityTrigger16 (600.1 871 35.1). 1 s later player USE Elevator1_MoveElevatorDown (597.3 871.4 33.5).
+5. Below, Val holds. Player USE ProximityTrigger11 (595.1 826.9 13.3): opens door 47.
+6. Val reaches ProximityTrigger17 (591.9 790.5) and ProximityTrigger_ValOpenReactorGate (596.8 788.4 13.3): door 48 opens after 4 s.
+7. Val holds at the gate (nothing sends her on; ProximityTrigger_ValOpenChamber1 is a leftover, not part of the way).
+8. Player enters cutscene_Trigger1 (620 782 14.9): video. Val is moved for it.
+9. Player enters ProximityTrigger_LeadTo_3THREE (628.4 785.3 13.5): Val goes to ProximityTrigger_MakeHerArm (641.8 793.5) and arms the bomb.
+10. Four waves. Each moves on when killed, or by itself after 30 s. 5 s after wave 4 Val leaves.
+11. Val opens the lab at ProximityTrigger_OpenLaboratory (628.8 760 13.3), door 50, 4 s. If you are shut in at the bomb: ProximityTrigger19 (637.8 779 13.3), USE, opens door 49.
+12. Player enters ProximityTrigger33 (594.1 745 14.7): Val gets in the second lift, ProximityTrigger24 (593.4 748.2).
+13. Player USE Elevator1_MoveElevatorDown02 (596.8 747.5 13.5): lift goes up after 3 s.
+14. At the top, leave AreaTrigger1 (595.6 742.9 34.4). END: player enters AreaTrigger3 (595.6 715.6 34.4). Val is not required there. Loads Dam.
+
+### Volcano (last level: no MissionFinished, it ends in a video and the credits)
+1. Player enters AreaTrigger26 (698.6 1420.6 51.6): wakes the guards and Valerie. Kill the guards.
+2. Door 30 opens, video volcano01, Krieger's room. Kill Guard_OICW_2, _4, _5 and Guard_Pancor_2 (their deaths send Krieger MakeVulnerable, but the level never makes him invulnerable, so he can be killed before them; in the original game too).
+3. Kill KRIEGER (598.7 1420.1 52.8). After 3 s video volcano02; player 1 is put at 576.5 1435.1 53.4 (check that players 2-4 come along).
+4. Lift AutomaticElevator4 (575.5 1434.3) up. USE ProximityTrigger106 (540.8 1425.3 78.9), then USE ProximityTrigger107 (536.6 1424.2 78.7).
+5. Lift AutomaticElevator5 (467 1440.5 66), then past 416.8 1422.1 78.1 to ProximityTrigger112 (400.9 1432.4 86.4) and ProximityTrigger103 (395.9 1432.4 86.4). 103 brings in Doyle.
+6. Kill Doyle. His killable body is the entity Merc_Specialists.MercMedic0.
+7. END: 1 s later sequence doyle_dies (15 s), then ProximityTrigger111 fires Event_CutScene_FINAL: video volcano_final, then the credits page.
+Check: the video fills the whole screen, the credits show, back to the main menu works, no crash, and a new co-op game starts afterwards.

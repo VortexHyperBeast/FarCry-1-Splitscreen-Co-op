@@ -164,6 +164,7 @@ public:
 	void	EnterAreaPartner( CXAreaUser& user );
 	void	LeaveAreaPartner( CXAreaUser& user );
 	void	FadePartner( CXAreaUser& user, const float fadeValue );
+	bool	CoopDescribe( const char *szEntity, string &szOut ) const;   // extent, if this entity listens to the area
 #endif
 
 	void	Draw(const ISystem * const pSystem, const int idx);
@@ -251,6 +252,7 @@ public:
 	void	ExitAllAreas( CXAreaUser& user );
 #ifdef FC_LOCAL_COOP
 	void	UpdatePartner( CXAreaUser& user );   // players 2-4 (see CXArea::EnterAreaPartner)
+	void	CoopDescribe( const char *szEntity, string &szOut ) const;
 #endif
 	CXArea*	GetArea( const Vec3& point );
 	void	DeleteArea( const		IXArea* aPtr );	

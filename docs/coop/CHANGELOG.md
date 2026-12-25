@@ -1,5 +1,560 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.78 (coop-run286), release candidate
+- Ally on 286: scene in Fort (2 players) 19, slots 18, 0 FAIL, no crash. By START and the co-op screen during a real cutscene (Training) and START during a story video (dam.bik): the player waits and comes in after it. Player 1 alone + saving the co-op screen: nobody comes back. The full campaign was not run again on 286 (last: 280 with 4 players, 283 with 3, 284 with 2).
+- FIX: when everybody but player 1 had left a running game, the co-op screen showed the number of players chosen last time. Saving any option there brought them all back. Now it shows player 1 alone. (Main menu: still the players from last time.) Found by `scene` in Fort with 2 players on 285: 2 more players came in than before.
+
+## v1.77 (coop-run285), test build
+- Ally: scene Treehouse (3 players) 19, Training (4) 19, Fort (2) 18 and 1 FAIL (see v1.78); dropin Fort 26, slots 18, join 4; START during Factory's real opening: 0 FAIL, no crash.
+- Nobody comes in while a cutscene or story video plays. START was refused then already (remembered, "joins after this scene"). Two gaps closed:
+  - A player put in on the co-op screen (F2) during a cutscene counted as playing at once. Now they wait, with the same text, and come in after it. The console's `coop_join` says "not during a cutscene".
+  - Joining opens again only 1 second after a cutscene. Two cutscenes in a row can have a short gap, where a waiting player could have come in.
+- A controller taking over a player who lost theirs still works during a cutscene: nobody is added by that.
+- Self-test `coop_selftest=scene` (2+ players, any level, about 1.5 minutes): START during, 0.1 s before, in the frame it ends, right after a skip, between two cutscenes, the co-op screen, all controllers at once, normal joining before and after.
+
+## v1.76 (coop-run284)
+- Ally on 284: shared in Fort (3 players) 12, Treehouse and Regulator (2 players) 10 each, Factory route (4 players) 29: 0 FAIL. Full campaign with 2 players (runner, god mode): 20 of 20 real ends, 428 PASS, 0 FAIL, 1 FORCED (Regulator step 35, the runner found no way to walk there).
+- FIX: two players at one card slot: only the one who came first could use it (the game's trigger knows one user). Now everybody standing there can, with the card the team has.
+- FIX: the same for buttons a level switches on later (Treehouse lift and gate, Research and Factory lifts, Carrier, Volcano...): the second player was refused for good, because the mod looked at how the button starts, not at what it is now. A button switched on while somebody already stands there answers them too.
+- The second player sees the button's text as well, player 1 included (before: players 2-4, at buttons only).
+- Player 1 at a button another player came to first: one press counts once, not again while held, and never while reviving.
+- Self-test `coop_selftest=shared` (loaded level, 2+ players, 3 for all cases, open ground): a card slot and a button of the level are lent for it, without their effects, and put back afterwards.
+
+## v1.75 (coop-run283)
+- Ally on 283: dropin in Fort with 3 players 29, Training with 4 players 29 and with 2 players 26, slots 18, join 4, mix in Fort with 3 players 19: 0 FAIL.
+- Ally on 282: mix Pier 27, Fort (3 players) 19, Rebellion 27, slots 18, dropin Training 25, bodies 23, seats Fort 11, routes Research 17 and Boat 24: 0 FAIL. dropin in Fort with 3 players: 22 PASS, 3 FAIL, all three from one cause (next line).
+- FIX: START on a controller that has not played yet joined as player 4 while place 3 was free, because the game kept place 3 for the controller saved there. Now it always gets the lowest free place. Who played before and left gets their own place back while it is free (weapons, buttons, colour). The test then went on with nobody in place 3, which made its next lines fail.
+- "PAD 3: press START to join" names no player number for a newcomer: two waiting controllers were promised one each, but the first to press gets it.
+- A START that came too late (the last place was taken in the same moment) is answered with "four players are in the game already".
+- Self-test `dropin`: the place is checked (lowest free); more controllers than places press START in a scene: one is too late, is forgotten, does not come in by itself when a player leaves, and gets the free place (in the middle) when it presses START again.
+
+## v1.74 (coop-run282)
+- Full campaign on 280 (runner, 4 players, god mode): Training to the credits in 55 minutes, 20 of 20 real ends, 428 PASS, 1 FAIL, 0 FORCED, no freeze. The FAIL (Boat step 20) was the test: player 2 had walked over the launcher on the way and had it already. SKIPPED from now on.
+- Ally on 280: mix in Pier (both glider cases), pictures 10, respawn 21, seats 7, bodies Training 23 and Pier 38: 0 FAIL but one: "P4 revived by player 1 after that". Player 1 stood on a rock too steep to stand on, beside the body, and both slid down it.
+- Reviving on a slope: a body that slides is held still as soon as somebody revives it (before: only once it had slid 1 m; not on lifts and decks), and a revive that has started survives a slide of up to 3 m down (before 2 m).
+Found by reading the code again:
+- FIX: a player taken out on the co-op screen while down could come back at once with START, a free revive. Now they wait as after holding BACK.
+- FIX: START pressed on a fifth controller in a full game stayed remembered if another one had been faster: it joined by itself when somebody left, maybe minutes later.
+- Players page: A on a free controller takes the place of a player whose own controller is off, before it adds a player (as START in the game does).
+- JOIN BY PRESSING A puts back an icon a controller is carrying. "3 players" after closing the screen is shown in every view.
+- Tests: where there is no level ground beside the body, player 1 stands where the body went down or where a player stood at the start; `mix`: leaves by the co-op screen while down; `slots`: A with an off controller.
+
+## v1.73 (coop-run280)
+Seen on the pictures of 277:
+- FIX: START and BACK had no name in the texts ("Keep holding ? to leave the game", "press ? to join", "Left behind? Tap ?"). Now START / BACK, OPTIONS / SHARE (PlayStation), PLUS (+) / MINUS (-) (Switch), by the player's own controller type.
+- FIX: players page: a controller icon carried to a place another one holds was drawn behind that one. Its line "PUT IT HERE / BACK" has a dark strip of its own and names the buttons of that controller.
+
+From the self-tests on 277 (pads Training 3, dropin Fort 25, mix Swamp 22: 0 FAIL; mix Pier 19 PASS, 5 FAIL):
+- FIX: going down on a flying glider. The first "floor" below the player was the glider itself, so the place for the revive stayed 64 m up in the air, the body fell away from it, and the revive put them back up there. Now the place is where the body comes to lie (ground or water), the marker follows the body while it falls, and the bleed-out time starts when it lies.
+- NEW: a body that fell where no teammate can get to (over 60 m away or 10 m higher or lower) is laid next to the nearest teammate who stands. While all of them fly or swim it waits for the first who lands.
+- A revive place without any floor: the ground below, else beside a teammate, never in the air. Player 1 standing up away from the body no longer pulls the team along.
+- "Player 1 did not revive P4" in Pier was the test: it put player 1 on the edge of the cliff, and they slid down. The tests look for level ground now.
+
+## v1.72 (coop-run277)
+- Ally on 274 (god mode, stand-in controllers): slots 17, dropin in Training 25 (4 players) and 22 (2 players), join 4, controls 12, pages 32, mix in Fort: 0 FAIL. Three FAILs elsewhere, all from how the test was started:
+  - dropin in Fort, "their seat is NOT free": player 1 still sat in Zodiac0, where the level starts, and nobody can take a second seat. The test gets everybody out first now.
+  - pads in Training and mix in Swamp ("down on a ladder: NOT down"): started while the level's opening scene played, in which nobody goes down or joins. Every self-test waits now until the players can play ("SELFTEST ...: waits").
+- Rest of 274: respawn 21, team 25, hint 8, seats in Training 7: 0 FAIL when started after the opening scene.
+- Self-test `mix`: hit while flying a glider (a partner, then player 1; Pier, Rebellion), a cutscene while player 1 in a boat revives a swimmer (levels with a boat and deep water).
+- Self-test `pictures`: the co-op screen with 4, 3 and 2 players, a controller carrying its icon, the bar while BACK is held, the join lines; each for 4 s and as coop_pic_*.jpg in the game folder.
+- Tester: `coop_pad_sim` says when a line waits behind other steps ("test steps: ... waits n s"); `coop_pad_sim=stop` empties the queue.
+- A controller that takes over for one that is gone does so at once, in a cutscene too (274: only after the scene).
+- FIX: a rider whom a script puts into a game's own seat (driver, gunner) kept the ride as well: the vehicle's gun was put away on every frame.
+
+## v1.71 (coop-run274)
+- Joining: START on a controller nobody plays with joins, also when it is pressed in a cutscene, in the pause menu, while a level loads or in the first seconds of a level (before: ignored there). It is remembered and the player joins as soon as it is possible; a line at the top says so. A controller that is plugged in or used shows "PAD 3: press START to join as player 3". With four players: "four players are in the game already".
+- Player 1 plays with keyboard and mouse and somebody presses START on controller 1: they join as a new player (before, controller 1 always belonged to player 1 and could not join).
+- Leaving (players 2-4): hold BACK 3 s (was 2) with nothing else; a bar shows it, any other button calls it off, and it does not count in menus and cutscenes. A tap still teleports to player 1.
+- Leaving in a vehicle or at a mounted gun frees the seat / the gun. Leaving while down: back in after the rest of the respawn wait or 20 s, so it is no free revive. A checkpoint from before a player left no longer brings their empty body back.
+- Joining next to a glider pilot: the new player goes to a teammate on the ground.
+- Players page: controller icons in the player's colour. Mouse: drag them onto a part of the monitor. Controller: A picks the own icon up, stick or D-pad moves it, A puts it down (swaps), B puts it back, X leaves. LEAVE X per player, APPLY & CLOSE during a game.
+- Fixed: after a player in the middle left, the co-op screen brought them back when it closed.
+- Co-op messages are shown with one view too.
+- Self-tests `dropin` and `slots`.
+
+## v1.70 (coop-run272)
+Asked for by Vortex: the features tested against each other. Found by reading the code for every pair that can meet, NOT yet seen in the game:
+- FIX: going down on a ladder. The game notices the end of the climb only when the body leaves the ladder, and then puts the weapon into the downed player's hands; until then no weight and no shooting. The same after BACK, a respawn or a level event took someone off a ladder (`LeaveLadder`).
+- FIX: a menu or the co-op screen open while a teammate is down: the bleed-out clock ran on, though nobody can revive in a paused game, and they bled out the moment it was closed. Paused time no longer counts, for the respawn wait and the protection after a revive as well (`ShiftDownedClocks`).
+- FIX: a cutscene or level event moves player 1 while player 1 is down: they stood up where they had gone down, back in the part of the level the event had just left, and the team stayed there too. Now they are up at the new place and the team follows (`CheckDownedMoved`).
+- FIX: a downed player's body could take a weapon or an item it lies on (a swap just begun as well).
+- FIX: binoculars stayed up when their user took a mounted gun or began to swim; the game itself allows neither.
+- FIX: BACK to a player 1 on a ladder or high in the air put the player into the air beside them. Refused now with a message; T and BACK twice pick a teammate on the ground.
+- Respawn after bleeding out: a teammate at a mounted gun counts as a place to come back to (before, with only gunners up, the wait went on).
+- Whoever leaves the game at the wheel or at a mounted gun gives the seat free first.
+- New self-test `coop_selftest=mix` (about 4 minutes, 2 to 4 players, `coop_fakepad=1`): all of the above plus options changed while somebody is down, a checkpoint and a cutscene in the middle of a revive, the helper going down in the middle of it.
+
+## v1.69 (coop-run269)
+- A checkpoint saves nobody with less than 60% health. Swamp and Factory on 267 (real conditions, real ends, 0 FAIL): 4 restarts at one checkpoint each, saved in the middle of a fight with players at 69, 89 and 115 health, so every restart began nearly dead.
+- God mode (TEST CHEATS): Valerie can't die from the bomb she arms in Factory either. An explosion next to the bomb kills her by a level event, god mode ignored the "mission failed", and without her the level could not go on (the two FORCED steps in Factory on 267). Without cheats nothing changes: she dies, everybody goes back to the checkpoint.
+- Health after a revive 60% (153), before 35% (89). In real-conditions runs on 267 (Fort, Pier, Boat: 92 revives) a rifle hit costs 40 to 43, so 89 was gone after three hits, mostly within seconds of the 2.5 s protection: half of those who went down again did so within 9 s. Also for the respawn after bleeding out and for a checkpoint that gets a downed player up.
+- Test driver: aims at the head when the chest is covered. In Fort nobody ever shot at BACKUP_ONE, who sat behind the mounted machine gun 36 m away and caused 17 of the 24 downs: an ordinary enemy of the level.
+
+## v1.68 (coop-run267)
+- First real-conditions run (Fort on 266): real end, 71 PASS, but 16 downs and 4 restarts. All 16 from the team's own charge (PlaceableExplo1, reach 20 m, 10 s): the test's route left everybody beside it, player 2 at 18 m. Not the mod. Enemies hit nobody in the whole run: four players with a perfect aim killed each within a second (the same enemies hit the players some hundred times on 246 and 251).
+- Test driver: in a fight the players need a second until the first shot and aim as a person with a controller; Fort's route goes into the tunnel once the charge ticks; 3 s before a charge goes off whoever is still in its reach is brought to a teammate outside it; summary line with the hits by enemies and what caused each down.
+
+## v1.67 (coop-run266)
+- Test driver: real conditions, `coop_selftest=route:LEVEL:real` (also `route:LEVEL:one:real` = only that level, `route:real`): no god mode, normal ammo, enemy health 100%. The players shoot at enemies within 40 m they can hit, reload, change guns, fetch ammo or another gun (within 40 m) and health; the nearest teammate walks to who is down and holds USE; who bled out with the respawn option on is replaced in the steps until they are back; after a checkpoint restart the route goes on from the step at that checkpoint. Help it needs is counted: ammo from the test when none is near for 15 s, rescuers over 25 m away are moved closer, god mode after 4 restarts at one checkpoint until the next.
+- At the end of a level two lines "ROUTE LEVEL: REAL CONDITIONS ..." (tracker and coop_route_results.txt): downs per player, revives, bled out, respawns, restarts, out of ammo, play time, longest stuck, longest step, help from the test.
+- Self-test `seats`: the FAILs on 262 were the test. The settings file, read again during the run, put the 25 s / 60 s back, so nobody had bled out yet when the test gave up; and players still sat in the vehicle of the level's start or of the last case. Its settings are kept up now, and everybody gets out before each case.
+- `seats` rerun on 262: Training 7 PASS 0 FAIL 2 SKIPPED; Fort 7 PASS 2 FAIL 2 SKIPPED with 4 and with 2 players. Both FAILs: `coop_warp` waits while player 1 sits in a vehicle, so everybody still sat in Zodiac0: the respawned player was put back into it (riders have their hands free), and a seated player can't drive another vehicle.
+- Tester `coop_warp`: gets player 1 out of a vehicle after 3 tries instead of waiting for ever.
+
+## v1.66 (coop-run262)
+- Ally on 260: respawn self-test Training 21 PASS with 4 and with 2 players, Pier 19 PASS 1 FAIL 1 SKIPPED; checkpoints with player 1 or 2 down saved and loaded, weapons kept. The FAIL and the SKIPPED in Pier: player 1 came back next to player 2, who swam in the sea under the cliff, and the game lets nobody fire while swimming. No other block of shooting was found.
+- Whoever comes back is put next to a teammate on dry ground if there is one, and next to a swimmer only when nobody else is up (before: player 1 or the first partner, swimming or not).
+- Next to a swimmer: 1.4 m beside them at the surface (`SwimSpot`), before 0.7 m, half inside them, as there is no ground to be found there.
+- New self-test `coop_selftest=seats` (about 3 minutes, respawn after 6 s): bled out at a mounted gun, with the whole team in a car and in a boat, and player 1 while player 2 drives; back aboard or beside it, armed, fires.
+- Log: "after the load: P2 up, weapon 12 in hand, 4 carried ..." for everybody 6 s after every start, restart and level change.
+- Tester `coop_event=lineup`: two pairs face each other 9 m apart, every view shows two teammates and their markers (markers are hidden within 5 m on purpose).
+- Self-test `respawn` says when the player swims and judges that by the swum distance.
+
+## v1.65 (coop-run260)
+- Asked for by Vortex: option PLAYER MARKERS: ON / OFF on the co-op game page (`coop_markers`, on by default, saved, by controller too; tester `option:markers=0`). Off hides the teammates' tags and the BACK IN countdown; DOWN stays, or nobody would find who needs help. TEXT and TEST CHEATS moved one place down.
+- FIX: a checkpoint reached while player 1 was down could not be loaded again (the game does not save limp bodies, a save without player 1 stops it with "player id NOT FOUND"); players 2-4 lost their own weapons the same way. With the 60 s respawn this was likely. Now a checkpoint gets everyone who is down or out up again (`ReviveForSave`); with nobody up nothing is saved.
+- Respawn after bleeding out (`BackToTeam`): not next to a teammate who is falling, on a ladder or on a glider (waits, a minute at most); a teammate in a vehicle: beside it and then in (before: placed inside it); after a cutscene next to the team, not where the body lay; switching the option off during the wait no longer sends everyone to the checkpoint, it counts from the next time.
+- Self-test `respawn` (about 5 minutes): after the respawn they fire, hurt an enemy, walk, change weapon, go down again and are revived; checkpoint, cutscene, option off and leaving during the wait; everyone but player 1 out at once.
+- Self-test `weapons`: the two FAILs in Pier on 257 were the test (another enemy stood in the line of fire and was killed; player 2 had been pushed off the cliff): SKIPPED now.
+- All co-op texts in the views (DOWN / OUT, "Hold X to revive", "You bled out - back with the team in 45 s", messages, controller warnings, level results, P1-P4) had a fixed size in pixels, so at 2560x1440 they were tiny, and the centred ones began at the middle. They now grow with the screen, are really centred and shrink only when they would not fit the view.
+- Teammate markers: larger; DOWN and BACK IN on a dark plate, fully solid; markers that lie close together no longer print over each other (P2's countdown on 257 lay over P1's and P4's names).
+
+## v1.64 (coop-run257)
+- Asked for by Vortex: the option BLED OUT is now called BLED-OUT RESPAWN (1 MIN): ON / OFF, off by default, on the co-op game page right below FRIENDLY FIRE (TEST CHEATS moved to the end of the list). On: who bleeds out comes back next to a teammate after 60 seconds (it was 8; `coop_respawn_time`, an old 8 in the settings file becomes 60 once). Off: everyone goes back to the checkpoint, as before.
+- While they wait, teammates see "P2 BACK IN 43 s" instead of a normal marker, their body stays held on slopes, and switching the option off meanwhile brings the checkpoint instead of leaving them out.
+- Self-test `respawn` (about 2.5 minutes): the default, the checkpoint with the option off, the 60 seconds for a partner and for player 1.
+- New option HEALTH PACKS on the co-op game page (`coop_share_health`, off by default): one pack heals every teammate who is up. Self-test `heal` (part of `team`), tester `option:health=1`.
+- Archive start: players 2 and 3 stand 0.3 m further ahead (a thin strip of the red banners was left on 251). Volcano start: players 2 and 4 a little nearer to the middle and turned to the door.
+- Route test with fewer than 4 players: `warp` steps of a missing player go to whoever does their other steps (21 FAILs of the 2-player run on 251); a player a cutscene or the rescue took away starts the step again; picking up a weapon they already carry counts as done.
+- Route test: Swamp step 30 is optional (only a spoken line of Valerie's; she passes it by when the mod puts her next to player 1), Boat step 1 ends 30 m from the beach.
+- Tests only: `weapons` puts a player back where the test began before each weapon (Pier on 251: enemy bullets had pushed player 2 off the cliff into the sea, where nobody can shoot; a swimmer is SKIPPED now); `hint` no longer lays the pickup behind something low, and puts it at the player's feet when they are stopped before it.
+
+## v1.63 (coop-run251)
+Found by reading the mod's own code, not seen in a game yet:
+- Someone who joins (or comes back with a new body) while the team carries explosives no longer empties the whole team's pockets: their empty hands counted as "used up". That could block a level whose charges were picked up already.
+- A player who is down when a cutscene starts no longer counts as bled out because of its length (which sent everyone to the checkpoint); they are up again after it.
+- A partner who is dead for real, not down, lay there until everyone was down. Now the team goes back to the checkpoint, as after bleeding out.
+- The level moves the team (Swamp, Factory, cutscene ends): a downed partner is brought along and gets up; a partner in a vehicle is brought along when player 1 was taken far away (over 60 m).
+- Nothing of a player's old body (limp, revive progress, weapon checks) stays for the new one after leaving, joining or respawning.
+- Player 1's teleport also works when all teammates sit in a vehicle: beside it.
+- Archive start: players 2 and 3 are turned a little to the middle, so the red banner at the edge of their view is out of it. Volcano start: all four stand in the gap between the two pillars, the outer two turned to the door.
+Improvements:
+- 2.5 seconds without damage after a revive (`coop_revive_protect`, 0 = off).
+- The marker of a downed teammate says how many seconds are left.
+- Player 1 on a controller: BACK tapped twice = to the nearest teammate (as the T key).
+- Tester: `coop_event=explosives:N`. Self-test hits go through the protection.
+Test tools (runs 247 to 249):
+- Route runner and simulated controllers: their clock ran up to 1.5 times too fast on a PC that had been on for three days (seen in the campaign run on 246: a lift not waited for in Research, a time limit too short in Boat). The mod itself never used that clock.
+- Self-test `hint`: the player has a weapon in hand, and the pickup is laid on level ground they can walk to (on 246 it lay on a roof for player 4, and player 1 stood there with empty hands).
+- Route runner: "in it, but no level change" is only said for a player who is there; else how far away they stopped.
+- Self-test `weapons`: an enemy killed by someone else between being fetched and the shot is SKIPPED. On 244 in Pier an enemy grenade did that; the test healed the dead body, which then passed for a living enemy nothing can hurt (28 FAILs).
+
+## v1.62 (coop-run246)
+- After a revive the mod checks that the player holds their weapon again. Taking it out was tried once only and could fail without a word (on a ladder, or the weapon gone); now it is tried again, else another carried weapon is taken. Log line "Pn after the revive: weapon N in hand". (The "weapon -1" in the BACK UP line of players 2-4 is normal: they take it out a frame later.)
+- A limp body that comes to rest half upright against something (head over 0.9 m) gets a push.
+- Self-test `bodies`: after every revive the weapon from before must be in hand and must fire. The result says how much lower the body lies.
+- Tester: several `coop_event` lines in one save of the settings file all run, one per frame (only the last did); `coop_look=1 P4` or `CoopPlayer4` turns to a teammate, also a downed one.
+
+## v1.61 (coop-run244)
+- Downed bodies on a slope: a body that lies and slides is braked first and held only once it hardly moves. On 243 it was held the moment it lay, so one still tumbling down the Pier cliff hung there with its head 1.7 m over the ground. A held body that no longer lies falls on.
+- Revive on a steep slope or without a floor (hit while running over the edge of a cliff): the player gets up at the nearest place with a floor to stand on, not on the slope, where they slid down.
+- Self-test `bodies`: judges a body once it rests (12 s at most) and says how far the joints have turned since the hit, its speed, awake or asleep, and the height over the ground however far down. "STIFF" = stands in the pose of the hit; "still moves" = SKIPPED.
+
+## v1.60 (coop-run243)
+- Downed bodies, second round: a body is never moved any more. Build 242 still put it back when it slid 1.5 m down (on every slope), and that lifted it up again. Now it falls freely; once it lies and slides away from the spot it is held where it lies, in the pose it has. If it fell far (a cliff), the marker, the prompt and the revive use the place where the player went down; the player gets up at whichever of the two places is nearer to the helper.
+- Swimmers hit in deep water counted as "hit in the air" and their place went to the sea bed, 11 m below. It stays at the surface; whoever falls into the sea has their place at the surface too.
+- The downed marker and the reach for the revive go by the body's middle, not by the entity, which sinks 1 m into the ground with the hips.
+- Self-test `bodies`: judges the head's height over the ground under it (a body lying down a steep slope is 1.5 m high and was called standing), every fall starts from the same place, deep water is SKIPPED. The "NO floor under them" after revives on 242 were players swimming in the sea, not a fault.
+
+## v1.59 (coop-run242)
+- A downed player's body no longer stays standing in the pose of their last step. The mod's own rescue for bodies that slide away did it: hit while running, on a slope or in a jump, the body counted as "slid away", and putting it back turned all joints back to the walking pose and held it there. Now it is put back in the pose it has, falls on and is held still only once it lies. An ordinary fall no longer counts as sliding, somebody hit in the air falls to the floor below, and on a lift the body stays with the lift.
+- Safety check for the same: a downed body that is not limp, or that stands without moving, is made limp or pushed over (log lines "body is not limp", "body still stands").
+- The player gets up where they went down, or on the floor under the body when it lies further away.
+- Two downed players close together: the prompt shows the one you look at, else the nearest, and USE revives only that one (before, player 3 came first and both could be revived at once). Two helpers at one body both see the prompt.
+- Self-test `bodies`: every player goes down standing, running, crouched, in a jump and with the body shoved away, then all but the first at once.
+- Self-test `weapons`: on 239 the 31 (Training) and 11 (Pier) FAILs had one enemy each that the level itself makes invulnerable (REINF_ONE3, Merc_Cover.MercCover_M4_72; player 1's rocket didn't hurt it either). Such enemies are taken last and made vulnerable for the test.
+- New button PLAYERS CONTROLS at the top right of the co-op screen, below PLAYERS SETTINGS: opens the page where each player changes their buttons. With a controller: LB. Leaving the page (BACK, ESC, B, START) goes back to the screen it was opened from. The way through PLAYERS SETTINGS > CONTROLS stays. Self-test `pages` covers it.
+
+## v1.58 (coop-run239)
+- Fullscreen: the game no longer loses the display twice at every start. To get the mouse and keyboard at start, the mod told the game's window "you are inactive, you are active again"; in fullscreen Direct3D listens too, gives up the display and minimizes the game. In a window nothing changes, in fullscreen the game is only brought to the front. The same when the display was lost: "active" first, the full round only on the second try. (This start-up loss is the mod's own. The one on Pier came long after it and its cause is still open.)
+- Swimming in shallow water: a player with a floor within 1.47 m under the water stands up after half a second (at once after a teleport) and can shoot; before, only from 0.45 m of water on, and only once: with a teammate or a mutant in the way in that moment the player went on swimming (player 4 in Cooler on build 237).
+- Self-test `weapons`: a living enemy for every weapon (on 237 the first one died, was given health again and counted as alive), damage measured from 255 health, the sniper rifle is fired through its scope.
+- Route Control: player 3 presses the lift button before the team is brought there. On build 233 the press did not reach the trigger (1 m wide), probably with a teammate standing on it. The runner now logs who stands in the way.
+
+## v1.57 (coop-run237)
+- Freeze seen on build 233 (Pier, 14 seconds in, no new picture for 10 minutes): in fullscreen Windows had taken the display away, and the renderer waited for it in an endless loop that only read the messages of the game's own window. Now the loop reads all of the game's messages, and while the game is in front it makes its window active again, then minimizes it and brings it back, until the picture returns. Alt-tab to another program is left alone. Log lines "display: ..."; tester `coop_event=displaylost:N`.
+- In that loop the screen's gamma was sent to Windows without a pause. It now goes through a helper thread, the same setting once a second at most, and a call that hangs does not stop the game. Tester: `coop_event=gammahang:N`.
+
+## v1.56 (coop-run236)
+- First guard for the same freeze: only the gamma part.
+- Cooler, after the flood: a player put from deep water into the flooded rooms (BACK/T to a teammate, a level move, a respawn) no longer keeps swimming on the floor, unable to fire. The game lets a swimmer stand up only below 0.45 m of water, and that whole floor is about 0.9 m under it; for 3 seconds after a jump the 1.5 m of a standing player count. This is why players 2 and 3 fired for 75 seconds at two mutants on build 230 without one shot leaving the gun.
+- Self-test `weapons` judges its shots: on build 233 its checks went to the wrong handler and it ended with 0 results. Any self-test that judges nothing now ends with a FAIL. The clip is filled before each shot, which 233 did not do either.
+- Route runner: the "does not hurt" lines also give the wanted and the real view direction, the camera shake, the stance and the angle limits.
+
+## v1.55 (coop-run233)
+- The gun of a vehicle no longer ends up in anybody's hands. With nobody armed (Training) and one player at the wheel of the buggy, the others were given that player's "weapon", the buggy's gun, and carried it on foot from level to level to the end of the campaign; a player whose level ended in a vehicle could take it along too. Only weapons a person can hold are copied and taken along now, and one still carried on foot (from an older save) is taken away.
+- Self-test `coop_selftest=weapons`: every player fires every weapon at an enemy held in front of them, and the enemy must be hurt.
+- Route runner: a player without any gun gets one before a kill step, and the result says so.
+
+## v1.54 (coop-run232, test tools only)
+- Route runner: when an enemy is not hurt for 5 seconds, the tracker says what the gun points at and what is on the straight line to the enemy, and the player goes to a place from which a shot arrives. On build 230 players 2 and 3 fired 75 seconds each at two mutants in Cooler without one hit, while the mutants clawed at player 2; on 216 the same two died from the same players' shots. Cause open until this has run once.
+- Routes: Boat (one player walks over all three explosives), Dam (step 9), Treehouse (step 11).
+- Self-test `ff`: everybody is whole again before every hit. On build 229 the friendly fire ON hits of player 1's round added up on the others and put them down, so their rounds were skipped; nothing got through with friendly fire off. New: a real hand grenade of every player.
+- Tracker: "P1 threw a grenade (rock)" names what was thrown; Training starts with rocks, which don't explode.
+
+## v1.53 (test build, coop-run230)
+- Swamp, armoury: Valerie comes to the forklift however far behind she is. The level calls her once, and she only hears it within 100 m. On build 227 she was 112 m behind, was never called, and fought on for minutes at the wrong side of the building while the team stood before a door only she opens. The call now counts until she has heard it: she comes as soon as she is within 100 m, after 45 seconds from anywhere. The help of v1.51 (put next to a player when she finds no way) starts from there; on 227 it never could, because it waits for her to be on her way to the vehicle.
+
+## v1.52 (test build, coop-run229)
+- Binoculars and the flashlight picked up by players 2-4 leave the ground again and set off their level event. Since v1.38 the item was handed over in the middle of the game's own pickup step, which then took the player for somebody who had it already: the item stayed lying and its event never fired (Training: the new objective "go to the camp" never came and the trigger after it stayed off; Fort and Steam: the event at the flashlight).
+- Route runner: shoots Carrier's two chains instead of firing their event, aims at the middle of the body (small mutants), walks to the floor below a marker that hangs high, calls a level that ends during its last waits a real end. Routes of Carrier, Fort (ends at the satellite dish, 3.8 s after the trigger, as in the original), Pier, Treehouse and Steam corrected.
+
+## v1.51 (test build, coop-run227)
+- Swamp can no longer get stuck at the armoury when the team is faster than Valerie: called to the forklift while she was still fighting far behind, she ran to a side of the building with no way in and stood there for good (build 223). Standing still for 12 seconds on the way to a vehicle, she is put next to the player closest to it and gets in; a trigger meant for her alone counts when she is put inside it.
+- Valerie, following, no longer stays in cover because a teammate fights somewhere far from her, and carries on when player 1 is far ahead.
+- Tester: `cvar.NAME=VALUE` wins over the plain line of the same setting in coop_settings.cfg.
+
+## v1.50 (test build)
+- Friendly fire off now also covers player 1's rockets, launched and hand grenades. v1.49 gave these blasts an owner for players 2-4 only: player 1's rocket still took 74 health from player 2. Player 1's blasts count for kills and hits too.
+- Self-test `coop_selftest=ff` (also part of `team`): every player's blasts and bullets against every other, with friendly fire off and on; an enemy's blast must hurt either way.
+- Route runner: the route runner keeps god mode and endless ammo on for the whole run and leaves the damage as in a real game. Up to now every reading of coop_settings.cfg switched its cheats off again, so all runs so far were played with normal damage and normal ammo: on River (build 222) player 2 emptied the MP5 on Crowe, who takes a quarter of the damage, and stood in front of the next three guards with an empty gun. An empty gun is now swapped for the next one, and a forced kill names weapon, clip and spare ammo.
+- `route:boat #2` repeats Boat (the tag was read as part of the level's name).
+
+## v1.49 (test build, coop-run223)
+- Rockets and launched grenades belong to the player who fired them. The 1.4 game scripts name only the shooter's number, which our DLL did not read, so these blasts belonged to nobody: kills by them did not count, teammates were hurt with friendly fire off, and they did half the damage to enemies that a player's hit does. Hand grenades no longer need a guess whose they were.
+- A rocket counts on a helicopter also when its shooter changed to the machete while it flew.
+- Boat on build 220: the rockets were not lost, about six hit the helicopter (damage 20 of the 30 at which it backs off), nothing in the log said so.
+- Tracker: clip and spare ammo after a weapon is taken or swapped. Route runner: takes a gun for the helicopter too (on build 221 it swung a machete at it for four minutes, so the bullets without a launcher were never tested); `NAME kill@N` works on a helicopter with a machete in hand.
+
+## v1.48 (test build, coop-run222)
+- Tracker: everything a co-op player launches is followed ("shot:" lines): left from where, where it is a moment later, where it went off, or why nothing left the launcher (clip, reload, fire state). On build 220 player 2 pulled the trigger of the rocket launcher for four minutes on Boat and no rocket came near anything; the cause is not known yet.
+- Route runner: takes a gun with bullets in hand before it shoots people. On build 220 River's guards stood unharmed because players 3 and 4 carried their machete and player 2 the launcher over from Boat.
+
+## v1.47 (test build, coop-run221)
+- Boat can always be finished: when nobody has a rocket launcher with rockets, bullets do ten times their damage to the last helicopter. The only launcher on the ship is gone after the blast.
+- Route runner: a weapon counts as picked up only when the player carries it (with full slots only its ammo was taken); Boat's landing place and the front of the ship corrected.
+
+## v1.46 (test build, coop-run220)
+- Valerie leading the way no longer stops for good when a teammate stands in a narrow place on it (build 218, Swamp: 160 seconds, the level could not go on). After 8 seconds she is sent on again, after 16 she is put next to the player closest to the point she walks to.
+- Players 2-4 are not put into a level before player 1 has a place in it, and one left at the map's corner (0 0) is put next to the team (Boat start on build 219).
+
+## v1.45 (test build, coop-run219)
+- Test tools only: enemy helicopters can be shot down by the route runner (`kill P2 Gunship0 with=RL`), `NAME kill@N` works on them, the test damage counts against them, and the tracker says who hit one and how much is left. On build 216 Boat's helicopter was never dead: the tester refused it ("not a character"), so the level rightly did not end.
+- Route runner: a weapon is swapped for one lying there when the slots are full; Boat takes the rocket launcher, goes to the front of the ship and shoots.
+
+## v1.44 (test build, coop-run218)
+- Valerie following player 1 who has no way to them and stands still far behind is asked to follow again after 10 seconds and put behind player 1 after 25, if nobody fights.
+- Route runner: the floor of a high trigger is found; Swamp's end goes through the armoury with Valerie.
+
+## v1.43 (test build)
+- The lever fix of v1.42 now also covers buttons the level turns on later (Factory: the lift
+  button beside the forklift).
+- A player without weapons who is given a teammate's keeps the armor they picked up.
+- Route runner, Factory: a player guards Valerie while she arms the bomb (nobody did on build
+  212, an explosion killed her there and the rest of the level could only be forced).
+
+## v1.42 (test build, coop-run215)
+- Enemies, mutants and Valerie wake up when a player first sees them, as in the game. They
+  woke up when a partner was within 80 m, fought each other behind closed doors, and Cooler
+  ended by itself because Valerie shot the last two mutants before anybody got there.
+- USE at a lever, button or card slot works it, also with a vehicle standing near it (on
+  Regulator a partner got onto the forklift 4 m away instead).
+- Valerie leading (Swamp stairs, Factory chamber): a teammate walking through the first of
+  two triggers after another player had passed the second sent her back to the point before
+  for good, and the mission could not go on.
+- Swamp: a player at the computer before Valerie arrived with the car used up the trigger
+  that makes her come in; she does now once she is there.
+- Route runner: `wait P1 Valerie ...` (a player stays with her and keeps the fighting enemies
+  away, as she follows player 1 and waits for somebody near when she leads), corrected Swamp
+  and Factory steps, goes closer when shots miss.
+- Route runner: stands inside a trigger's own box, shoots who blocks the way, says how each
+  level ended (real end / by itself before the last step / forced), corrected steps.
+
+## v1.41 (test tools only, nothing changes for players)
+- Route runner (`coop_selftest=route`): the players walk, press USE, pick things up, shoot and drive by themselves, step by step through a level, partners doing most steps, then on to the next level. PASS / FAIL / FORCED / SKIPPED per step in coop_tracker.log and coop_route_results.txt. Steps of all 20 levels are built in; a `coop_route_LEVEL.txt` in the game folder replaces them.
+- Single steps: `coop_event=walk:N TARGET`, `coop_event=do:N use|pick|kill|drive TARGET`.
+- Tracker: every 10 s frames per second (average, slowest frame) and each walking player's real speed; which trigger answered a USE press ("nothing usable" was misleading: levers are triggers and look at the button by themselves); which door or lift a lever or scene moved; key card slots unlocked.
+
+## v1.40 (test build)
+- A player who leaves and joins again in the same level gets a teammate's weapons, not
+  their own from the start of the level with full ammo again.
+- Co-op game page during a game: RT goes to NEW CO-OP GAME instead of starting it at once
+  (a trigger touched by accident ended the running game). A starts it.
+- Menu buttons hidden after MAIN MENU are only shown again if the menu still has them.
+- Self-tests for the tester: `coop_selftest=ammo`, `hud`, `gun`, `pads`, `join`, and
+  `team` for all five (CLAUDE.md).
+
+## v1.39 (test build)
+- Ammo and grenades a player picks up go to every teammate too, up to what they can
+  carry. Off: co-op game page, AMMO PICKUPS: OWN (`coop_share_ammo 0`). Not from a
+  weapon a player dropped; health and armor stay with who takes them.
+- Kills, revives and downs of each player in the last level are shown for 12 seconds
+  at the start of the next one (`coop_stats 0` turns it off).
+- A player whose controller is gone (empty battery) can go on with another one: START on
+  a controller nobody plays with takes the player over. Before, a new player joined.
+- Going down at a mounted gun: the gun lets the player go. It held on to a downed gunner
+  and put the body back behind the gun every frame. BACK, T and the level's own moves
+  work from a mounted gun too.
+- A little less work per frame: the per-view HUD values are kept by one script function
+  (before, 8 script texts were compiled every frame with 4 players).
+
+## v1.38 (test build)
+- Binoculars, flashlight and heat goggles go to the whole team when anybody picks them
+  up. A partner who picked them up used the item up and got nothing (only player 1's
+  client was told), and player 1's pickup never reached the others in that level.
+- After a long jump (a level's own move, BACK, T, a tester warp) a player stays in place
+  until the ground there is solid, 2 seconds at most. If there is no ground at all they
+  go to the nearest floor within 12 m. The team follows player 1 after that, not before.
+- A player who fell out of the level is put back after 1.2 s (0.8 s before), never
+  while the game still waits for the ground.
+- Tracker: "team gear:", "kept in place for", "no ground at all: moved to the nearest floor".
+
+## v1.37 (test build)
+- The whole co-op screen works with a controller. Co-op game page: D-pad or left stick
+  goes from button to button, A presses it (the options and LOAD CO-OP SAVE needed the
+  mouse before). RB opens the players settings and from there the controls, LB goes back.
+  A line at the bottom of each page says what the buttons do.
+- UP / DOWN on the co-op game page no longer changes the look speed unseen, and X or A
+  there no longer removes or adds a player.
+- Tester: `coop_event=load`, `load:2`, `load:NAME` (as the pause menu's LOAD),
+  `coop_event=option:NAME[=VALUE]` (an option of the co-op game page as if chosen there),
+  `coop_selftest=pages` (every item of the co-op pages with a simulated controller).
+
+## v1.36 (test build)
+- Valerie (Swamp, Factory) no longer stays in cover for good after a fight. The game
+  sends her on only when an enemy dies within 30 m of her or one she knows of does; an
+  enemy killed farther away, lost from sight or only heard left her there. Now she
+  carries on when nobody has fought for 15 seconds and a player is near (40 seconds
+  while she still aims at a living enemy). An enemy aiming at her or a player keeps her
+  in the fight as before.
+- Tracker: "Valerie stays in ...: target, reason" every 10 s, "Valerie: nobody fights
+  any more, she carries on".
+
+## v1.35 (test build)
+- New option on the co-op game page, BLED OUT: CHECKPOINT (as before) or BACK WITH TEAM:
+  a player who bleeds out comes back next to a teammate after 8 seconds
+  (`coop_respawn_time`). When everybody is down it is the checkpoint either way.
+- New option CO-OP TEXT: NORMAL or LARGE, for the messages, revive texts and teammate markers.
+- Teammate markers show a small health bar when the teammate is hurt, and over a downed
+  one the time left to reach them (green while being revived). They now have the
+  colours of the players screen.
+- The revive text names the player's own button (their controller, their controls page).
+- "Controller N is not connected" in the view of a player whose controller went away.
+- Loading a save or a level forgets everything of the level before: a restart that was
+  due at that moment no longer keeps players 2-4 from spawning, nobody stays "riding"
+  in a boat that is gone, tags, timers and binoculars start clean.
+- Rumble ends in time also when the game pauses, loads or a cutscene starts.
+- No checkpoint to go back to (saves deleted, disk full): the level starts again.
+- The settings file keeps the revive, bleed-out and respawn times; values that are
+  missing, no number or far off are replaced by ones that work.
+- A broken angle from the physics can no longer keep the mod in an endless loop.
+- Tracker: when the game stands still for 10 seconds, "freeze:" lines say what it was
+  doing, which windows are open and where the main thread is; errors get an "error" line.
+
+## v1.34 (test build)
+- Carrier: a player's shot within 0.6 m of a chain that holds the boat cuts it, also with
+  a railing or the edge of the deck just in front of it. Explosions near a chain cut it too.
+- Carrier: a team already in the boat when the level reaches "find the boat" can drive
+  straight to the end, without getting in a second time.
+- Tracker: every shot within 2.5 m of a chain with its distance and what is in the way.
+- Tracker: "pickup event: NAME ... reaches ..." when explosives or a mission item fire
+  their level event, with everything it sets off.
+
+## v1.33 (test build)
+- Getting into a boat that lies against a hull or a pier no longer throws the player
+  out again at once (Carrier, the boat for the ending). The game puts anybody in a boat
+  out whose body touches something; now only after the boat was clear of it once, and
+  for a touch of more than a second.
+- The chains that hold Carrier's boat are easier to hit: a player's shot that passes
+  within 0.3 m of a chain cuts it.
+- With the split views on, the mod no longer loads the ground around every player itself
+  (the engine does it per view).
+- Tracker: every way out of a seat with the reason, chains cut and by whom, light
+  settings in the F7 snapshot.
+
+## v1.32 (test build)
+- Player 2, 3 or 4 picking up explosives or a mission item (Swamp, Catacombs, Treehouse,
+  Boat, Training) now does what it does for player 1: the level goes on, the item is
+  gone and the text is shown. Before, the game's script stopped half way with an error
+  (a function missing in the co-op stand-in): the level event never came.
+- The same error was why the countdown of a charge a teammate planted stood still.
+  The game counts it down by itself now; the co-op fallback stays as a safety net.
+- Tracker: "pickup: the game's own pickup step fails: ..." if a pickup script ever errors.
+
+## v1.31 (test build)
+- Valerie dying always takes the whole team back to the checkpoint, also when player 1
+  is down. With the test cheats on she takes no damage from enemies.
+- Valerie leading the way (Swamp, Factory) also goes on when player 2, 3 or 4 comes close.
+- After the level moves player 1, teammates who are near but on another floor or in
+  another room are brought along too (Factory: two players above the ceiling).
+- Tester (cheats on): "near trigger NAME: ... switched off / not in its area, which is
+  x a..b, y c..d" once per player and trigger.
+
+## v1.30 (test build)
+- A player who gets out of the level (through a wall, a bad place) and falls below
+  the terrain with nothing under them is put next to the closest teammate after
+  about a second, without fall damage; with nobody up, where they last stood.
+  Tracker: "Pn fell out of the level at ...".
+- The engine makes floors and walls solid only near a camera that is drawn. They are
+  now kept solid around every player, also while only one view is shown.
+- Tester: `coop_event=NAME hit@N` = one shot of player N at a thing (chains).
+
+## v1.29 (test build)
+- Where the level script moves player 1 only a few metres (Swamp: the talks with Val
+  at the outpost, the computer and the control center; Factory: the vaccine), the team
+  is brought along, right after the cutscene and out of a vehicle too. Before, only
+  jumps of more than 25 m did that. Tracker: "level event NAME: player 1 moved n m".
+- Swamp heals player 1 at one point: teammates who are up are healed too. Research:
+  the lift's start shakes every player's view.
+- A partner left behind (another floor or over 100 m from player 1 for 30 s) is told
+  in their own view that BACK brings them to player 1, at most every 5 minutes.
+- Tester: `coop_event=Mission NAME` runs the level script's Event_NAME.
+
+## v1.28 (test build)
+- Reviving from a vehicle: a player who went down in a boat or car is put beside
+  it, and USE took the others out of it, just about out of reach, so the revive
+  ended at once (Fort Zodiac on the beach, b191). From any seat USE now revives
+  within 7 m, without getting out, and a revive that has started allows 2 m more.
+  Tracker: "P2 stopped reviving P1 at n%: button let go / out of reach".
+- After a co-op campaign's credits the main menu starts on SPLITSCREEN CO-OP
+  (it started on Singleplayer, where A would have led the team).
+
+## v1.27 (test build)
+- Story videos play again (Factory, Dam, Pier, Bunker, Regulator, River, Volcano):
+  the MOD SDK is built without a video player, so the mod skipped all of them. The
+  mod now uses the game's own player (Bin32\binkw32.dll). Hold A 0.8 s on any
+  controller to skip a video or the credits (ESC / space bar as before). The logos
+  at the game's start stay out.
+- Crash at the end of Volcano: without its video the game was closed in the middle
+  of the last cutscene. The end now waits for the end of the frame, stops running
+  cutscenes, takes the partners out and starts the credits, then the main menu.
+- The pause menu no longer opens by itself where a video cannot be played.
+- Tester: `levelend:real` on Volcano = last video + credits, `levelend:video:NAME.bik`
+  plays one video, "story video:" and "videos:" lines in the tracker.
+- After a checkpoint load a partner far from the team (more than 12 m) is put next
+  to it; a limp body stood up where that player had last gone down before the load.
+- Down in deep water: the body stays at the surface and can be revived from a boat
+  or by a swimmer within 9 m; revived from a boat, players 2-4 get into it. The
+  "get out" text is hidden while USE revives.
+- Leaving the map: a player who walked out while a teammate was still outside
+  was missed; checked once a second now.
+
+## v1.26 (test build)
+- Partners who got a copy of a teammate's weapons kept the level's start weapons
+  as well (7 in b186). Past 4 the game takes no pickup and no swap. The copy now
+  replaces them, and at most 4 weapons go along to the next level.
+- Every trigger that ends its level directly also works for a player already
+  standing in it when the level turns it on (Catacombs after the explosion).
+- Tracker log: "hit: P2 hit NAME: ..., health a -> b", "KILL: NAME killed by P2",
+  "watch Valerie: place, health, behaviour, lead point, closest player".
+- Tester: `coop_event "NAME kill@N"` kills a character as player N through their
+  own damage handler (not while the level keeps them invulnerable); `"NAME watch"`
+  logs any character like Valerie. An Enter on a trigger that is switched off is
+  no longer logged as fired. A failed `look` puts the view back to where it aimed
+  (it left player 1 looking at the floor).
+
+## v1.25 (test build)
+- Next level: every player keeps their own weapons, ammo and armor (players 2-4
+  got a copy of player 1's). A level ended by player 2-4 saved that player's
+  weapons as player 1's; fixed. Downed players are stood up first, and a weapon
+  put away while riding or down is the one in hand again. Factory -> Dam still
+  takes the weapons away, as in single player.
+- What a level does when players 2-4 set something off (messages, moves for a
+  cutscene, mission finished) now runs for player 1, as in single player; the
+  partner was moved instead of player 1.
+- Cutscenes: a cutscene set off by a partner hides and shows player 1 again
+  (it hid the partner and could leave them without physics); nobody takes
+  damage meanwhile; downed players are back up afterwards; if it moved player 1
+  the team is brought along (before only for 25 m and more); hold A on any
+  player's controller for 0.8 s to skip it (space bar in the game).
+- Leaving the map (Archive, Boat, Catacombs): a player on foot who wanders out
+  comes back to the closest teammate instead of sending everybody to the
+  checkpoint. With no teammate inside, or in a vehicle, as in single player.
+- The levels blow up leftover boats and spare the one player 1 drives: any boat
+  with a player in it is spared now.
+- Triggers: a player who left while a trigger was switched off counted as inside
+  for good. Pier, Steam and Carrier ends: a player already standing in the end
+  trigger when it is switched on ends the level (they had to walk out and in).
+- Catacombs charge: the reason the game's own countdown step fails is written
+  to coop_tracker.log.
+- Level list in the real campaign order (Bunker, Steam, Regulator, Control,
+  Rebellion after Treehouse; Catacombs and River before Swamp; Factory before
+  Dam); "mangrove", which does not exist, is gone. Tester `levelend` follows the
+  same order, `levelend:real` runs the level's own ending.
+- Tester: a `cvar.coop_event=` line runs once and not again in every new level;
+  add ` #2`, ` #3` to run the same one again.
+- Tester: `coop_event "Name Event@2"` fires an event as player 2; `levelend`
+  saves the weapons as a real level end does.
+
+## v1.24 (test build)
+- The game's own menus work with a controller, also before a co-op game
+  starts (main menu, pause, options, load/save, dialogs): left stick moves a
+  cursor (faster the further you push), D-pad jumps to the next button in that
+  direction, A = click (hold = drag), B = ESC / back, right stick = scroll
+  wheel, START in a running game closes the pause menu. Any connected pad.
+- Tagged enemies are red on the radar from the start (also the game's own tags with one player), and bigger (16 instead of 10 px, edge arrow 8 instead of 5), so they stand out from the player and teammate dots in a small view.
+- Menu pad fixes: the D-pad only lands on real clickable things (buttons, check boxes, combo/list boxes, links with a click handler), the first press from nothing picks the first button from the top (DOWN/RIGHT) or the last (UP/LEFT); B works on pages whose name field had the focus; only player 1's START closes the pause menu, every pad can steer an open menu. Stick pushes are logged ("pad menu: stick ...").
+- B no longer sends ESC (the options page and the quit dialog ignore it): it clicks the screen's own back button (No, Cancel, Back, Close, Return = back into the game, Main Menu link); ESC only when none is on show. The log lists the buttons then.
+- Self-test `cvar.coop_selftest=menu` (main menu or pause menu up, never starts a game, never presses A on a setting; log "SELFTEST menu").
+- One player in a co-op game: binoculars tag at once, as with 2-4 players. The
+  game's own tracker needs a second of unbroken sight of the head of an enemy
+  that stands still (one moving gets tagged at once), so some were missed; the
+  co-op scan now runs along with it.
+- Tag self-test with one player: a tag made in the first moment after raising the
+  binoculars was taken for an old one and reported as a miss. Fixed.
+- Buttons pressed in a menu are hidden from the game until let go, so closing
+  a menu with A does not jump.
+
+## v1.23 (test build)
+- Hold the weapon button (Y / Triangle) for 0.6 s to drop the weapon in hand
+  (`coop_drop_hold` changes the time). A short tap still takes the next weapon,
+  now on release, so a hold does not also switch. Only with more than one
+  weapon, not while downed or in a vehicle.
+- Per-player controls page: players settings > CONTROLS. Each player has
+  their own tab with a controller picture and a list of 14 actions (fire, aim,
+  grenade, jump, crouch, reload, use, weapon, flashlight, next grenade,
+  binoculars, heat goggles, sprint, fire mode). Pick an action (D-pad up/down
+  and A, or click), press the new button on the pad, done. A button already in
+  use swaps with the action that had it. X = default for that action,
+  Y = all defaults. START and BACK stay fixed.
+- The picture follows the pad: Xbox, PlayStation (Cross/Circle/Square/Triangle,
+  L1/R1/L2/R2/L3/R3) or Switch names. XInput cannot tell the brand, so the
+  start picture follows the connected pads (Sony / Nintendo, else Xbox) and the
+  player's own choice (LB/RB or the PAD button) wins. Textures in Textures/Coop
+  (`pad_xbox.dds`, `pad_ps.dds`, `pad_switch.dds`, `pad_glow.dds`).
+- Saved per player in coop_settings.cfg: `coop_pN_binds`, `coop_pN_padtype`.
+- Weapon swap: with 4 weapons, stand on a new one and hold the weapon button:
+  the new weapon is taken right away, without stepping off and on, and the
+  dropped one stays down until you have stepped away from it. Same for the
+  keyboard's drop key.
+- Controller players see their own button in pickup and use hints
+  ("Hold Y: swap Falcon for M4", "Press X ...") instead of the keyboard key.
+  Every player sees the swap hint for as long as they stand at the weapon.
+- Binoculars: any visible part of an enemy counts (chest, head, legs), not only the chest.
+- Binoculars tagging fixes: foliage no longer blocks the sight test (walls,
+  crates and terrain still do), "Player N: enemy tagged" / "already tagged" on
+  screen, binoculars and goggles are lowered on every level load or checkpoint.
+- Drop-in with the console (`coop_join N`) takes controller N when none is saved.
+
+Developer tools (not on by default): `coop_pad_sim`, `coop_ctl_open`, `coop_look`,
+`coop_tag_debug`, `coop_selftest` (tag, drop, binds, sight); see CLAUDE.md.
+
+## v1.22 (test build)
+- Binoculars tag enemies again in a co-op game. The game's binoculars mark the
+  enemies you look at on the radar; the co-op binoculars (one per view) skipped
+  that. Now an enemy near the middle of any player's binoculars, in sight and
+  within 400 m, is tagged for the whole team: it shows on every player's radar
+  until it dies (red; before v1.24 green until it was after a player). Tracker: "binoculars
+  tagged ...".
+- A tagged enemy that dies now leaves every radar at once, even if nobody is
+  using binoculars.
+- Every controller moving player 1: the game was getting the controllers as
+  mouse and keyboard from Steam Input, which hides them from the mod (no code
+  change since the last working build). The players screen now says under the
+  monitor how many controllers answer and how to turn Steam Input off for Far
+  Cry, in red when there are fewer controllers than players. The tracker logs
+  the count ("players screen: N controller(s) answer ...").
+
 ## v1.21 (test build)
 - Charge countdown text shortened to "Charge: N s" (the long text ran under the
   PDA icon, "1 seconds") and the first step comes about 1 s after planting.

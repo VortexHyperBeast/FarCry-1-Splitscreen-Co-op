@@ -338,6 +338,7 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	// Nobody rides along on a glider (each player has their own, see UpdateGliders).
 	if (stricmp(pVehicle->GetEntityClassName(), "Paraglider") == 0)
 		return false;
+	LeaveMountedGun(nSlot, pPlayer, "into a vehicle");
 	// The vehicle's own free seat first (a jeep has a gunner and 5 passengers,
 	// the truck 9): riding along on it is for a full vehicle.
 	if (TakeGameSeat(nSlot, pPlayer, pVehicle, szWhy) > 0)
@@ -502,6 +503,18 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 	SCoopPlayer &p = m_players[nSlot];
 	if (nSlot <= 0)
 		return;
+	if (p.idRide && pPlayer->m_pVehicle)
+	{
+		// A script put them into one of the game's own seats: that one counts. (Both at once
+		// took the vehicle's gun away again on every frame and held them in the old seat.)
+		CoopTrack("P%d vehicle: ride ended, they sit in the game's own seat now", nSlot + 1);
+		p.idRide = 0;
+		p.fRideCheckAt = 0;
+		pPlayer->m_AnimationSystemEnabled = 1;
+		if (p.nRideWeapon >= 0)
+			p.nLastWeapon = p.nRideWeapon;
+		p.nRideWeapon = -1;
+	}
 	if (p.idRide)
 	{
 		IEntity *pVehicle = GetEntity(p.idRide);
@@ -550,21 +563,18 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			Vec3 &a = p.cmd.GetDeltaAngles();
 			float fYaw = pVehicle->GetAngles().z;
 			float fTurn = fYaw - p.fRideYaw;
-			while (fTurn > 180.0f) fTurn -= 360.0f;
-			while (fTurn < -180.0f) fTurn += 360.0f;
+			fTurn = CoopAngle180(fTurn);
 			a.z += fTurn;
 			p.fRideYaw = fYaw;
 			// The head turns, the seated body does not: the look stays within
 			// what a seated person can see by turning their head (110 degrees
 			// either side of the front, 70 up and down).
 			float fRel = a.z - (fYaw + 180.0f);
-			while (fRel > 180.0f) fRel -= 360.0f;
-			while (fRel < -180.0f) fRel += 360.0f;
+			fRel = CoopAngle180(fRel);
 			if (fRel > 110.0f) fRel = 110.0f;
 			if (fRel < -110.0f) fRel = -110.0f;
 			a.z = fYaw + 180.0f + fRel;
-			while (a.x > 180.0f) a.x -= 360.0f;
-			while (a.x < -180.0f) a.x += 360.0f;
+			a.x = CoopAngle180(a.x);
 			if (a.x > 70.0f) a.x = 70.0f;
 			if (a.x < -70.0f) a.x = -70.0f;
 		}
@@ -640,6 +650,28 @@ void CCoopManager::TrackPlayers()
 			p.nTrkVehicle = nVehicle;
 		}
 	}
+}
+
+void CCoopManager::ShotNearChain(IEntity *pShooter, const Vec3 &vFrom, const Vec3 &vDir, float fDist)
+{
+	if (!pShooter || !IsCoopOn() || GetSlotOfEntity(pShooter->GetId()) < 0)
+		return;
+	char szCode[256];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_ShotNearChain) then Coop_ShotNearChain(%d, %.3f, %.3f, %.3f, %.5f, %.5f, %.5f, %.2f); end",
+		(int)pShooter->GetId(), vFrom.x, vFrom.y, vFrom.z, vDir.x, vDir.y, vDir.z, fDist);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
+}
+
+void CCoopManager::BlastNearChain(IEntity *pShooter, const Vec3 &vPos, float fRadius)
+{
+	if (!pShooter || !IsCoopOn() || GetSlotOfEntity(pShooter->GetId()) < 0)
+		return;
+	char szCode[192];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_BlastNearChain) then Coop_BlastNearChain(%d, %.3f, %.3f, %.3f, %.2f); end",
+		(int)pShooter->GetId(), vPos.x, vPos.y, vPos.z, fRadius);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
 }
 
 void CCoopManager::TrackAIShot(IEntity *pShooter, IEntity *pHit, float fDist, int nHits)
@@ -742,14 +774,7 @@ void CCoopManager::UpdatePlayerFixes(int nSlot, CPlayer *pPlayer)
 // view's player in turn: bars half grey, never settling. Each player has their
 // own set now.
 //////////////////////////////////////////////////////////////////////
-static const char *s_hudKeys[] = {
-	"curr_health", "curr_armor", "curr_stamina", "curr_healthAlpha", "curr_vehicledamage", "curr_stealth",
-	"bBlinkEnergy", "fBlinkEnergyUpdate", "bBlinkArmor", "fBlinkArmorUpdate",
-	// weapon strip: shown for a while after a weapon change, selected weapon
-	// latched from the view's player when it appears
-	"weapons_alpha", "curr_weapon", "currnew_weapon", "currpl_weapon",
-	// red hit-direction edges and the hit blur: each player's own
-	"dmgfront", "dmgback", "dmgleft", "dmgright", "hitdamagecounter", 0 };
+// (Coop_HudIn / Coop_HudOut in CoopLevel.lua.)
 
 // Weapon each view's player had at its last HUD draw. The game opens the
 // weapon strip from the weapon-select event, on the one shared HUD, for player
@@ -778,118 +803,122 @@ void CCoopManager::HudStateIn(int nSlot)
 		s_nHudWeapon[nSlot] = nWeapon;
 	}
 
-	char szN[8];
-	_snprintf(szN, sizeof(szN), "%d", nSlot + 1);
-	// whose view the HUD is drawing (player 1's screen layers only in view 1)
-	string szCode = string("g_CoopHudSlot = ") + szN + "; ";
-	szCode += "if (Hud and g_CoopHudState) then local s = g_CoopHudState[";
-	szCode += szN;
-	szCode += "]; if (s) then ";
-	for (int k = 0; s_hudKeys[k]; k++)
-	{
-		szCode += "if (s.";
-		szCode += s_hudKeys[k];
-		szCode += " ~= nil) then Hud.";
-		szCode += s_hudKeys[k];
-		szCode += " = s.";
-		szCode += s_hudKeys[k];
-		szCode += "; end; ";
-	}
-	szCode += "end; end;";
-	// This player's new hit directions (see CCoopManager::Render).
-	szCode += "if (Hud) then local d = 0; if (type(g_CoopDmgPending) == \"table\" and g_CoopDmgPending[";
-	szCode += szN;
-	szCode += "]) then d = g_CoopDmgPending[";
-	szCode += szN;
-	szCode += "]; g_CoopDmgPending[";
-	szCode += szN;
-	szCode += "] = 0; end; Hud.dmgindicator = d; end;";
-	// No saved strip state yet for this view: start closed, not with the value
-	// another view left behind.
-	szCode += "if (Hud and ((not g_CoopHudState) or (not g_CoopHudState[";
-	szCode += szN;
-	szCode += "]) or g_CoopHudState[";
-	szCode += szN;
-	szCode += "].weapons_alpha == nil)) then Hud.weapons_alpha = 0; end;";
-	if (bWeaponChanged)
-		szCode += "if (Hud) then Hud.weapons_alpha = 1; end;";
 	// Stamina and breath bars: the game sets Hud.staminalevel / breathlevel from
 	// player 1's script timer only, so every view showed player 1's stamina.
-	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS)
-	{
-		CPlayer *pView = GetPlayer((nSlot == 0) ? m_players[0].id : m_players[nSlot].id);
-		if (pView)
-		{
-			char szSt[128];
-			_snprintf(szSt, sizeof(szSt), "if (Hud) then Hud.staminalevel = %.3f; Hud.breathlevel = %.3f; end;",
-				pView->m_StaminaTable.StaminaHUD, pView->m_StaminaTable.BreathHUD);
-			szSt[sizeof(szSt) - 1] = 0;
-			szCode += szSt;
-		}
-	}
-	RunScript(szCode.c_str());
+	CPlayer *pView = (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS) ? GetPlayer((nSlot == 0) ? m_players[0].id : m_players[nSlot].id) : 0;
+	// g_CoopHudSlot: whose view the HUD is drawing (player 1's screen layers only in view 1)
+	char szCode[192];
+	_snprintf(szCode, sizeof(szCode), "g_CoopHudSlot = %d; if (Coop_HudIn) then Coop_HudIn(%d, %d, %.3f, %.3f); end",
+		nSlot + 1, nSlot + 1, bWeaponChanged ? 1 : 0, pView ? pView->m_StaminaTable.StaminaHUD : -1.0f, pView ? pView->m_StaminaTable.BreathHUD : -1.0f);
+	szCode[sizeof(szCode) - 1] = 0;
+	RunScript(szCode);
 }
 
 void CCoopManager::HudStateOut(int nSlot)
 {
-	string szCode = "g_CoopHudSlot = nil; if (Hud) then if (not g_CoopHudState) then g_CoopHudState = {}; end; g_CoopHudState[";
-	char szN[8];
-	_snprintf(szN, sizeof(szN), "%d", nSlot + 1);
-	szCode += szN;
-	szCode += "] = { ";
-	for (int k = 0; s_hudKeys[k]; k++)
-	{
-		szCode += s_hudKeys[k];
-		szCode += " = Hud.";
-		szCode += s_hudKeys[k];
-		szCode += ", ";
-	}
-	szCode += "}; end;";
-	RunScript(szCode.c_str());
+	char szCode[96];
+	_snprintf(szCode, sizeof(szCode), "g_CoopHudSlot = nil; if (Coop_HudOut) then Coop_HudOut(%d); end", nSlot + 1);
+	RunScript(szCode);
 }
 
 //////////////////////////////////////////////////////////////////////
-// Grenades: the game's grenade blows up without saying who threw it ("damage
-// from ?"), so friendly fire could not tell a teammate's grenade from any other
-// explosion. Throws by co-op players are noted; an explosion with no owner up
-// to 8 seconds later, within 80 m of the thrower, is theirs (the newest throw
-// not yet used).
+// Grenades: thrown by whom, for the tracker. Whose blast it is comes from the
+// grenade's own "shooterid" (CreateExplosion in ScriptObjectGame.cpp).
 //////////////////////////////////////////////////////////////////////
 void CCoopManager::OnGrenadeThrown(IEntity *pThrower)
 {
 	if (!pThrower || !IsCoopOn() || GetSlotOfEntity(pThrower->GetId()) < 0)
 		return;
-	SGrenadeThrow &t = m_throws[m_nNextThrow];
-	m_nNextThrow = (m_nNextThrow + 1) % 8;
-	t.id = pThrower->GetId();
-	t.fTime = Now();
-	t.bUsed = false;
-	CoopTrack("P%d threw a grenade", GetSlotOfEntity(t.id) + 1);
+	static const char *s_kind[] = { "?", "rock", "hand grenade", "smoke grenade", "flare", "flashbang", "glow stick" };
+	CPlayer *pPlayer = GetPlayer(pThrower->GetId());
+	int nKind = pPlayer ? (int)pPlayer->m_stats.grenadetype : 0;
+	CoopTrack("P%d threw a grenade (%s)", GetSlotOfEntity(pThrower->GetId()) + 1, s_kind[nKind > 0 && nKind < 7 ? nKind : 0]);
 }
 
-IEntity *CCoopManager::GuessExplosionOwner(const Vec3 &vPos)
+// What co-op players fire that flies (rockets, launched grenades): when it left,
+// where it is a moment later, where it went off, or why nothing left.
+struct SCoopShell { EntityId id; int nSlot; float fAt; int nSaid; Vec3 vFrom; };
+static SCoopShell s_shells[8];
+static int s_nShell = 0;
+
+void CCoopManager::NoteLaunch(IEntity *pShooter, IEntity *pShell, const Vec3 &vDir)
 {
-	if (!IsCoopOn())
-		return 0;
+	int n = pShooter && IsCoopOn() ? GetSlotOfEntity(pShooter->GetId()) : -1;
+	if (n < 0 || !pShell)
+		return;
+	for (int i = 0; i < 8; i++)
+		if (s_shells[i].id == pShell->GetId())
+			s_shells[i].id = 0;     // (ids are used again)
+	SCoopShell &s = s_shells[s_nShell];
+	s_nShell = (s_nShell + 1) % 8;
+	s.id = pShell->GetId();
+	s.nSlot = n;
+	s.fAt = Now();
+	s.nSaid = 0;
+	s.vFrom = pShell->GetPos();
+	CoopTrack("shot: P%d launched a %s from %.1f %.1f %.1f, direction %.2f %.2f %.2f", n + 1, pShell->GetEntityClassName(),
+		s.vFrom.x, s.vFrom.y, s.vFrom.z, vDir.x, vDir.y, vDir.z);
+}
+
+void CCoopManager::NoteNoLaunch(CPlayer *pPlayer, const WeaponInfo &wi, const WeaponParams &wp)
+{
+	static float s_fSaid[COOP_MAX_PLAYERS];
+	int n = IsCoopOn() ? GetSlotOfEntity(pPlayer->GetEntity()->GetId()) : -1;
 	float fNow = Now();
-	int nBest = -1;
+	if (n < 0 || (fNow >= s_fSaid[n] && fNow - s_fSaid[n] < 2.0f))
+		return;
+	const auto &t = pPlayer->m_stats;
+	if (fNow >= wi.fireLastShot && fNow - wi.fireLastShot < wp.fFireRate)
+		return;     // (between two shots)
+	s_fSaid[n] = fNow;
+	CoopTrack("shot: P%d holds fire, nothing launched: weapon %d, clip %d, spare %d, busy %.2f s, reloading %d, can fire %d, fire state %d (weapon wants %d), last shot %.1f s ago (rate %.2f / tap %.2f), swimming %d, shell '%s'",
+		n + 1, (int)pPlayer->GetSelectedWeaponId(), (int)t.ammo_in_clip, (int)t.ammo, (float)t.weapon_busy, t.reloading ? 1 : 0, t.canfire ? 1 : 0,
+		(int)t.FiringType, wp.fire_activation, fNow - wi.fireLastShot, wp.fFireRate, wp.fTapFireRate, pPlayer->IsSwimming() ? 1 : 0, wp.sProjectileClass.c_str());
+}
+
+void CCoopManager::NoteBlast(IEntity *pShooter, IEntity *pShell, const Vec3 &vPos)
+{
+	int n = pShooter && IsCoopOn() ? GetSlotOfEntity(pShooter->GetId()) : -1;
+	if (n < 0)
+		return;
+	for (int i = 0; pShell && i < 8; i++)
+		if (s_shells[i].id == pShell->GetId())
+		{
+			CoopTrack("shot: P%d's %s went off at %.1f %.1f %.1f, %.1f m from where it left, after %.2f s", n + 1, pShell->GetEntityClassName(),
+				vPos.x, vPos.y, vPos.z, (vPos - s_shells[i].vFrom).Length(), Now() - s_shells[i].fAt);
+			s_shells[i].id = 0;
+			return;
+		}
+	CoopTrack("shot: a blast of P%d's at %.1f %.1f %.1f", n + 1, vPos.x, vPos.y, vPos.z);
+}
+
+void CCoopManager::UpdateShells()
+{
+	static const float s_when[] = { 0.3f, 1.5f, 4.0f };
+	float fNow = Now();
 	for (int i = 0; i < 8; i++)
 	{
-		SGrenadeThrow &t = m_throws[i];
-		if (t.bUsed || !t.id || fNow - t.fTime > 8.0f || fNow < t.fTime)
+		SCoopShell &s = s_shells[i];
+		if (!s.id)
 			continue;
-		IEntity *pT = GetEntity(t.id);
-		if (!pT || (pT->GetPos() - vPos).Length() > 80.0f)
+		if (fNow < s.fAt || s.nSaid >= 3)     // (another level, or told enough)
+		{
+			s.id = 0;
 			continue;
-		if (nBest < 0 || t.fTime > m_throws[nBest].fTime)
-			nBest = i;
+		}
+		if (fNow - s.fAt < s_when[s.nSaid])
+			continue;
+		s.nSaid++;
+		IEntity *pE = GetEntity(s.id);
+		if (!pE)
+		{
+			CoopTrack("shot: P%d's shell is gone after %.1f s without a blast", s.nSlot + 1, fNow - s.fAt);
+			s.id = 0;
+			continue;
+		}
+		Vec3 v = pE->GetPos();
+		CoopTrack("shot: P%d's shell after %.1f s: at %.1f %.1f %.1f, %.1f m on its way", s.nSlot + 1, fNow - s.fAt, v.x, v.y, v.z, (v - s.vFrom).Length());
 	}
-	if (nBest < 0)
-		return 0;
-	m_throws[nBest].bUsed = true;
-	IEntity *pOwner = GetEntity(m_throws[nBest].id);
-	CoopTrack("explosion at %.1f %.1f %.1f with no owner: P%d's grenade", vPos.x, vPos.y, vPos.z, GetSlotOfEntity(m_throws[nBest].id) + 1);
-	return pOwner;
 }
 
 #endif // FC_LOCAL_COOP

@@ -158,10 +158,16 @@ void CXGame::SetViewMode(bool bThirdPerson)
 void CXGame::HideLocalPlayer( bool hide,bool bEditor )
 {
 	m_bHideLocalPlayer = hide;
-	if (GetMyPlayer())
+	IEntity *pMyPlayer = GetMyPlayer();
+#ifdef FC_LOCAL_COOP
+	// a cutscene set off in a partner's turn still hides (and later shows) player 1
+	if (g_pCoop && g_pCoop->GetP1Entity())
+		pMyPlayer = g_pCoop->GetP1Entity();
+#endif
+	if (pMyPlayer)
 	{
 		CPlayer *pPlayer;
-		if (GetMyPlayer()->GetContainer()->QueryContainerInterface(CIT_IPLAYER,(void**)&pPlayer))
+		if (pMyPlayer->GetContainer()->QueryContainerInterface(CIT_IPLAYER,(void**)&pPlayer))
 		{
 			// [Marco K] weapons are now drawn through the player Entity
 			if(pPlayer->GetSelectedWeapon()){
@@ -228,9 +234,11 @@ void CXGame::CreateExplosion(const Vec3& pos,float fDamage,float rmin,float rmax
 	}
 
 #ifdef FC_LOCAL_COOP
-	// A co-op player's grenade has no owner here: find whose it was (friendly fire).
-	if (!pShooter && g_pCoop && !IsMultiplayer())
-		pShooter = g_pCoop->GuessExplosionOwner(pos);
+	if (g_pCoop && !IsMultiplayer() && fDamage > 0)
+	{
+		g_pCoop->NoteBlast(pShooter, pWeapon, pos);
+		g_pCoop->BlastNearChain(pShooter, pos, radius);
+	}
 #endif
 	IPhysicalWorld *pWorld = m_pSystem->GetIPhysicalWorld();
 	int iTypes = ent_rigid|ent_sleeping_rigid|ent_living;
@@ -383,7 +391,7 @@ void CXGame::CreateExplosion(const Vec3& pos,float fDamage,float rmin,float rmax
 	// and add impulse only to the objects that were not affected by the previous explosion
 	pWorld->SimulateExplosion(pos,pos, rmin, rmax, rmin, fImpulsivePressure, -1,nOccGrow,rMinOcc, 0,0,iTypes);
 
-	if (fTerrainDefSize>0)
+	if (fTerrainDefSize>0 && pShooter)
 	{
 		bool bDeform = false;
 

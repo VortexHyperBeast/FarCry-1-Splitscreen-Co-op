@@ -21,7 +21,11 @@
 #include "UIWidget.h"
 #include "UISystem.h"
 
-#if !defined(WIN64) && !defined(LINUX) && !defined(NOT_USE_BINK_SDK)
+#ifdef FC_LOCAL_COOP
+// the game's own video player, found at run time (the MOD SDK builds without one)
+#	undef NOT_USE_BINK_SDK
+#	include "Coop/CoopBink.h"
+#elif !defined(WIN64) && !defined(LINUX) && !defined(NOT_USE_BINK_SDK)
 #	include "../binksdk/bink.h"
 #endif
 

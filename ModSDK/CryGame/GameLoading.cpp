@@ -631,7 +631,7 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 
 #ifdef FC_LOCAL_COOP
 	int nCoopSaveHealth = g_pCoop ? g_pCoop->PrepareSave() : -1;
-	bool bCoopSaved = SaveToStream(stm, pos, angles,sFileName);
+	bool bCoopSaved = nCoopSaveHealth != -2 && SaveToStream(stm, pos, angles,sFileName);
 	if (g_pCoop)
 		g_pCoop->FinishSave(nCoopSaveHealth);
 	if (bCoopSaved)

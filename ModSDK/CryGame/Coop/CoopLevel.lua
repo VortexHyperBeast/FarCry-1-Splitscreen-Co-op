@@ -23,48 +23,110 @@ end
 -- The co-op player number (1-4) of an entity, nil for anything else.
 -- pickups by players 2-4: they have no server slot, and health.lua calls
 -- Server:GetServerSlotByEntityId(id):GetId() unchecked (the error stopped the
--- pick), so partners get a stub slot while picking; the tracker logs who picked what
-Coop_PickSlotStub = { SendCommand = function(self, cmd) end, GetId = function(self) return -1; end };
+-- pick), so partners get a stub slot while picking; the tracker logs who picked what.
+-- The stub has every method the single-player scripts call on a slot. Up to b198
+-- SendText was missing: a partner's explosives or mission item gave an error half
+-- way (no level event, the item stayed lying), and the stub stayed in place for the
+-- rest of the level, which also stopped the countdown of a charge that partner planted.
+Coop_PickSlotStub = {
+	SendCommand = function(self, cmd)
+		-- "you got binoculars / flashlight / heat goggles" goes to player 1's client
+		-- only: a partner used up the item and got nothing. Handed over after the pick
+		-- (Coop_PickupAttempt), as with player 1: the item's script asks right after this
+		-- whether the player had it already, and then leaves it lying without its level event.
+		if (cmd == "GI B") then Coop_PickGear = "B"; elseif (cmd == "GI F") then Coop_PickGear = "F"; elseif (cmd == "GI C") then Coop_PickGear = "C"; end
+	end,
+	SendText = function(self, msg, lifetime)
+		if (msg and Hud and type(Hud.AddMessage) == "function") then Hud:AddMessage(msg, lifetime); end
+	end,
+	GetId = function(self) return -1; end,
+	GetPlayerId = function(self) return Coop_PickSlotFor or 0; end,
+	SetPlayerId = function(self, id) end,
+	SetGameState = function(self, state, time) end,
+	GetName = function(self)
+		local e = nil; if (Coop_PickSlotFor) then e = System:GetEntity(Coop_PickSlotFor); end
+		if (type(e) == "table" and e.GetName) then return e:GetName(); end
+		return "";
+	end,
+};
 function Coop_PickSlot(srv, id)
 	local r = Coop_PickSlotOrig(srv, id);
 	if (r == nil and Coop_PickSlotFor == id) then return Coop_PickSlotStub; end
 	return r;
 end
+function Coop_PickError(msg)
+	if (Coop_PickErrorSaid ~= msg) then
+		Coop_PickErrorSaid = msg;
+		Coop_Log("pickup: the game's own pickup step fails: "..tostring(msg));
+	end
+end
+-- ", clip 4, spare 10" of one weapon a player carries, for the tracker.
+function Coop_ClipText(p, name)
+	if (not name or type(p) ~= "table" or not p.cnt or type(p.WeaponState) ~= "table" or type(WeaponClassesEx) ~= "table") then return ""; end
+	local def, c = WeaponClassesEx[name], getglobal(name);
+	if (type(def) ~= "table" or type(c) ~= "table" or type(c.FireParams) ~= "table" or type(c.FireParams[1]) ~= "table") then return ""; end
+	local st = p.WeaponState[def.id];
+	if (type(st) ~= "table" or type(st.AmmoInClip) ~= "table" or type(p.Ammo) ~= "table") then return ""; end
+	local clip, spare, hand = st.AmmoInClip[1], p.Ammo[c.FireParams[1].AmmoType], "";
+	if (type(p.cnt.weapon) == "table" and p.cnt.weapon.name == name) then
+		hand = ", in hand";
+		if (p.cnt.firemode == 0) then clip = p.cnt.ammo_in_clip; spare = p.cnt.ammo; end
+	end
+	return ", "..name.." has clip "..tostring(clip)..", spare "..tostring(spare)..hand;
+end
+
+function Coop_IsDown(p)
+	return type(p) == "table" and p.id and g_CoopDownable and g_CoopDownable[p.id] == 0 and p.cnt and (p.cnt.health or 0) <= 1;
+end
+
 function Coop_PickupAttempt(self, collider, entering)
 	if (Coop_PickupOrig == nil) then return; end
+	-- the weapon a player has just dropped stays down until they stepped away from it
+	if (Coop_IsJustDropped(self, collider)) then return; end
+	-- a downed player's body takes nothing (a weapon would end up in its hands)
+	if (Coop_IsDown(collider)) then return; end
 	local st = nil; if (self.GetState) then st = self:GetState(); end
 	local s = nil; if (type(collider) == "table") then s = Coop_Slot(collider); end
 	local r;
+	local had = nil;
+	if (s and g_CoopShareAmmo == 1 and g_CoopOn == 1 and (not g_CoopOwnDrop[self.id])) then had = Coop_AmmoOf(collider); end
+	local h0 = nil;
+	if (s and g_CoopShareHealth == 1 and g_CoopOn == 1 and collider.cnt) then h0 = collider.cnt.health; end
 	if (s and s > 1 and Server and type(Server.GetServerSlotByEntityId) == "function" and Server.GetServerSlotByEntityId ~= Coop_PickSlot) then
 		Coop_PickSlotOrig = Server.GetServerSlotByEntityId;
 		Coop_PickSlotFor = collider.id;
+		Coop_PickGear = nil;
 		Server.GetServerSlotByEntityId = Coop_PickSlot;
-		r = Coop_PickupOrig(self, collider, entering);
+		-- (an error in the game's script must not leave the stub in place)
+		r = call(Coop_PickupOrig, {self, collider, entering; n = 3}, "x", Coop_PickError);
 		Server.GetServerSlotByEntityId = Coop_PickSlotOrig;
 		Coop_PickSlotFor = nil;
+		if (Coop_PickGear) then Coop_GiveGear(collider, Coop_PickGear); Coop_PickGear = nil; end
 	else
 		r = Coop_PickupOrig(self, collider, entering);
 	end
+	if (had) then call(Coop_ShareAmmo, { collider, s, had; n = 3 }, "x", Coop_PickError); end
+	if (h0 and collider.cnt.health > h0) then call(Coop_ShareHealth, { self, s; n = 2 }, "x", Coop_PickError); end
 	if (Game.CoopTrack and self.GetState and st ~= "Picked" and self:GetState() == "Picked" and type(collider) == "table") then
 		local who = tostring(collider.GetName and collider:GetName());
 		if (s) then who = "P"..s; end
-		Game:CoopTrack(who.." picked up "..tostring(self:GetName()));
+		Game:CoopTrack(who.." picked up "..tostring(self:GetName()).." (weapon "..tostring(self.weapon)..")"..Coop_ClipText(collider, self.weapon));
 	elseif (Game.CoopTrack and s and self.weapon and self.GetState and self:GetState() ~= "Picked" and type(collider) == "table" and collider.cnt) then
 		-- a weapon left lying: why (once every 5 s per pickup)
 		if ((not self.coop_whyAt) or _time > self.coop_whyAt + 5 or _time < self.coop_whyAt) then
 			self.coop_whyAt = _time;
 			local why = "only its ammo (full)";
 			local ws = nil; if (collider.cnt.GetWeaponsSlots) then ws = collider.cnt:GetWeaponsSlots(); end
-			local n = 0;
+			local n, has = 0, nil;
 			if (type(ws) == "table") then
 				for i, val in ws do
 					if (val ~= 0) then
 						n = n + 1;
-						if (type(val) == "table" and val.name == self.weapon) then why = "already has "..self.weapon..", only its ammo"; end
+						if (type(val) == "table" and val.name == self.weapon) then has = 1; why = "already has "..self.weapon..", only its ammo"; end
 					end
 				end
 			end
-			if (n >= 4) then why = "weapon slots full (4)"; end
+			if (n >= 4 and (not has)) then why = "weapon slots full (4)"; end
 			if (collider.theVehicle) then why = "in a vehicle"; end
 			if (GameRules and GameRules.IsInteractionPossible and GameRules:IsInteractionPossible(collider, self) == nil) then why = "the game says no interaction"; end
 			Game:CoopTrack("P"..s.." at "..tostring(self:GetName()).." ("..tostring(self.weapon).."): not taken, "..why);
@@ -73,14 +135,344 @@ function Coop_PickupAttempt(self, collider, entering)
 	return r;
 end
 
+-- Ammo for the whole team (coop_share_ammo): what a player picks up, every
+-- teammate gets too, up to what they can carry. Not from a weapon a teammate
+-- dropped (dropping and taking it back would make ammo). Armor stays with who
+-- takes it, health too unless coop_share_health is on.
+g_CoopOwnDrop = {};   -- ids of weapon pickups dropped by a co-op player
+function Coop_AmmoNow(p, kind)
+	local c = p.cnt;
+	local wi = p.weapon_info;
+	if (c.weapon and wi and wi.FireMode and type(c.weapon.FireParams) == "table") then
+		local fp = c.weapon.FireParams[wi.FireMode + 1];
+		if (type(fp) == "table" and fp.AmmoType == kind) then return c.ammo, "hand"; end
+	end
+	if (GrenadesClasses and c.grenadetype ~= 1 and GrenadesClasses[c.grenadetype] == kind) then return c.numofgrenades, "grenade"; end
+	return p.Ammo[kind], "bag";
+end
+function Coop_AmmoOf(p)
+	if (type(p.Ammo) ~= "table" or type(MaxAmmo) ~= "table" or (not p.cnt)) then return nil; end
+	local t = {};
+	for kind, m in MaxAmmo do t[kind] = Coop_AmmoNow(p, kind); end
+	return t;
+end
+function Coop_ShareAmmo(who, slot, had)
+	if (type(who.Ammo) ~= "table" or type(g_CoopSlots) ~= "table") then return; end
+	for kind, m in MaxAmmo do
+		local n = Coop_AmmoNow(who, kind);
+		if (type(n) == "number" and type(had[kind]) == "number" and n > had[kind]) then
+			local s = "";
+			for id, k in g_CoopSlots do
+				local p = System:GetEntity(id);
+				if (k ~= slot and type(p) == "table" and p.cnt and p.cnt.health > 0 and type(p.Ammo) == "table") then
+					local have, where = Coop_AmmoNow(p, kind);
+					if (type(have) == "number" and type(m) == "number" and have < m) then
+						local to = have + n - had[kind];
+						if (to > m) then to = m; end
+						if (where == "hand") then p.cnt.ammo = to; elseif (where == "grenade") then p.cnt.numofgrenades = to; end
+						p.Ammo[kind] = to;
+						-- empty-handed: ready to throw; else they keep the kind they chose
+						if (where == "bag" and p.cnt.grenadetype == 1 and GrenadesClasses and BasicPlayer) then
+							for i, g in GrenadesClasses do
+								if (g == kind) then BasicPlayer.SelectGrenade(p, kind); end
+							end
+						end
+						s = s.." P"..k.." "..have.." -> "..to;
+					end
+				end
+			end
+			if (s ~= "") then Coop_Log("team ammo: P"..slot.." picked up "..(n - had[kind]).." "..kind..", also"..s); end
+		end
+	end
+end
+
+-- A health pack for the whole team (coop_share_health, off by default): every
+-- teammate who is up gets what is in it. Not who is down: that takes a revive.
+function Coop_ShareHealth(pack, slot)
+	if (type(g_CoopSlots) ~= "table" or type(pack.Properties) ~= "table" or type(pack.Properties.Amount) ~= "number") then return; end
+	local s = "";
+	for id, k in g_CoopSlots do
+		local p = System:GetEntity(id);
+		local down = g_CoopDownable and g_CoopDownable[id] == 0;
+		if (k ~= slot and (not down) and type(p) == "table" and p.cnt and p.cnt.health > 0 and p.cnt.health < p.cnt.max_health) then
+			local have = p.cnt.health;
+			local to = have + floor(pack.Properties.Amount * p.cnt.max_health / 100);
+			if (to > p.cnt.max_health) then to = p.cnt.max_health; end
+			p.cnt.health = to;
+			s = s.." P"..k.." "..have.." -> "..to;
+		end
+	end
+	if (s ~= "") then Coop_Log("team health: P"..slot.." took "..tostring(pack:GetName())..", also"..s); end
+end
+
+-- Kills, downs and revives of each player in this level, shown at the start of the
+-- next one (coop_stats).
+if (not g_CoopStat) then g_CoopStat = {}; end
+function Coop_Stat(slot, what)
+	if (not slot) then return; end
+	local t = g_CoopStat[slot];
+	if (type(t) ~= "table") then t = { kill = 0, down = 0, revive = 0 }; g_CoopStat[slot] = t; end
+	t[what] = t[what] + 1;
+end
+function Coop_StatsEnd()
+	for k = 1, 4 do
+		local t = g_CoopStat[k];
+		if (type(t) ~= "table") then t = { kill = 0, down = 0, revive = 0 }; end
+		local s = "";
+		if (type(g_CoopSlots) == "table") then
+			for id, n in g_CoopSlots do
+				if (n == k) then s = "Player "..k..":  "..t.kill.." kills,  "..t.revive.." revives,  "..t.down.." times down"; end
+			end
+		end
+		setglobal("g_CoopStatLine"..k, s);
+		if (s ~= "") then Coop_Log("level result: "..s); end
+	end
+	g_CoopStat = {};
+end
+
+-- The HUD's own values that belong to a player, kept per view (CoopRide.cpp,
+-- HudStateIn / HudStateOut). Run for every view and frame: no new tables here.
+Coop_HudKeys = {
+	"curr_health", "curr_armor", "curr_stamina", "curr_healthAlpha", "curr_vehicledamage", "curr_stealth",
+	"bBlinkEnergy", "fBlinkEnergyUpdate", "bBlinkArmor", "fBlinkArmorUpdate",
+	-- weapon strip: shown for a while after a weapon change, selected weapon
+	-- latched from the view's player when it appears
+	"weapons_alpha", "curr_weapon", "currnew_weapon", "currpl_weapon",
+	-- red hit-direction edges and the hit blur: each player's own
+	"dmgfront", "dmgback", "dmgleft", "dmgright", "hitdamagecounter" };
+function Coop_HudIn(n, changed, stamina, breath)
+	if (not Hud) then return; end
+	local h = Hud;
+	local s = nil; if (g_CoopHudState) then s = g_CoopHudState[n]; end
+	if (s) then
+		for i, k in Coop_HudKeys do
+			if (s[k] ~= nil) then h[k] = s[k]; end
+		end
+	end
+	-- this player's new hit directions (see CCoopManager::Render)
+	local d = 0;
+	if (type(g_CoopDmgPending) == "table" and g_CoopDmgPending[n]) then d = g_CoopDmgPending[n]; g_CoopDmgPending[n] = 0; end
+	h.dmgindicator = d;
+	-- no saved strip state yet for this view: start closed, not with the value
+	-- another view left behind
+	if ((not s) or s.weapons_alpha == nil) then h.weapons_alpha = 0; end
+	if (changed == 1) then h.weapons_alpha = 1; end
+	if (stamina >= 0) then h.staminalevel = stamina; h.breathlevel = breath; end
+end
+function Coop_HudOut(n)
+	if (not Hud) then return; end
+	if (not g_CoopHudState) then g_CoopHudState = {}; end
+	local s = g_CoopHudState[n];
+	if (not s) then s = {}; g_CoopHudState[n] = s; end
+	local h = Hud;
+	for i, k in Coop_HudKeys do s[k] = h[k]; end
+end
+
+-- Weapon swap. The game's pickups are updated only while something moves in them
+-- (eUT_Physics), and a dropped weapon can be picked up again after 1 s. Standing
+-- still on a new weapon and dropping one therefore did nothing, or gave the
+-- dropped weapon back. Now the weapon a full player stands at is taken right
+-- after the drop, and the dropped one waits until its owner stepped away.
+g_CoopSwaps = {};     -- player id -> { at, weapon, before (pickup ids), target, tries }
+g_CoopNoPick = {};    -- pickup id -> { p = player id, at }
+g_CoopWpnPickups = {};
+g_CoopWpnPickupsAt = -100;
+Coop_SwapReach = 1.3;
+
+function Coop_IsWeaponPickup(v)
+	return type(v) == "table" and type(v.weapon) == "string" and type(v.Pick) == "function" and v.GetState and v.GetPos;
+end
+
+function Coop_FindWeaponPickups()
+	g_CoopWpnPickups = {};
+	g_CoopWpnPickupsAt = _time;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	for i, v in list do
+		if (Coop_IsWeaponPickup(v)) then g_CoopWpnPickups[v.id] = 1; end
+	end
+end
+
+-- how many weapons a player carries, and their names
+function Coop_Weapons(p)
+	local n = 0;
+	local own = {};
+	if (type(p.cnt) ~= "table" and type(p.cnt) ~= "userdata") then return 0, own; end
+	if (not p.cnt.GetWeaponsSlots) then return 0, own; end
+	local ws = p.cnt:GetWeaponsSlots();
+	if (type(ws) == "table") then
+		for i, val in ws do
+			if (val ~= 0) then
+				n = n + 1;
+				if (type(val) == "table" and val.name) then own[val.name] = 1; end
+			end
+		end
+	end
+	return n, own;
+end
+
+function Coop_Dist(a, b)
+	local q = a:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	q = b:GetPos();
+	return sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y)), abs(q.z - z);
+end
+
+-- the weapon lying at the player's feet that they do not carry
+function Coop_SwapTarget(p, own)
+	local best = nil;
+	local bd = Coop_SwapReach;
+	for id, one in g_CoopWpnPickups do
+		local v = System:GetEntity(id);
+		if (Coop_IsWeaponPickup(v) and v:GetState() == "Active" and (not own[v.weapon])) then
+			local d, dz = Coop_Dist(p, v);
+			if (d < bd and dz < 1.5) then best = v; bd = d; end
+		end
+	end
+	return best;
+end
+
+-- called just before the game drops the weapon in hand
+function Coop_DropBegin(id, slot, weapon)
+	local o = g_CoopSwaps[id];
+	if (o and o.weapon == weapon and _time >= o.at and _time - o.at < 0.3) then return; end
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table") then return; end
+	Coop_FindWeaponPickups();
+	local w = { at = _time, weapon = weapon, slot = slot, before = {}, tries = 0 };
+	for pid, one in g_CoopWpnPickups do
+		w.before[pid] = 1;
+		-- another one of the same kind at their feet is not taken in its place
+		local v = System:GetEntity(pid);
+		if (Coop_IsWeaponPickup(v) and v.weapon == weapon and Coop_Dist(p, v) < 1.7) then g_CoopNoPick[pid] = { p = id, at = _time }; end
+	end
+	local n, own = Coop_Weapons(p);
+	if (n >= 4) then
+		local t = Coop_SwapTarget(p, own);
+		if (t) then w.target = t.id; w.want = t.weapon; g_CoopNoPick[t.id] = nil; end
+	end
+	g_CoopSwaps[id] = w;
+end
+
+function Coop_IsJustDropped(pickup, player)
+	if (type(player) ~= "table" or (not pickup.weapon) or (not player.id)) then return nil; end
+	local b = g_CoopNoPick[pickup.id];
+	if (b) then
+		if (b.p == player.id) then return 1; end
+		return nil;
+	end
+	local w = g_CoopSwaps[player.id];
+	if (w and (not w.dropped) and pickup.weapon == w.weapon and (not w.before[pickup.id])) then
+		w.dropped = pickup.id;
+		g_CoopOwnDrop[pickup.id] = 1;
+		g_CoopNoPick[pickup.id] = { p = player.id, at = _time };
+		return 1;
+	end
+	return nil;
+end
+
+-- every 0.25 s
+function Coop_SwapTick()
+	local now = _time;
+	if (type(now) ~= "number") then return; end
+	for id, w in g_CoopSwaps do
+		local p = System:GetEntity(id);
+		if (type(p) ~= "table" or now < w.at or now > w.at + 5) then
+			g_CoopSwaps[id] = nil;
+		else
+			-- which pickup is the dropped weapon
+			if (not w.dropped) then
+				Coop_FindWeaponPickups();
+				for pid, one in g_CoopWpnPickups do
+					local v = System:GetEntity(pid);
+					if ((not w.before[pid]) and (not w.dropped) and Coop_IsWeaponPickup(v) and v.weapon == w.weapon) then
+						local d = Coop_Dist(p, v);
+						if (d < 8) then
+							w.dropped = pid;
+							g_CoopOwnDrop[pid] = 1;
+							g_CoopNoPick[pid] = { p = id, at = now };
+						end
+					end
+				end
+			end
+			if (w.target and (not w.done)) then
+				local v = System:GetEntity(w.target);
+				local n, own = Coop_Weapons(p);
+				if (own[w.want]) then
+					w.done = 1;
+					Coop_Log("P"..w.slot.." swap: "..w.weapon.." dropped, "..w.want.." taken"..Coop_ClipText(p, w.want));
+				elseif (now > w.at + 3 or (not Coop_IsWeaponPickup(v)) or p.theVehicle) then
+					w.done = 1;
+					Coop_Log("P"..w.slot.." swap: "..w.want.." NOT taken after "..w.tries.." tries ("..n.." weapons carried)");
+				elseif (n < 4 and v:GetState() == "Active" and Coop_Dist(p, v) < 2.5) then
+					w.tries = w.tries + 1;
+					v.hadFullSlots = 1;   -- the game then also puts it in the player's hands
+					BasePickup.AttemptPick(v, p, nil);
+				end
+			end
+		end
+	end
+	for pid, b in g_CoopNoPick do
+		local v = System:GetEntity(pid);
+		local p = System:GetEntity(b.p);
+		if ((not Coop_IsWeaponPickup(v)) or type(p) ~= "table" or now < b.at) then
+			g_CoopNoPick[pid] = nil;
+		elseif (now > b.at + 1.2) then
+			local d, dz = Coop_Dist(p, v);
+			if (d > 1.7 or dz > 2) then g_CoopNoPick[pid] = nil; end
+		end
+	end
+	-- the "drop ... take ..." hint, for as long as the player stands there
+	g_CoopSwapHint1 = ""; g_CoopSwapHint2 = ""; g_CoopSwapHint3 = ""; g_CoopSwapHint4 = "";
+	local slots = g_CoopSlots;
+	if (g_CoopOn ~= 1) then
+		slots = {};   -- one player left
+		if (type(_localplayer) == "table" and _localplayer.id) then slots[_localplayer.id] = 1; end
+	end
+	if (type(slots) ~= "table") then return; end
+	for id, slot in slots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.cnt and p.cnt.weapon and (not p.cnt.lock_weapon) and (not p.theVehicle) and (p.cnt.health or 0) > 0) then
+			local n, own = Coop_Weapons(p);
+			if (n >= 4) then
+				if (now > g_CoopWpnPickupsAt + 1 or now < g_CoopWpnPickupsAt) then Coop_FindWeaponPickups(); end
+				local t = Coop_SwapTarget(p, own);
+				if (t) then
+					setglobal("g_CoopSwapHint"..slot, "@PressDropWeapon @"..p.cnt.weapon.name.." @AndPickUp @"..t.weapon);
+				end
+			end
+		end
+	end
+end
+
 -- Level end, tester: coop_event "levelend" (next level in campaign order) or
 -- "levelend:Name" goes on the way a finished level does (StartLevelFade), so the
 -- carry-over of all players can be tested without playing the level through.
-Coop_Order = { "training", "carrier", "fort", "pier", "research", "treehouse", "rebellion", "steam",
-	"archive", "mangrove", "bunker", "control", "cooler", "boat", "swamp", "regulator",
-	"catacombs", "dam", "factory", "volcano" };
+-- (the order the mission scripts start each other in)
+Coop_Order = {
+	"training", "carrier", "fort", "pier", "research", "treehouse", "bunker", "steam",
+	"regulator", "control", "rebellion", "archive", "cooler", "boat", "catacombs", "river",
+	"swamp", "factory", "dam", "volcano" };
 function Coop_LevelEnd(arg)
 	local lv = strlower(tostring(getglobal("g_LevelName")));
+	-- levelend:real = the level's own "mission finished", videos and all
+	if (type(arg) == "string" and strsub(arg, 1, 6) == "video:") then
+		Coop_Log("story video (tester): "..strsub(arg, 7));
+		UI:PlayCutScene(strsub(arg, 7));
+		return;
+	end
+	if (arg == "real") then
+		if (type(Mission) == "table" and type(Mission.Event_MissionFinished) ~= "function" and type(Mission.Event_CutScene_FINAL) == "function") then
+			Coop_Log("level end (tester): '"..lv.."' -> its own last video and the credits");
+			Mission:Event_CutScene_FINAL();
+		elseif (type(Mission) == "table" and type(Mission.Event_MissionFinished) == "function") then
+			Coop_Log("level end (tester): '"..lv.."' -> its own mission finished");
+			Mission:Event_MissionFinished();
+		else
+			Coop_Log("level end: '"..lv.."' has no Mission:Event_MissionFinished");
+		end
+		return;
+	end
 	local nxt = arg;
 	if (nxt == nil or nxt == "" or nxt == "next") then
 		nxt = nil;
@@ -96,7 +488,58 @@ function Coop_LevelEnd(arg)
 		end
 	end
 	Coop_Log("level end (tester): '"..lv.."' -> StartLevelFade "..msg);
+	-- (as Mission:Event_MissionFinished does; Factory's end takes the weapons away)
+	if (lv ~= "factory" and type(_localplayer) == "table" and _localplayer.cnt and _localplayer.cnt.SavePlayerElements) then
+		_localplayer.cnt:SavePlayerElements();
+	end
 	Game:SendMessage("StartLevelFade "..msg);
+end
+
+---------------------------------------------------------------------------
+-- Story videos. A video that cannot be played "finished" while its screen was
+-- still coming up: the pause menu opened by itself afterwards, and on Volcano the
+-- game was closed in the middle of the last cutscene (crash). Now what follows a
+-- video follows at once when there is no video to show.
+function Coop_VideoFile(name)
+	local loc = UI.szLocalizedCutSceneFolder;
+	if (type(loc) == "string") then loc = gsub(loc, "&language&", tostring(getglobal("g_language"))); else loc = ""; end
+	local drive = "./";
+	if (type(UI.GetCutSceneDrive) == "function") then drive = UI:GetCutSceneDrive() or drive; end
+	local files = { drive..loc..name, drive..tostring(UI.szCutSceneFolder)..name };
+	for i = 1, 2 do
+		if (Game:CoopVideoOk(files[i])) then return files[i]; end
+	end
+	return nil;
+end
+
+function Coop_PlayCutSceneEx(ui, name, msg, page, back, skip)
+	local file = nil;
+	if (type(name) == "string") then file = Coop_VideoFile(name); end
+	if (file or page) then
+		Coop_Log("story video: "..tostring(file or name));
+		return Coop_PlayCutSceneOrig(ui, name, msg, page, back, skip);
+	end
+	Coop_Log("story video: "..tostring(name).." cannot be played, going on without it");
+	if (type(msg) == "function") then msg();
+	elseif (type(msg) == "string" and msg ~= "") then Game:SendMessage(msg); end
+end
+
+-- The end of the campaign: asked for here, done at the end of the frame
+-- (CCoopManager::EndOfFrame calls the game's own function).
+function Coop_FinalEnd()
+	Game:CoopEndGame();
+end
+
+function Coop_PatchVideos()
+	if (Game.CoopVideoOk == nil or Game.CoopEndGame == nil) then return; end
+	if (UI and type(UI.PlayCutSceneEx) == "function" and UI.PlayCutSceneEx ~= Coop_PlayCutSceneEx) then
+		Coop_PlayCutSceneOrig = UI.PlayCutSceneEx;
+		UI.PlayCutSceneEx = Coop_PlayCutSceneEx;
+	end
+	if (type(VideoSequencer) == "table" and type(VideoSequencer.TerminateGame) == "function" and VideoSequencer.TerminateGame ~= Coop_FinalEnd) then
+		Coop_TerminateOrig = VideoSequencer.TerminateGame;
+		VideoSequencer.TerminateGame = Coop_FinalEnd;
+	end
 end
 
 -- Tracker: level changes the game asks for (how a level really ends)
@@ -153,6 +596,12 @@ end
 -- countdown has not moved for 1.5 s, the co-op code runs its countdown step
 -- (the game's own armed OnTimer; if that fails, the same steps here).
 if (not g_CoopCharges) then g_CoopCharges = {}; end
+function Coop_ChargeError(msg)
+	if (Coop_ChargeErrorSaid ~= msg) then
+		Coop_ChargeErrorSaid = msg;
+		Coop_Log("charge: the game's own countdown step fails: "..tostring(msg));
+	end
+end
 function Coop_ChargeWatch()
 	local now = _time; if (type(now) ~= "number") then return; end
 	for id, w in g_CoopCharges do
@@ -170,7 +619,7 @@ function Coop_ChargeWatch()
 			local before = e.countdown_step;
 			local f = nil;
 			if (type(e.Server) == "table" and type(e.Server.armed) == "table") then f = e.Server.armed.OnTimer; end
-			if (type(f) == "function") then call(f, {e}, "x"); end
+			if (type(f) == "function") then call(f, {e}, "x", Coop_ChargeError); end
 			if (e:GetState() == "armed" and e.countdown_step == before) then
 				if (e.countdown_step <= 0) then
 					e:GotoState("detonated");
@@ -240,6 +689,7 @@ function Coop_CallAs(e, f, args)
 	local sam = nil;
 	if (type(Input) == "table") then
 		sam = Input.SetActionMap;
+		if (sam ~= Coop_NoActionMap) then Coop_RealSAM = sam; end
 		Input.SetActionMap = Coop_NoActionMap;
 	end
 	-- music follows player 1: a partner in a vehicle does not switch the theme
@@ -248,6 +698,7 @@ function Coop_CallAs(e, f, args)
 	if (type(Sound) == "table") then
 		smt = Sound.SetMusicTheme;
 		smr = Sound.ResetMusicThemeOverride;
+		if (smt ~= Coop_NoActionMap) then Coop_RealSMT = smt; Coop_RealSMR = smr; end
 		Sound.SetMusicTheme = Coop_NoActionMap;
 		Sound.ResetMusicThemeOverride = Coop_NoActionMap;
 	end
@@ -282,6 +733,238 @@ function Coop_CallAs(e, f, args)
 		g_CoopLabelTime = _time;
 	end
 	return r1, r2, r3;
+end
+
+-- What the level itself does when players 2-4 set something off (its events,
+-- messages, cutscenes, "mission finished") runs as player 1, as in single
+-- player: the level scripts use _localplayer for the team's one player. Moving
+-- the player for a cutscene moved the partner, and a level ended by a partner
+-- saved the partner's weapons as player 1's.
+function Coop_P1()
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return nil; end
+	for id, slot in g_CoopSlots do
+		if (slot == 1) then
+			local e = System:GetEntity(id);
+			if (type(e) == "table") then return e; end
+		end
+	end
+	return nil;
+end
+
+function Coop_AsP1(f, args)
+	local lp = _localplayer;
+	local p1 = nil;
+	if (g_CoopOn == 1 and type(lp) == "table" and Coop_Slot(lp) and Coop_Slot(lp) ~= 1) then p1 = Coop_P1(); end
+	if (not p1) then return call(f, args); end
+	local sam = nil; local smt = nil; local smr = nil;
+	if (type(Input) == "table" and Input.SetActionMap == Coop_NoActionMap and Coop_RealSAM) then
+		sam = 1; Input.SetActionMap = Coop_RealSAM;
+	end
+	if (type(Sound) == "table" and Sound.SetMusicTheme == Coop_NoActionMap and Coop_RealSMT) then
+		smt = 1; Sound.SetMusicTheme = Coop_RealSMT; Sound.ResetMusicThemeOverride = Coop_RealSMR;
+	end
+	_localplayer = p1;
+	local r1 = call(f, args, "x");
+	_localplayer = lp;
+	if (sam) then Input.SetActionMap = Coop_NoActionMap; end
+	if (smt) then Sound.SetMusicTheme = Coop_NoActionMap; Sound.ResetMusicThemeOverride = Coop_NoActionMap; end
+	return r1;
+end
+
+function Coop_Broadcast(sender, ev)
+	if (g_CoopOn ~= 1) then return Coop_BroadcastOrig(sender, ev); end
+	if (ev == "Lead" or ev == "Follow") then Coop_EscortNote(sender, ev); end
+	return Coop_AsP1(Coop_BroadcastOrig, {sender, ev; n = 2});
+end
+
+-- "Outside the map" (a kill area at the edge of the level): in single player
+-- the player dies there and the checkpoint loads. In co-op one player wandering
+-- off sent the whole team back: while a teammate is up inside the map, those
+-- outside are put next to that teammate (CCoopManager::UpdateStory).
+-- Returns 1 when it put somebody back.
+function Coop_OutsidePull(sender)
+	local enter = nil;
+	if (type(sender.Events) == "table" and type(sender.Events.Enter) == "table") then
+		for i, t in sender.Events.Enter do
+			if (type(t) == "table" and t[1] == 0 and t[2] == "OutsideMap") then enter = 1; end
+		end
+	end
+	local out = 0;
+	local up = nil;
+	local list = "";
+	if (enter and type(sender.CoopIn) == "table") then
+		for id, slot in g_CoopSlots do
+			local p = System:GetEntity(id);
+			if (type(p) == "table" and p.cnt and p.cnt.health and p.cnt.health > 0) then
+				if (sender.CoopIn[id]) then
+					if (p.theVehicle or p.coop_riding == 1) then enter = nil; end
+					out = out + 1;
+					list = list.." g_CoopPullBack"..slot.." = 1;";
+				elseif (not (g_CoopDownable and g_CoopDownable[id] == 0)) then
+					up = slot;
+				end
+			end
+		end
+	end
+	if (enter and up and out > 0) then
+		Coop_Log("outside the map: "..out.." player(s) put back next to player "..up);
+		dostring("g_CoopPullBack = 1;"..list);
+		-- (counted as gone right away: nobody is put back twice for one visit)
+		local ids = {};
+		for id, v in sender.CoopIn do ids[id] = 1; end
+		for id, v in ids do sender.CoopIn[id] = nil; end
+		return 1;
+	end
+	return nil;
+end
+
+-- The trigger tells about the first player only: one who walks in while a
+-- teammate is still inside was missed. Looked at once a second.
+g_CoopOutside = {};
+function Coop_OutsideTick()
+	if (g_CoopOn ~= 1) then return; end
+	for id, v in g_CoopOutside do
+		local e = System:GetEntity(id);
+		if (type(e) == "table" and type(e.CoopIn) == "table" and e.Enabled == 1 and e.GetState and e:GetState() == "Occupied") then Coop_OutsidePull(e); end
+	end
+end
+
+function Coop_OutsideMap(sender)
+	if (g_CoopOn ~= 1 or type(sender) ~= "table") then return Coop_OutsideMapOrig(sender); end
+	if (sender.id) then g_CoopOutside[sender.id] = 1; end
+	if (Coop_OutsidePull(sender)) then return; end
+	Coop_Log("outside the map: no teammate inside on foot, back to the checkpoint");
+	return Coop_OutsideMapOrig(sender);
+end
+
+-- What a level event does to player 1 alone, in single player to the one player
+-- there is: moved to another place (the talks with Val in Swamp, the vaccine in
+-- Factory: 5 to 25 m, below the distance at which the team follows by itself),
+-- healed (Swamp), shaken (the Research generator). The team gets the same.
+function Coop_MissionEvent(f, name)
+	return function(a, b, c)
+		local p1 = nil;
+		if (g_CoopOn == 1) then p1 = Coop_P1(); end
+		if (not p1 or not p1.cnt) then return %f(a, b, c); end
+		if (%name == "Event_JumpLeadTo_2TWO" and Coop_LeadBack()) then return; end
+		local q = p1:GetPos();
+		local x = q.x; local y = q.y; local z = q.z;
+		local h = p1.cnt.health;
+		local r = %f(a, b, c);
+		q = p1:GetPos();
+		local dx = q.x - x; local dy = q.y - y; local dz = q.z - z;
+		if (dx * dx + dy * dy + dz * dz > 9) then
+			g_CoopLevelMove = 1;   -- (CCoopManager::FollowP1Teleport)
+			Coop_Log("level event "..%name..": player 1 moved "..format("%.0f", sqrt(dx * dx + dy * dy + dz * dz)).." m");
+		end
+		local h2 = p1.cnt.health;
+		local heal = type(h) == "number" and type(h2) == "number" and h2 > h;
+		local shake = %name == "Event_Message04_LiftWorking" or strfind(strlower(%name), "shake");
+		if (heal or shake) then
+			for id, slot in g_CoopSlots do
+				local p = System:GetEntity(id);
+				-- (health 1: down, needs a teammate)
+				if (slot ~= 1 and type(p) == "table" and p.cnt and (p.cnt.health or 0) > 1) then
+					if (heal and p.cnt.health < h2) then p.cnt.health = h2; Coop_Log("level event "..%name..": P"..slot.." healed too"); end
+					if (shake and p.cnt.ShakeCameraL) then p.cnt:ShakeCameraL(0.1, 8, 2); end
+				end
+			end
+		end
+		return r;
+	end
+end
+
+-- "Valerie died: mission failed" kills player 1. In a co-op game the restart does
+-- not depend on player 1's state (down, in a vehicle); in the tester's god mode it
+-- is left out (it would only hide player 1's body).
+function Coop_FailEvent(f, name)
+	return function(a, b, c)
+		if (g_CoopOn ~= 1) then return %f(a, b, c); end
+		if (g_CoopGod == 1) then
+			Coop_Log("level event "..%name..": mission failed, IGNORED (god mode)");
+			return;
+		end
+		Coop_Log("level event "..%name..": mission failed, everybody back to the checkpoint");
+		g_CoopScriptedKill = 1;   -- (CCoopManager::UpdateDamageHook restarts)
+		return %f(a, b, c);
+	end
+end
+
+g_CoopMissionWrapped = {};
+function Coop_PatchMissionEvents()
+	if (type(Mission) ~= "table") then return; end
+	local todo = {};
+	for k, f in Mission do
+		if (type(k) == "string" and type(f) == "function" and strsub(k, 1, 6) == "Event_" and not g_CoopMissionWrapped[f]
+			and k ~= "Event_OutsideMap" and k ~= "Event_MissionFinished" and k ~= "Event_CutScene_FINAL") then
+			todo[k] = f;
+		end
+	end
+	for k, f in todo do
+		local w = nil;
+		if (strfind(k, "MissionFailed")) then w = Coop_FailEvent(f, k); else w = Coop_MissionEvent(f, k); end
+		g_CoopMissionWrapped[w] = 1;
+		Mission[k] = w;
+	end
+end
+
+function Coop_PatchMission()
+	Coop_PatchMissionEvents();
+	if (type(BroadcastEvent) == "function" and BroadcastEvent ~= Coop_Broadcast) then
+		Coop_BroadcastOrig = BroadcastEvent;
+		BroadcastEvent = Coop_Broadcast;
+	end
+	if (type(Mission) == "table" and type(Mission.Event_OutsideMap) == "function" and Mission.Event_OutsideMap ~= Coop_OutsideMap) then
+		Coop_OutsideMapOrig = Mission.Event_OutsideMap;
+		Mission.Event_OutsideMap = Coop_OutsideMap;
+	end
+end
+
+-- Triggers that end a level and only start to work once something is done. The
+-- game notices a player walking in, not one already standing there: easy to
+-- miss with one player, likely with four.
+Coop_EndTriggers = { endmission_trigger = 1, ProximityTrigger20 = 1, Area_Finish = 1 };
+
+-- Its Enter goes straight to the level's "mission finished" (Catacombs AreaTrigger16).
+function Coop_EndsLevel(self)
+	if (type(self.Events) ~= "table" or type(self.Events.Enter) ~= "table") then return nil; end
+	for i, t in self.Events.Enter do
+		if (type(t) == "table" and t[1] == 0 and t[2] == "MissionFinished") then return 1; end
+	end
+	return nil;
+end
+
+function Coop_InsideTrigger(self)
+	if (type(g_CoopSlots) ~= "table") then return nil; end
+	local d = self.Properties;
+	if (type(d) == "table" and d.DimX and d.DimY and d.DimZ) then
+		local q = self:GetPos();
+		local x = q.x; local y = q.y; local z = q.z;
+		for id, slot in g_CoopSlots do
+			local p = System:GetEntity(id);
+			if (type(p) == "table" and p.cnt and p.cnt.health and p.cnt.health > 0) then
+				local m = p:GetPos();
+				if (abs(m.x - x) < d.DimX / 2 + 0.3 and abs(m.y - y) < d.DimY / 2 + 0.3 and m.z < z + d.DimZ / 2 and m.z + 1.8 > z - d.DimZ / 2) then return p; end
+			end
+		end
+		return nil;
+	end
+	return Coop_OtherInside(self, nil);
+end
+
+function Coop_MakeEnable(f, c)
+	return function(self, sender)
+		%f(self, sender);
+		if (g_CoopOn ~= 1 or not self.GetName) then return; end
+		Coop_EarlyDriverFire(self);
+		local nm = tostring(self:GetName());
+		if (not Coop_EndTriggers[nm] and not Coop_EndsLevel(self)) then return; end
+		local p = Coop_InsideTrigger(self);
+		Coop_Log("trigger "..nm.." now works"..((p and ", player "..tostring(Coop_Slot(p)).." is already in it") or ""));
+		if (p and self.GetState and self:GetState() == "Empty" and type(%c.Empty) == "table" and %c.Empty.OnEnterArea) then
+			%c.Empty.OnEnterArea(self, p, 0);
+		end
+	end
 end
 
 -- A wrapper of f that runs it as the co-op player in argument number who
@@ -340,6 +1023,12 @@ function Coop_RecordEnter(self, e, a, b)
 	if (g_CoopOn == 1) then Coop_InsideAdd(self, e); end
 end
 
+-- left while the trigger was off or not entered (it has no handler for that):
+-- they counted as inside for good, and the trigger never "left" again
+function Coop_RecordLeave(self, e, a, b)
+	if (type(self.CoopIn) == "table" and type(e) == "table" and e.id) then self.CoopIn[e.id] = nil; end
+end
+
 function Coop_MakeEnter(f)
 	if (type(f) ~= "function" or Coop_IsWrapper[f]) then return f; end
 	local w = function(self, e, a, b)
@@ -385,7 +1074,11 @@ function Coop_PatchStates(c)
 			elseif (s.OnLeaveArea) then
 				s.OnEnterArea = Coop_RecordEnter;
 			end
-			if (s.OnLeaveArea) then s.OnLeaveArea = Coop_MakeLeave(s.OnLeaveArea); end
+			if (s.OnLeaveArea) then
+				s.OnLeaveArea = Coop_MakeLeave(s.OnLeaveArea);
+			elseif (s.OnEnterArea) then
+				s.OnLeaveArea = Coop_RecordLeave;
+			end
 			if (s.OnContact) then s.OnContact = Coop_MakeAs(s.OnContact, 2); end
 		end
 	end
@@ -476,11 +1169,37 @@ Coop_TriggerClasses = {
 	AreaTrigger = 1, ImpulseTrigger = 1, MultipleTrigger = 1,
 };
 
+function Coop_MakePickLog(f, ev)
+	return function(self, sender)
+		if (g_CoopOn == 1 and self.GetName) then
+			local to = "";
+			if (type(self.Events) == "table" and type(self.Events[%ev]) == "table") then
+				for i, t in self.Events[%ev] do
+					if (type(t) == "table") then
+						local nm = "the level script";
+						if (t[1] and t[1] ~= 0) then
+							nm = "entity "..tostring(t[1]);
+							local e = System:GetEntity(t[1]);
+							if (type(e) == "table" and e.GetName) then nm = tostring(e:GetName()); end
+						end
+						to = to.." "..nm..":"..tostring(t[2]);
+					end
+				end
+			end
+			if (to == "") then to = " nothing"; end
+			Coop_Log("pickup event: "..tostring(self:GetName()).." "..%ev.." reaches"..to);
+		end
+		return %f(self, sender);
+	end
+end
+
 function Coop_PatchClass(name)
 	if (Game and type(Game.SendMessage) == "function" and Game.SendMessage ~= Coop_SendMessage) then
 		Coop_SendMessageOrig = Game.SendMessage;
 		Game.SendMessage = Coop_SendMessage;
 	end
+	if (Game) then Coop_PatchVideos(); end
+	Coop_PatchBoatTouch();
 	-- BasePickup's Server states call BasePickup.AttemptPick directly, so the
 	-- shared function is wrapped (again whenever a pickup script reloads it)
 	if (type(BasePickup) == "table" and type(BasePickup.AttemptPick) == "function" and BasePickup.AttemptPick ~= Coop_PickupAttempt) then
@@ -498,12 +1217,40 @@ function Coop_PatchClass(name)
 			if (type(st) == "table") then Coop_PatchVehicleDamage(st); end
 		end
 	end
+	-- helicopters (the Gunship at the end of Boat): the test damage counts, the
+	-- tracker says who hit it and how much is left
+	if (c.hely and type(c.Server) == "table") then Coop_PatchHeliDamage(c); end
+	-- the levels blow up leftover boats behind the player and spare the one the
+	-- player drives: any boat with a co-op player in it is spared
+	if (type(c.driverT) == "table" and type(c.Event_KillTriger) == "function" and strfind(name, "oat")) then
+		local kill = c.Event_KillTriger;
+		c.Event_KillTriger = function(self, params)
+			if (g_CoopOn == 1 and Coop_VehicleHasPlayer(self)) then
+				Coop_Log("boat "..tostring(self:GetName()).." not blown up by the level: a player is in it");
+				return;
+			end
+			return %kill(self, params);
+		end
+	end
 	if (AIBehaviour) then Coop_PatchAILog(); end
+	if (type(c.Event_Open) == "function" and type(c.Event_Close) == "function") then
+		local evs = { "Open", "Close", "Unlocked", "Activate", "Deactivate" };
+		if (strfind(name, "levator")) then evs = { "Open", "Close", "Opened", "Closed", "Activate", "Deactivate" }; end
+		for i = 1, getn(evs) do
+			local k = "Event_"..evs[i];
+			if (type(c[k]) == "function") then c[k] = Coop_MakeDoorLog(c[k], evs[i]); end
+		end
+	end
 	if (Coop_TriggerClasses[name]) then
 		Coop_PatchStates(c);
 		if (type(c.Event_Enter) == "function") then c.Event_Enter = Coop_MakeTrigLog(c.Event_Enter); end
+		if (type(c.Event_Unlocked) == "function") then c.Event_Unlocked = Coop_MakeUnlockLog(c.Event_Unlocked); end
+		if (type(c.Event_Enable) == "function") then c.Event_Enable = Coop_MakeEnable(c.Event_Enable, c); end
 		what = "triggers: any player, left only when the last one leaves";
 	end
+	-- explosives and mission items: their level event and what it reaches, in the tracker
+	if (type(c.Event_PickupGenericPickUp) == "function") then c.Event_PickupGenericPickUp = Coop_MakePickLog(c.Event_PickupGenericPickUp, "PickupGenericPickUp"); end
+	if (type(c.Event_PickupExploPickUp) == "function") then c.Event_PickupExploPickUp = Coop_MakePickLog(c.Event_PickupExploPickUp, "PickupExploPickUp"); end
 	if (type(c.IsValidSource) == "function") then
 		c.IsValidSource = Coop_MakeAs(c.IsValidSource, 2);
 	end
@@ -577,6 +1324,24 @@ function Coop_PatchClass(name)
 			end
 		end
 		what = "planted charges: tracker lines, partner countdown text";
+	elseif (name == "Forklift" and type(c.Event_GoPath) == "function") then
+		Coop_Forklift_GoPath = c.Event_GoPath;
+		c.Event_GoPath = Coop_CallToForklift;
+	elseif (name == "ChainSwing" and type(c.OnDamage) == "function") then
+		Coop_Chain_Orig = c.OnDamage;
+		c.OnDamage = function(self, hit)
+			local was = self.bWasDetached;
+			local r = Coop_Chain_Orig(self, hit);
+			if (was ~= 1 and self.bWasDetached == 1 and g_CoopOn == 1) then
+				local who = "somebody";
+				if (type(hit) == "table" and type(hit.shooter) == "table") then
+					if (Coop_Slot(hit.shooter)) then who = "P"..Coop_Slot(hit.shooter); elseif (hit.shooter.GetName) then who = tostring(hit.shooter:GetName()); end
+				end
+				Coop_Log("hit: chain "..tostring(self:GetName()).." cut by "..who);
+			end
+			return r;
+		end
+		what = "hanging chains: easier to hit";
 	elseif (name == "FlyingFox" and type(c.Client) == "table") then
 		-- zip line: players 2-4 get the prompt (it sent enemies a "use the wire" signal)
 		for k, st in c.Client do
@@ -692,6 +1457,27 @@ function Coop_PatchVC()
 		end
 	end
 	if (type(VC.ReleaseUser) == "function") then VC.ReleaseUser = Coop_MakeAs(VC.ReleaseUser, -2); end
+	-- every way out of a seat is in the tracker, with the reason where it is known
+	if (type(VC.ReleaseUser) == "function") then
+		Coop_VC_OrigRelease = VC.ReleaseUser;
+		VC.ReleaseUser = function(self, tbl, inBoat)
+			if (type(tbl) == "table" and Coop_Slot(tbl.entity) and type(self) == "table" and self.GetName) then
+				local since = "";
+				if (type(tbl.entertime) == "number" and type(_time) == "number") then since = " after "..format("%.1f", _time - tbl.entertime).." s"; end
+				Coop_Log("seat: P"..Coop_Slot(tbl.entity).." leaves "..tostring(self:GetName())..since..", "..tostring(g_CoopOutWhy or "USE, down or a script"));
+			end
+			return Coop_VC_OrigRelease(self, tbl, inBoat);
+		end
+	end
+	if (type(VC.EveryoneOutForce) == "function") then
+		Coop_VC_OrigAllOut = VC.EveryoneOutForce;
+		VC.EveryoneOutForce = function(self)
+			g_CoopOutWhy = "the vehicle puts everybody out (reset, flipped or destroyed)";
+			local r = Coop_VC_OrigAllOut(self);
+			g_CoopOutWhy = nil;
+			return r;
+		end
+	end
 	if (type(VC.InitLeaving) == "function") then VC.InitLeaving = Coop_MakeAs(VC.InitLeaving, -2); end
 	if (type(VC.AllowedToDrive) == "function") then VC.AllowedToDrive = Coop_MakeAs(VC.AllowedToDrive, 2); end
 	-- "Press USE to drive / ride" and "vehicle damaged" texts for players 2-4
@@ -988,6 +1774,46 @@ function Coop_SyncFlags(ps, n, field, shared)
 	end
 end
 
+-- Binoculars (B), flashlight (F) and heat goggles (C) lie in a level once: who
+-- picks them up gets them for the whole team.
+function Coop_HasGear(p, g)
+	local v = nil;
+	if (g == "C") then
+		if (type(p.items) == "table") then v = p.items.heatvisiongoggles; end
+	elseif (p.cnt) then
+		if (g == "B") then v = p.cnt.has_binoculars; else v = p.cnt.has_flashlight; end
+	end
+	if (v and v ~= 0) then return 1; end
+	return nil;
+end
+
+function Coop_GiveGear(p, g)
+	if (Coop_HasGear(p, g)) then return; end
+	if (g == "C") then
+		if (type(p.items) ~= "table") then p.items = {}; end
+		p.items.heatvisiongoggles = 1;
+		if (p.MaxEnergy) then p.Energy = p.MaxEnergy; p.EnergyChanged = 1; end
+	elseif (p.cnt) then
+		if (g == "B") then p.cnt:GiveBinoculars(1); else p.cnt:GiveFlashLight(1); end
+	end
+end
+
+function Coop_SyncGear(ps, n)
+	for g, name in Coop_GearNames do
+		local who = nil;
+		for i = 1, n do if (Coop_HasGear(ps[i], g)) then who = ps[i]; end end
+		if (who) then
+			for i = 1, n do
+				if (not Coop_HasGear(ps[i], g)) then
+					Coop_GiveGear(ps[i], g);
+					Coop_Log("team gear: "..name.." for P"..tostring(Coop_Slot(ps[i])).." (P"..tostring(Coop_Slot(who)).." has it)");
+				end
+			end
+		end
+	end
+end
+Coop_GearNames = { B = "binoculars", F = "flashlight", C = "heat goggles" };
+
 function Coop_SyncItems()
 	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return; end
 	local ps = {};
@@ -1005,10 +1831,26 @@ function Coop_SyncItems()
 	if (g_CoopInvReset == 1 or type(g_CoopInv) ~= "table") then
 		-- a start, load or join: everybody gets player 1's items
 		g_CoopInvReset = 0;
+		g_CoopInvSeen = {};
 		local src = p1;
 		if (not src) then src = ps[1]; end
 		g_CoopInv = { keycards = Coop_CopyFlags(src.keycards), objects = Coop_CopyFlags(src.objects), expl = Coop_CountExpl(src.explosives) };
 	else
+		-- someone new (joined, or came back with a new body) has empty pockets: that
+		-- is nothing the team used up, they are given what the team has (and keep what
+		-- they picked up in their first second)
+		if (type(g_CoopInvSeen) ~= "table") then g_CoopInvSeen = {}; end
+		for i = 1, n do
+			local p = ps[i];
+			if (not g_CoopInvSeen[p.id]) then
+				for k, v in g_CoopInv.keycards do if (not p.keycards[k]) then p.keycards[k] = v; end end
+				for k, v in g_CoopInv.objects do if (not p.objects[k]) then p.objects[k] = v; end end
+				local e = {};
+				for j = 1, g_CoopInv.expl + Coop_CountExpl(p.explosives) do e[j] = 1; end
+				p.explosives = e;
+				Coop_Log("team items: P"..tostring(Coop_Slot(p)).." is new, given the team's ("..g_CoopInv.expl.." explosives)");
+			end
+		end
 		Coop_SyncFlags(ps, n, "keycards", g_CoopInv.keycards);
 		Coop_SyncFlags(ps, n, "objects", g_CoopInv.objects);
 		local t = g_CoopInv.expl;
@@ -1028,10 +1870,14 @@ function Coop_SyncItems()
 			p.explosives = e;
 		end
 	end
+	g_CoopInvSeen = {};
+	for i = 1, n do g_CoopInvSeen[ps[i].id] = 1; end
+	Coop_SyncGear(ps, n);
 end
 
 -- Once a second in a co-op game (CCoopManager::UpdateLevelScripts).
 function Coop_LevelTick()
+	Coop_PatchMission();
 	Coop_PatchVLayers();
 	Coop_PatchVC();
 	Coop_PatchAI();
@@ -1043,6 +1889,14 @@ function Coop_LevelTick()
 	Coop_PatchClass("MountedWeaponMortar");
 	Coop_PatchClass("MountedWeaponVehicle");
 	Coop_PatchClass("Player");
+	Coop_WatchTick();
+	Coop_LeadTick();
+	Coop_LeadLate();
+	Coop_EscortBlind();
+	Coop_EscortTick();
+	Coop_ProbeTick();
+	Coop_PatchBoatTouch();
+	Coop_OutsideTick();
 end
 
 -- USE by a player 2-4 next to a beached boat: push it, as player 1 does by
@@ -1223,6 +2077,94 @@ function Coop_PatchVehicleDamage(t)
 	end
 end
 
+g_CoopHeliHit = {};
+Coop_NoShooter = {};   -- (not nil: that would equal the empty gunner seat, which takes no damage)
+
+function Coop_PatchHeliDamage(c)
+	local t = c.Server;
+	if (type(t.OnDamage) ~= "function" or t.CoopHeliPatched) then return; end
+	t.CoopHeliPatched = 1;
+	local orig = t.OnDamage;
+	t.OnDamage = function(self, hit)
+		local slot = nil;
+		if (type(hit) == "table" and type(hit.shooter) == "table" and hit.shooter.id and type(g_CoopSlots) == "table") then slot = g_CoopSlots[hit.shooter.id]; end
+		if (not slot or type(self.damage) ~= "number" or not hit.damage) then return %orig(self, hit); end
+		local was, dmg = self.damage, hit.damage;
+		if (g_CoopDmgMul) then hit.damage = dmg * g_CoopDmgMul; end
+		if (not hit.explosion) then hit.damage = hit.damage * Coop_HeliBullets(self); end
+		-- (the game takes no damage from a shooter with a machete in hand, also when it is
+		-- their rocket that hits: they may have changed weapon while it flew)
+		local by = hit.shooter;
+		if (hit.explosion) then hit.shooter = Coop_NoShooter; end
+		local r = %orig(self, hit);
+		hit.shooter = by;
+		hit.damage = dmg;
+		Coop_HeliNote(self, slot, was, hit);
+		return r;
+	end
+	if (type(c.Event_IsDead) == "function") then
+		local dead = c.Event_IsDead;
+		c.Event_IsDead = function(self, params)
+			if (g_CoopOn == 1) then
+				local w = g_CoopHeliHit[self.id];
+				local by = "";
+				if (w) then by = ", last hit by P"..tostring(w.slot); end
+				Coop_Log("KILL: "..tostring(self:GetName()).." shot down or blown up"..by..", damage "..format("%.0f", self.damage or 0));
+			end
+			return %dead(self, params);
+		end
+	end
+end
+
+-- Boat can only be finished by shooting down its helicopter, whose level setting
+-- makes bullets nearly harmless (0.003). The one launcher is gone once the ship blows
+-- up, so a team without a launcher and rockets could never finish the level: their
+-- bullets then count ten times (about 40 rifle hits until it backs off).
+function Coop_HeliBullets(v)
+	if (g_CoopOn ~= 1 or type(v.Properties) ~= "table") then return 1; end
+	local k = tonumber(v.Properties.fDmgScaleBullet) or 1;
+	if (k <= 0 or k >= 0.03) then return 1; end
+	if (Coop_TeamHasRockets()) then return 1; end
+	if (not v.coop_bulletsSaid) then
+		v.coop_bulletsSaid = 1;
+		Coop_Log(tostring(v:GetName())..": nobody has a rocket launcher with rockets, bullets do more damage to it");
+	end
+	return 0.03 / k;
+end
+
+function Coop_TeamHasRockets()
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.cnt and (p.cnt.health or 0) > 1 and type(p.Ammo) == "table") then
+			local n, own = Coop_Weapons(p);
+			if (own["RL"]) then
+				local have, where = Coop_AmmoNow(p, "Rocket");
+				if ((have or 0) > 0 or (where == "hand" and (p.cnt.ammo_in_clip or 0) > 0)) then return 1; end
+			end
+		end
+	end
+	return nil;
+end
+
+-- One line when a player's hits did something, at most two a second.
+function Coop_HeliNote(v, slot, was, hit)
+	local w = g_CoopHeliHit[v.id];
+	if (not w) then w = { from = was, at = -100 }; g_CoopHeliHit[v.id] = w; end
+	w.slot = slot;
+	if (v.damage <= was) then return; end
+	if (_time < w.at) then w.at = -100; end
+	local p = v.Properties;
+	local low = tonumber(p.max_damageattack) or 0;
+	local max = tonumber(p.max_health) or 0;
+	local turn = (was <= low and v.damage > low) or (was <= max and v.damage > max);
+	if (not turn and _time - w.at < 0.5) then return; end
+	local how = "bullet";
+	if (hit.explosion) then how = "explosion"; end
+	Coop_Log("hit: P"..slot.." hit "..tostring(v:GetName()).." ("..how.."): damage "..format("%.1f", w.from).." -> "..format("%.1f", v.damage).." (backs off over "..low..", down over "..max..")");
+	w.from = v.damage;
+	w.at = _time;
+end
+
 function Coop_VehicleHasPlayer(v)
 	if (type(g_CoopSlots) ~= "table") then return nil; end
 	local seats = { v.driverT, v.gunnerT };
@@ -1358,10 +2300,27 @@ end
 -- event as player 1, e.g. fire a trigger to skip ahead in a mission.
 function Coop_FireEvent(name, ev)
 	if (not Game.CoopTrack) then return; end
+	-- "Mission NAME": the level script's own Event_NAME
+	if (name == "Mission") then
+		if (type(Mission) == "table" and type(Mission["Event_"..ev]) == "function") then
+			Game:CoopTrack("event: level script "..ev);
+			Mission["Event_"..ev](Mission);
+		else
+			Game:CoopTrack("event: the level script has no event "..ev);
+		end
+		return;
+	end
 	local e = System:GetEntityByName(name);
 	if (type(e) ~= "table") then
 		Game:CoopTrack("event: no entity named '"..tostring(name).."' (coop_find lists names)");
 		return;
+	end
+	-- "Event@2": as player 2 (a trigger they walked into)
+	local as = nil;
+	local at = strfind(ev, "@", 1, 1);
+	if (at) then
+		as = tonumber(strsub(ev, at + 1));
+		ev = strsub(ev, 1, at - 1);
 	end
 	if (strsub(ev, 1, 7) == "signal:") then
 		local sig = strsub(ev, 8);
@@ -1380,6 +2339,27 @@ function Coop_FireEvent(name, ev)
 		else
 			Game:CoopTrack("event: move needs x y z, e.g. move:600 881.6 12.5");
 		end
+		return;
+	end
+	if (ev == "kill") then Coop_KillNamed(e, name, as); return; end
+	if (ev == "hit") then
+		-- one bullet of that player (chains, switches: things that react to a shot)
+		local by = _localplayer;
+		if (as and type(g_CoopSlots) == "table") then
+			by = nil;
+			for id, slot in g_CoopSlots do if (slot == as) then by = System:GetEntity(id); end end
+		end
+		if (type(by) ~= "table" or type(e.OnDamage) ~= "function") then Game:CoopTrack("hit: "..name.." does not react to shots, or no player "..tostring(as)); return; end
+		local q = e:GetPos();
+		Coop_CallAs(by, e.OnDamage, { e, { dir = { x = 0, y = 1, z = 0 }, pos = { x = q.x, y = q.y, z = q.z }, damage = 50, target = e, shooter = by,
+			landed = 1, impact_force_mul_final = 5, impact_force_mul = 5, damage_type = "normal" }; n = 2 });
+		Game:CoopTrack("hit: "..name.." shot by player "..tostring(Coop_Slot(by)));
+		return;
+	end
+	if (ev == "watch") then
+		if (type(e.cnt) ~= "table" and type(e.cnt) ~= "userdata") then Game:CoopTrack("event: "..name.." is not a character, nothing to watch"); return; end
+		g_CoopWatch[name] = { at = -100, said = -100 };
+		Game:CoopTrack("event: watching "..name.." (place, health and goal in the log)");
 		return;
 	end
 	local f = e["Event_"..ev];
@@ -1401,6 +2381,22 @@ function Coop_FireEvent(name, ev)
 		info = info..", bActive "..tostring(e.bActive)..", isEnabled "..tostring(e.isEnabled);
 		if (type(e.Properties) == "table") then info = info..", Properties.bEnabled "..tostring(e.Properties.bEnabled)..", bActive "..tostring(e.Properties.bActive); end
 		Game:CoopTrack(info.." (also: signal:NAME, move:x y z)");
+		return;
+	end
+	if (ev == "Enter" and Coop_TriggerOff(e)) then
+		Game:CoopTrack("event: "..name.." is switched off, Enter does nothing (the level turns it on earlier in the mission; '"..name.." Enable' does it by hand)");
+		return;
+	end
+	if (as and as > 1 and type(g_CoopSlots) == "table") then
+		for id, slot in g_CoopSlots do
+			local p = System:GetEntity(id);
+			if (slot == as and type(p) == "table") then
+				Coop_CallAs(p, f, {e, p; n = 2});
+				Game:CoopTrack("event: "..name.." "..ev.." fired (as player "..as..")");
+				return;
+			end
+		end
+		Game:CoopTrack("event: no player "..as);
 		return;
 	end
 	f(e, _localplayer);
@@ -1443,41 +2439,607 @@ function Coop_IsFriendlyNpc(t)
 	return nil;
 end
 
-Coop_FriendHitAt = {};
-function Coop_LogFriendlyHit(t, hit, h0)
-	if (not Game.CoopTrack) then return; end
-	local sh = hit.shooter;
-	local shn = "nobody";
-	if (type(sh) == "table") then
-		shn = "?";
-		if (sh.GetName) then shn = tostring(sh:GetName()); end
-	end
-	local slot = nil; if (type(sh) == "table" and sh.id and g_CoopSlots) then slot = g_CoopSlots[sh.id]; end
-	if (slot) then shn = shn.." (player "..slot..")"; elseif (type(sh) == "table" and sh.ai) then shn = shn.." (enemy)"; end
+-- How a hit was done, for the tracker.
+function Coop_HitHow(hit)
 	local how = "";
 	if (hit.explosion) then
-		-- (a co-op player's grenade gets its thrower as owner before this,
-		-- GuessExplosionOwner; with no owner it was an enemy's or the level's)
-		if (type(sh) ~= "table") then how = how..", explosion (not a co-op player's grenade: an enemy's or the level's)";
+		-- (blasts of co-op players have their owner, CreateExplosion in
+		-- ScriptObjectGame.cpp; with no owner it was an enemy's or the level's)
+		if (type(hit.shooter) ~= "table") then how = how..", explosion (not a co-op player's grenade: an enemy's or the level's)";
 		else how = how..", explosion"; end
 	end
+	if (type(hit.target_material) == "table" and hit.target_material.type) then how = how..", body part "..tostring(hit.target_material.type); end
 	if (hit.damage_type) then how = how..", type "..tostring(hit.damage_type); end
 	if (type(hit.weapon) == "table") then
 		local wn = hit.weapon.name; if (not wn and hit.weapon.GetName) then wn = hit.weapon:GetName(); end
 		how = how..", weapon "..tostring(wn);
 	end
+	return how;
+end
+
+-- Hits on enemies and level characters (tracker): every kill with the name of
+-- the dead and of who did it, hits by co-op players (at most four lines a
+-- second per target, the hits between are counted), and hits on friendly NPCs.
+Coop_HitAt = {};
+function Coop_LogHit(t, hit, h0)
+	if (not Game.CoopTrack or type(h0) ~= "number" or h0 <= 0 or not t.GetName) then return; end
 	local h1 = t.cnt.health;
+	local sh = hit.shooter;
+	local slot = nil; if (type(sh) == "table" and sh.id and g_CoopSlots) then slot = g_CoopSlots[sh.id]; end
+	local shn = "nobody";
+	if (slot) then shn = "P"..slot;
+	elseif (type(sh) == "table") then
+		shn = "?";
+		if (sh.GetName) then shn = tostring(sh:GetName()); end
+		if (sh.ai) then shn = shn.." (AI)"; end
+	end
+	local friend = Coop_IsFriendlyNpc(t);
 	local nm = tostring(t:GetName());
+	local key = t.id; if (not key) then key = nm; end
+	local dmg = tonumber(hit.damage); if (not dmg) then dmg = 0; end
+	local tag = ""; if (friend) then tag = "friendly "; end
+	if (h1 <= 0) then
+		local q = t:GetPos();
+		Coop_HitAt[key] = nil;
+		if (slot and (not friend)) then Coop_Stat(slot, "kill"); end
+		Game:CoopTrack("KILL: "..tag..nm.." killed by "..shn.." ("..format("%.0f", dmg).." damage"..Coop_HitHow(hit)..") at "..format("%.1f %.1f %.1f", q.x, q.y, q.z));
+		return;
+	end
+	if (not slot and not (friend and h1 ~= h0)) then return; end
 	local now = _time; if (type(now) ~= "number") then now = 0; end
-	if (h0 and h0 > 0 and h1 and h1 <= 0) then
-		Game:CoopTrack("friendly "..nm.." DIED: killed by "..shn.." ("..tostring(hit.damage).." damage"..how..")");
-	elseif (h1 ~= h0 or slot) then
-		-- every hit from a co-op player; others at most twice a second
-		if (slot or not Coop_FriendHitAt[nm] or now >= Coop_FriendHitAt[nm]) then
-			Coop_FriendHitAt[nm] = now + 0.5;
-			Game:CoopTrack("friendly "..nm.." hit by "..shn..": "..tostring(hit.damage).." damage"..how..", health "..tostring(h0).." -> "..tostring(h1));
+	local w = Coop_HitAt[key];
+	if (not w or w.by ~= shn) then w = { at = -100, n = 0, from = h0, by = shn }; Coop_HitAt[key] = w; end
+	if (w.n == 0) then w.from = h0; end
+	w.n = w.n + 1;
+	if (now < w.at and w.at - now < 1) then return; end
+	local many = ""; if (w.n > 1) then many = w.n.." hits, last "; end
+	local none = ""; if (h1 == w.from) then none = " (nothing taken)"; end
+	Game:CoopTrack("hit: "..shn.." hit "..tag..nm..": "..many..format("%.0f", dmg).." damage"..Coop_HitHow(hit)..", health "..format("%.0f", w.from).." -> "..format("%.0f", h1)..none);
+	w.n = 0;
+	w.at = now + 0.25;
+end
+
+-- Tester: "NAME kill" / "NAME kill@N": a deadly hit by player N through the
+-- target's own damage handler, so the level reacts as to a real kill.
+function Coop_KillNamed(e, name, as)
+	local by = _localplayer;
+	if (as and type(g_CoopSlots) == "table") then
+		by = nil;
+		for id, slot in g_CoopSlots do
+			if (slot == as) then by = System:GetEntity(id); end
 		end
 	end
+	if (type(by) ~= "table") then Game:CoopTrack("kill: no player "..tostring(as)); return; end
+	if (e.hely and type(e.OnDamageServer) == "function" and type(e.damage) == "number") then
+		-- a helicopter keeps its own damage and blows up on its next update
+		if (e.bExploded == 1) then Game:CoopTrack("kill: "..name.." is already down"); return; end
+		g_CoopHeliHit[e.id] = { from = e.damage, at = _time, slot = Coop_Slot(by) };
+		e:OnDamageServer({ damage = 10000000, explosion = 1, shooter = Coop_NoShooter, damage_type = "normal", target = e });
+		Game:CoopTrack("kill: "..name.." has damage "..format("%.0f", e.damage).." of "..tostring(e.Properties.max_health).." (by player "..tostring(Coop_Slot(by))..")");
+		return;
+	end
+	if (not e.cnt or type(e.cnt.health) ~= "number" or type(e.Damage) ~= "function") then Game:CoopTrack("kill: "..name.." is not a character"); return; end
+	if (g_CoopSlots and g_CoopSlots[e.id]) then Game:CoopTrack("kill: "..name.." is a player, use down:N"); return; end
+	if (e.cnt.health <= 0) then Game:CoopTrack("kill: "..name.." is already dead"); return; end
+	if (type(e.Properties) == "table" and e.Properties.bInvulnerable == 1) then
+		Game:CoopTrack("kill: "..name.." is invulnerable now, a real player could not hurt them either (the level has to send MakeVulnerable first)");
+		return;
+	end
+	local q = e:GetPos();
+	local pos = { x = q.x, y = q.y, z = q.z + 1 };
+	q = by:GetPos();
+	local dx = pos.x - q.x; local dy = pos.y - q.y;
+	local d = sqrt(dx * dx + dy * dy); if (d < 0.1) then dx = 1; dy = 0; d = 1; end
+	local hit = { dir = { x = dx / d, y = dy / d, z = 0.1 }, damage = 100000, target = e, shooter = by, landed = 1,
+		impact_force_mul_final = 5, impact_force_mul = 5, damage_type = "normal" };
+	g_CoopTestKill = 1;   -- (god mode covers Valerie otherwise)
+	Coop_CallAs(by, e.Damage, { e, hit; n = 2 });
+	g_CoopTestKill = nil;
+	local h = e.cnt.health;
+	if (h > 0) then Game:CoopTrack("kill: "..name.." is still alive, health "..tostring(h).." (asleep or not activated by the level yet?)");
+	else Game:CoopTrack("kill: "..name.." is dead (by player "..tostring(Coop_Slot(by))..")"); end
+end
+
+-- Escorts (Valerie by herself, others with "NAME watch"): place, health and
+-- goal every 3 s while something changes, else every 30 s.
+g_CoopWatch = { Valerie = { at = -100, said = -100 } };
+
+-- Swamp and Factory: "she leads to point 2" and "to point 3" are two triggers on the
+-- same way, each works once. With several players point 3 can go off first, and a
+-- teammate coming later through the other one sent her back to point 2 for good.
+function Coop_LeadBack()
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) == "table" and type(e.Properties) == "table" and e.Properties.LEADING_COUNT == 3) then
+		Coop_Log("Valerie: already on her way to point 3, not sent back to point 2");
+		return 1;
+	end
+	return nil;
+end
+
+-- "Lead" while she is still in her car (Swamp: a player reaches the computer before
+-- she arrives with the others) is lost, the trigger works once: the event at the end
+-- of the drive makes her follow. She gets it again after that.
+function Coop_EscortNote(e, ev)
+	if (type(e) ~= "table" or not e.GetName or e:GetName() ~= "Valerie") then return; end
+	local w = g_CoopEscort;
+	w.leadAt = nil;
+	if (ev == "Lead") then
+		w.leadLater = nil;
+		if (e.theVehicle) then
+			w.leadLater = 1;
+			Coop_Log("Valerie: asked to lead while in a vehicle, done when she is out and follows");
+		end
+	elseif (w.leadLater and type(_time) == "number") then
+		w.leadLater = nil;
+		w.leadAt = _time + 2;
+	end
+end
+
+function Coop_LeadLate()
+	local w = g_CoopEscort;
+	if (not w.leadAt or type(_time) ~= "number" or _time < w.leadAt) then return; end
+	w.leadAt = nil;
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) ~= "table" or not e.cnt or (e.cnt.health or 0) <= 0 or type(e.Event_Lead) ~= "function") then return; end
+	Coop_Log("Valerie: leads now, as asked while she was in the vehicle");
+	e:Event_Lead(e);
+end
+
+-- Valerie leading the way (Swamp, Factory) stops at each point until a player
+-- comes close; whether the game counts players 2-4 there is not known, so they
+-- are counted here. Same call as the game's; she ignores it while walking.
+function Coop_LeadTick()
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then return; end
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) ~= "table" or type(e.Behaviour) ~= "table" or e.Behaviour.Name ~= "SpecialLead" or e.LEADING
+		or e.theVehicle or not e.cnt or (e.cnt.health or 0) <= 0 or type(e.Behaviour.OnCloseContact) ~= "function") then return; end
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (slot ~= 1 and type(p) == "table" and p.cnt and (p.cnt.health or 0) > 1) then
+			q = p:GetPos();
+			local dz = q.z - z;
+			if ((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) < 16 and dz < 2 and dz > -2) then
+				Coop_Log("Valerie leads on: P"..slot.." came close");
+				e.Behaviour:OnCloseContact(e, p);
+				return;
+			end
+		end
+	end
+end
+
+-- Valerie after a fight. She goes back to leading or following only when an enemy
+-- dies within 30 m, or one she knows of does; having killed them all farther away,
+-- lost sight of the last one, or only heard a noise, she stays in cover for good
+-- (Swamp, fence gate: 3 minutes with the team waiting at the gate). With nobody
+-- fighting for 15 s (40 s while she still aims at a living enemy) and the team
+-- near, she gets the game's own signal to carry on.
+g_CoopEscort = { quiet = 0, at = -100, said = -100, pushed = -100 };
+
+-- Following player 1 she can come to a stop on the way where she has no path to them
+-- (b215 and b216, Swamp: P1 warped past the armoury). Standing still 25 to 80 m from
+-- player 1 with no fight: asked to follow again after 10 s, put behind them after 25 s
+-- (CCoopManager::UpdateLevelScripts).
+--
+-- Leading, she walks all the way to the next point without waiting for anybody: a
+-- teammate standing in a narrow place on it stopped her for good (b218, Swamp, 744.5
+-- 1035: 160 s). Standing still on the way with no fight: sent again after 8 s, put next
+-- to the player closest to that point after 16 s (they got there, so she may).
+function Coop_LeadStuck(e, w, dt)
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	if (w.again) then
+		w.again = nil;
+		Coop_LeadAgain(e);
+	end
+	local tp = Game:GetTagPoint(e:GetName().."_LEAD"..tostring(e.Properties.LEADING_COUNT));
+	local still = w.lx and (x - w.lx) * (x - w.lx) + (y - w.ly) * (y - w.ly) < 0.25;
+	w.lx = x; w.ly = y;
+	if (not still or not e.LEADING or type(tp) ~= "table") then w.lost = 0; return; end
+	local tx = tp.x; local ty = tp.y;
+	local was = w.lost or 0;
+	w.lost = was + dt;
+	if (was < 8 and w.lost >= 8) then
+		Coop_Log(format("Valerie: leads but stands still at %.1f %.1f: sent to point %s again", x, y, tostring(e.Properties.LEADING_COUNT)));
+		Coop_LeadAgain(e);
+	elseif (w.lost >= 16) then
+		w.lost = 0;
+		-- (still stuck next to one of them: another player the next time)
+		if (w.triedAt ~= e.Properties.LEADING_COUNT) then w.triedAt = e.Properties.LEADING_COUNT; w.tried = {}; end
+		local best = nil; local bd = 1e9;
+		for id, slot in g_CoopSlots do
+			local p = System:GetEntity(id);
+			if (type(p) == "table" and not w.tried[slot] and p.GetPos and p.cnt and (p.cnt.health or 0) > 1 and not p.theVehicle and p.coop_riding ~= 1) then
+				q = p:GetPos();
+				local d = (q.x - tx) * (q.x - tx) + (q.y - ty) * (q.y - ty);
+				local dh = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y);
+				if (dh < 1600 and d < bd) then best = slot; bd = d; end
+			end
+		end
+		if (best) then
+			g_CoopEscortX = tx; g_CoopEscortY = ty;
+			g_CoopEscortBring = best;
+			w.tried[best] = 1;
+			w.again = 1;
+			Coop_Log("Valerie: something is in her way: put next to player "..best);
+		else
+			w.tried = {};
+		end
+	end
+end
+
+function Coop_LeadAgain(e)
+	if (type(e.Behaviour) ~= "table" or e.Behaviour.Name ~= "SpecialLead" or type(e.Behaviour.OnCloseContact) ~= "function") then return; end
+	e.LEADING = nil;
+	e:SelectPipe(0, "standingthere");
+	e.Behaviour:OnCloseContact(e, Coop_P1());
+end
+
+function Coop_EscortLost(e, w, dt, lead, beh)
+	if (lead and beh == "SpecialLead") then Coop_LeadStuck(e, w, dt); return; end
+	w.again = nil;
+	local p = Coop_P1();
+	if (lead or beh ~= "SpecialFollow" or type(p) ~= "table" or not p.cnt or (p.cnt.health or 0) <= 1
+		or p.theVehicle or p.coop_riding == 1) then w.lost = 0; return; end
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	q = p:GetPos();
+	local d = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y));
+	local still = w.lx and (x - w.lx) * (x - w.lx) + (y - w.ly) * (y - w.ly) < 0.25;
+	w.lx = x; w.ly = y;
+	if (not still or d < 25 or d > 80) then w.lost = 0; return; end
+	local was = w.lost or 0;
+	w.lost = was + dt;
+	if (was < 10 and w.lost >= 10) then
+		Coop_Log(format("Valerie: follows player 1 but stands still, %.0f m away: asked again", d));
+		AI:Signal(0, 1, "SPECIAL_FOLLOW", e.id);
+	elseif (w.lost >= 25) then
+		w.lost = 0;
+		g_CoopEscortBring = 1;
+		Coop_Log(format("Valerie: cannot get to player 1, %.0f m away: brought to them", d));
+	end
+end
+
+-- The level calls her to a forklift only once ("GoPath"), and only people of its group within
+-- its commrange hear it. Swamp: 100 m, and a team that is in the armoury early leaves her
+-- further behind than that (b227: 112 m): never called, she fought on at the wrong side of the
+-- building and nobody opened door 38. The call counts until she has heard it: she comes as
+-- soon as she is within that range, after 45 s from anywhere.
+function Coop_CallToForklift(v)
+	local r = Coop_Forklift_GoPath(v);
+	if (g_CoopOn == 1 and type(_time) == "number") then
+		g_CoopCalled = { v = v, at = _time };
+		Coop_Log("the level calls the people of "..tostring(v:GetName()).." to it");
+	end
+	return r;
+end
+function Coop_GroupOf(e)
+	local g = nil;
+	if (type(e.PropertiesInstance) == "table") then g = e.PropertiesInstance.groupid; end
+	if (not g) then g = e.Properties.groupid; end
+	return tostring(g);
+end
+function Coop_EscortCalled(e)
+	local c = g_CoopCalled;
+	if (not c) then return; end
+	local v = c.v;
+	if (type(v) ~= "table" or not v.GetPos or v.bExploded == 1 or type(v.driverT) ~= "table" or v.driverT.entity or e.theVehicle
+		or type(v.Properties) ~= "table" or Coop_GroupOf(v) ~= Coop_GroupOf(e) or _time < c.at) then g_CoopCalled = nil; return; end
+	if (_time - c.at < 4) then return; end
+	local q = e:GetPos();
+	local x = q.x; local y = q.y;
+	q = v:GetPos();
+	local d = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y));
+	if (d > (v.Properties.commrange or 100) * 0.95 and _time - c.at < 45) then
+		if (not c.said) then
+			c.said = 1;
+			Coop_Log(format("Valerie: did not hear the call to %s, %.0f m away: comes when she is closer", tostring(v:GetName()), d));
+		end
+		return;
+	end
+	local b = nil; if (type(AIBehaviour) == "table") then b = AIBehaviour.DEFAULT; end
+	g_CoopCalled = nil;
+	if (type(b) ~= "table" or type(b.SHARED_ENTER_ME_VEHICLE) ~= "function") then return; end
+	Coop_Log(format("Valerie: called to %s again, %.0f m from it, was in %s", tostring(v:GetName()), d, tostring(e.Behaviour.Name)));
+	b:SHARED_ENTER_ME_VEHICLE(e, v);
+end
+
+-- Called to a vehicle (Swamp: the forklift, as soon as player 1 is in the armoury) she
+-- walks to it from wherever she is. Still fighting far behind, she ran up to a side of
+-- the building with no way in and stood there for good (b223, 629.5 1066.5). Standing
+-- still for 12 s, not at the vehicle: put next to the player closest to it, and sent to
+-- it again. After two tries she gets in from there, as the game does itself when it finds no way.
+function Coop_EscortBoard(e, w)
+	local v = e.theVehicle;
+	local t = nil;
+	if (type(v) == "table" and type(VC) == "table" and VC.FindUserTable and v.GetPos and v.passengerLimit) then t = VC.FindUserTable(v, e); end
+	if (type(t) ~= "table" or t.state ~= 0) then w.board = nil; return; end
+	local b = w.board;
+	if (not b or b.v ~= v or _time < b.at or _time - b.at > 3) then b = { v = v, at = _time, still = 0, n = 0 }; w.board = b; end
+	local dt = _time - b.at;
+	b.at = _time;
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	if (b.again) then
+		b.again = nil; b.x = nil; b.still = 0;
+		Coop_InsideTriggers(e);
+		local spot = nil;
+		if (t.anchor) then spot = AI:FindObjectOfType(v.id, 25, t.anchor); end
+		e:SelectPipe(0, "standingthere");
+		if (spot) then e:SelectPipe(0, "b_user_getin", spot); else v:DoEnter(e); end
+		return;
+	end
+	local still = b.x and (x - b.x) * (x - b.x) + (y - b.y) * (y - b.y) < 0.25;
+	b.x = x; b.y = y;
+	if (still) then b.still = b.still + dt; else b.still = 0; end
+	if (b.still < 12) then return; end
+	q = v:GetPos();
+	local vx = q.x; local vy = q.y;
+	local d = sqrt((vx - x) * (vx - x) + (vy - y) * (vy - y));
+	local best = nil; local bd = 625;
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.GetPos and p.cnt and (p.cnt.health or 0) > 1 and not p.theVehicle and p.coop_riding ~= 1) then
+			q = p:GetPos();
+			local dp = (q.x - vx) * (q.x - vx) + (q.y - vy) * (q.y - vy);
+			if (dp < bd) then bd = dp; best = slot; end
+		end
+	end
+	if (not best) then return; end     -- (nobody at the vehicle yet)
+	b.still = 0;
+	b.n = b.n + 1;
+	if (b.n > 2) then
+		Coop_Log(format("Valerie: still not at %s: gets in from %.0f m away", tostring(v:GetName()), d));
+		b.n = 0;
+		v:DoEnter(e);
+		return;
+	end
+	Coop_Log(format("Valerie: no way to %s, stands still at %.1f %.1f, %.0f m from it: put next to player %d", tostring(v:GetName()), x, y, d, best));
+	g_CoopEscortX = vx; g_CoopEscortY = vy;
+	g_CoopEscortBring = best;
+	b.again = 1;
+end
+
+-- Put into a trigger's box nobody has "entered" it: the level's triggers for her alone
+-- (Swamp: she opens the armoury's door 38) are set off here as if she had walked in.
+function Coop_InsideTriggers(e)
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z + 0.5;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	for i, o in list do
+		if (type(o) == "table" and type(o.IsValidSource) == "function" and type(o.Properties) == "table" and type(o.Properties.DimX) == "number"
+			and o.Properties.bOnlySpecialAI == 1 and o.GetState and o:GetState() == "Empty") then
+			q = o:GetPos();
+			if (abs(q.x - x) < o.Properties.DimX / 2 and abs(q.y - y) < o.Properties.DimY / 2 and abs(q.z - z) < o.Properties.DimZ / 2 + 0.5
+				and o:IsValidSource(e) ~= 0) then
+				Coop_Log("Valerie: was put inside "..tostring(o:GetName())..", counts as entered");
+				o.Who = e;
+				o:GotoState("Occupied");
+			end
+		end
+	end
+end
+
+function Coop_EscortFights(b)
+	return strfind(b, "^Cover") or strfind(b, "^Job_") or b == "DigIn" or b == "LeanFire" or b == "UnderFire"
+		or b == "HoldPosition" or b == "RunToFriend" or b == "RunToAlarm";
+end
+
+function Coop_EscortTick()
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table" or type(_time) ~= "number") then return; end
+	local w = g_CoopEscort;
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) ~= "table" or type(e.Behaviour) ~= "table" or type(e.Properties) ~= "table" or not e.cnt
+		or (e.cnt.health or 0) <= 0) then w.quiet = 0; return; end
+	Coop_EscortCalled(e);
+	if (e.theVehicle) then w.quiet = 0; Coop_EscortBoard(e, w); return; end
+	w.board = nil;
+	local dt = _time - w.at;
+	if (dt < 0 or dt > 3) then dt = 0; w.said = -100; w.pushed = -100; end
+	w.at = _time;
+	local sb = e.AI_SpecialBehaviour;
+	local lead = nil;
+	if (sb == "SPECIAL_LEAD") then lead = 1; elseif (sb ~= "SPECIAL_FOLLOW") then w.quiet = 0; w.blind = nil; return; end
+	local beh = tostring(e.Behaviour.Name);
+	local hp = e.cnt.health;
+	local hurt = w.hp and hp < w.hp;
+	w.hp = hp;
+	Coop_EscortLost(e, w, dt, lead, beh);
+	local fights = Coop_EscortFights(beh);
+	if (not fights and not w.blind) then w.quiet = 0; return; end
+
+	-- where everybody is
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	local tp = nil;
+	if (lead) then tp = Game:GetTagPoint("Valerie_LEAD"..tostring(e.Properties.LEADING_COUNT)); end
+	local tx = nil; local ty = nil;
+	if (type(tp) == "table" and tp.x) then tx = tp.x; ty = tp.y; end
+	local near = nil;
+	if (not lead) then near = 1; end     -- (following she goes to player 1, wherever they are)
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.GetPos and p.cnt and (p.cnt.health or 0) > 1) then
+			q = p:GetPos();
+			if ((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) < 625) then near = 1; end
+			if (tx and (q.x - tx) * (q.x - tx) + (q.y - ty) * (q.y - ty) < 225) then near = 1; end
+		end
+	end
+
+	-- who still fights: a living enemy near her or near a player, aiming at one of us
+	local foe = nil;
+	local list = System:GetEntities();
+	if (type(list) == "table") then
+		for i, o in list do
+			if (not foe and type(o) == "table" and o ~= e and type(o.Behaviour) == "table" and type(o.Properties) == "table" and o.id
+				and o.Properties.species and o.Properties.species ~= e.Properties.species and type(o.cnt) ~= "nil"
+				and o.GetPos and (o.cnt.health or 0) > 0) then
+				local t = AI:GetAttentionTargetOf(o.id);
+				if (type(t) == "table" and t.id and (t == e or g_CoopSlots[t.id])) then
+					q = o:GetPos();
+					local d = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y));
+					local ox = q.x; local oy = q.y;
+					q = t:GetPos();
+					local d2 = sqrt((q.x - ox) * (q.x - ox) + (q.y - oy) * (q.y - oy));
+					-- (a teammate's fight far from her is not hers)
+					local d3 = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y));
+					if (d < 40 or (d2 < 25 and d3 < 40)) then foe = tostring(o:GetName())..format(" (%.0f m from her) aims at ", d)..tostring(t:GetName()); end
+				end
+			end
+		end
+	end
+
+	-- on her way again after a second push: she does not look for enemies until she
+	-- is there, at most 12 s, and never with a fight on
+	if (w.blind) then
+		if (foe or hurt or _time > w.blind or (lead and not e.LEADING and _time > w.pushed + 3)) then
+			AI:MakePuppetIgnorant(e.id, 0);
+			w.blind = nil;
+		end
+		if (not fights) then w.quiet = 0; return; end
+	end
+
+	local need = 15;
+	local t = AI:GetAttentionTargetOf(e.id);
+	local ts = "none";
+	if (type(t) == "table" and t.GetName) then
+		ts = tostring(t:GetName());
+		if (t.GetPos) then q = t:GetPos(); ts = ts..format(" (%.0f m)", sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y))); end
+		if (type(t.cnt) ~= "nil" and (t.cnt.health or 0) > 0) then need = 40; else ts = ts.." dead"; end
+	elseif (t) then ts = "a place she remembers or a sound"; end
+	if (foe or hurt) then w.quiet = 0; else w.quiet = w.quiet + dt; end
+	if (_time > w.said + 10) then
+		w.said = _time;
+		local why = format("quiet for %.0f of %d s", w.quiet, need);
+		if (foe) then why = "a fight: "..foe; elseif (hurt) then why = "she was hit"; elseif (not near) then why = why..", no player near her or the next point"; end
+		Coop_Log("Valerie stays in "..beh.." ("..sb.."), target "..ts..", "..why);
+	end
+	if (w.quiet < need or not near) then return; end
+	w.quiet = 0;
+	Coop_Log("Valerie: nobody fights any more, she carries on ("..sb.." from "..beh..", target "..ts..")");
+	e:TriggerEvent(AIEVENT_CLEAR);
+	e:TriggerEvent(AIEVENT_CLEARSOUNDEVENTS);
+	AI:Signal(0, 1, sb, e.id);
+	-- back in cover soon after the last time: something she sees keeps her there
+	if (_time - w.pushed < 90) then w.blindNext = 1; end
+	w.pushed = _time;
+end
+
+-- The signal's own handler makes her look for enemies again, so this comes after it.
+function Coop_EscortBlind()
+	local w = g_CoopEscort;
+	if (g_CoopOn ~= 1 or not w.blindNext or type(_time) ~= "number" or _time < w.pushed + 0.5) then return; end
+	w.blindNext = nil;
+	local e = System:GetEntityByName("Valerie");
+	if (type(e) ~= "table" or not e.cnt or (e.cnt.health or 0) <= 0) then return; end
+	AI:MakePuppetIgnorant(e.id, 1);
+	w.blind = _time + 12;
+	Coop_Log("Valerie: ignores enemies who are not fighting for up to 12 s, to get to the next point");
+end
+
+-- Tester's god mode only: a player within 3 m of a trigger's marker who has not
+-- entered it is written to the tracker once, with the reason (switched off, or
+-- where its area really is).
+g_CoopProbed = {};
+function Coop_ProbeTick()
+	if (g_CoopOn ~= 1 or g_CoopGod ~= 1 or not Game.CoopAreaOf or type(g_CoopSlots) ~= "table") then return; end
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	local ps = {};
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.GetPos and p.cnt and (p.cnt.health or 0) > 1) then
+			local q = p:GetPos();
+			ps[slot] = { id = id, x = q.x, y = q.y, z = q.z };
+		end
+	end
+	for i, e in list do
+		if (type(e) == "table" and type(e.Event_Enter) == "function" and type(e.Properties) == "table" and e.GetPos and e.GetName and e.type == "Trigger") then
+			local q = e:GetPos();
+			for slot, p in ps do
+				local dx = p.x - q.x; local dy = p.y - q.y; local dz = p.z - q.z;
+				local inside = type(e.CoopIn) == "table" and e.CoopIn[p.id];
+				if (dx * dx + dy * dy < 9 and dz < 3 and dz > -4) then
+					local off = Coop_TriggerOff(e);
+					local nm = tostring(e:GetName());
+					local why = nil;
+					local key = nm.." "..slot;
+					if (off) then
+						why = "switched off, or already used";
+						key = key.." off";
+					elseif (not inside) then
+						local a = Game:CoopAreaOf(nm);
+						if (a) then why = "not in its area, which is "..a;
+						elseif (type(e.Properties.DimX) == "number") then
+							why = format("not in its box, %.1f x %.1f x %.1f m around it", e.Properties.DimX, e.Properties.DimY, e.Properties.DimZ);
+						end
+					end
+					if (why and g_CoopProbed[key] ~= 1) then
+						g_CoopProbed[key] = 1;
+						Coop_Log("near trigger "..nm..format(" (%.1f %.1f %.1f)", q.x, q.y, q.z)..": P"..slot..format(" at %.1f %.1f %.1f, ", p.x, p.y, p.z)..why);
+					end
+				end
+			end
+		end
+	end
+end
+function Coop_WatchTick()
+	if (g_CoopOn ~= 1 or not Game.CoopTrack) then return; end
+	local now = _time; if (type(now) ~= "number") then return; end
+	for name, w in g_CoopWatch do
+		if (now >= w.at or w.at - now > 10) then
+			w.at = now + 3;
+			local e = System:GetEntityByName(name);
+			if (type(e) == "table" and e.GetPos and e.cnt and type(e.cnt.health) == "number") then
+				local q = e:GetPos();
+				local x = q.x; local y = q.y; local z = q.z;
+				local beh = "?";
+				if (type(e.Behaviour) == "table" and e.Behaviour.Name) then beh = tostring(e.Behaviour.Name); end
+				local s = "health "..format("%.0f", e.cnt.health)..", behaviour "..beh;
+				if (type(e.Properties) == "table") then
+					local n = e.Properties.LEADING_COUNT;
+					if (type(n) == "number" and n >= 0) then
+						s = s..", lead point "..n;
+						local tp = Game:GetTagPoint(name.."_LEAD"..n);
+						if (type(tp) == "table" and tp.x) then
+							s = s..format(" at %.1f %.1f %.1f", tp.x, tp.y, tp.z);
+							if (e.LEADING) then s = s.." (walking there)"; else s = s.." (waits for a player to come close)"; end
+						end
+					end
+					if (e.Properties.bInvulnerable == 1) then s = s..", invulnerable"; end
+				end
+				if (e.theVehicle and e.theVehicle.GetName) then s = s..", in "..tostring(e.theVehicle:GetName()); end
+				local moved = 99;
+				if (w.x) then moved = sqrt((x - w.x) * (x - w.x) + (y - w.y) * (y - w.y) + (z - w.z) * (z - w.z)); end
+				if (moved > 1 or s ~= w.s or now >= w.said + 30 or now < w.said) then
+					local near = nil; local who = 0;
+					if (type(g_CoopSlots) == "table") then
+						for id, slot in g_CoopSlots do
+							local p = System:GetEntity(id);
+							if (type(p) == "table" and p.GetPos) then
+								q = p:GetPos();
+								local d = sqrt((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) + (q.z - z) * (q.z - z));
+								if (not near or d < near) then near = d; who = slot; end
+							end
+						end
+					end
+					local ns = ""; if (near) then ns = format(", closest P%d %.0f m", who, near); end
+					Game:CoopTrack("watch "..name..": "..format("%.1f %.1f %.1f", x, y, z)..", "..s..ns);
+					w.x = x; w.y = y; w.z = z; w.s = s; w.said = now;
+				end
+			end
+		end
+	end
+end
+
+-- A trigger the level has not turned on yet (or has used up) ignores Enter.
+function Coop_TriggerOff(e)
+	if (type(e) ~= "table" or type(e.Event_Enter) ~= "function") then return nil; end
+	if (e.Enabled ~= nil and e.Enabled ~= 1) then return 1; end
+	if (e.GetState and e:GetState() == "Inactive") then return 1; end
+	return nil;
 end
 
 -- Trigger entered: by whom (tracker), at most once per trigger per 5 s.
@@ -1486,18 +3048,266 @@ function Coop_LogTrigger(self, sender)
 	if (not Game.CoopTrack or not self.GetName) then return; end
 	local nm = tostring(self:GetName());
 	local now = _time; if (type(now) ~= "number") then now = 0; end
+	if (type(sender) == "table" and sender.id and g_CoopSlots and g_CoopSlots[sender.id] and not Coop_TriggerOff(self)) then
+		g_CoopTrigBy[g_CoopSlots[sender.id]] = { nm = nm, at = now };
+	end
 	if (Coop_TrigLogAt[nm] and now < Coop_TrigLogAt[nm]) then return; end
 	Coop_TrigLogAt[nm] = now + 5;
 	local who = "?";
 	if (type(sender) == "table" and sender.id and g_CoopSlots and g_CoopSlots[sender.id]) then who = "P"..g_CoopSlots[sender.id];
 	elseif (type(sender) == "table" and sender.GetName) then who = tostring(sender:GetName()); end
-	Game:CoopTrack("trigger "..nm.." entered by "..who);
+	local off = "";
+	if (Coop_TriggerOff(self)) then off = ", but it is switched off (the level turns it on later): nothing happens"; end
+	Game:CoopTrack("trigger "..nm.." entered by "..who..off);
+end
+-- Half a second after USE found nothing by itself: levers, buttons and card slots
+-- are triggers of the level, they look at the button on their own.
+g_CoopTrigBy = {};
+function Coop_UseAnswer(slot)
+	local t = g_CoopTrigBy[slot];
+	local now = _time; if (type(now) ~= "number") then now = 0; end
+	if (t and now >= t.at and now - t.at < 1) then
+		Game:CoopTrack("P"..slot.." use pressed: the level's trigger "..t.nm.." answered");
+	else
+		Game:CoopTrack("P"..slot.." use pressed: nothing here to use");
+	end
+end
+-- Doors and lifts: what the level's events (levers, scenes) do to them.
+Coop_DoorLogAt = {};
+function Coop_MakeDoorLog(f, what)
+	return function(self, sender)
+		if (g_CoopOn == 1 and Game.CoopTrack and self.GetName) then
+			local nm = tostring(self:GetName()).." "..%what;
+			local now = _time; if (type(now) ~= "number") then now = 0; end
+			if (not Coop_DoorLogAt[nm] or now >= Coop_DoorLogAt[nm] or now + 20 < Coop_DoorLogAt[nm]) then
+				Coop_DoorLogAt[nm] = now + 10;
+				local st = ""; if (self.GetState) then st = " (was "..tostring(self:GetState())..")"; end
+				local by = ""; if (type(sender) == "table" and sender ~= self and sender.GetName) then by = ", by "..tostring(sender:GetName()); end
+				Game:CoopTrack("door/lift "..nm..st..by);
+			end
+		end
+		return %f(self, sender);
+	end
+end
+function Coop_MakeUnlockLog(f)
+	return function(self, sender)
+		local who = "?";
+		if (type(self.Who) == "table" and self.Who.id and g_CoopSlots and g_CoopSlots[self.Who.id]) then who = "P"..g_CoopSlots[self.Who.id]; end
+		if (Game.CoopTrack and self.GetName) then Game:CoopTrack("trigger "..tostring(self:GetName()).." unlocked by "..who); end
+		return %f(self, sender);
+	end
+end
+
+-- A driver got in while the trigger their boat fires was still switched off (Carrier:
+-- the boat cut loose before the talk that comes first): remembered, and fired when
+-- the level switches the trigger on and a player still drives that vehicle.
+g_CoopEarlyDriver = {};
+function Coop_EarlyDriver(self, sender)
+	if (g_CoopOn ~= 1 or type(sender) ~= "table" or type(sender.driverT) ~= "table" or not self.id) then return; end
+	if (Coop_TriggerOff(self) and self.bTriggered ~= 1 and Coop_Slot(sender.driverT.entity)) then g_CoopEarlyDriver[self.id] = sender; end
+end
+function Coop_EarlyDriverFire(self)
+	local v = nil; if (self.id) then v = g_CoopEarlyDriver[self.id]; end
+	if (not v) then return; end
+	g_CoopEarlyDriver[self.id] = nil;
+	if (System:GetEntity(v.id) ~= v or type(v.driverT) ~= "table" or not Coop_Slot(v.driverT.entity) or Coop_TriggerOff(self)) then return; end
+	Coop_Log("trigger "..tostring(self:GetName()).." now works: P"..Coop_Slot(v.driverT.entity).." already drives "..tostring(v:GetName()));
+	self:Event_Enter(v);
 end
 
 function Coop_MakeTrigLog(f)
 	return function(self, sender)
 		Coop_LogTrigger(self, sender);
+		Coop_EarlyDriver(self, sender);
+		if (g_CoopOn == 1) then return Coop_AsP1(%f, {self, sender; n = 2}); end
 		return %f(self, sender);
+	end
+end
+
+-- The game puts anybody in a boat out as soon as their body touches something
+-- solid (looked at every 0.3 s). A boat lying against a hull or a pier is touching
+-- from the start: they were out again at once (Carrier's Zodiac0 below the ship,
+-- b197). Whoever touches something when they get in stays in until the boat was
+-- clear of it once; after that, only a touch of more than a second counts.
+g_CoopTouch = {};
+
+-- A level or save loads (ForgetBodies): ids and times of the level before mean
+-- nothing now. An id is used again for something else, and _time starts again.
+function Coop_ResetLevel()
+	g_CoopHeliHit = {};
+	g_CoopTrigBy = {};
+	Coop_DoorLogAt = {};
+	Coop_TrigLogAt = {};
+	g_CoopSwaps = {};
+	g_CoopNoPick = {};
+	g_CoopOwnDrop = {};
+	g_CoopTestGun = nil;
+	g_CoopTestHud = nil;
+	g_CoopWpnPickups = {};
+	g_CoopWpnPickupsAt = -100;
+	g_CoopCharges = {};
+	g_CoopFpOut = {};
+	g_CoopDmgPending = {};
+	g_CoopOutside = {};
+	g_CoopProbed = {};
+	g_CoopEarlyDriver = {};
+	g_CoopSh = nil;
+	g_CoopTouch = {};
+	g_CoopEscort = { quiet = 0, at = -100, said = -100, pushed = -100 };
+	g_CoopCalled = nil;
+	g_CoopChains = {};
+	g_CoopChainsAt = -100;
+	g_CoopChainSaidAt = -100;
+	g_CoopTrigGrace = nil;
+	Coop_TrigLogAt = {};
+	for name, w in g_CoopWatch do
+		w.at = -100;
+		w.said = -100;
+	end
+end
+function Coop_UpdateCollisions(self)
+	local s = Coop_Slot(self);
+	local v = self.theVehicle;
+	if (not s or type(v) ~= "table" or not v.IsBoat or not VC) then
+		if (s) then g_CoopTouch[self.id] = nil; end
+		return Coop_UpdColl_Orig(self);
+	end
+	local w = g_CoopTouch[self.id];
+	if (not w or w.v ~= v) then w = { v = v, n = 0 }; g_CoopTouch[self.id] = w; end
+	local c = self:CheckCollisions(1);
+	local first = nil;
+	if (type(c) == "table" and type(c.contacts) == "table") then first = c.contacts[1]; end
+	if (not first) then
+		w.clear = 1; w.n = 0;
+		return;
+	end
+	w.n = w.n + 1;
+	local what = "part of the level";
+	if (type(first.collider) == "table" and first.collider.GetName) then what = tostring(first.collider:GetName()); end
+	if (type(first.center) == "table") then what = what..format(" at %.1f %.1f %.1f", first.center.x, first.center.y, first.center.z); end
+	if (w.clear and w.n >= 4) then
+		local t = VC.FindUserTable(v, self);
+		if (t) then
+			VC.CanGetOut(v, t);   -- (finds the way out)
+			g_CoopOutWhy = "touches "..what;
+			VC.ReleaseUser(v, t);
+			g_CoopOutWhy = nil;
+		end
+	elseif (not w.said) then
+		w.said = 1;
+		Coop_Log("seat: P"..s.." in "..tostring(v:GetName()).." touches "..what..": stays in");
+	end
+end
+function Coop_PatchBoatTouch()
+	if (type(BasicPlayer) == "table" and type(BasicPlayer.UpdateCollisions) == "function" and BasicPlayer.UpdateCollisions ~= Coop_UpdateCollisions) then
+		Coop_UpdColl_Orig = BasicPlayer.UpdateCollisions;
+		BasicPlayer.UpdateCollisions = Coop_UpdateCollisions;
+	end
+end
+
+-- Hanging chains that hold something (Carrier's boat) are a few centimetres
+-- wide and hard to hit with a stick; with real shots nobody cut them (b200). So
+-- a co-op player's shot counts when it passes within 0.6 m of a chain that holds
+-- something (0.3 m for others). Something solid up to 2.5 m before the chain
+-- (a railing, the edge of a deck) does not matter for a chain that holds something.
+-- (Called by CWeaponClass::Fire after the game's own hits; a chain that was
+-- really hit is cut by then.) Explosions near a chain cut it as well.
+g_CoopChains = {};
+g_CoopChainsAt = -100;
+g_CoopChainSaidAt = -100;
+function Coop_FindChains()
+	if (_time <= g_CoopChainsAt + 20 and _time >= g_CoopChainsAt) then return; end
+	g_CoopChainsAt = _time;
+	g_CoopChains = {};
+	local n = 0;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	for i, v in list do
+		if (type(v) == "table" and type(v.Event_ChainBroken) == "function" and v.GetPos) then g_CoopChains[v.id] = 1; n = n + 1; end
+	end
+	if (n ~= g_CoopChainCount) then
+		g_CoopChainCount = n;
+		Coop_Log("chains: "..n.." that can be shot in this level");
+	end
+end
+-- the chain, its top, its length and whether it holds something; nil once cut
+function Coop_ChainOf(cid)
+	local e = System:GetEntity(cid);
+	if (type(e) ~= "table" or type(e.Event_ChainBroken) ~= "function" or e.bWasDetached == 1 or type(e.OnDamage) ~= "function") then return nil; end
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	local len = 2.5;
+	local holds = nil;
+	if (type(e.Properties) == "table" and type(e.Properties.AttachTo) == "string" and e.Properties.AttachTo ~= "") then
+		holds = 1;
+		local a = System:GetEntityByName(e.Properties.AttachTo);
+		if (type(a) == "table" and a.GetPos) then
+			local l = z - a:GetPos().z;
+			if (l > 0.5 and l < 12) then len = l; end
+		end
+	end
+	return e, x, y, z, len, holds;
+end
+function Coop_CutChain(e, by, px, py, pz, dx, dy, dz)
+	Coop_CallAs(by, e.OnDamage, { e, { dir = { x = dx, y = dy, z = dz }, pos = { x = px, y = py, z = pz },
+		damage = 50, target = e, shooter = by, landed = 1, impact_force_mul_final = 5, impact_force_mul = 5, damage_type = "normal" }; n = 2 });
+end
+function Coop_ShotNearChain(id, ox, oy, oz, dx, dy, dz, dist)
+	if (type(_time) ~= "number") then return; end
+	Coop_FindChains();
+	local best = nil; local bt = 1000;
+	local close = nil; local cd = 2.5; local ct = 0;
+	for cid, one in g_CoopChains do
+		local e, cx, cy, cz, len, holds = Coop_ChainOf(cid);
+		if (e) then
+			local reach = 0.3; local past = 0.3;
+			if (holds) then reach = 0.6; past = 2.5; end
+			local x = cx - ox; local y = cy - oy;
+			local k = 0;
+			while (k <= len) do
+				local z = cz - oz - k;
+				local t = x * dx + y * dy + z * dz;
+				if (t > 0 and t < 80) then
+					local px = x - t * dx; local py = y - t * dy; local pz = z - t * dz;
+					local d = sqrt(px * px + py * py + pz * pz);
+					if (d < reach and t < dist + past and t < bt) then best = e; bt = t; end
+					if (d < cd) then close = e; cd = d; ct = t; end
+				end
+				k = k + 0.1;
+			end
+		end
+	end
+	if (not close and not best) then return; end
+	local by = System:GetEntity(id);
+	if (type(by) ~= "table") then return; end
+	if (best or _time > g_CoopChainSaidAt + 0.4 or _time < g_CoopChainSaidAt) then
+		g_CoopChainSaidAt = _time;
+		local r = "too far off";
+		if (best) then r = "counts as a hit"; elseif (cd < 0.6) then r = "something solid is in the way"; end
+		Coop_Log("shot of P"..tostring(Coop_Slot(by))..format(" passes %.2f m from ", cd)..tostring((close or best):GetName())
+			..format(", %.1f m away, first solid thing at %.1f m: ", ct, dist)..r);
+	end
+	if (best) then Coop_CutChain(best, by, ox + bt * dx, oy + bt * dy, oz + bt * dz, dx, dy, dz); end
+end
+function Coop_BlastNearChain(id, x, y, z, radius)
+	if (type(_time) ~= "number" or type(g_CoopSlots) ~= "table") then return; end
+	Coop_FindChains();
+	if (radius > 5) then radius = 5; end
+	local by = System:GetEntity(id);
+	if (type(by) ~= "table") then return; end
+	for cid, one in g_CoopChains do
+		local e, cx, cy, cz, len = Coop_ChainOf(cid);
+		if (e) then
+			local pz = z;
+			if (pz > cz) then pz = cz; elseif (pz < cz - len) then pz = cz - len; end
+			local dx = cx - x; local dy = cy - y; local dz = pz - z;
+			local d = sqrt(dx * dx + dy * dy + dz * dz);
+			if (d < radius) then
+				Coop_Log("explosion of P"..tostring(Coop_Slot(by))..format(" %.1f m from ", d)..tostring(e:GetName())..": cut");
+				if (d < 0.01) then dx = 1; d = 1; end
+				Coop_CutChain(e, by, cx, cy, pz, dx / d, dy / d, dz / d);
+			end
+		end
 	end
 end
 
@@ -1506,6 +3316,25 @@ function Coop_LeaveVehicle(id)
 	local p = System:GetEntity(id);
 	if (type(p) ~= "table" or type(p.theVehicle) ~= "table" or not VC or not VC.ReleaseUserOnShutdown) then return 0; end
 	Coop_CallAs(p, VC.ReleaseUserOnShutdown, { p.theVehicle, p; n = 2 });
+	return 1;
+end
+
+-- Off a ladder, as the ladder itself does it when somebody leaves its box.
+function Coop_LeaveLadder(id)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table") then return 0; end
+	local l = p.ladder;
+	if (type(l) ~= "table" or type(l.OnLeaveArea) ~= "function") then p.ladder = nil; return 0; end
+	Coop_CallAs(p, l.OnLeaveArea, { l, p; n = 2 });
+	return 1;
+end
+
+-- Off a mounted gun: down, or moved away from it.
+function Coop_LeaveGun(id)
+	local p = System:GetEntity(id);
+	local g = type(p) == "table" and p.current_mounted_weapon;
+	if (type(g) ~= "table" or type(g.AbortUse) ~= "function") then return 0; end
+	Coop_CallAs(p, g.AbortUse, { g; n = 1 });
 	return 1;
 end
 
@@ -1572,4 +3401,594 @@ function Coop_InVehicleUse(id)
 		why = "the game says no room to get out here";
 	end
 	Game:CoopTrack(tostring(p:GetName()).." USE in "..tostring(v:GetName())..": "..why);
+end
+
+---------------------------------------------------------------------------
+-- Self-tests (coop_selftest=ammo|ff|hud|gun|pads|join|team, CCoopManager::SelfTestCheck).
+-- Each leaves its result in g_CoopTR (0 pass, 1 fail, 2 skipped) and g_CoopTRText.
+function Coop_TR(r, s) g_CoopTR = r; g_CoopTRText = s; end
+
+function Coop_SetAmmo(p, kind, n)
+	local have, where = Coop_AmmoNow(p, kind);
+	p.Ammo[kind] = n;
+	if (where == "hand") then p.cnt.ammo = n; elseif (where == "grenade") then p.cnt.numofgrenades = n; end
+	return have;
+end
+
+-- Player n takes a real ammo pickup made for the test: everybody's ammo must rise
+-- alike; from a weapon a player dropped only theirs. All in one go, then as before.
+function Coop_TestShare(n)
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then Coop_TR(2, "needs two players"); return; end
+	if (g_CoopShareAmmo ~= 1) then Coop_TR(2, "the option AMMO PICKUPS is on OWN"); return; end
+	local who = nil;
+	local was = {};
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.cnt and type(p.Ammo) == "table" and p.cnt.health > 0 and not p.theVehicle) then
+			if (slot == n) then who = p; end
+			was[id] = Coop_AmmoNow(p, "SMG");
+		end
+	end
+	if (not who) then Coop_TR(2, "player "..n.." is not up on foot"); return; end
+	local q = who:GetPos();
+	local e = Server:SpawnEntity("AmmoSMG", { x = q.x, y = q.y, z = q.z + 0.5 });
+	if (type(e) ~= "table" or type(e.Pick) ~= "function") then Coop_TR(2, "no ammo pickup could be made"); return; end
+	local bad = "";
+	local all = "";
+	for own = 0, 1 do
+		for id, a in was do Coop_SetAmmo(System:GetEntity(id), "SMG", 10); end
+		if (own == 1) then g_CoopOwnDrop[e.id] = 1; else g_CoopOwnDrop[e.id] = nil; end
+		BasePickup.AttemptPick(e, who, 1);
+		local mine = Coop_AmmoNow(who, "SMG");
+		if (mine <= 10) then bad = bad.." the picker got nothing;"; end
+		for id, a in was do
+			local now = Coop_AmmoNow(System:GetEntity(id), "SMG");
+			if (own == 0) then all = all.." P"..g_CoopSlots[id].." 10 -> "..now; end
+			if (own == 0 and now ~= mine) then bad = bad.." P"..g_CoopSlots[id].." has "..now.." instead of "..mine..";"; end
+			if (own == 1 and id ~= who.id and now ~= 10) then bad = bad.." P"..g_CoopSlots[id].." got ammo from a dropped weapon;"; end
+		end
+	end
+	g_CoopOwnDrop[e.id] = nil;
+	for id, a in was do Coop_SetAmmo(System:GetEntity(id), "SMG", a); end
+	Server:RemoveEntity(e.id);
+	if (bad == "") then Coop_TR(0, "one ammo pickup:"..all.."; nothing from a dropped weapon"); else Coop_TR(1, "ammo pickup:"..all.." -"..bad); end
+end
+
+-- Player n takes a real health pack made for the test, with HEALTH PACKS on WHOLE
+-- TEAM (all must gain alike) and on OWN (only the one who takes it).
+function Coop_TestHeal(n)
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then Coop_TR(2, "needs two players"); return; end
+	local who = nil;
+	local was = {};
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		local down = g_CoopDownable and g_CoopDownable[id] == 0;
+		if (type(p) == "table" and p.cnt and p.cnt.health > 0 and (not down) and not p.theVehicle) then
+			if (slot == n) then who = p; end
+			was[id] = p.cnt.health;
+		end
+	end
+	if (not who) then Coop_TR(2, "player "..n.." is not up on foot"); return; end
+	local q = who:GetPos();
+	local x, y, z = q.x, q.y, q.z + 0.5;
+	local opt = g_CoopShareHealth;
+	local bad = "";
+	local all = "";
+	for on = 0, 1 do
+		local e = Server:SpawnEntity("Health", { x = x, y = y, z = z });
+		if (type(e) ~= "table" or type(e.Pick) ~= "function") then g_CoopShareHealth = opt; Coop_TR(2, "no health pack could be made"); return; end
+		for id, h in was do System:GetEntity(id).cnt.health = 40; end
+		g_CoopShareHealth = on;
+		BasePickup.AttemptPick(e, who, 1);
+		local mine = who.cnt.health;
+		if (mine <= 40) then bad = bad.." the picker got nothing;"; end
+		for id, h in was do
+			local now = System:GetEntity(id).cnt.health;
+			if (on == 1) then all = all.." P"..g_CoopSlots[id].." 40 -> "..now; end
+			if (on == 1 and now ~= mine) then bad = bad.." P"..g_CoopSlots[id].." has "..now.." instead of "..mine..";"; end
+			if (on == 0 and id ~= who.id and now ~= 40) then bad = bad.." P"..g_CoopSlots[id].." was healed with the option off;"; end
+		end
+		Server:RemoveEntity(e.id);
+	end
+	g_CoopShareHealth = opt;
+	for id, h in was do System:GetEntity(id).cnt.health = h; end
+	if (bad == "") then Coop_TR(0, "one health pack:"..all.."; option off: only the picker"); else Coop_TR(1, "health pack:"..all.." -"..bad); end
+end
+
+-- Friendly fire: blasts beside player n, made like those of the game's rockets and
+-- grenades (only the shooter's id), and bullets, from every other player. Off: no
+-- damage; on: damage. An enemy's blast and the player's own hurt either way.
+function Coop_FFHit(p, q, how, by, all)
+	-- (a blast reaches everybody close by: all of them whole again before each one,
+	-- or the first player's round puts the others down and theirs are skipped)
+	for id, w in all do
+		local o = System:GetEntity(id);
+		o.cnt.health = o.cnt.max_health; o.cnt.armor = 0;
+	end
+	if (how == "bullet") then
+		GameRules:OnDamage({ target = p, shooter = by, damage = 20, damage_type = "normal", landed = 1, ipart = -1,
+			dir = { x = 1, y = 0, z = 0 }, pos = p:GetPos(), target_material = Game:GetMaterialBySurfaceID(Game:GetMaterialIDByName("mat_flesh")) });
+	elseif (how == "nade") then
+		-- a real hand grenade of theirs, set off at once and weaker
+		local g = Server:SpawnEntity("HandGrenade");
+		if (type(g) ~= "table" or not g.Launch) then return 0; end
+		g:Launch(nil, by, q, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = -1 });
+		g.ExplosionParams.damage = 60;
+		g.ExplosionParams.impulsive_pressure = 1;
+		g.deform_terrain = nil;
+		g:GotoState("Exploding");
+	else
+		local e = { pos = q, damage = 60, rmin = 1, rmax = 3, radius = 3, impulsive_pressure = 1, shake_factor = 0,
+			rmin_occlusion = 0.2, occlusion_res = 32, occlusion_inflate = 2, iImpactForceMul = 0, iImpactForceMulFinal = 0, iImpactForceMulFinalTorso = 0 };
+		if (how == "table") then e.shooter = by; elseif (by) then e.shooterid = by.id; end
+		Game:CreateExplosion(e);
+	end
+	return p.cnt.max_health - p.cnt.health;
+end
+function Coop_TestFF(n)
+	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table") then Coop_TR(2, "needs two players"); return; end
+	local p = nil;
+	local was = {};
+	for id, slot in g_CoopSlots do
+		local o = System:GetEntity(id);
+		if (type(o) == "table" and o.cnt and o.cnt.health > 1) then
+			was[id] = { h = o.cnt.health, a = o.cnt.armor };
+			if (slot == n and not o.theVehicle and (type(g_CoopDownable) ~= "table" or g_CoopDownable[id] ~= 0)) then p = o; end
+		end
+	end
+	if (not p) then Coop_TR(2, "player "..n.." is not up on foot"); return; end
+	local god, ff = g_CoopGod, g_CoopFriendlyFire;
+	g_CoopGod = 0; g_CoopFriendlyFire = 0; g_CoopTestHit = 1;
+	-- a side the blast reaches them from (no wall between); nobody's blast, like an enemy's
+	local at = nil;
+	local first = 0;
+	local sides = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	for i = 1, 4 do
+		if (not at) then
+			local g = p:GetPos();
+			local q = { x = g.x + sides[i][1], y = g.y + sides[i][2], z = g.z + 1 };
+			first = Coop_FFHit(p, q, "id", nil, was);
+			if (first > 0) then at = q; end
+		end
+	end
+	local bad = "";
+	local all = "";
+	local cnt = 0;
+	if (at) then
+		if (Coop_FFHit(p, at, "id", p, was) <= 0) then bad = bad.." their own blast did nothing;"; end
+		local kinds = { "id", "table", "bullet", "nade" };
+		local names = { "rocket/grenade", "blast with a shooter", "bullet", "hand grenade" };
+		for id, w in was do
+			if (id ~= p.id) then
+				local o = System:GetEntity(id);
+				for k = 1, 4 do
+					g_CoopFriendlyFire = 0;
+					local off = Coop_FFHit(p, at, kinds[k], o, was);
+					g_CoopFriendlyFire = 1;
+					local on = Coop_FFHit(p, at, kinds[k], o, was);
+					cnt = cnt + 1;
+					if (k == 1) then all = all.." P"..g_CoopSlots[id].." off "..format("%.0f", off).." on "..format("%.0f", on)..","; end
+					if (off > 0) then bad = bad.." P"..g_CoopSlots[id].."'s "..names[k].." took "..format("%.0f", off).." with friendly fire off;"; end
+					if (on <= 0) then bad = bad.." P"..g_CoopSlots[id].."'s "..names[k].." did nothing with friendly fire on;"; end
+				end
+			end
+		end
+	end
+	g_CoopGod = god; g_CoopFriendlyFire = ff; g_CoopTestHit = 0;
+	for id, w in was do
+		local o = System:GetEntity(id);
+		o.cnt.health = w.h; o.cnt.armor = w.a;
+	end
+	if (not at) then Coop_TR(2, "no blast reaches them here (walls close by)"); return; end
+	if (cnt == 0) then Coop_TR(2, "nobody else is up"); return; end
+	local t = "an enemy's blast "..format("%.0f", first)..", teammates' blasts:"..all.." "..cnt.." kinds of hits tried";
+	if (bad == "") then Coop_TR(0, t); else Coop_TR(1, t.." -"..bad); end
+end
+
+-- Different health and armor for every player; a few seconds later each view's
+-- bars must show their own player's.
+function Coop_TestHudSet()
+	g_CoopTestHud = {};
+	for id, slot in g_CoopSlots do
+		local p = System:GetEntity(id);
+		if (type(p) == "table" and p.cnt and p.cnt.health > 1) then
+			g_CoopTestHud[slot] = { h = p.cnt.health, a = p.cnt.armor };
+			p.cnt.health = floor(p.cnt.max_health * (0.25 + 0.15 * slot));
+			p.cnt.armor = floor(p.cnt.max_armor * (1 - 0.2 * slot));
+		end
+	end
+end
+function Coop_TestHudCheck(n)
+	local w = nil; if (g_CoopTestHud) then w = g_CoopTestHud[n]; end
+	local p = nil;
+	if (type(g_CoopSlots) == "table") then for id, slot in g_CoopSlots do if (slot == n) then p = System:GetEntity(id); end end end
+	if (not w or type(p) ~= "table") then Coop_TR(2, "player not up"); return; end
+	local s = nil; if (g_CoopHudState) then s = g_CoopHudState[n]; end
+	local h = 100 * p.cnt.health / p.cnt.max_health;
+	local a = 100 * p.cnt.armor / p.cnt.max_armor;
+	if (not s or not s.curr_health or not s.curr_armor) then
+		Coop_TR(1, "this view has no HUD values of its own");
+	else
+		local t = "bars in this view: health "..format("%.0f", s.curr_health).." armor "..format("%.0f", s.curr_armor)..", the player has "..format("%.0f", h).." and "..format("%.0f", a);
+		if (abs(s.curr_health - h) < 5 and abs(s.curr_armor - a) < 5) then Coop_TR(0, t); else Coop_TR(1, t); end
+	end
+	p.cnt.health = w.h;
+	p.cnt.armor = w.a;
+end
+
+-- A free mounted gun of the level for player id (not one on a vehicle).
+function Coop_TestGunOn(id)
+	local p = System:GetEntity(id);
+	g_CoopTestGun = nil;
+	if (type(p) ~= "table" or not p.cnt or p.cnt.health <= 1 or p.theVehicle) then Coop_TR(2, "player not up on foot"); return; end
+	local list = System:GetEntities();
+	for i, v in list do
+		if (not g_CoopTestGun and type(v) == "table" and v.CoopMounted and v.SetGunner and not v.isBound and not v.user and v.GetState and v:GetState() == "Idle") then g_CoopTestGun = v; end
+	end
+	if (not g_CoopTestGun) then Coop_TR(2, "no free mounted gun in this level (Fort and the Carrier deck have some)"); return; end
+	g_CoopTestGun:SetGunner(p);
+	if (p.current_mounted_weapon == g_CoopTestGun) then Coop_TR(0, "on "..tostring(g_CoopTestGun:GetName())); else Coop_TR(1, "could not be put on "..tostring(g_CoopTestGun:GetName())); end
+end
+-- the gun has let go
+function Coop_TestGunFree()
+	if (not g_CoopTestGun) then Coop_TR(2, "no gun was used"); return; end
+	if (g_CoopTestGun.user) then Coop_TR(1, tostring(g_CoopTestGun:GetName()).." still holds its gunner"); return; end
+	Coop_TR(0, tostring(g_CoopTestGun:GetName()).." is free again");
+end
+
+-- Self-test "seats": the free car (boat = 0) or boat (1) nearest to player id; a driver for it.
+function Coop_TestVehicle(id, boat)
+	local p = System:GetEntity(id);
+	local list = System:GetEntities();
+	g_CoopTestVeh = 0;
+	if (type(p) ~= "table" or type(list) ~= "table" or type(VC) ~= "table") then return; end
+	local p0 = p:GetPos();
+	local x, y = p0.x, p0.y;
+	local bd = nil;
+	for i, v in list do
+		if (type(v) == "table" and type(v.driverT) == "table" and type(v.passengersTT) == "table" and v.GetPos and not v.bParaglider and v.bExploded ~= 1) then
+			local isb = 0;
+			if (v.IsBoat) then isb = 1; end
+			local free = not v.driverT.entity and not (type(v.gunnerT) == "table" and v.gunnerT.entity);
+			for k, s in v.passengersTT do
+				if (type(s) == "table" and s.entity) then free = nil; end
+			end
+			if (type(v.Properties) == "table" and v.Properties.bUsable == 0) then free = nil; end
+			if (type(v.PropertiesInstance) == "table" and v.PropertiesInstance.bUsable == 0) then free = nil; end
+			if (isb == boat and free and VC.VehicleUsable(v)) then
+				local vp = v:GetPos();
+				local d = (vp.x - x) * (vp.x - x) + (vp.y - y) * (vp.y - y);
+				if (not bd or d < bd) then bd = d; g_CoopTestVeh = v.id; end
+			end
+		end
+	end
+end
+function Coop_TestDrive(vid, pid)
+	local v, p = System:GetEntity(vid), System:GetEntity(pid);
+	if (type(v) ~= "table" or type(p) ~= "table" or type(v.driverT) ~= "table" or v.driverT.entity or p.theVehicle) then return; end
+	if (p.cnt) then p.cnt.use_pressed = nil; end
+	v.driverT.entity = p;
+	Coop_CallAs(p, VC.AddUserT, { v, v.driverT; n = 2 });
+end
+
+-- Self-test "mix" (CoopMix.cpp).
+-- the ladder nearest to player id: onto it, 1.5 m up
+function Coop_TestLadder(id)
+	local p = System:GetEntity(id);
+	g_CoopTestLad = nil;
+	if (type(p) ~= "table" or not p.cnt or p.cnt.health <= 1 or p.theVehicle) then Coop_TR(2, "player not up on foot"); return; end
+	local bd = nil;
+	for i, v in System:GetEntities() do
+		if (type(v) == "table" and v.type == "Ladder" and type(v.OnEnterArea) == "function" and v.GetPos and v.GetBBox) then
+			local d, dz = Coop_Dist(p, v);
+			if (not bd or d + dz < bd) then bd = d + dz; g_CoopTestLad = v; end
+		end
+	end
+	if (not g_CoopTestLad) then Coop_TR(2, "no ladder in this level"); return; end
+	local q = g_CoopTestLad:GetPos();
+	local to = { x = q.x, y = q.y, z = q.z };
+	local b = g_CoopTestLad:GetBBox();
+	if (type(b) == "table" and b.min and b.max) then to.x = b.max.x + 0.35; to.z = b.min.z + 1.5; end
+	p:SetPos(to);
+	Coop_CallAs(p, g_CoopTestLad.OnEnterArea, { g_CoopTestLad, p; n = 2 });
+	Coop_TR(0, "ladder "..tostring(g_CoopTestLad:GetName()));
+end
+-- the ladder's own "left" event, late
+function Coop_TestLadderLate(id)
+	local p = System:GetEntity(id);
+	if (type(p) == "table" and g_CoopTestLad) then Coop_CallAs(p, g_CoopTestLad.OnLeaveArea, { g_CoopTestLad, p; n = 2 }); end
+end
+-- has vehicle vid a driver?
+function Coop_TestDriver(vid)
+	local v = System:GetEntity(vid);
+	if (type(v) ~= "table" or type(v.driverT) ~= "table") then Coop_TR(2, "the vehicle is gone"); return; end
+	if (v.driverT.entity) then Coop_TR(1, "its driver's seat is still taken"); else Coop_TR(0, "its driver's seat is free"); end
+end
+-- a weapon pickup touches the body of downed player id
+function Coop_TestPickDown(id)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table" or type(BasePickup) ~= "table") then Coop_TR(2, "player not there"); return; end
+	local n0, own = Coop_Weapons(p);
+	Coop_FindWeaponPickups();
+	local v = nil;
+	for pid, one in g_CoopWpnPickups do
+		local e = System:GetEntity(pid);
+		if (not v and Coop_IsWeaponPickup(e) and e:GetState() == "Active") then v = e; end
+	end
+	if (not v) then Coop_TR(2, "no weapon lies in this level now"); return; end
+	BasePickup.AttemptPick(v, p, 1);
+	if (v:GetState() ~= "Active") then Coop_TR(1, "the body picked up "..tostring(v:GetName())); else Coop_TR(0, tostring(v:GetName()).." stays down"); end
+end
+
+-- Test driver (CoopRoute.cpp): is the pickup still lying there; hand it over.
+function Coop_RoutePickThere(id)
+	local e = System:GetEntity(id);
+	if (type(e) ~= "table") then return 0; end
+	if (e.GetState and e:GetState() ~= "Active" and e:GetState() ~= "Dropped") then return 0; end
+	return 1;
+end
+function Coop_RoutePick(id, pid)
+	local e, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(e) == "table" and type(p) == "table" and type(BasePickup) == "table") then BasePickup.AttemptPick(e, p, 1); end
+end
+-- Runs under real conditions: a carried gun with bullets left, the one in hand first
+-- (g_CoopRoutePick, 0 = none), and how many guns there are (g_CoopRouteGuns).
+g_CoopGunNames = { "AG36", "M4", "OICW", "MP5", "P90", "M249", "Falcon", "Shotgun", "SniperRifle" };
+function Coop_RouteBullets(pid)
+	g_CoopRoutePick = 0; g_CoopRouteGuns = 0; g_CoopRouteKind = nil;
+	local p = System:GetEntity(pid);
+	if (type(p) ~= "table" or not p.cnt or type(p.Ammo) ~= "table") then return; end
+	local n, own = Coop_Weapons(p);
+	local hand = nil; if (type(p.cnt.weapon) == "table") then hand = p.cnt.weapon.name; end
+	for i, name in g_CoopGunNames do
+		local def, c = WeaponClassesEx[name], getglobal(name);
+		if (own[name] and type(def) == "table" and type(c) == "table" and type(c.FireParams) == "table" and type(c.FireParams[1]) == "table") then
+			g_CoopRouteGuns = g_CoopRouteGuns + 1;
+			local kind = c.FireParams[1].AmmoType;
+			if (not g_CoopRouteKind) then g_CoopRouteKind = kind; end
+			local clip = 0;
+			local st = nil; if (type(p.WeaponState) == "table") then st = p.WeaponState[def.id]; end
+			if (type(st) == "table" and type(st.AmmoInClip) == "table") then clip = st.AmmoInClip[1] or 0; end
+			if (hand == name and p.cnt.firemode == 0) then clip = p.cnt.ammo_in_clip or 0; end
+			if (clip + (Coop_AmmoNow(p, kind) or 0) > 0 and (g_CoopRoutePick == 0 or hand == name)) then g_CoopRoutePick = def.id; end
+		end
+	end
+end
+-- nothing to be found near: 60 rounds for the first gun, from the test
+function Coop_RouteAmmo(pid)
+	Coop_RouteBullets(pid);
+	if (g_CoopRouteKind) then Coop_SetAmmo(System:GetEntity(pid), g_CoopRouteKind, 60); end
+end
+-- a trigger that works once and has gone off
+-- The runner's escort: the nearest enemy who fights a player or the one being
+-- escorted, within 60 m of her, dies by player slot's hand.
+function Coop_RouteGuard(id, slot)
+	local v = System:GetEntity(id);
+	if (type(v) ~= "table" or not v.GetPos or type(g_CoopSlots) ~= "table") then return; end
+	local q = v:GetPos();
+	local x = q.x; local y = q.y;
+	local best = nil; local bd = 3600;
+	local list = System:GetEntities();
+	if (type(list) ~= "table") then return; end
+	for i, o in list do
+		if (type(o) == "table" and o ~= v and o.id and not g_CoopSlots[o.id] and type(o.Behaviour) == "table" and type(o.Properties) == "table"
+			and o.Properties.species and type(v.Properties) == "table" and o.Properties.species ~= v.Properties.species
+			and type(o.cnt) ~= "nil" and o.GetPos and (o.cnt.health or 0) > 0 and o.Properties.bInvulnerable ~= 1) then
+			local t = AI:GetAttentionTargetOf(o.id);
+			if (type(t) == "table" and t.id and (t == v or g_CoopSlots[t.id])) then
+				q = o:GetPos();
+				local d = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y);
+				if (d < bd) then bd = d; best = o; end
+			end
+		end
+	end
+	if (best) then Coop_KillNamed(best, tostring(best:GetName()), slot); end
+end
+
+-- A weapon pickup whose weapon this player does not carry? (With full slots only its
+-- ammo is taken, the weapon stays.)
+function Coop_RouteLacks(id, pid)
+	local e, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(e) ~= "table" or type(p) ~= "table" or type(e.weapon) ~= "string") then return 0; end
+	local n, own = Coop_Weapons(p);
+	if (own[e.weapon]) then return 0; end
+	return 1;
+end
+
+-- Does the player carry the weapon this pickup holds?
+function Coop_RouteOwns(id, pid)
+	local e, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(e) ~= "table" or type(p) ~= "table" or type(e.weapon) ~= "string") then return 0; end
+	local n, own = Coop_Weapons(p);
+	if (own[e.weapon]) then return 1; end
+	return 0;
+end
+
+-- A helicopter shot down?
+function Coop_RouteDown(id)
+	local e = System:GetEntity(id);
+	if (type(e) ~= "table" or e.bExploded == 1) then return 1; end
+	return 0;
+end
+
+-- A chain of the level: cut already, or no chain at all (1), hanging (0)?
+function Coop_RouteChainCut(id)
+	if (Coop_ChainOf(id)) then return 0; end
+	return 1;
+end
+
+function Coop_RouteTrigDone(id)
+	local e = System:GetEntity(id);
+	if (type(e) == "table" and type(e.Properties) == "table" and e.Properties.bTriggerOnce == 1 and e.bTriggered == 1) then return 1; end
+	return 0;
+end
+function Coop_RouteBox(id)
+	local e = System:GetEntity(id);
+	g_CoopRouteBX = 0; g_CoopRouteBY = 0; g_CoopRouteBZ = 0;
+	if (type(e) ~= "table" or type(e.Properties) ~= "table") then return; end
+	local d = e.Properties;
+	if (type(d.DimX) == "number" and type(d.DimY) == "number" and type(d.DimZ) == "number") then g_CoopRouteBX = d.DimX; g_CoopRouteBY = d.DimY; g_CoopRouteBZ = d.DimZ; end
+end
+
+-- Does trigger id wait for USE from player pid, who stands in it (CCoopManager::AtUseTrigger)?
+function Coop_AtUseTrigger(id, pid)
+	local t, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(t) ~= "table" or type(p) ~= "table" or type(t.Properties) ~= "table" or not t.GetState) then return 0; end
+	local d = t.Properties;
+	-- (Properties.bEnabled is only how it starts: one the level turns on later is "Empty" then)
+	if (d.bActivateWithUseButton ~= 1 or d.bOnlyAI == 1 or d.bInVehicleOnly == 1) then return 0; end
+	local st = t:GetState();
+	if (st ~= "Empty" and st ~= "OccupiedUse") then return 0; end
+	if (d.bTriggerOnce == 1 and t.bTriggered == 1) then return 0; end
+	-- a card slot without the card: the vehicle may have the button
+	if (t.bLocked ~= nil and t.bLocked ~= 0 and d.iNeededKey and not (type(p.keycards) == "table" and p.keycards[d.iNeededKey] == 1)) then return 0; end
+	if (Coop_AtTrigger(t, p)) then return 1; end
+	return 0;
+end
+
+-- Player p at trigger t: the game counts them as inside, or their body reaches its box.
+function Coop_AtTrigger(t, p)
+	local d = t.Properties;
+	local q = t:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	local m = p:GetPos();
+	local g = 0.4;
+	if (type(t.CoopIn) == "table" and t.CoopIn[p.id]) then g = 0.9; end   -- (0.9: never somebody who has been moved away)
+	if (abs(m.x - x) > d.DimX / 2 + g or abs(m.y - y) > d.DimY / 2 + g or m.z > z + d.DimZ / 2 or m.z + 1.8 < z - d.DimZ / 2) then return nil; end
+	return 1;
+end
+
+-- Two players at one button or card slot. The game's trigger knows one user (Who, the
+-- first who came in) and looks at their USE only; here another player presses it
+-- (press 1), or gets its text (press 0). Also for a button the level switched on while
+-- somebody stood there: nobody "came in" then. g_CoopTrig: 1 pressed, 2 has a text.
+function Coop_SharedUse(id, pid, press)
+	g_CoopTrig = 0; g_CoopTrigText = nil;
+	local t, p = System:GetEntity(id), System:GetEntity(pid);
+	if (type(t) ~= "table" or type(p) ~= "table" or type(t.Properties) ~= "table" or not t.GetState or not p.cnt) then return; end
+	local d = t.Properties;
+	if (d.bActivateWithUseButton ~= 1 or d.bOnlyAI == 1 or d.bOnlySpecialAI == 1 or d.bInVehicleOnly == 1) then return; end
+	-- (Properties.bEnabled is only how it starts: off now = "Inactive")
+	local st = t:GetState();
+	if (st ~= "Empty" and st ~= "OccupiedUse") then return; end
+	if (d.bTriggerOnce == 1 and t.bTriggered == 1) then return; end
+	if (st == "OccupiedUse" and t.Who == p) then return; end   -- the game's own turn
+	if (not Coop_AtTrigger(t, p)) then return; end
+	if (press ~= 1) then
+		g_CoopTrig = 2; g_CoopTrigText = d.TextInstruction;
+		return;
+	end
+	local key = nil;
+	if (t.Event_Unlocked and t.bLocked and t.bLocked ~= 0) then
+		key = d.iNeededKey;
+		if (type(p.keycards) ~= "table" or p.keycards[key] ~= 1) then
+			Coop_Log("P"..tostring(Coop_Slot(p)).." has no card for "..tostring(t:GetName()));
+			return;
+		end
+	end
+	local who = nil;
+	if (st == "OccupiedUse" and type(t.Who) == "table") then who = Coop_Slot(t.Who); end
+	Coop_Log("P"..tostring(Coop_Slot(p)).." presses "..tostring(t:GetName())..((who and ", P"..who.." stood there first") or ", nobody had come in"));
+	t.Who = p;
+	if (key) then
+		if (d.bKeepKeycardAfterUse == 0) then p.keycards[key] = 0; end
+		t:Event_Unlocked(t);
+	end
+	local inside = type(t.CoopIn) == "table" and t.CoopIn[pid];
+	t:GotoState("Occupied");
+	-- nobody inside who could walk out of it again: it is let go by itself
+	if (not inside and d.bKillOnTrigger ~= 1) then t:SetTimer(1000); end
+	g_CoopTrig = 1;
+end
+
+-- Self-test "shared": a button or card slot of the level is lent for the test. It is
+-- moved to x y z with none of its effects, and gets everything back at the end.
+function Coop_ShTest(id, op, x, y, z)
+	local t = System:GetEntity(id);
+	g_CoopShOk = 0;
+	if (type(t) ~= "table" or type(t.Properties) ~= "table" or not t.GetState) then return; end
+	local d = t.Properties;
+	if (op == "free") then
+		local st = t:GetState();
+		if (d.bActivateWithUseButton == 1 and d.bOnlyAI ~= 1 and d.bInVehicleOnly ~= 1 and t.bTriggered ~= 1 and (st == "Empty" or st == "Inactive")) then g_CoopShOk = 1; end
+		return;
+	end
+	if (op == "begin") then
+		local s = { id = id, st = t:GetState(), trig = t.bTriggered, lock = t.bLocked, ev = t.Events, d = {}, cards = {} };
+		for k, v in d do s.d[k] = v; end
+		local q = t:GetPos();
+		s.x = q.x; s.y = q.y; s.z = q.z;
+		if (t.Event_Unlocked) then
+			for pid, slot in g_CoopSlots do
+				local p = System:GetEntity(pid);
+				if (type(p) == "table" and type(p.keycards) == "table") then s.cards[pid] = p.keycards[d.iNeededKey] or 0; end
+			end
+		end
+		g_CoopSh = s;
+		t.Events = {};
+		d.ScriptCommand = ""; d.PlaySequence = ""; d.aianchorAIAction = "";
+		d.DimX = 0.6; d.DimY = 0.6; d.DimZ = 0.6;
+		d.EnterDelay = 0; d.ExitDelay = 0; d.bKillOnTrigger = 0; d.bTriggerOnce = 1;
+		d.TextInstruction = "@insert_keycard";
+		t:SetPos({ x = x, y = y, z = z });
+		g_CoopShOk = 1;
+		return;
+	end
+	local s = g_CoopSh;
+	if (type(s) ~= "table" or s.id ~= id) then return; end
+	if (op == "off" or op == "on") then
+		-- as it is when a level starts: switched off, or working and empty
+		if (op == "on") then d.bEnabled = 1; else d.bEnabled = 0; end
+		t.CoopIn = nil;
+		t:OnReset();
+		Coop_ShCards(t, s, 1);
+		g_CoopShOk = 1;
+	elseif (op == "switch") then
+		t:Event_Enable(t);   -- (what the level does to one that starts switched off)
+		g_CoopShOk = 1;
+	elseif (op == "look") then
+		g_CoopShWho = 0; g_CoopShIn = 0; g_CoopShDone = 0;
+		if (type(t.Who) == "table") then g_CoopShWho = Coop_Slot(t.Who) or 0; end
+		if (type(t.CoopIn) == "table") then for k, v in t.CoopIn do g_CoopShIn = g_CoopShIn + 1; end end
+		if (t.bTriggered == 1 and t.Entered == 1 and t:GetState() == "Occupied" and not (t.Event_Unlocked and t.bLocked ~= 0)) then g_CoopShDone = 1; end
+		g_CoopShOk = 1;
+	elseif (op == "end") then
+		for k, v in s.d do d[k] = v; end
+		t:SetPos({ x = s.x, y = s.y, z = s.z });
+		t.CoopIn = nil;
+		t:OnReset();
+		t.bTriggered = s.trig; t.bLocked = s.lock;
+		if (t:GetState() ~= s.st) then t:GotoState(s.st); end
+		t.Events = s.ev;
+		Coop_ShCards(t, s, nil);
+		g_CoopSh = nil;
+		g_CoopShOk = 1;
+	end
+end
+
+-- The card of slot t: one for everybody (n), or as it was (nil).
+function Coop_ShCards(t, s, n)
+	if (not t.Event_Unlocked) then return; end
+	local key = t.Properties.iNeededKey;
+	for pid, v in s.cards do
+		local p = System:GetEntity(pid);
+		if (type(p) == "table" and type(p.keycards) == "table") then p.keycards[key] = n or v; end
+		if (type(g_CoopInv) == "table" and type(g_CoopInv.keycards) == "table") then g_CoopInv.keycards[key] = n or v; end
+	end
+end
+
+-- Self-test "mix": the glider nearest to player id that nobody flies (g_CoopTestVeh, 0 = none).
+function Coop_TestGlider(id)
+	local p = System:GetEntity(id);
+	local list = System:GetEntities();
+	g_CoopTestVeh = 0;
+	if (type(p) ~= "table" or type(list) ~= "table") then return; end
+	local bd = nil;
+	for i, v in list do
+		if (type(v) == "table" and v.bParaglider and type(v.driverT) == "table" and v.GetPos) then
+			local taken = type(v.driverT.entity) == "table" and v.driverT.entity.theVehicle == v;
+			local d, dz = Coop_Dist(p, v);
+			if (not taken and (not bd or d + dz < bd)) then bd = d + dz; g_CoopTestVeh = v.id; end
+		end
+	end
 end

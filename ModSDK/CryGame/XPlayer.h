@@ -151,6 +151,9 @@ struct SPlayerUpdateContext
 //////////////////////////////////////////////////////////////////////
 /*! Implement the entity container for the player entity
 */
+struct tPlayerPersistentData;
+struct IScriptSystem;
+
 class CPlayer : public CGameObject
 {
 #ifdef FC_LOCAL_COOP
@@ -167,6 +170,8 @@ enum eInVehiclestate
 
 
 	friend class CScriptObjectPlayer;
+	friend void SavePlayerElementsOf(CPlayer *, struct tPlayerPersistentData *, IScriptSystem *);
+	friend void LoadPlayerElementsOf(CPlayer *, struct tPlayerPersistentData *, IScriptSystem *);
 	friend class CXPuppetProxy;
 
 	//////////////////////////////////////////////////////////////////////
@@ -792,6 +797,10 @@ protected:
 	bool	m_LegRotation;
 	bool	m_LegNeedsForceAngle;
 	bool	m_bSwimming;		// true if underwater/water volume
+#ifdef FC_LOCAL_COOP
+	Vec3	m_vCoopSwimPos;		// where they were in the last swim check
+	float	m_fCoopShallow;		// seconds this swimmer has had a floor within standing depth
+#endif
 
 	bool	m_bGrenadeAnimation;
 	char	m_JumpStage;		// 0-nojump 1-jumpStart 2-jumpAir 3-jumpLand

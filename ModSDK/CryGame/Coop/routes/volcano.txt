@@ -1,0 +1,19 @@
+walk P2 698.6 1420.6 51.6
+kill P2 Guards.Guard_OICW_2
+kill P3 Guards.Guard_OICW_4
+kill P4 Guards.Guard_OICW_5
+kill P2 Guards.Guard_Pancor_2
+wait 5
+kill P3 KRIEGER t=60
+wait 6
+walk P4 575.5 1434.3 53.4
+wait 15
+use P2 ProximityTrigger106
+use P3 ProximityTrigger107
+wait 3
+walk P4 416.8 1422.1 78.1
+walk P2 ProximityTrigger112
+walk P3 ProximityTrigger103
+wait 5
+kill P4 Merc_Specialists.MercMedic0 t=60
+wait 60

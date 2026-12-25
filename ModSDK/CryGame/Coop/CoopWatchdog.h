@@ -1,0 +1,30 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry splitscreen co-op: what the game was doing when it froze or crashed
+// (CoopWatchdog.cpp writes it into coop_tracker.log).
+//////////////////////////////////////////////////////////////////////
+#ifndef COOP_WATCHDOG_H
+#define COOP_WATCHDOG_H
+
+#ifdef FC_LOCAL_COOP
+
+// The part of the frame that runs now. Only string constants: the pointer is
+// kept and read by another thread.
+extern const char * volatile g_szCoopStep;
+#define COOP_STEP(sz) (g_szCoopStep = (sz))
+
+void CoopWatchdogFrame();                      // a new frame starts (the first call starts the watchdog)
+void CoopWatchdogLoading();                    // a level or save loads now: that may take long
+void CoopWatchdogScript(const char *szCode);   // the co-op script that runs now
+void CoopWatchdogStop();                       // the game is shutting down
+
+void CoopGammaFrame(void *hGameWnd);           // CoopGamma.cpp: a lost display, the gamma beside the main thread
+void CoopDisplayTestLost(int nSeconds);
+void CoopGammaTestHang(int nSeconds);
+void CoopGammaStop();
+
+#else
+
+#define COOP_STEP(sz)
+
+#endif
+#endif

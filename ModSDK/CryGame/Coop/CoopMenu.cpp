@@ -4,8 +4,10 @@
 // Opens with F2, with BACK + START on any controller, or with coop_menu 1.
 // Like Area 51's: a monitor in the middle shows the split for 1-4 players
 // (2 players: horizontal or vertical). PAD 1-4 chips sit above it; drag one
-// onto a player's part of the screen, or move it from the controller itself
-// (left/right, A to join, X to take it out). Each player has their own look
+// onto a player's part of the screen, or move it from the controller itself: A
+// joins, A again picks the own icon up, the stick or D-pad carries it to another
+// part of the screen, A puts it down (who had that part gets the other one), B
+// puts it back, X leaves the game. Each player has their own look
 // speed, invert, rumble and skin, saved per player number. DONE saves and adds
 // or removes players. NEW GAME starts a co-op game with the chosen difficulty
 // and AI auto-balance (as the campaign does), LOAD loads a co-op save.
@@ -21,6 +23,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopWatchdog.h"
 #include "Game.h"
 #include "UISystem.h"
 #include "UIButton.h"
@@ -41,6 +44,8 @@ static const float kPanelX = 0, kPanelY = 0, kPanelW = 800, kPanelH = 600;
 
 // Controller tray above the monitor.
 static const float kTrayChipW = 96, kTrayChipH = 28, kTrayStep = 106;
+static const float kChipW = 118, kChipH = 36;          // a controller on a player's part of the monitor
+static const int kNoCarry = -2;                        // m_carryAt: the controller is not carrying its icon
 static const float kTrayX0 = 400 - (3 * 106 + 96) * 0.5f, kTrayChipY = 62;
 
 // The monitor: its screen shows the split, each player's controller and skin.
@@ -53,7 +58,7 @@ static const float kLvlX = 550, kLvlW = 230;
 static const float kSaveX = 270, kSaveW = 260;
 
 // Which page a button is on.
-enum { PAGE_PLAYERS = 0, PAGE_SETTINGS = 1, PAGE_GAME = 2 };
+enum { PAGE_PLAYERS = 0, PAGE_SETTINGS = 1, PAGE_GAME = 2, PAGE_CONTROLS = 3 };
 
 enum
 {
@@ -83,6 +88,17 @@ enum
 	MENU_BTN_GAME_CLOSE,      // co-op game page: save the players and close
 	MENU_BTN_CLAIM,           // players page: controllers join in the order their A is pressed
 	MENU_BTN_CHEATS,          // co-op game page: test cheats on/off
+	MENU_BTN_CONTROLS,        // players settings: the controls page
+	MENU_BTN_CTL_BACK,        // controls page: back to where it was opened from
+	MENU_BTN_CTL_RESET,       // controls page: this player's buttons back to the defaults
+	MENU_BTN_CTL_TYPE,        // controls page: controller picture (Xbox / PlayStation / Switch)
+	MENU_BTN_RESPAWN,         // co-op game page: what happens to who bleeds out
+	MENU_BTN_TEXT,            // co-op game page: size of the co-op texts
+	MENU_BTN_AMMO,            // co-op game page: ammo pickups shared or not
+	MENU_BTN_HEALTH,          // co-op game page: health packs shared or not
+	MENU_BTN_PLAYERS_CONTROLS, // players page: straight to the controls page
+	MENU_BTN_MARKERS,         // co-op game page: tags over the teammates' heads
+	MENU_BTN_APPLY,           // players page during a game: take it over and play on
 	MENU_BTN_COUNT
 };
 
@@ -114,7 +130,18 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_GAME, 230, 552, 160, 34 },           // back
 	{ PAGE_GAME, 410, 552, 160, 34 },           // save players and close
 	{ PAGE_PLAYERS, 16, 552, 146, 34 },         // controllers join by pressing A
-	{ PAGE_GAME, kOptX, 228, kOptW, 30 },       // test cheats
+	{ PAGE_GAME, kOptX, 408, kOptW, 30 },       // test cheats (last: not for a normal game)
+	{ PAGE_SETTINGS, 170, 552, 150, 34 },       // controls
+	{ PAGE_CONTROLS, 230, 552, 160, 34 },       // back
+	{ PAGE_CONTROLS, 410, 552, 160, 34 },       // reset this player
+	{ PAGE_CONTROLS, 590, 66, 170, 24 },        // controller picture
+	{ PAGE_GAME, kOptX, 228, kOptW, 30 },       // bled-out respawn
+	{ PAGE_GAME, kOptX, 372, kOptW, 30 },       // text size
+	{ PAGE_GAME, kOptX, 264, kOptW, 30 },       // ammo pickups
+	{ PAGE_GAME, kOptX, 300, kOptW, 30 },       // health packs
+	{ PAGE_PLAYERS, 620, 46, 164, 26 },         // players controls, below players settings
+	{ PAGE_GAME, kOptX, 336, kOptW, 30 },       // player markers
+	{ PAGE_PLAYERS, 642, 552, 142, 34 },        // apply & close (during a game)
 };
 
 // Players settings: one box per player.
@@ -140,6 +167,8 @@ static const float s_playerColor[COOP_MAX_PLAYERS][3] =
 	{ 1.00f, 0.42f, 0.72f },   // P4 pink
 };
 
+const float *CoopPlayerColor(int nSlot) { return s_playerColor[nSlot & 3]; }
+
 static bool InRect(float x, float y, float rx, float ry, float rw, float rh)
 {
 	return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
@@ -149,6 +178,7 @@ static bool InRect(float x, float y, float rx, float ry, float rw, float rh)
 static bool s_bMenuSnapshot = false;
 static std::vector<CUIWidget *> s_menuShown;
 static int s_nCleanMenuUntil = 0;
+static int s_nCoopFocusAt = 0;                 // after a co-op campaign: the cursor goes to SPLITSCREEN CO-OP (0: no)
 static std::vector<CUIWidget *> s_menuHidden;   // hidden after MAIN MENU, shown again in the next game
 
 static float RealTime(CXGame *pGame)
@@ -161,14 +191,23 @@ static float RealTime(CXGame *pGame)
 //////////////////////////////////////////////////////////////////////
 void CCoopManager::PreUpdate()
 {
+	CoopWatchdogFrame();
+	{
+		IRenderer *pR = m_pGame->GetSystem()->GetIRenderer();
+		CoopGammaFrame(pR ? pR->GetHWND() : 0);
+	}
+	CheckClock();
+	UpdateRumble();
 	m_nFrame++;
 	InstallViewportHook();
 	BeginLightFrame();
 	m_input.Update();
 	UpdateDisplay();
 	UpdateCutscene();
+	VideoSkip();
 	KeepPartnersAwake();
 	CheckVehicleExits();
+	UpdateShells();
 	UpdateWarp();
 	CheckSpawnPlaces();
 	HandleConsoleCommands();
@@ -208,6 +247,21 @@ void CCoopManager::PreUpdate()
 		}
 	}
 
+	MenuSelfTestTick();
+	JoinTestTick();
+	UpdateJoins();
+	// A button held while a menu is up stays hidden from the game until it is let go.
+	{
+		bool bMenuNow = m_pGame->m_bMenuOverlay || m_bMenuOpen;
+		for (int k = 0; k < COOP_MAX_PADS; k++)
+		{
+			if (bMenuNow)
+				m_nPadSwallow[k] |= m_input.GetPad(k).buttons;
+			else
+				m_nPadSwallow[k] &= m_input.GetPad(k).buttons;
+		}
+	}
+
 	if (!m_pGame->m_bMenuOverlay)
 		m_bVideoScreenActive = false;
 	if (m_pGame->m_bMenuOverlay && fNow >= m_fNextMenuButtonCheck)
@@ -240,10 +294,32 @@ void CCoopManager::PreUpdate()
 					s_menuShown.push_back(*it);
 			CoopTrack("main menu: %d things shown before any game", (int)s_menuShown.size());
 		}
+		if (s_nCoopFocusAt && (IsGameRunning() || m_nFrame > s_nCoopFocusAt + 240))
+			s_nCoopFocusAt = 0;
+		if (s_nCoopFocusAt && m_nFrame >= s_nCoopFocusAt && bMainUp && !m_bMenuOpen && pUI->GetWidgetList())
+		{
+			size_t nLen = strlen(COOP_MENU_BUTTON_NAME);
+			CUIWidgetList *pWL = pUI->GetWidgetList();
+			for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+			{
+				float cx, cy;
+				if (strncmp((*it)->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nLen) != 0 || !PadWidgetCentre(pUI, *it, cx, cy))
+					continue;
+				pUI->SetFocus(*it);
+				pUI->SetMouseXY(cx, cy);
+				s_nCoopFocusAt = 0;
+				CoopTrack("after the credits: the main menu starts on SPLITSCREEN CO-OP (%.0f,%.0f)", cx, cy);
+				break;
+			}
+		}
 		if (IsGameRunning() && !s_menuHidden.empty())
 		{
-			for (size_t k = 0; k < s_menuHidden.size(); k++)
-				s_menuHidden[k]->SetFlags(s_menuHidden[k]->GetFlags() | UIFLAG_VISIBLE);
+			// (only those the menu still has: a menu reload makes new ones)
+			CUIWidgetList *pWL = pUI ? pUI->GetWidgetList() : 0;
+			if (pWL)
+				for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+					if (std::find(s_menuHidden.begin(), s_menuHidden.end(), *it) != s_menuHidden.end())
+						(*it)->SetFlags((*it)->GetFlags() | UIFLAG_VISIBLE);
 			s_menuHidden.clear();
 		}
 		if (bMainUp && s_bMenuSnapshot && m_nFrame < s_nCleanMenuUntil && pUI->GetWidgetList())
@@ -348,9 +424,12 @@ void CCoopManager::PreUpdate()
 		if (pad.connected && pad.Held(COOP_PAD_BACK) && pad.Pressed(COOP_PAD_START))
 			bOpen = true;
 	}
-	if (bOpen)
+	if (bOpen && !IsVideoUp())
 		OpenMenu();
 }
+
+static int s_nCtlLeaveFrame = -1;   // the frame a pad left the controls page (its press is not used twice)
+static int CoopDetectPadType();
 
 void CCoopManager::OpenMenu()
 {
@@ -365,25 +444,40 @@ void CCoopManager::OpenMenu()
 	m_bMenuOpen = true;
 	m_nMenuOpenFrame = m_nFrame;
 	m_nMenuPage = 0;
+	m_ctlSlot = 0;
 	m_bCountListOpen = false;
 	m_bClaimPads = false;
 	ScanLevels();
 	ScanCoopSaves();
 	m_nMenuDifficulty = CLAMP(coop_difficulty->GetIVal(), 0, 4);
 	m_nMenuAutoBalance = coop_autobalance->GetIVal() ? 1 : 0;
-	m_nMenuCount = 1;
+	int nDetected = CoopDetectPadType();
+	m_nMenuCount = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		m_menuPads[i] = m_players[i].nPad;
-		if (m_players[i].bActive)
-			m_nMenuCount = i + 1;
+		// (players who left keep their number: 1, 3 and 4 can be the ones playing)
+		m_menuIn[i] = i == 0 || m_players[i].bActive || m_players[i].bJoinWaits;
+		if (m_menuIn[i])
+			m_nMenuCount++;
+		m_carryAt[i] = kNoCarry;
 		m_menuLook[i] = coop_look[i] ? coop_look[i]->GetIVal() : 160;
 		m_menuInvert[i] = coop_invert[i] ? coop_invert[i]->GetIVal() : 0;
 		m_menuRumble[i] = coop_rumble[i] ? coop_rumble[i]->GetIVal() : 1;
+		CoopParseBinds(coop_binds[i] ? coop_binds[i]->GetString() : 0, m_menuBinds[i]);
+		{
+			int nSet = coop_padtype[i] ? coop_padtype[i]->GetIVal() : -1;
+			m_menuPadTypeAuto[i] = nSet < 0 || nSet >= COOP_PADTYPE_COUNT;
+			m_menuPadType[i] = m_menuPadTypeAuto[i] ? nDetected : nSet;
+		}
+		m_ctlRow[i] = 0;
+		m_ctlListen[i] = false;
 		m_menuSkin[i] = FindSkin(coop_model[i] ? coop_model[i]->GetString() : "");
 	}
-	if (m_nMenuCount < 2)
+	if (m_nMenuCount < 2 && !CoopGameRunning())
 	{
+		// (In a running game with player 1 alone the screen shows that: the others left,
+		// and saving an option must not bring them back.)
 		// Nobody else in the game (a fresh start, or after MAIN MENU ended
 		// the last one): the players and controllers saved last time, at
 		// least 2 players since that is what the screen is for.
@@ -391,15 +485,20 @@ void CCoopManager::OpenMenu()
 		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 			if (i >= nWant || m_menuPads[i] < 0 || m_menuPads[i] >= COOP_MAX_PADS)
 				m_menuPads[i] = -1;
-		m_nMenuCount = 1;
 		MenuSetCount(nWant);
 	}
-	for (int i = m_nMenuCount; i < COOP_MAX_PLAYERS; i++)
-		m_menuPads[i] = -1;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (!m_menuIn[i])
+			m_menuPads[i] = -1;
 	m_nMenuLayout = coop_layout->GetIVal() ? 1 : 0;
 	m_nMenuEnemy = CLAMP(coop_enemy_health->GetIVal(), 0, 2);
 	m_nMenuFriendly = coop_friendly_fire && coop_friendly_fire->GetIVal() ? 1 : 0;
+	m_nMenuRespawn = coop_death_restart && !coop_death_restart->GetIVal() ? 1 : 0;
+	m_nMenuHealth = coop_share_health && coop_share_health->GetIVal() ? 1 : 0;
+	m_nMenuAmmo = coop_share_ammo && !coop_share_ammo->GetIVal() ? 0 : 1;
+	m_nMenuText = coop_text_size && coop_text_size->GetIVal() ? 1 : 0;
 	m_nMenuCheats = coop_test_cheats && coop_test_cheats->GetIVal() ? 1 : 0;
+	m_nMenuMarkers = coop_markers && !coop_markers->GetIVal() ? 0 : 1;
 	m_nDragPad = -1;
 	m_fCursorX = 400;
 	m_fCursorY = 300;
@@ -408,8 +507,110 @@ void CCoopManager::OpenMenu()
 	CryLogAlways("[Coop] players & inputs screen opened");
 }
 
+// Which controller picture to start with. XInput does not say who made a pad, so
+// this reads Windows' list of game controllers (raw input): Sony (054C) or Nintendo
+// (057E) pads give their picture only when EVERY controller found is of that brand
+// (a DualSense behind DS4Windows or Steam Input shows as a Sony device next to a
+// virtual Xbox one, which has IG_ in its name). Anything unclear gives the Xbox picture.
+// The player's own choice always wins (coop_pN_padtype).
+static int CoopDetectPadType()
+{
+	typedef struct { HANDLE hDevice; DWORD dwType; } SRawList;
+	typedef UINT (WINAPI *PFN_List)(SRawList *, PUINT, UINT);
+	typedef UINT (WINAPI *PFN_Info)(HANDLE, UINT, LPVOID, PUINT);
+	HMODULE hUser = GetModuleHandleA("user32.dll");
+	PFN_List pfnList = hUser ? (PFN_List)GetProcAddress(hUser, "GetRawInputDeviceList") : 0;
+	PFN_Info pfnInfo = hUser ? (PFN_Info)GetProcAddress(hUser, "GetRawInputDeviceInfoA") : 0;
+	if (!pfnList || !pfnInfo)
+		return COOP_PADTYPE_XBOX;
+	UINT n = 0;
+	if (pfnList(0, &n, sizeof(SRawList)) != 0 || n == 0 || n > 256)
+		return COOP_PADTYPE_XBOX;
+	std::vector<SRawList> list(n);
+	if (pfnList(&list[0], &n, sizeof(SRawList)) == (UINT)-1)
+		return COOP_PADTYPE_XBOX;
+	int nSony = 0, nNin = 0, nOther = 0, nIG = 0;
+	for (UINT i = 0; i < n; i++)
+	{
+		if (list[i].dwType != 2)   // RIM_TYPEHID
+			continue;
+		DWORD info[8];             // RID_DEVICE_INFO: size, type, then vendor, product, version, usage page + usage
+		memset(info, 0, sizeof(info));
+		info[0] = sizeof(info);
+		UINT sz = sizeof(info);
+		if (pfnInfo(list[i].hDevice, 0x2000000b, info, &sz) == (UINT)-1)   // RIDI_DEVICEINFO
+			continue;
+		unsigned int nPage = info[5] & 0xFFFF, nUsage = info[5] >> 16;
+		if (nPage != 1 || (nUsage != 4 && nUsage != 5))   // game pad or joystick
+			continue;
+		char szName[300] = "";
+		UINT nName = sizeof(szName);
+		bool bIG = pfnInfo(list[i].hDevice, 0x20000007, szName, &nName) != (UINT)-1 && strstr(szName, "IG_") != 0;   // RIDI_DEVICENAME
+		if (bIG)
+			nIG++;
+		else if (info[2] == 0x054C)
+			nSony++;
+		else if (info[2] == 0x057E)
+			nNin++;
+		else
+			nOther++;
+	}
+	// Sony: a DualSense/DualShock itself, plus at most as many virtual Xbox pads (DS4Windows, Steam Input).
+	if (nSony > 0 && nNin == 0 && nOther == 0 && nIG <= nSony)
+		return COOP_PADTYPE_PLAYSTATION;
+	if (nNin > 0 && nSony == 0 && nOther == 0 && nIG <= nNin)
+		return COOP_PADTYPE_SWITCH;
+	return COOP_PADTYPE_XBOX;
+}
+
+int CCoopManager::PadTypeOf(int nSlot)
+{
+	int nSet = (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && coop_padtype[nSlot]) ? coop_padtype[nSlot]->GetIVal() : -1;
+	if (nSet >= 0)
+		return nSet;
+	static int s_nDetected = 0;
+	static DWORD s_dwAt = 0;
+	DWORD dwNow = GetTickCount();
+	if (!s_dwAt || dwNow - s_dwAt > 5000)
+	{
+		s_nDetected = CoopDetectPadType();
+		s_dwAt = dwNow ? dwNow : 1;
+	}
+	return s_nDetected;
+}
+
+// Tester tool coop_ctl_open N: the co-op screen on the controls page for player N
+// (the player is added to the screen and given the same-numbered pad if they have none).
+void CCoopManager::OpenControlsPage(int nSlot)
+{
+	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS)
+		return;
+	if (!m_bMenuOpen)
+		OpenMenu();
+	if (!m_bMenuOpen)
+	{
+		CoopTrack("controls page: the co-op screen could not be opened now");
+		return;
+	}
+	if (!m_menuIn[nSlot])
+		MenuSetCount(nSlot + 1);
+	if (!m_menuIn[nSlot])
+		MenuAddPlayer(nSlot);
+	if (m_menuPads[nSlot] < 0)
+		MenuPlacePad(nSlot, nSlot);
+	m_nCtlFrom = PAGE_SETTINGS;
+	m_nMenuPage = PAGE_CONTROLS;
+	m_ctlSlot = nSlot;
+	m_nDragPad = -1;
+	m_bCountListOpen = false;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		m_ctlListen[i] = false;
+	CoopTrack("controls page opened for player %d (pad %d)", nSlot + 1, m_menuPads[nSlot] + 1);
+}
+
 void CCoopManager::CloseMenu(bool bApply)
 {
+	MenuApplyBinds();
 	if (!m_bMenuOpen)
 		return;
 	m_bMenuOpen = false;
@@ -432,6 +633,11 @@ void CCoopManager::CloseMenu(bool bApply)
 	coop_autobalance->Set(m_nMenuAutoBalance);
 	if (coop_friendly_fire) coop_friendly_fire->Set(m_nMenuFriendly);
 	if (coop_test_cheats) coop_test_cheats->Set(m_nMenuCheats);
+	if (coop_death_restart) coop_death_restart->Set(m_nMenuRespawn ? 0 : 1);
+	if (coop_text_size) coop_text_size->Set(m_nMenuText);
+	if (coop_markers) coop_markers->Set(m_nMenuMarkers);
+	if (coop_share_health) coop_share_health->Set(m_nMenuHealth);
+	if (coop_share_ammo) coop_share_ammo->Set(m_nMenuAmmo);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		if (coop_model[i] && m_menuSkin[i] >= 0)
@@ -439,6 +645,13 @@ void CCoopManager::CloseMenu(bool bApply)
 		if (coop_look[i])   coop_look[i]->Set(m_menuLook[i]);
 		if (coop_invert[i]) coop_invert[i]->Set(m_menuInvert[i]);
 		if (coop_rumble[i]) coop_rumble[i]->Set(m_menuRumble[i]);
+		if (coop_binds[i])
+		{
+			char szBinds[160];
+			CoopFormatBinds(m_menuBinds[i], szBinds, sizeof(szBinds));
+			coop_binds[i]->Set(szBinds);
+		}
+		if (coop_padtype[i]) coop_padtype[i]->Set(m_menuPadTypeAuto[i] ? -1 : m_menuPadType[i]);
 	}
 
 	// Player 1 is always in; the players up to the chosen count join (a player
@@ -450,14 +663,22 @@ void CCoopManager::CloseMenu(bool bApply)
 		SCoopPlayer &p = m_players[i];
 		if (p.bActive && p.nPad != nPad)
 			m_input.SetRumble(p.nPad, 0, 0);
+		// (with their controller still on them: who leaves while down waits before START works again)
+		if (!m_menuIn[i] && p.bActive)
+			Leave(i);
 		p.nPad = nPad;
-		if (i >= m_nMenuCount)
+		p.bJoinWaits = false;
+		if (m_menuIn[i] && !p.bActive)
 		{
-			if (p.bActive)
-				Leave(i);
+			// Nobody comes in while a cutscene plays: right after it (UpdateJoins).
+			if (SceneUp())
+			{
+				p.bJoinWaits = true;
+				CoopTrack("player %d was put in on the co-op screen during a cutscene: comes in after it", i + 1);
+			}
+			else
+				Join(i, nPad);
 		}
-		else if (!p.bActive)
-			Join(i, nPad);
 	}
 	SavePadAssignment();
 	if (coop_count)
@@ -466,7 +687,7 @@ void CCoopManager::CloseMenu(bool bApply)
 
 	int nPlayers = GetPlayerCount();
 	_snprintf(m_szNotice, sizeof(m_szNotice), nPlayers == 1 ? "1 player" : "%d players", nPlayers);
-	m_fNoticeTime = Now();
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] players & inputs saved: P1 pad %d, P2 pad %d, P3 pad %d, P4 pad %d, %d players",
 		m_players[0].nPad + 1, m_players[1].nPad + 1, m_players[2].nPad + 1, m_players[3].nPad + 1, nPlayers);
 }
@@ -682,13 +903,13 @@ bool CCoopManager::IsGameRunning()
 
 //////////////////////////////////////////////////////////////////////
 // Level selector: the single-player levels found in the Levels folder,
-// in campaign order where the name is known, then the rest by name.
+// in campaign order (the order the levels start each other) where the name is known, then the rest by name.
 //////////////////////////////////////////////////////////////////////
 static const char *s_campaignOrder[] =
 {
-	"training", "carrier", "fort", "pier", "research", "treehouse", "rebellion", "steam",
-	"archive", "mangrove", "bunker", "control", "cooler", "boat", "swamp", "regulator",
-	"catacombs", "dam", "factory", "volcano"
+	"training", "carrier", "fort", "pier", "research", "treehouse", "bunker", "steam",
+	"regulator", "control", "rebellion", "archive", "cooler", "boat", "catacombs", "river",
+	"swamp", "factory", "dam", "volcano"
 };
 
 static int CampaignRank(const string &szName)
@@ -746,8 +967,14 @@ void CCoopManager::ScanLevels()
 bool CCoopManager::MenuRegionRect(int nSlot, float &x, float &y, float &w, float &h) const
 {
 	int n = m_nMenuCount;
-	if (nSlot < 0 || nSlot >= n)
+	if (!MenuHas(nSlot))
 		return false;
+	// (the place on the screen: the players who are in, in order, as in the game)
+	int nView = 0;
+	for (int i = 0; i < nSlot; i++)
+		if (m_menuIn[i])
+			nView++;
+	nSlot = nView;
 	const float g = 2;   // gap between players
 	float hw = (kScrW - g) * 0.5f, hh = (kScrH - g) * 0.5f;
 	if (n == 1)
@@ -805,7 +1032,7 @@ int CCoopManager::MenuSlotOfPad(int nPad) const
 // Puts a controller on a player. A controller already there swaps places with it.
 void CCoopManager::MenuPlacePad(int nPad, int nSlot)
 {
-	if (nPad < 0 || nPad >= COOP_MAX_PADS || nSlot >= m_nMenuCount)
+	if (nPad < 0 || nPad >= COOP_MAX_PADS || (nSlot >= 0 && !MenuHas(nSlot)))
 		return;
 	int nFrom = MenuSlotOfPad(nPad);
 	if (nFrom == nSlot)
@@ -823,30 +1050,76 @@ void CCoopManager::MenuPlacePad(int nPad, int nSlot)
 	m_fPadFlash[nPad] = RealTime(m_pGame);
 }
 
-// Player count: players past it lose their controller; new players get a free one
-// (their own number first).
+// A player more on the screen; without a controller they get a free one (their own
+// number first, then one that answers).
+void CCoopManager::MenuAddPlayer(int nSlot)
+{
+	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS || m_menuIn[nSlot])
+		return;
+	m_menuIn[nSlot] = true;
+	m_nMenuCount++;
+	if (m_menuPads[nSlot] >= 0)
+		return;   // (their saved one)
+	int nPad = MenuSlotOfPad(nSlot) < 0 ? nSlot : -1;
+	for (int k = 0; k < COOP_MAX_PADS && nPad < 0; k++)
+		if (MenuSlotOfPad(k) < 0 && m_input.GetPad(k).connected)
+			nPad = k;
+	for (int k = 0; k < COOP_MAX_PADS && nPad < 0; k++)
+		if (MenuSlotOfPad(k) < 0)
+			nPad = k;
+	m_menuPads[nSlot] = nPad;
+}
+
+// A free controller presses A: a player without one (2-4 first, then player 1), a player
+// 2-4 whose own is off, else a new player. -1: no place.
+int CCoopManager::MenuJoinSlot(unsigned int nOn) const
+{
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_menuIn[i] && m_menuPads[i] < 0)
+			return i;
+	if (m_menuPads[0] < 0)
+		return 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_menuIn[i] && !(nOn & (1 << m_menuPads[i])))
+			return i;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (!m_menuIn[i])
+			return i;
+	return -1;
+}
+
+// Players 2-4 out: their part of the screen goes to the others.
+void CCoopManager::MenuRemovePlayer(int nSlot)
+{
+	if (nSlot < 1 || !MenuHas(nSlot))
+		return;
+	m_menuIn[nSlot] = false;
+	m_menuPads[nSlot] = -1;
+	m_ctlListen[nSlot] = false;
+	m_nMenuCount--;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		if (m_carryAt[k] == nSlot)
+			m_carryAt[k] = kNoCarry;
+}
+
+// Player count: the lowest numbers that are not in join, the highest ones go.
 void CCoopManager::MenuSetCount(int nCount)
 {
 	nCount = CLAMP(nCount, 1, COOP_MAX_PLAYERS);
-	int nOld = m_nMenuCount;
-	m_nMenuCount = nCount;
-	for (int i = nCount; i < COOP_MAX_PLAYERS; i++)
-		m_menuPads[i] = -1;
-	for (int i = nOld; i < nCount; i++)
-	{
-		if (m_menuPads[i] >= 0)
-			continue;
-		int nPad = -1;
-		if (MenuSlotOfPad(i) < 0)
-			nPad = i;
-		for (int k = 0; k < COOP_MAX_PADS && nPad < 0; k++)
-			if (MenuSlotOfPad(k) < 0 && m_input.GetPad(k).connected)
-				nPad = k;
-		for (int k = 0; k < COOP_MAX_PADS && nPad < 0; k++)
-			if (MenuSlotOfPad(k) < 0)
-				nPad = k;
-		m_menuPads[i] = nPad;
-	}
+	for (int i = 1; i < COOP_MAX_PLAYERS && m_nMenuCount < nCount; i++)
+		MenuAddPlayer(i);
+	for (int i = COOP_MAX_PLAYERS - 1; i > 0 && m_nMenuCount > nCount; i--)
+		MenuRemovePlayer(i);
+}
+
+// Where a player's controller goes in their part of the screen. Player 1: keyboard and
+// mouse on the left, controller on the right.
+static void MenuPadPlace(int nSlot, float rx, float ry, float rw, float &x, float &y, float &w, float &h)
+{
+	w = min(kChipW, (rw - 16) * 0.5f);
+	h = kChipH;
+	x = nSlot == 0 ? rx + rw * 0.5f + 2 : rx + (rw - w) * 0.5f;
+	y = ry + 18;
 }
 
 void CCoopManager::MenuChipRect(int nPad, float &x, float &y, float &w, float &h) const
@@ -855,19 +1128,7 @@ void CCoopManager::MenuChipRect(int nPad, float &x, float &y, float &w, float &h
 	float rx, ry, rw, rh;
 	if (nSlot >= 0 && MenuRegionRect(nSlot, rx, ry, rw, rh))
 	{
-		h = 22;
-		if (nSlot == 0)
-		{
-			// Player 1: keyboard and mouse on the left, controller on the right.
-			w = min(104.0f, (rw - 16) * 0.5f);
-			x = rx + rw * 0.5f + 2;
-		}
-		else
-		{
-			w = min(110.0f, rw - 12);
-			x = rx + (rw - w) * 0.5f;
-		}
-		y = ry + 18;
+		MenuPadPlace(nSlot, rx, ry, rw, x, y, w, h);
 		return;
 	}
 	x = kTrayX0 + nPad * kTrayStep;
@@ -881,8 +1142,10 @@ int CCoopManager::MenuDropTarget(float x, float y) const
 {
 	if (m_nMenuPage != 0)
 		return -2;
-	for (int i = 0; i < m_nMenuCount; i++)
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
+		if (!m_menuIn[i])
+			continue;
 		float rx, ry, rw, rh;
 		if (MenuRegionRect(i, rx, ry, rw, rh) && InRect(x, y, rx, ry, rw, rh))
 			return i;
@@ -900,6 +1163,8 @@ bool CCoopManager::MenuButtonVisible(int nButton) const
 		return m_bCountListOpen;
 	if (nButton == MENU_BTN_HORIZONTAL || nButton == MENU_BTN_VERTICAL)
 		return m_nMenuCount == 2 && !m_bCountListOpen;   // the split choice is only for 2 players
+	if (nButton == MENU_BTN_APPLY)
+		return CoopGameRunning();
 	return true;
 }
 
@@ -926,7 +1191,7 @@ bool CCoopManager::MenuSkinRect(int nSlot, float &x, float &y, float &w, float &
 	float rx, ry, rw, rh;
 	if (!MenuRegionRect(nSlot, rx, ry, rw, rh))
 		return false;
-	x = rx + 4; y = ry + 44; w = rw - 8; h = rh - 46;
+	x = rx + 4; y = ry + 18 + kChipH + 4; w = rw - 8; h = rh - 60;
 	return h > 20;
 }
 
@@ -935,8 +1200,10 @@ bool CCoopManager::MenuSkinAt(float x, float y, int &nSlot, int &nDir) const
 {
 	if (m_nMenuPage != 0)
 		return false;
-	for (int i = 0; i < m_nMenuCount; i++)
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
+		if (!m_menuIn[i])
+			continue;
 		float sx, sy, sw, sh;
 		if (!MenuSkinRect(i, sx, sy, sw, sh) || !InRect(x, y, sx, sy, sw, sh))
 			continue;
@@ -957,8 +1224,10 @@ bool CCoopManager::MenuSettingAt(float x, float y, int &nSlot, int &nSet, int &n
 {
 	if (m_nMenuPage != 1)
 		return false;
-	for (int i = 0; i < m_nMenuCount; i++)
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
+		if (!m_menuIn[i])
+			continue;
 		float rx, ry, rw, rh;
 		SettingsCellRect(i, rx, ry, rw, rh);
 		for (int s = 0; s < MENU_SET_COUNT; s++)
@@ -1012,6 +1281,7 @@ void CCoopManager::MenuPressButton(int nButton)
 		break;
 	case MENU_BTN_PLAYERS:    m_bCountListOpen = !m_bCountListOpen; break;
 	case MENU_BTN_GAME_BACK:  m_nMenuPage = PAGE_PLAYERS; break;
+	case MENU_BTN_APPLY:
 	case MENU_BTN_GAME_CLOSE: CloseMenu(true); break;
 	case MENU_BTN_HORIZONTAL: m_nMenuLayout = 0; break;
 	case MENU_BTN_VERTICAL:   m_nMenuLayout = 1; break;
@@ -1020,6 +1290,11 @@ void CCoopManager::MenuPressButton(int nButton)
 	case MENU_BTN_ENEMY:      m_nMenuEnemy = (m_nMenuEnemy + 1) % 3; break;
 	case MENU_BTN_FRIENDLY:   m_nMenuFriendly = !m_nMenuFriendly; break;
 	case MENU_BTN_CHEATS:     m_nMenuCheats = !m_nMenuCheats; break;
+	case MENU_BTN_RESPAWN:    m_nMenuRespawn = !m_nMenuRespawn; break;
+	case MENU_BTN_TEXT:       m_nMenuText = !m_nMenuText; break;
+	case MENU_BTN_MARKERS:    m_nMenuMarkers = !m_nMenuMarkers; break;
+	case MENU_BTN_HEALTH:     m_nMenuHealth = !m_nMenuHealth; break;
+	case MENU_BTN_AMMO:       m_nMenuAmmo = !m_nMenuAmmo; break;
 	case MENU_BTN_SAVE_PREV:
 		if (!m_saves.empty())
 			m_nMenuSave = (m_nMenuSave + (int)m_saves.size() - 1) % (int)m_saves.size();
@@ -1045,9 +1320,41 @@ void CCoopManager::MenuPressButton(int nButton)
 		m_nMenuPage = PAGE_GAME;
 		m_nDragPad = -1;
 		m_bCountListOpen = false;
+		// (during a game NEW CO-OP GAME would end it: a second A must not)
+		m_nGameSel = IsGameRunning() ? MENU_BTN_GAME_CLOSE : MENU_BTN_START;
 		break;
 	case MENU_BTN_SETTINGS: m_nMenuPage = 1; m_nDragPad = -1; m_bCountListOpen = false; break;
 	case MENU_BTN_BACK:     m_nMenuPage = 0; break;
+	case MENU_BTN_CONTROLS:
+	case MENU_BTN_PLAYERS_CONTROLS:
+		m_nCtlFrom = nButton == MENU_BTN_PLAYERS_CONTROLS ? PAGE_PLAYERS : PAGE_SETTINGS;   // leaving goes back there
+		m_nDragPad = -1;
+		m_bCountListOpen = false;
+		m_nMenuPage = PAGE_CONTROLS;
+		m_ctlSlot = 0;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			m_ctlListen[i] = false;
+		break;
+	case MENU_BTN_CTL_BACK:
+		MenuApplyBinds();
+		m_nMenuPage = m_nCtlFrom;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			m_ctlListen[i] = false;
+		break;
+	case MENU_BTN_CTL_RESET:
+		{
+			int s = CLAMP(m_ctlSlot, 0, COOP_MAX_PLAYERS - 1);
+			CoopDefaultBinds(m_menuBinds[s]);
+			m_ctlListen[s] = false;
+		}
+		break;
+	case MENU_BTN_CTL_TYPE:
+		{
+			int s = CLAMP(m_ctlSlot, 0, COOP_MAX_PLAYERS - 1);
+			m_menuPadType[s] = (m_menuPadType[s] + 1) % COOP_PADTYPE_COUNT;
+			m_menuPadTypeAuto[s] = false;
+		}
+		break;
 	case MENU_BTN_CANCEL:   CloseMenu(false); break;
 	case MENU_BTN_CLAIM:
 		// Every controller leaves its player; then each controller whose A is
@@ -1057,29 +1364,167 @@ void CCoopManager::MenuPressButton(int nButton)
 		m_bClaimPads = !m_bClaimPads;
 		if (m_bClaimPads)
 			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			{
 				m_menuPads[i] = -1;
+				m_carryAt[i] = kNoCarry;
+			}
 		CoopTrack("co-op screen: controllers join by A %s", m_bClaimPads ? "started" : "stopped");
 		break;
 	case MENU_BTN_DEFAULTS:
 		m_nMenuCount = 1;
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		{
+			m_menuIn[i] = i == 0;
+			m_carryAt[i] = kNoCarry;
 			m_menuPads[i] = -1;
 			m_menuLook[i] = 160;
 			m_menuInvert[i] = 0;
 			m_menuRumble[i] = 1;
+			CoopDefaultBinds(m_menuBinds[i]);
+			m_menuPadType[i] = CoopDetectPadType();
+			m_menuPadTypeAuto[i] = true;
+			m_ctlListen[i] = false;
 			m_menuSkin[i] = FindSkin(CoopDefaultSkin(i));
 		}
 		m_menuPads[0] = 0;
 		m_nMenuDifficulty = 1;
 		m_nMenuAutoBalance = 0;
-		MenuSetCount(GetPlayerCount() > 1 ? GetPlayerCount() : 2);
+		if (CoopGameRunning() && GetPlayerCount() > 1)
+		{
+			// (the players of the game stay in it, whatever their numbers)
+			for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+				if (m_players[i].bActive)
+					MenuAddPlayer(i);
+		}
+		else
+			MenuSetCount(2);
 		m_nMenuLayout = 0;
 		m_nMenuEnemy = 0;
 		m_nMenuFriendly = 1;
 		m_nMenuCheats = 0;
+		m_nMenuRespawn = 0;
+		m_nMenuText = 0;
+		m_nMenuMarkers = 1;
+		m_nMenuAmmo = 1;
+		m_nMenuHealth = 0;
 		break;
 	}
+}
+
+// The mouse takes the controller icon under the cursor, and lets go of it.
+bool CCoopManager::MenuGrab()
+{
+	if (m_nMenuPage != PAGE_PLAYERS || m_bCountListOpen)
+		return false;
+	for (int k = COOP_MAX_PADS - 1; k >= 0 && m_nDragPad < 0; k--)
+	{
+		float x, y, w, h;
+		MenuChipRect(k, x, y, w, h);
+		if (!InRect(m_fCursorX, m_fCursorY, x, y, w, h))
+			continue;
+		m_nDragPad = k;
+		m_carryAt[k] = kNoCarry;
+		m_fDragDX = m_fCursorX - x;
+		m_fDragDY = m_fCursorY - y;
+	}
+	return m_nDragPad >= 0;
+}
+
+void CCoopManager::MenuDrop()
+{
+	if (m_nDragPad < 0)
+		return;
+	int nTarget = MenuDropTarget(m_fCursorX, m_fCursorY);
+	if (nTarget >= -1)
+	{
+		CoopTrack("co-op screen: controller %d dragged from %d to %d (0 = tray, else the player)", m_nDragPad + 1, MenuSlotOfPad(m_nDragPad) + 1, nTarget + 1);
+		MenuPlacePad(m_nDragPad, nTarget);
+	}
+	m_nDragPad = -1;
+}
+
+// A controller that carries its own icon: stick or D-pad to the next part of the
+// screen in that direction (up from the top row: the tray), A puts it down, B back.
+// true = this controller does nothing else on this frame.
+bool CCoopManager::MenuCarry(int nPad)
+{
+	const SCoopPadState &pad = m_input.GetPad(nPad);
+	if (m_nMenuPage != PAGE_PLAYERS || !pad.connected || (m_carryAt[nPad] >= 0 && !MenuHas(m_carryAt[nPad])))
+	{
+		m_carryAt[nPad] = kNoCarry;
+		return false;
+	}
+	int nDx = pad.Pressed(COOP_PAD_RIGHT) ? 1 : (pad.Pressed(COOP_PAD_LEFT) ? -1 : 0);
+	int nDy = pad.Pressed(COOP_PAD_DOWN) ? 1 : (pad.Pressed(COOP_PAD_UP) ? -1 : 0);
+	if (fabsf(pad.lx) < 0.3f && fabsf(pad.ly) < 0.3f)
+		m_carryLatch[nPad] = false;
+	else if (!nDx && !nDy && !m_carryLatch[nPad] && max(fabsf(pad.lx), fabsf(pad.ly)) > 0.6f)
+	{
+		m_carryLatch[nPad] = true;
+		if (fabsf(pad.lx) > fabsf(pad.ly))
+			nDx = pad.lx > 0 ? 1 : -1;
+		else
+			nDy = pad.ly > 0 ? -1 : 1;
+	}
+	if (nDx || nDy)
+		m_carryAt[nPad] = MenuCarryNext(m_carryAt[nPad], nDx, nDx ? 0 : nDy);
+	if (pad.Pressed(COOP_PAD_A))
+	{
+		CoopTrack("co-op screen: controller %d puts its icon from %d on %d (0 = tray, else the player)", nPad + 1, MenuSlotOfPad(nPad) + 1, m_carryAt[nPad] + 1);
+		MenuPlacePad(nPad, m_carryAt[nPad]);
+		m_carryAt[nPad] = kNoCarry;
+	}
+	else if (pad.Pressed(COOP_PAD_B))
+		m_carryAt[nPad] = kNoCarry;
+	if (m_carryAt[nPad] == kNoCarry)
+		m_menuStickLatch[nPad] = true;   // (the stick that carried it does not change the skin)
+	return true;
+}
+
+// From a part of the screen (-1 = the tray) to the next one in a direction.
+int CCoopManager::MenuCarryNext(int nFrom, int nDx, int nDy) const
+{
+	if (nFrom < 0)
+		return nDy > 0 ? 0 : nFrom;
+	float ax, ay, aw, ah;
+	if (!MenuRegionRect(nFrom, ax, ay, aw, ah))
+		return -1;
+	int nBest = nFrom;
+	float fBest = 1e9f;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		float x, y, w, h;
+		if (i == nFrom || !MenuRegionRect(i, x, y, w, h))
+			continue;
+		float dx = x + w * 0.5f - ax - aw * 0.5f, dy = y + h * 0.5f - ay - ah * 0.5f;
+		float fAlong = dx * nDx + dy * nDy, fSide = nDx ? fabsf(dy) : fabsf(dx);
+		// (3 players: right from the wide top one goes to the lower right)
+		if (fAlong > 20.0f && fAlong + 2.0f * fSide < fBest)
+		{
+			fBest = fAlong + 2.0f * fSide;
+			nBest = i;
+		}
+	}
+	return nBest == nFrom && nDy < 0 ? -1 : nBest;
+}
+
+// The small X in the title of players 2-4: they leave.
+bool CCoopManager::MenuLeaveRect(int nSlot, float &x, float &y, float &w, float &h) const
+{
+	float rx, ry, rw, rh;
+	if (nSlot < 1 || !MenuRegionRect(nSlot, rx, ry, rw, rh))
+		return false;
+	x = rx + rw - 58; y = ry; w = 58; h = 15;
+	return true;
+}
+
+int CCoopManager::MenuLeaveAt(float mx, float my) const
+{
+	float x, y, w, h;
+	for (int i = 1; i < COOP_MAX_PLAYERS && m_nMenuPage == PAGE_PLAYERS; i++)
+		if (MenuLeaveRect(i, x, y, w, h) && InRect(mx, my, x, y, w, h))
+			return i;
+	return -1;
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1112,7 +1557,16 @@ void CCoopManager::UpdateMenu()
 		{
 			if (pInput->KeyPressed(XKEY_ESCAPE))
 			{
-				if (m_nMenuPage != 0)
+				if (m_nMenuPage == PAGE_CONTROLS)
+				{
+					bool bAny = false;
+					for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+						if (m_ctlListen[i])
+							bAny = true, m_ctlListen[i] = false;
+					if (!bAny)
+						MenuPressButton(MENU_BTN_CTL_BACK);
+				}
+				else if (m_nMenuPage != 0)
 					m_nMenuPage = 0;
 				else
 				{
@@ -1135,17 +1589,7 @@ void CCoopManager::UpdateMenu()
 		if (m_nDragPad < 0 && pInput->MousePressed(XKEY_MOUSE1))
 		{
 			// Pick up a controller chip, change a player's setting, or press a button.
-			for (int k = COOP_MAX_PADS - 1; k >= 0 && m_nDragPad < 0 && m_nMenuPage == 0 && !m_bCountListOpen; k--)
-			{
-				float x, y, w, h;
-				MenuChipRect(k, x, y, w, h);
-				if (InRect(m_fCursorX, m_fCursorY, x, y, w, h))
-				{
-					m_nDragPad = k;
-					m_fDragDX = m_fCursorX - x;
-					m_fDragDY = m_fCursorY - y;
-				}
-			}
+			MenuGrab();
 			int nSlot, nSet, nDir;
 			int nListButton = m_bCountListOpen ? MenuButtonAt(m_fCursorX, m_fCursorY) : -1;
 			if (m_bCountListOpen && (nListButton < MENU_BTN_P1 || nListButton > MENU_BTN_P4) && nListButton != MENU_BTN_PLAYERS)
@@ -1153,8 +1597,12 @@ void CCoopManager::UpdateMenu()
 				m_bCountListOpen = false;   // a click outside the open list closes it
 				m_nDragPad = -1;
 			}
+			else if (m_nDragPad < 0 && m_nMenuPage == PAGE_CONTROLS && MenuControlsClick())
+				;
 			else if (m_nDragPad < 0 && MenuSettingAt(m_fCursorX, m_fCursorY, nSlot, nSet, nDir))
 				MenuChangeSetting(nSlot, nSet, nDir);
+			else if (m_nDragPad < 0 && (nSlot = MenuLeaveAt(m_fCursorX, m_fCursorY)) > 0)
+				MenuRemovePlayer(nSlot);
 			else if (m_nDragPad < 0 && MenuSkinAt(m_fCursorX, m_fCursorY, nSlot, nDir))
 				MenuChangeSetting(nSlot, MENU_SET_SKIN, nDir);
 			else if (m_nDragPad < 0)
@@ -1170,12 +1618,7 @@ void CCoopManager::UpdateMenu()
 			}
 		}
 		else if (m_nDragPad >= 0 && !pInput->MouseDown(XKEY_MOUSE1))
-		{
-			int nTarget = MenuDropTarget(m_fCursorX, m_fCursorY);
-			if (nTarget >= -1)
-				MenuPlacePad(m_nDragPad, nTarget);
-			m_nDragPad = -1;
-		}
+			MenuDrop();
 	}
 	else if (m_nDragPad >= 0)
 		m_nDragPad = -1;
@@ -1183,12 +1626,17 @@ void CCoopManager::UpdateMenu()
 	// Controllers: each one moves its own chip and changes its own player's settings.
 	if (m_nFrame == m_nMenuOpenFrame)
 		return;
+	static bool s_bStickY[COOP_MAX_PADS] = { false, false, false, false };
+	if (m_nMenuPage == PAGE_CONTROLS)
+		MenuControlsUpdate();
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 	{
 		const SCoopPadState &pad = m_input.GetPad(k);
-		if (!pad.connected)
+		if (!pad.connected || m_nMenuPage == PAGE_CONTROLS)
 			continue;
-		if (pad.Pressed(COOP_PAD_START))
+		if (m_carryAt[k] != kNoCarry && MenuCarry(k))
+			continue;
+		if (pad.Pressed(COOP_PAD_START) && s_nCtlLeaveFrame != m_nFrame)
 		{
 			if (m_nMenuPage != PAGE_GAME)
 			{
@@ -1198,7 +1646,7 @@ void CCoopManager::UpdateMenu()
 			CloseMenu(true);
 			return;
 		}
-		if (pad.Pressed(COOP_PAD_B))
+		if (pad.Pressed(COOP_PAD_B) && s_nCtlLeaveFrame != m_nFrame)
 		{
 			if (m_nMenuPage != 0)
 			{
@@ -1210,6 +1658,13 @@ void CCoopManager::UpdateMenu()
 		}
 		if (pad.Pressed(COOP_PAD_RT) && m_nMenuPage == PAGE_GAME)
 		{
+			// (during a game it would end that one at once, for a trigger touched
+			// by accident: it only goes to the button then, A starts)
+			if (IsGameRunning() && m_nGameSel != MENU_BTN_START)
+			{
+				m_nGameSel = MENU_BTN_START;
+				continue;
+			}
 			MenuPressButton(MENU_BTN_START);
 			return;
 		}
@@ -1238,6 +1693,47 @@ void CCoopManager::UpdateMenu()
 			CoopTrack("co-op screen: controller %d RB -> level %d", k + 1, m_nMenuLevel);
 		}
 
+		// Co-op game page: the D-pad or left stick goes from button to button, A
+		// presses it. (Before, its options and LOAD needed the mouse, and UP / DOWN
+		// changed the look speed unseen.)
+		if (m_nMenuPage == PAGE_GAME)
+		{
+			int nDy = pad.Pressed(COOP_PAD_DOWN) ? 1 : (pad.Pressed(COOP_PAD_UP) ? -1 : 0);
+			if (fabsf(pad.lx) < 0.3f && fabsf(pad.ly) < 0.3f)
+				s_bStickY[k] = false;
+			else if (!nDir && !s_bStickY[k] && fabsf(pad.ly) > 0.6f && fabsf(pad.ly) > fabsf(pad.lx))
+			{
+				nDy = pad.ly > 0 ? -1 : 1;
+				s_bStickY[k] = true;
+			}
+			if (nDir || nDy)
+			{
+				int n = MenuGameNext(m_nGameSel, nDir, nDir ? 0 : nDy);
+				if (n >= 0)
+					m_nGameSel = n;
+			}
+			else if (pad.Pressed(COOP_PAD_A) && m_nGameSel >= 0 && MenuButtonVisible(m_nGameSel))
+			{
+				CoopTrack("co-op screen: controller %d A on button %d", k + 1, m_nGameSel);
+				MenuPressButton(m_nGameSel);
+				if (!m_bMenuOpen || m_nMenuPage != PAGE_GAME)
+					return;
+			}
+			continue;
+		}
+		// Players page -> players settings -> controls with RB, back with LB;
+		// LB on the players page: straight to the controls.
+		if (pad.Pressed(COOP_PAD_RB))
+		{
+			MenuPressButton(m_nMenuPage == PAGE_PLAYERS ? MENU_BTN_SETTINGS : MENU_BTN_CONTROLS);
+			return;
+		}
+		if (pad.Pressed(COOP_PAD_LB))
+		{
+			MenuPressButton(m_nMenuPage == PAGE_PLAYERS ? MENU_BTN_PLAYERS_CONTROLS : MENU_BTN_BACK);
+			return;
+		}
+
 		int nCur = MenuSlotOfPad(k);
 		if (nDir && nCur >= 0)
 		{
@@ -1249,17 +1745,17 @@ void CCoopManager::UpdateMenu()
 		{
 			// In the tray: right goes to the first player without a controller.
 			int s = nCur + nDir;
-			while (s >= 0 && s < m_nMenuCount && m_menuPads[s] >= 0)
+			while (s >= 0 && s < COOP_MAX_PLAYERS && (!m_menuIn[s] || m_menuPads[s] >= 0))
 				s += nDir;
-			if (s >= -1 && s < m_nMenuCount && s != nCur)
+			if (s >= -1 && s < COOP_MAX_PLAYERS && s != nCur)
 				MenuPlacePad(k, s);
 		}
 		else if (pad.Pressed(COOP_PAD_A) && nCur < 0 && m_bClaimPads)
 		{
 			// Joining by A: the next player in order, 1 first.
 			int s = -1;
-			for (int i = 0; i < m_nMenuCount && s < 0; i++)
-				if (m_menuPads[i] < 0)
+			for (int i = 0; i < COOP_MAX_PLAYERS && s < 0; i++)
+				if (m_menuIn[i] && m_menuPads[i] < 0)
 					s = i;
 			if (s >= 0)
 			{
@@ -1267,41 +1763,51 @@ void CCoopManager::UpdateMenu()
 				CoopTrack("co-op screen: controller %d (XInput slot %d) joined as player %d by A", k + 1, k + 1, s + 1);
 			}
 			bool bAll = true;
-			for (int i = 0; i < m_nMenuCount; i++)
-				if (m_menuPads[i] < 0)
+			for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+				if (m_menuIn[i] && m_menuPads[i] < 0)
 					bAll = false;
 			if (bAll)
 				m_bClaimPads = false;
 		}
 		else if (pad.Pressed(COOP_PAD_A) && nCur < 0)
 		{
-			// Join the first player without a controller (2-4 first, then player 1),
-			// or add a player.
-			int s = -1;
-			for (int i = 1; i < m_nMenuCount && s < 0; i++)
-				if (m_menuPads[i] < 0)
-					s = i;
-			if (s < 0 && m_menuPads[0] < 0)
-				s = 0;
-			if (s < 0 && m_nMenuCount < COOP_MAX_PLAYERS)
+			unsigned int nOn = 0;
+			for (int i = 0; i < COOP_MAX_PADS; i++)
+				if (m_input.GetPad(i).connected)
+					nOn |= 1 << i;
+			int s = MenuJoinSlot(nOn);
+			if (s >= 0 && !m_menuIn[s])
 			{
-				s = m_nMenuCount;
-				m_nMenuCount++;
+				MenuAddPlayer(s);
 				m_menuPads[s] = -1;
 			}
 			if (s >= 0)
 				MenuPlacePad(k, s);
 		}
-		else if (pad.Pressed(COOP_PAD_X) && nCur >= 0)
-			MenuPlacePad(k, -1);
+		else if (pad.Pressed(COOP_PAD_A) && nCur >= 0 && !m_bClaimPads && m_nMenuPage == PAGE_PLAYERS)
+		{
+			// Picks the own icon up: carried from here on (MenuCarry).
+			m_carryAt[k] = nCur;
+			m_carryLatch[k] = true;
+			CoopTrack("co-op screen: controller %d picks up its icon (player %d)", k + 1, nCur + 1);
+		}
+		else if (pad.Pressed(COOP_PAD_X) && nCur >= 0 && m_nMenuPage == PAGE_PLAYERS)
+		{
+			// Out: players 2-4 with their part of the screen, player 1 gives the controller back.
+			if (nCur > 0)
+				MenuRemovePlayer(nCur);
+			else
+				MenuPlacePad(k, -1);
+			CoopTrack("co-op screen: controller %d X: player %d %s", k + 1, nCur + 1, nCur > 0 ? "leaves" : "without a controller");
+		}
 		else if (pad.Pressed(COOP_PAD_Y) && m_nMenuCount == 2)
 			m_nMenuLayout = m_nMenuLayout ? 0 : 1;
 		else if (pad.Pressed(COOP_PAD_BACK) && m_nMenuPage == PAGE_PLAYERS)
 			MenuSetCount(m_nMenuCount % COOP_MAX_PLAYERS + 1);
 
-		else if (nCur >= 0)
+		else if (nCur >= 0 && m_nMenuPage == PAGE_SETTINGS)
 		{
-			// Own settings.
+			// Own settings (only where they are shown).
 			if (pad.Pressed(COOP_PAD_UP))     MenuChangeSetting(nCur, MENU_SET_LOOK, 1);
 			if (pad.Pressed(COOP_PAD_DOWN))   MenuChangeSetting(nCur, MENU_SET_LOOK, -1);
 			if (pad.Pressed(COOP_PAD_RTHUMB)) MenuChangeSetting(nCur, MENU_SET_INVERT, 1);
@@ -1324,6 +1830,22 @@ void CCoopManager::MenuRect(float x, float y, float w, float h, float r, float g
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
 	pRenderer->Draw2dImage(x, y, w, h, -1, 0, 0, 0, 0, 0, r, g, b, a, 0);
+}
+
+// The width MenuText gives a text, in 800x600 units of the whole screen.
+float CCoopManager::MenuTextWidth(const char *szText, float fSize)
+{
+	ISystem *pSystem = m_pGame->GetSystem();
+	ICryFont *pCryFont = pSystem->GetICryFont();
+	IFFont *pFont = pCryFont ? pCryFont->GetFont("Default") : 0;
+	int nWidth = pSystem->GetIRenderer()->GetWidth();
+	if (!pFont || nWidth < 1)
+		return 0;
+	pFont->Reset();
+	pFont->UseRealPixels(false);
+	pFont->SetEffect("Default");
+	pFont->SetSize(vector2f(fSize, fSize));
+	return pFont->GetTextSize(szText).x * 800.0f / (float)nWidth;
 }
 
 // nAlign: 0 = left, 1 = centre. The text is centred up and down in the box.
@@ -1414,6 +1936,7 @@ void CCoopManager::DrawMenu()
 	const float gold[3] = { 0.9f, 0.75f, 0.35f };
 	bool bSettings = m_nMenuPage == PAGE_SETTINGS;
 	bool bGame = m_nMenuPage == PAGE_GAME;
+	bool bControls = m_nMenuPage == PAGE_CONTROLS;
 
 	pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
@@ -1431,7 +1954,7 @@ void CCoopManager::DrawMenu()
 		}
 	}
 	MenuOutline(kPanelX + 2, kPanelY + 2, kPanelW - 4, kPanelH - 4, 2, gold[0], gold[1], gold[2], 0.9f);
-	MenuText(200, 14, 400, 30, bSettings ? "PLAYERS SETTINGS" : (bGame ? "CO-OP GAME" : "SPLITSCREEN CO-OP"), 22, 1, 0.85f, 0.45f, 1, 1);
+	MenuText(200, 14, 400, 30, bControls ? "PLAYER CONTROLS" : (bSettings ? "PLAYERS SETTINGS" : (bGame ? "CO-OP GAME" : "SPLITSCREEN CO-OP")), 22, 1, 0.85f, 0.45f, 1, 1);
 
 	if (bGame)
 	{
@@ -1458,11 +1981,15 @@ void CCoopManager::DrawMenu()
 		}
 		DrawPicture(kSaveX, 84, kSaveW, 198, nSaveTex, szSaveName);
 	}
+	else if (bControls)
+		DrawControlsPage();
 	else if (bSettings)
 	{
 		// One box per player: their controls, look speed, invert, rumble.
-		for (int i = 0; i < m_nMenuCount; i++)
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		{
+			if (!m_menuIn[i])
+				continue;
 			float rx, ry, rw, rh;
 			SettingsCellRect(i, rx, ry, rw, rh);
 			const float *c = s_playerColor[i];
@@ -1540,35 +2067,47 @@ void CCoopManager::DrawMenu()
 		MenuRect(340, kMonY + kMonH + 8, 120, 5, 0.22f, 0.22f, 0.23f, 1);
 
 		// Each player's part of the screen: controller slot and skin.
-		for (int i = 0; i < m_nMenuCount; i++)
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		{
+			if (!m_menuIn[i])
+				continue;
 			float rx, ry, rw, rh;
 			if (!MenuRegionRect(i, rx, ry, rw, rh))
 				continue;
 			const float *c = s_playerColor[i];
 			MenuRect(rx, ry, rw, rh, c[0] * 0.22f, c[1] * 0.22f, c[2] * 0.22f, 1);
-			MenuOutline(rx, ry, rw, rh, nDropTarget == i ? 2.5f : 1.0f, c[0], c[1], c[2], nDropTarget == i ? 1.0f : 0.7f);
+			bool bTarget = nDropTarget == i;
+			for (int k = 0; k < COOP_MAX_PADS; k++)
+				if (m_carryAt[k] == i)
+					bTarget = true;
+			MenuOutline(rx, ry, rw, rh, bTarget ? 2.5f : 1.0f, c[0], c[1], c[2], bTarget ? 1.0f : 0.7f);
 			MenuRect(rx, ry, rw, 15, c[0] * 0.85f, c[1] * 0.85f, c[2] * 0.85f, 1);
 			char szTitle[32];
 			_snprintf(szTitle, sizeof(szTitle), "PLAYER %d", i + 1);
 			MenuText(rx, ry, rw, 15, szTitle, 12, 0.05f, 0.05f, 0.05f, 1, 1);
+			float lx, ly, lw, lh;
+			if (MenuLeaveRect(i, lx, ly, lw, lh))
+			{
+				bool bHover = m_nDragPad < 0 && InRect(m_fCursorX, m_fCursorY, lx, ly, lw, lh);
+				MenuRect(lx, ly, lw, lh, 0, 0, 0, bHover ? 0.75f : 0.35f);
+				MenuText(lx, ly, lw, lh, "LEAVE  X", 9, 1, 1, 1, 1, 1);
+			}
 
-			float cy = ry + 18;
+			float x, cy, w, h;
+			MenuPadPlace(i, rx, ry, rw, x, cy, w, h);
 			if (i == 0)
 			{
 				// Keyboard and mouse always belong to player 1.
-				float kw = min(104.0f, (rw - 16) * 0.5f);
-				float kx = rx + rw * 0.5f - 2 - kw;
-				MenuRect(kx, cy, kw, 22, 0.25f, 0.25f, 0.25f, 1);
-				MenuOutline(kx, cy, kw, 22, 1, 0.6f, 0.6f, 0.6f, 1);
-				MenuText(kx, cy, kw, 22, "KB + MOUSE", 10, 0.9f, 0.9f, 0.9f, 1, 1);
+				float kx = rx + rw * 0.5f - 2 - w;
+				MenuRect(kx, cy, w, h, 0.25f, 0.25f, 0.25f, 1);
+				MenuOutline(kx, cy, w, h, 1, 0.6f, 0.6f, 0.6f, 1);
+				MenuText(kx, cy, w, h, "KB + MOUSE", 10, 0.9f, 0.9f, 0.9f, 1, 1);
 			}
-			if (m_menuPads[i] < 0)
+			// (also shown while its controller is being moved away)
+			if (m_menuPads[i] < 0 || m_menuPads[i] == m_nDragPad || m_carryAt[m_menuPads[i]] != kNoCarry)
 			{
-				float w = (i == 0) ? min(104.0f, (rw - 16) * 0.5f) : min(110.0f, rw - 12);
-				float x = (i == 0) ? rx + rw * 0.5f + 2 : rx + (rw - w) * 0.5f;
-				MenuOutline(x, cy, w, 22, 1, c[0], c[1], c[2], 0.5f);
-				MenuText(x, cy, w, 22, "drop a PAD here", 9, c[0], c[1], c[2], 0.9f, 1);
+				MenuOutline(x, cy, w, h, 1, c[0], c[1], c[2], 0.5f);
+				MenuText(x, cy, w, h, "drop a PAD here", 9, c[0], c[1], c[2], 0.9f, 1);
 			}
 
 			// Skin: picture with < > and the name.
@@ -1593,8 +2132,10 @@ void CCoopManager::DrawMenu()
 			m_fSkinAngle = fmodf(m_fSkinAngle + fDt * 40.0f, 360.0f);
 		}
 		bool bDrewModel = false;
-		for (int i = 0; i < m_nMenuCount; i++)
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		{
+			if (!m_menuIn[i])
+				continue;
 			float sx, sy, sw, sh;
 			if (MenuSkinRect(i, sx, sy, sw, sh) && sw > 70)
 			{
@@ -1612,18 +2153,42 @@ void CCoopManager::DrawMenu()
 			pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
 		}
 
-		// Controller chips, the one being dragged last.
-		for (int n = 0; n <= COOP_MAX_PADS; n++)
+		// Controller chips: the ones in their place, over them the ones carried by
+		// their controller, and the one dragged with the mouse last.
+		for (int n = 0; n <= COOP_MAX_PADS * 2; n++)
 		{
-			int k = (n < COOP_MAX_PADS) ? n : m_nDragPad;
-			if (k < 0 || (n < COOP_MAX_PADS && k == m_nDragPad))
+			int k = (n < COOP_MAX_PADS * 2) ? n % COOP_MAX_PADS : m_nDragPad;
+			if (k < 0 || (n < COOP_MAX_PADS * 2 && (k == m_nDragPad || (m_carryAt[k] != kNoCarry) != (n >= COOP_MAX_PADS))))
 				continue;
 			float x, y, w, h;
 			MenuChipRect(k, x, y, w, h);
+			bool bCarried = k == m_nDragPad;
 			if (k == m_nDragPad)
 			{
 				x = m_fCursorX - m_fDragDX;
 				y = m_fCursorY - m_fDragDY;
+			}
+			else if (m_carryAt[k] != kNoCarry)
+			{
+				// Carried by its controller: over the place it would go to, lifted a little.
+				bCarried = true;
+				float rx, ry, rw, rh;
+				if (m_carryAt[k] >= 0 && MenuRegionRect(m_carryAt[k], rx, ry, rw, rh))
+					MenuPadPlace(m_carryAt[k], rx, ry, rw, x, y, w, h);
+				else
+				{
+					x = kTrayX0 + k * kTrayStep; y = kTrayChipY; w = kTrayChipW; h = kTrayChipH;
+				}
+				x += 5.0f + 5.0f * k;
+				y += 8.0f + 3.0f * sinf(fNow * 6.0f);
+				// On its own dark strip, clear of the outline: the character is behind it.
+				char szKeys[64];
+				int nType = PadTypeOf(MenuSlotOfPad(k));
+				_snprintf(szKeys, sizeof(szKeys), "%s: PUT IT HERE     %s: BACK", CoopButtonName(COOP_PAD_A, nType), CoopButtonName(COOP_PAD_B, nType));
+				szKeys[sizeof(szKeys) - 1] = 0;
+				float kw = MenuTextWidth(szKeys, 9) + 14.0f, kx = x + (w - kw) * 0.5f, ky = y + h + 5.0f;
+				MenuRect(kx, ky, kw, 14, 0, 0, 0, 0.9f);
+				MenuText(kx, ky, kw, 14, szKeys, 9, 1, 1, 1, 1, 1);
 			}
 			bool bConnected = m_input.GetPad(k).connected;
 			int nSlot = MenuSlotOfPad(k);
@@ -1635,13 +2200,67 @@ void CCoopManager::DrawMenu()
 			float fDim = bConnected ? 1.0f : 0.45f;
 			MenuRect(x, y, w, h, r * 0.55f * fDim, g * 0.55f * fDim, b * 0.55f * fDim, 1);
 			bool bFlash = bConnected && fNow - m_fPadFlash[k] < 0.35f;
+			if (bCarried)
+				bFlash = true;
 			MenuOutline(x, y, w, h, bFlash ? 2.5f : 1.0f, bFlash ? 1.0f : r, bFlash ? 1.0f : g, bFlash ? 1.0f : b, 1);
+			// The controller itself in the player's colour, and its number.
+			int nIcon = MenuTexture("Textures/Coop/pad_icon.dds");
+			float iw = nIcon ? (h - 4) * 1.6f : 0.0f, ih = h - 4;
+			if (nIcon)
+			{
+				float ir = nSlot >= 0 ? 0.35f + 0.65f * r : 0.85f, ig = nSlot >= 0 ? 0.35f + 0.65f * g : 0.85f, ib = nSlot >= 0 ? 0.35f + 0.65f * b : 0.85f;
+				pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
+				pRenderer->Draw2dImage(x + 3, y + 2 + ih * 0.1f, iw, ih * 0.8f, nIcon, 0, 1, 1, 0, 0, ir, ig, ib, bConnected ? 1.0f : 0.4f, 0);
+			}
 			char szName[32];
-			_snprintf(szName, sizeof(szName), bConnected ? "PAD %d" : "PAD %d (off)", k + 1);
-			MenuText(x, y, w, h, szName, h > 30 ? 13 : 11, 1, 1, 1, bConnected ? 1.0f : 0.6f, 1);
+			_snprintf(szName, sizeof(szName), "PAD %d", k + 1);
+			float tx = x + iw + 3, tw = w - iw - 5;
+			MenuText(tx, y, tw, bConnected ? h : h * 0.62f, szName, h > 30 ? 13 : 11, 1, 1, 1, bConnected ? 1.0f : 0.6f, 1);
+			if (!bConnected)
+				MenuText(tx, y + h * 0.5f, tw, h * 0.45f, "(off)", 9, 1, 1, 1, 0.6f, 1);
 		}
 
+		// Every controller moving player 1 means the game gets them as mouse and
+		// keyboard: Steam Input is on for Far Cry and hides the controllers from
+		// the mod. Said under the monitor, in red when fewer controllers answer
+		// than players are chosen.
+		{
+			int nPadsOn = 0;
+			for (int k = 0; k < COOP_MAX_PADS; k++)
+				if (m_input.GetPad(k).connected)
+					nPadsOn++;
+			bool bSteam = CCoopInput::SteamOverlayLoaded();
+			bool bShort = nPadsOn < m_nMenuCount;
+			static int s_nLoggedPads = -1;
+			if (s_nLoggedPads != nPadsOn)
+			{
+				s_nLoggedPads = nPadsOn;
+				CoopTrack("players screen: %d controller(s) answer through XInput, %d player(s) chosen, Steam overlay %s",
+					nPadsOn, m_nMenuCount, bSteam ? "loaded" : "not loaded");
+			}
+			if (bShort || bSteam)
+			{
+				char szHint[200];
+				if (bShort)
+					_snprintf(szHint, sizeof(szHint), "%d controller%s found. All pads moving player 1? Steam > Far Cry > Properties > Controller > Disable Steam Input",
+						nPadsOn, nPadsOn == 1 ? "" : "s");
+				else
+					_snprintf(szHint, sizeof(szHint), "All pads moving player 1? Steam > Far Cry > Properties > Controller > Disable Steam Input");
+				szHint[sizeof(szHint) - 1] = 0;
+				MenuText(kMonX, kMonY + kMonH + 1, kMonW, 14, szHint, 10, 1, bShort ? 0.35f : 0.85f, bShort ? 0.3f : 0.6f, bShort ? 1.0f : 0.75f, 1);
+			}
+		}
 	}
+
+	bool bAnyPad = false;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		if (m_input.GetPad(k).connected)
+			bAnyPad = true;
+	if (bAnyPad && !bControls)
+		MenuText(20, 586, 760, 11, bGame ? "D-PAD: CHOOSE     A: CHANGE / PRESS     LB/RB: LEVEL     RT: NEW GAME     START: SAVE & CLOSE     B: BACK" :
+			(bSettings ? "D-PAD UP/DOWN: LOOK SPEED     R3: INVERT LOOK     L3: RUMBLE     RB: CONTROLS     LB / B: BACK     START: CO-OP GAME" :
+			"A: JOIN / PICK UP YOUR PAD AND MOVE IT     X: LEAVE     LEFT/RIGHT: SKIN     BACK: PLAYERS     RB: SETTINGS     LB: CONTROLS     START: CONTINUE     B: CANCEL"),
+			9, 0.85f, 0.85f, 0.85f, 1, 1);
 
 	// Buttons.
 	for (int nOrder = 0; nOrder < MENU_BTN_COUNT; nOrder++)
@@ -1654,9 +2273,11 @@ void CCoopManager::DrawMenu()
 		if (bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4)
 			MenuRect(rc[0], rc[1], rc[2], rc[3], 0.05f, 0.05f, 0.05f, 1);
 		bool bHover = m_nDragPad < 0 && InRect(m_fCursorX, m_fCursorY, rc[0], rc[1], rc[2], rc[3]);
+		if (bGame && bAnyPad && bn == m_nGameSel)
+			bHover = true;
 		bool bSelected = (bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4 && bn - MENU_BTN_P1 + 1 == m_nMenuCount) ||
 			(bn == MENU_BTN_CLAIM && m_bClaimPads) || (bn == MENU_BTN_HORIZONTAL && m_nMenuLayout == 0) || (bn == MENU_BTN_VERTICAL && m_nMenuLayout == 1);
-		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START || bn == MENU_BTN_BACK || bn == MENU_BTN_GAME_CLOSE || (bn == MENU_BTN_LOAD && !m_saves.empty());
+		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START || bn == MENU_BTN_BACK || bn == MENU_BTN_CTL_BACK || bn == MENU_BTN_GAME_CLOSE || bn == MENU_BTN_APPLY || (bn == MENU_BTN_LOAD && !m_saves.empty());
 		float fBg = bSelected ? 0.42f : (bMain ? 0.3f : 0.18f);
 		MenuRect(rc[0], rc[1], rc[2], rc[3], fBg, bSelected ? 0.32f : fBg * 0.9f, bSelected ? 0.08f : fBg * 0.6f, bHover ? 1.0f : 0.88f);
 		MenuOutline(rc[0], rc[1], rc[2], rc[3], (bHover || bSelected) ? 2.0f : 1.0f, gold[0], gold[1], gold[2], (bHover || bSelected) ? 1.0f : 0.55f);
@@ -1692,6 +2313,28 @@ void CCoopManager::DrawMenu()
 		case MENU_BTN_CHEATS:
 			_snprintf(szLabel, sizeof(szLabel), "TEST CHEATS: %s", m_nMenuCheats ? "ON" : "OFF");
 			break;
+		case MENU_BTN_RESPAWN:
+		{
+			// (off: everyone goes back to the checkpoint)
+			int nSec = coop_respawn_time ? (int)coop_respawn_time->GetFVal() : 60;
+			if (nSec % 60 == 0)
+				_snprintf(szLabel, sizeof(szLabel), "BLED-OUT RESPAWN (%d MIN): %s", nSec / 60, m_nMenuRespawn ? "ON" : "OFF");
+			else
+				_snprintf(szLabel, sizeof(szLabel), "BLED-OUT RESPAWN (%d S): %s", nSec, m_nMenuRespawn ? "ON" : "OFF");
+		}
+			break;
+		case MENU_BTN_MARKERS:
+			_snprintf(szLabel, sizeof(szLabel), "PLAYER MARKERS: %s", m_nMenuMarkers ? "ON" : "OFF");
+			break;
+		case MENU_BTN_TEXT:
+			_snprintf(szLabel, sizeof(szLabel), "CO-OP TEXT: %s", m_nMenuText ? "LARGE" : "NORMAL");
+			break;
+		case MENU_BTN_HEALTH:
+			_snprintf(szLabel, sizeof(szLabel), "HEALTH PACKS: %s", m_nMenuHealth ? "WHOLE TEAM" : "OWN");
+			break;
+		case MENU_BTN_AMMO:
+			_snprintf(szLabel, sizeof(szLabel), "AMMO PICKUPS: %s", m_nMenuAmmo ? "WHOLE TEAM" : "OWN");
+			break;
 		case MENU_BTN_LEVEL_PREV: strcpy(szLabel, "<"); break;
 		case MENU_BTN_LEVEL:
 			_snprintf(szLabel, sizeof(szLabel), "%s  >", m_levels.empty() ? "(none)" : m_levels[m_nMenuLevel].c_str());
@@ -1708,12 +2351,13 @@ void CCoopManager::DrawMenu()
 			break;
 		case MENU_BTN_GAME_BACK:  strcpy(szLabel, "BACK"); break;
 		case MENU_BTN_GAME_CLOSE: strcpy(szLabel, IsGameRunning() ? "APPLY & CLOSE" : "SAVE & CLOSE"); break;
+		case MENU_BTN_APPLY:      strcpy(szLabel, "APPLY & CLOSE"); break;
 		case MENU_BTN_CANCEL:     strcpy(szLabel, "CANCEL"); break;
 		case MENU_BTN_CLAIM:
 		{
 			int nNext = -1;
-			for (int i = 0; i < m_nMenuCount && nNext < 0 && m_bClaimPads; i++)
-				if (m_menuPads[i] < 0)
+			for (int i = 0; i < COOP_MAX_PLAYERS && nNext < 0 && m_bClaimPads; i++)
+				if (m_menuIn[i] && m_menuPads[i] < 0)
 					nNext = i;
 			if (nNext >= 0)
 				_snprintf(szLabel, sizeof(szLabel), "PRESS A: PLAYER %d", nNext + 1);
@@ -1722,12 +2366,21 @@ void CCoopManager::DrawMenu()
 			break;
 		}
 		case MENU_BTN_SETTINGS:   strcpy(szLabel, "PLAYERS SETTINGS"); break;
+		case MENU_BTN_CONTROLS:   strcpy(szLabel, "CONTROLS"); break;
+		case MENU_BTN_PLAYERS_CONTROLS: strcpy(szLabel, "PLAYERS CONTROLS"); break;
+		case MENU_BTN_CTL_BACK:   strcpy(szLabel, "BACK"); break;
+		case MENU_BTN_CTL_RESET:
+			_snprintf(szLabel, sizeof(szLabel), "RESET PLAYER %d", CLAMP(m_ctlSlot, 0, COOP_MAX_PLAYERS - 1) + 1);
+			break;
+		case MENU_BTN_CTL_TYPE:
+			_snprintf(szLabel, sizeof(szLabel), "PAD: %s", CoopPadTypeName(m_menuPadType[CLAMP(m_ctlSlot, 0, COOP_MAX_PLAYERS - 1)]));
+			break;
 		case MENU_BTN_BACK:       strcpy(szLabel, "BACK"); break;
 		default:                  strcpy(szLabel, "DEFAULTS"); break;
 		}
 		szLabel[sizeof(szLabel) - 1] = 0;
 		bool bDim = (bn == MENU_BTN_LOAD || bn == MENU_BTN_SAVE || bn == MENU_BTN_SAVE_PREV) && m_saves.empty();
-		bool bSmall = bn == MENU_BTN_SETTINGS || bn == MENU_BTN_CLAIM || bn == MENU_BTN_PLAYERS || bn == MENU_BTN_HORIZONTAL || bn == MENU_BTN_VERTICAL ||
+		bool bSmall = bn == MENU_BTN_SETTINGS || bn == MENU_BTN_PLAYERS_CONTROLS || bn == MENU_BTN_CTL_TYPE || bn == MENU_BTN_CLAIM || bn == MENU_BTN_PLAYERS || bn == MENU_BTN_HORIZONTAL || bn == MENU_BTN_VERTICAL ||
 			(bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4);
 		if (bn == MENU_BTN_DIFFICULTY)
 			MenuText(rc[0] + 10, rc[1], 90, rc[3], "DIFFICULTY", 11, 0.85f, 0.85f, 0.85f, 1, 0);
@@ -1837,6 +2490,395 @@ void CCoopManager::ReleaseSkinModels()
 	}
 }
 
+//////////////////////////////////////////////////////////////////////
+// Controls page: each player's pad buttons.
+//////////////////////////////////////////////////////////////////////
+#include "CoopPadLayout.inl"   // generated by tools/coop_pad_art.py: where the buttons are on each picture
+
+// The picture on the screen (800x600 units): 700 layout units wide.
+static const float kPadX = 336, kPadY = 106, kPadW = 360;
+static const float kPadScale = kPadW / 700.0f;
+
+struct SPadPic { const SPadBtn *btn; int n; const float *dpad; const float *h; const char *tex; };
+static const SPadPic *PadPic(int nType)
+{
+	static const SPadPic s_pics[COOP_PADTYPE_COUNT] =
+	{
+		{ s_padXbox,   sizeof(s_padXbox) / sizeof(s_padXbox[0]),     s_padXboxDpad,   &s_padXboxH,   "Textures/Coop/pad_xbox.dds" },
+		{ s_padPS,     sizeof(s_padPS) / sizeof(s_padPS[0]),         s_padPSDpad,     &s_padPSH,     "Textures/Coop/pad_ps.dds" },
+		{ s_padSwitch, sizeof(s_padSwitch) / sizeof(s_padSwitch[0]), s_padSwitchDpad, &s_padSwitchH, "Textures/Coop/pad_switch.dds" },
+	};
+	return &s_pics[(nType >= 0 && nType < COOP_PADTYPE_COUNT) ? nType : 0];
+}
+
+static const SPadBtn *PadBtn(int nType, unsigned int nBit)
+{
+	const SPadPic *p = PadPic(nType);
+	for (int i = 0; i < p->n; i++)
+		if (p->btn[i].bit == nBit)
+			return &p->btn[i];
+	return 0;
+}
+
+static const char *s_actionShort[COOP_ACT_COUNT] =
+{
+	"FIRE", "AIM", "GRENADE", "JUMP", "CROUCH", "RELOAD", "USE", "WEAPON", "LIGHT", "NEXT GREN.", "BINOCS", "GOGGLES", "SPRINT", "FIRE MODE"
+};
+
+static void ControlsRowRect(int nRow, float &x, float &y, float &w, float &h)
+{
+	x = 40; y = 112 + nRow * 25; w = 212; h = 23;
+}
+
+static void ControlsTabRect(int nSlot, float &x, float &y, float &w, float &h)
+{
+	x = 40 + nSlot * 112; y = 66; w = 104; h = 24;
+}
+
+// A button's place on the picture, in screen units (the click and highlight area).
+static bool PadButtonRect(int nType, unsigned int nBit, float &x, float &y, float &w, float &h)
+{
+	const SPadBtn *p = PadBtn(nType, nBit);
+	if (!p)
+		return false;
+	x = kPadX + (p->cx - p->w * 0.5f) * kPadScale;
+	y = kPadY + (p->cy - p->h * 0.5f) * kPadScale;
+	w = p->w * kPadScale;
+	h = p->h * kPadScale;
+	return true;
+}
+
+// A line from (x0,y0) to (x1,y1) made of small squares (the menu only draws boxes).
+static void MenuLineFn(CCoopManager *pMgr, void (CCoopManager::*pfnRect)(float, float, float, float, float, float, float, float), float x0, float y0, float x1, float y1, const float *c, float a)
+{
+	float dx = x1 - x0, dy = y1 - y0;
+	int n = (int)(sqrtf(dx * dx + dy * dy) * 1.2f) + 1;
+	for (int i = 0; i <= n; i++)
+		(pMgr->*pfnRect)(x0 + dx * i / n - 0.6f, y0 + dy * i / n - 0.6f, 1.3f, 1.3f, c[0], c[1], c[2], a);
+}
+
+bool CCoopManager::OnControlsPage() const { return m_bMenuOpen && m_nMenuPage == PAGE_CONTROLS; }
+
+
+void CCoopManager::MenuApplyBinds()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		char szBinds[160];
+		CoopFormatBinds(m_menuBinds[i], szBinds, sizeof(szBinds));
+		if (coop_binds[i] && strcmp(coop_binds[i]->GetString(), szBinds) != 0)
+		{
+			coop_binds[i]->Set(szBinds);
+			CoopTrack("controls: player %d buttons applied (%s)", i + 1, szBinds);
+		}
+		int nType = m_menuPadTypeAuto[i] ? -1 : m_menuPadType[i];
+		if (coop_padtype[i] && coop_padtype[i]->GetIVal() != nType)
+			coop_padtype[i]->Set(nType);
+	}
+}
+
+void CCoopManager::MenuBindButton(int nSlot, int nAction, unsigned int nButton)
+{
+	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS || nAction < 0 || nAction >= COOP_ACT_COUNT)
+		return;
+	if ((nButton & CoopMappableButtons()) == 0)
+		return;
+	unsigned int *pB = m_menuBinds[nSlot];
+	for (int a = 0; a < COOP_ACT_COUNT; a++)
+		if (a != nAction && pB[a] == nButton)
+		{
+			pB[a] = pB[nAction];   // the action that had it gets the old button
+			CoopTrack("controls: player %d %s = %s (swapped)", nSlot + 1, CoopActionName(a), CoopButtonName(pB[a], m_menuPadType[nSlot]));
+		}
+	pB[nAction] = nButton;
+	CoopTrack("controls: player %d %s = %s", nSlot + 1, CoopActionName(nAction), CoopButtonName(nButton, m_menuPadType[nSlot]));
+}
+
+// Controllers on the controls page: each pad changes its own player's buttons.
+void CCoopManager::MenuControlsUpdate()
+{
+	const unsigned int nOk = CoopMappableButtons();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		int k = m_menuIn[i] ? m_menuPads[i] : -1;
+		// (A pad that goes quiet keeps its wait for a button: a simulated press
+		// disconnects the pad again 0.2 s after it ends, which cancelled it.)
+		if (k < 0 || k >= COOP_MAX_PADS)
+		{
+			m_ctlListen[i] = false;
+			continue;
+		}
+		if (!m_input.GetPad(k).connected)
+			continue;
+		const SCoopPadState &pad = m_input.GetPad(k);
+		if (m_ctlListen[i])
+		{
+			// The next button pressed is the new one (START and BACK cancel).
+			if (pad.Pressed(COOP_PAD_START) || pad.Pressed(COOP_PAD_BACK))
+				m_ctlListen[i] = false;
+			else if (pad.pressed & nOk)
+			{
+				unsigned int n = pad.pressed & nOk;
+				unsigned int b = n & (~n + 1);
+				MenuBindButton(i, m_ctlRow[i], b);
+				m_ctlListen[i] = false;
+			}
+			m_ctlSlot = i;
+			continue;
+		}
+		if (pad.Pressed(COOP_PAD_UP))
+			m_ctlRow[i] = (m_ctlRow[i] + COOP_ACT_COUNT - 1) % COOP_ACT_COUNT, m_ctlSlot = i;
+		if (pad.Pressed(COOP_PAD_DOWN))
+			m_ctlRow[i] = (m_ctlRow[i] + 1) % COOP_ACT_COUNT, m_ctlSlot = i;
+		if (pad.Pressed(COOP_PAD_A))
+		{
+			m_ctlListen[i] = true;
+			m_ctlSlot = i;
+			CoopTrack("controls: player %d waits for a button for %s", i + 1, CoopActionName(m_ctlRow[i]));
+		}
+		if (pad.Pressed(COOP_PAD_X))
+			MenuBindButton(i, m_ctlRow[i], CoopDefaultBind(m_ctlRow[i])), m_ctlSlot = i;
+		if (pad.Pressed(COOP_PAD_Y))
+			CoopDefaultBinds(m_menuBinds[i]), m_ctlSlot = i;
+		if (pad.Pressed(COOP_PAD_LB))
+			m_menuPadType[i] = (m_menuPadType[i] + COOP_PADTYPE_COUNT - 1) % COOP_PADTYPE_COUNT, m_menuPadTypeAuto[i] = false, m_ctlSlot = i;
+		if (pad.Pressed(COOP_PAD_RB))
+			m_menuPadType[i] = (m_menuPadType[i] + 1) % COOP_PADTYPE_COUNT, m_menuPadTypeAuto[i] = false, m_ctlSlot = i;
+		if (pad.Pressed(COOP_PAD_B) || pad.Pressed(COOP_PAD_START))
+		{
+			// B or START: done, back to the page it was opened from (the buttons are already applied)
+			s_nCtlLeaveFrame = m_nFrame;
+			MenuApplyBinds();
+			MenuPressButton(MENU_BTN_CTL_BACK);
+			return;
+		}
+	}
+	MenuApplyBinds();
+}
+
+// Mouse on the controls page: player tabs, action rows, the picture's buttons.
+bool CCoopManager::MenuControlsClick()
+{
+	if (m_nMenuPage != PAGE_CONTROLS)
+		return false;
+	float mx = m_fCursorX, my = m_fCursorY;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (!m_menuIn[i])
+			continue;
+		float x, y, w, h;
+		ControlsTabRect(i, x, y, w, h);
+		if (InRect(mx, my, x, y, w, h))
+		{
+			m_ctlSlot = i;
+			return true;
+		}
+	}
+	int s = CLAMP(m_ctlSlot, 0, COOP_MAX_PLAYERS - 1);
+	bool bPad = m_menuPads[s] >= 0 && m_menuPads[s] < COOP_MAX_PADS;
+	for (int r = 0; r < COOP_ACT_COUNT; r++)
+	{
+		float x, y, w, h;
+		ControlsRowRect(r, x, y, w, h);
+		if (InRect(mx, my, x, y, w, h))
+		{
+			m_ctlRow[s] = r;
+			m_ctlListen[s] = bPad;   // then press the new button on the pad
+			return true;
+		}
+	}
+	for (int a = 0; a < COOP_ACT_COUNT; a++)
+	{
+		unsigned int nBit = CoopDefaultBind(a);   // each button once
+		float x, y, w, h;
+		if (!PadButtonRect(m_menuPadType[s], nBit, x, y, w, h) || !InRect(mx, my, x, y, w, h))
+			continue;
+		if (m_ctlListen[s] || !bPad)
+		{
+			MenuBindButton(s, m_ctlRow[s], nBit);   // no pad: the picture sets the chosen action
+			m_ctlListen[s] = false;
+		}
+		else
+		{
+			for (int r = 0; r < COOP_ACT_COUNT; r++)
+				if (m_menuBinds[s][r] == nBit)
+					m_ctlRow[s] = r;
+			m_ctlListen[s] = true;
+		}
+		return true;
+	}
+	m_ctlListen[s] = false;   // a click elsewhere stops waiting for a button
+	return false;
+}
+
+void CCoopManager::DrawControlsPage()
+{
+	const float gold[3] = { 1.0f, 0.85f, 0.45f };
+	int nSlot = MenuHas(m_ctlSlot) ? m_ctlSlot : 0;
+	int nType = m_menuPadType[nSlot];
+	const float *c = s_playerColor[nSlot];
+	const unsigned int *pB = m_menuBinds[nSlot];
+	int nSel = m_ctlRow[nSlot];
+	bool bListen = m_ctlListen[nSlot];
+	bool bPad = m_menuPads[nSlot] >= 0;
+	bool bBlink = (((int)(RealTime(m_pGame) * 3.0f)) & 1) == 0;
+
+	// Player tabs.
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (!m_menuIn[i])
+			continue;
+		float x, y, w, h;
+		ControlsTabRect(i, x, y, w, h);
+		const float *pc = s_playerColor[i];
+		bool bOn = i == nSlot;
+		MenuRect(x, y, w, h, pc[0] * (bOn ? 0.85f : 0.25f), pc[1] * (bOn ? 0.85f : 0.25f), pc[2] * (bOn ? 0.85f : 0.25f), 1);
+		MenuOutline(x, y, w, h, bOn ? 2.0f : 1.0f, pc[0], pc[1], pc[2], bOn ? 1.0f : 0.6f);
+		char szTab[24];
+		_snprintf(szTab, sizeof(szTab), "PLAYER %d", i + 1);
+		MenuText(x, y, w, h, szTab, 12, bOn ? 0.05f : 1.0f, bOn ? 0.05f : 1.0f, bOn ? 0.05f : 1.0f, 1, 1);
+	}
+
+	// Action rows: what the button does, and which button.
+	for (int r = 0; r < COOP_ACT_COUNT; r++)
+	{
+		float x, y, w, h;
+		ControlsRowRect(r, x, y, w, h);
+		bool bRowSel = r == nSel;
+		bool bHover = InRect(m_fCursorX, m_fCursorY, x, y, w, h);
+		MenuRect(x, y, w, h, bRowSel ? 0.35f : 0.0f, bRowSel ? 0.28f : 0.0f, bRowSel ? 0.08f : 0.0f, bRowSel ? 0.9f : (bHover ? 0.5f : 0.35f));
+		MenuOutline(x, y, w, h, bRowSel ? 2.0f : 1.0f, gold[0], gold[1], gold[2], bRowSel ? 1.0f : 0.3f);
+		MenuText(x + 8, y, w - 100, h, CoopActionName(r), 11, 0.92f, 0.92f, 0.92f, 1, 0);
+		if (bRowSel && bListen)
+			MenuText(x, y, w - 8, h, "PRESS A BUTTON", 10, 1, bBlink ? 0.85f : 0.4f, 0.3f, 1, 2);
+		else
+			MenuText(x, y, w - 8, h, CoopButtonName(pB[r], nType), 11, gold[0], gold[1], gold[2], 1, 2);
+	}
+
+	// The controller picture, with a line from each button to its action.
+	const SPadPic *pic = PadPic(nType);
+	const float fPicH = *pic->h * kPadScale;
+	{
+		int nTex = MenuTexture(pic->tex);
+		IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+		if (nTex)
+		{
+			pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
+			pRenderer->Draw2dImage(kPadX, kPadY, kPadW, fPicH, nTex, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0);
+		}
+		else
+		{
+			MenuRect(kPadX, kPadY, kPadW, fPicH, 0.12f, 0.13f, 0.12f, 1);
+			MenuOutline(kPadX, kPadY, kPadW, fPicH, 1, 0.5f, 0.5f, 0.5f, 0.8f);
+			MenuText(kPadX, kPadY + fPicH - 16, kPadW, 14, "(controller picture missing: copy the zip's Textures folder into the game folder)", 8, 0.8f, 0.6f, 0.4f, 1, 1);
+		}
+	}
+	const float kLeftEdge = kPadX - 4, kRightEdge = kPadX + kPadW + 4;
+	// Callouts.
+	for (int i = 0; i < pic->n; i++)
+	{
+		const SPadBtn &pb = pic->btn[i];
+		if (!pb.line)
+			continue;
+		int nAct = -1;
+		for (int a = 0; a < COOP_ACT_COUNT; a++)
+			if (pB[a] == pb.bit)
+				nAct = a;
+		bool bOn = nAct == nSel;
+		float lc[3] = { bOn ? gold[0] : 0.72f, bOn ? gold[1] : 0.75f, bOn ? gold[2] : 0.72f };
+		float al = bOn ? 1.0f : 0.55f;
+		float fEdge = pb.side ? kRightEdge : kLeftEdge;
+		float ly = kPadY + pb.ly * kPadScale;
+		float ex = kPadX + pb.ex * kPadScale;
+		float ax = kPadX + pb.ax * kPadScale, ay = kPadY + pb.ay * kPadScale;
+		MenuLineFn(this, &CCoopManager::MenuRect, fEdge, ly, ex, ly, lc, al);
+		if (fabsf(ex - ax) > 1 || fabsf(ly - ay) > 1)
+			MenuLineFn(this, &CCoopManager::MenuRect, ex, ly, ax, ay, lc, al);
+		MenuRect(ax - 1.5f, ay - 1.5f, 3, 3, lc[0], lc[1], lc[2], al);
+		const char *szName = nAct >= 0 ? s_actionShort[nAct] : "";
+		if (pb.side)
+			MenuText(kRightEdge + 3, ly - 8, 100, 14, szName, 10, lc[0], lc[1], lc[2], 1, 0);
+		else
+			MenuText(kLeftEdge - 3 - 72, ly - 8, 72, 14, szName, 10, lc[0], lc[1], lc[2], 1, 2);
+	}
+	// D-pad: one line to the pad, the four actions listed beside it.
+	{
+		static const unsigned int s_dp[4] = { COOP_PAD_UP, COOP_PAD_LEFT, COOP_PAD_RIGHT, COOP_PAD_DOWN };
+		static const char *s_gl[4] = { "^ ", "< ", "> ", "v " };
+		int nDpSide = (int)pic->dpad[0];
+		float ly = kPadY + pic->dpad[1] * kPadScale;
+		float ax = kPadX + pic->dpad[2] * kPadScale;
+		float fEdge = nDpSide ? kRightEdge : kLeftEdge;
+		bool bAny = false;
+		for (int k = 0; k < 4; k++)
+			for (int a = 0; a < COOP_ACT_COUNT; a++)
+				if (pB[a] == s_dp[k] && a == nSel)
+					bAny = true;
+		float lc[3] = { bAny ? gold[0] : 0.72f, bAny ? gold[1] : 0.75f, bAny ? gold[2] : 0.72f };
+		MenuLineFn(this, &CCoopManager::MenuRect, fEdge, ly, ax, ly, lc, bAny ? 1.0f : 0.55f);
+		MenuRect(ax - 1.5f, ly - 1.5f, 3, 3, lc[0], lc[1], lc[2], 1);
+		for (int k = 0; k < 4; k++)
+		{
+			int nAct = -1;
+			for (int a = 0; a < COOP_ACT_COUNT; a++)
+				if (pB[a] == s_dp[k])
+					nAct = a;
+			bool bOn = nAct == nSel;
+			char szL[32];
+			_snprintf(szL, sizeof(szL), "%s%s", s_gl[k], nAct >= 0 ? s_actionShort[nAct] : "");
+			szL[sizeof(szL) - 1] = 0;
+			float ty = ly - 10 + k * 15;
+			if (nDpSide)
+				MenuText(kRightEdge + 3, ty - 7, 100, 14, szL, 10, bOn ? gold[0] : 0.85f, bOn ? gold[1] : 0.88f, bOn ? gold[2] : 0.85f, 1, 0);
+			else
+				MenuText(kLeftEdge - 3 - 72, ty - 7, 72, 14, szL, 10, bOn ? gold[0] : 0.85f, bOn ? gold[1] : 0.88f, bOn ? gold[2] : 0.85f, 1, 2);
+		}
+	}
+
+	// Highlight: the picked action's button, and the one under the mouse.
+	{
+		int nGlow = MenuTexture("Textures/Coop/pad_glow.dds");
+		IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
+		for (int a = 0; a < COOP_ACT_COUNT; a++)
+		{
+			unsigned int nBit = CoopDefaultBind(a);
+			const SPadBtn *pb = PadBtn(nType, nBit);
+			float x, y, w, h;
+			if (!pb || !PadButtonRect(nType, nBit, x, y, w, h))
+				continue;
+			bool bOn = pB[nSel] == nBit;
+			bool bHover = InRect(m_fCursorX, m_fCursorY, x, y, w, h);
+			if (!bOn && !bHover)
+				continue;
+			float fA = bOn ? (bListen ? (bBlink ? 1.0f : 0.45f) : 1.0f) : 0.5f;
+			float r = bOn ? gold[0] : 1.0f, g = bOn ? gold[1] : 1.0f, b = bOn ? gold[2] : 1.0f;
+			if (pb->circ && nGlow)
+			{
+				float fS = w * 1.45f;
+				pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
+				pRenderer->Draw2dImage(x + w * 0.5f - fS * 0.5f, y + h * 0.5f - fS * 0.5f, fS, fS, nGlow, 0, 1, 1, 0, 0, r, g, b, fA, 0);
+			}
+			else
+			{
+				MenuRect(x, y, w, h, r, g, b, 0.18f * fA);
+				MenuOutline(x, y, w, h, 1.6f, r, g, b, fA);
+			}
+		}
+	}
+
+	// Which controller, and the keys that work here.
+	char szInfo[96];
+	if (bPad)
+		_snprintf(szInfo, sizeof(szInfo), "PLAYER %d: CONTROLLER %d%s", nSlot + 1, m_menuPads[nSlot] + 1, m_input.GetPad(m_menuPads[nSlot]).connected ? "" : " (NOT FOUND)");
+	else
+		_snprintf(szInfo, sizeof(szInfo), "PLAYER %d HAS NO CONTROLLER: CLICK A BUTTON ON THE PICTURE", nSlot + 1);
+	szInfo[sizeof(szInfo) - 1] = 0;
+	MenuText(40, 96, 500, 14, szInfo, 10, c[0], c[1], c[2], 1, 0);
+	MenuText(40, 478, 720, 14, "D-PAD UP/DOWN: PICK AN ACTION     A (OR CLICK): CHANGE ITS BUTTON, THEN PRESS THE NEW ONE", 10, 0.85f, 0.85f, 0.85f, 1, 0);
+	MenuText(40, 494, 720, 14, "X: ACTION'S DEFAULT     Y: ALL DEFAULTS     LB/RB: PAD PICTURE     B: BACK     START AND BACK STAY AS THEY ARE", 10, 0.85f, 0.85f, 0.85f, 1, 0);
+	MenuText(40, 510, 720, 14, "A BUTTON THAT IS ALREADY USED SWAPS PLACES WITH THE ACTION THAT HAD IT.   WEAPON: TAP FOR NEXT, HOLD TO DROP", 10, 0.85f, 0.85f, 0.85f, 1, 0);
+}
+
 void CCoopManager::MenuOutline(float x, float y, float w, float h, float t, float r, float g, float b, float a)
 {
 	MenuRect(x, y, w, t, r, g, b, a);
@@ -1876,30 +2918,27 @@ void CCoopManager::OnStartOrLoad(bool bStartLevel)
 	// 0 and old levels' use triggers were kept). Player bodies and ids are left
 	// to the spawn code, which already handles level changes and loads.
 	m_nLevelCounter++;
-	m_szNotice[0] = 0;   // ("Player 2 is back up" stayed up after a level change: its timer is the level clock)
-	m_fNoticeTime = 0;
 	m_useTriggers.clear();
-	m_fNextTriggerScan = 0;
+	m_keyTriggers.clear();
 	// (team items: everybody gets player 1's started or loaded key cards and explosives)
 	RunScript("g_CoopInvReset = 1; g_CoopFlash1 = 0; g_CoopFlash2 = 0; g_CoopFlash3 = 0; g_CoopFlash4 = 0;");
-	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-	{
-		m_players[i].bDowned = false; m_players[i].bBledOut = false;
-		m_players[i].fDownedTime = 0;
-	}
+	CoopWatchdogLoading();
+	bool bLeave = m_nPendingSession == 0;   // to single player: partners go (their bodies are still known here)
+	for (int i = 1; i < COOP_MAX_PLAYERS && bLeave; i++)
+		if (m_players[i].bActive)
+			Leave(i);
+	ForgetBodies();
 	if (m_nPendingSession < 0)
 		return;   // a level change or a checkpoint reload: the same kind of game
 	bool bCoop = m_nPendingSession == 1;
+	if (bStartLevel)
+	{
+		RunScript("g_CoopStat = {};");   // a new game counts from zero
+		m_bStatsWait = false;
+	}
 	m_nPendingSession = -1;
 	m_bCoopSession = bCoop;
-	if (!bCoop)
-	{
-		// Single player: partners go.
-		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
-			if (m_players[i].bActive)
-				Leave(i);
-		m_szNotice[0] = 0;
-	}
+	ClearCarried();   // a new game: nothing from the game before
 	CryLogAlways("[Coop] %s %s game", bStartLevel ? "starting a" : "loading a", bCoop ? "co-op" : "single-player");
 }
 
@@ -1935,6 +2974,15 @@ void CCoopManager::EndGameToMainMenu()
 		"UI:DeactivateAllScreens();"
 		"if (GotoPage) then GotoPage(\"MainScreen\"); "
 		"else UI:ActivateScreen(\"MainScreen\"); end;");
+	m_nEndGameRecheck = m_nFrame + 10;
+	s_nCleanMenuUntil = m_nFrame + 240;
+}
+
+// The main menu after the credits: no leftovers of the game that ended.
+void CCoopManager::CleanMainMenu(bool bWasCoop)
+{
+	// (after the recheck below, which can bring the main menu up once more)
+	s_nCoopFocusAt = bWasCoop ? m_nFrame + 15 : 0;
 	m_nEndGameRecheck = m_nFrame + 10;
 	s_nCleanMenuUntil = m_nFrame + 240;
 }
@@ -2041,20 +3089,191 @@ void CCoopManager::UpdateCheckpointClick()
 	if (CoopGetNumber(pSS, "g_CoopLoadReq", nReq) && nReq)
 	{
 		pSS->SetGlobalValue("g_CoopLoadReq", 0);
-		// the same way as a load from the co-op screen: stays a co-op game
-		m_nPendingSession = 1;
-		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-		{
-			m_players[i].bDowned = false; m_players[i].bBledOut = false;
-			m_players[i].fDownedTime = 0;
-			m_players[i].fReviveProgress = 0;
-		}
-		RunScript(
-			"UI:TerminateGame();"
-			"setglobal(\"g_LevelStated\", 0);"
-			"setglobal(\"g_GameType\", \"Default\");"
-			"Game:SendMessage(\"LoadGame \"..tostring(g_CoopLoadName));");
+		LoadCheckpoint(0);
 	}
+}
+
+// The pause menu's LOAD: the save in g_CoopLoadName, or the given one. The same
+// way as a load from the co-op screen: stays a co-op game.
+void CCoopManager::LoadCheckpoint(const char *szSave)
+{
+	m_nPendingSession = 1;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		m_players[i].bDowned = false; m_players[i].bBledOut = false;
+		m_players[i].fDownedTime = 0;
+		m_players[i].fReviveProgress = 0;
+	}
+	if (szSave)
+		m_pGame->GetSystem()->GetIScriptSystem()->SetGlobalValue("g_CoopLoadName", szSave);
+	RunScript(
+		"UI:TerminateGame();"
+		"setglobal(\"g_LevelStated\", 0);"
+		"setglobal(\"g_GameType\", \"Default\");"
+		"Game:SendMessage(\"LoadGame \"..tostring(g_CoopLoadName));");
+}
+
+// Tester: coop_event=load (the newest co-op save), load:2 (the second newest),
+// load:NAME (a save's or level's name, or a part of it; the newest that fits).
+void CCoopManager::TestLoadSave(const char *szWhich)
+{
+	ScanCoopSaves();
+	int nPick = -1;
+	bool bNumber = szWhich[0] != 0;
+	for (const char *p = szWhich; *p; p++)
+		if (!isdigit((unsigned char)*p))
+			bNumber = false;
+	if (!szWhich[0])
+		nPick = 0;
+	else if (bNumber)
+		nPick = atoi(szWhich) - 1;
+	for (int i = 0; i < (int)m_saves.size() && szWhich[0] && !bNumber && nPick < 0; i++)
+	{
+		string a = m_saves[i].szFile + "|" + m_saves[i].szLevel, b = szWhich;
+		for (size_t c = 0; c < a.size(); c++) a[c] = (char)tolower((unsigned char)a[c]);
+		for (size_t c = 0; c < b.size(); c++) b[c] = (char)tolower((unsigned char)b[c]);
+		if (strstr(a.c_str(), b.c_str()))
+			nPick = i;
+	}
+	for (int i = 0; i < (int)m_saves.size() && i < 6; i++)
+		CoopTrack("co-op save %d: %s (%s)", i + 1, m_saves[i].szFile.c_str(), m_saves[i].szLabel.c_str());
+	if (nPick < 0 || nPick >= (int)m_saves.size())
+	{
+		CoopTrack("event 'load:%s': no such co-op save (%d there)", szWhich, (int)m_saves.size());
+		return;
+	}
+	string szSave = m_saves[nPick].szFile;
+	CoopTrack("event 'load:%s': loading %s as the pause menu does%s", szWhich, szSave.c_str(), m_fRestartAt > 0 ? " (a restart was due)" : "");
+	if (IsGameRunning())
+		LoadCheckpoint(szSave.c_str());
+	else
+	{
+		// from the main menu: LOAD CO-OP SAVE on the co-op screen
+		OpenMenu();
+		for (int i = 0; i < (int)m_saves.size(); i++)
+			if (m_saves[i].szFile == szSave)
+				m_nMenuSave = i;
+		MenuPressButton(MENU_BTN_LOAD);
+	}
+}
+
+int *CCoopManager::MenuOptionValue(int nButton)
+{
+	switch (nButton)
+	{
+	case MENU_BTN_DIFFICULTY:  return &m_nMenuDifficulty;
+	case MENU_BTN_AUTOBALANCE: return &m_nMenuAutoBalance;
+	case MENU_BTN_ENEMY:       return &m_nMenuEnemy;
+	case MENU_BTN_FRIENDLY:    return &m_nMenuFriendly;
+	case MENU_BTN_CHEATS:      return &m_nMenuCheats;
+	case MENU_BTN_RESPAWN:     return &m_nMenuRespawn;
+	case MENU_BTN_TEXT:        return &m_nMenuText;
+	case MENU_BTN_MARKERS:     return &m_nMenuMarkers;
+	case MENU_BTN_HEALTH:      return &m_nMenuHealth;
+	case MENU_BTN_AMMO:        return &m_nMenuAmmo;
+	case MENU_BTN_LEVEL:       return &m_nMenuLevel;
+	case MENU_BTN_SAVE:        return &m_nMenuSave;
+	}
+	return 0;
+}
+
+static const struct { const char *szName; int nButton; } s_optNames[] =
+{
+	{ "difficulty", MENU_BTN_DIFFICULTY }, { "autobalance", MENU_BTN_AUTOBALANCE }, { "enemy", MENU_BTN_ENEMY },
+	{ "friendly", MENU_BTN_FRIENDLY }, { "cheats", MENU_BTN_CHEATS }, { "respawn", MENU_BTN_RESPAWN }, { "text", MENU_BTN_TEXT }, { "markers", MENU_BTN_MARKERS }, { "ammo", MENU_BTN_AMMO }, { "health", MENU_BTN_HEALTH },
+	{ "level", MENU_BTN_LEVEL }, { "save", MENU_BTN_SAVE }, { 0, 0 }
+};
+
+// Tester: an option of the co-op game page as if it was chosen there: the screen
+// opened, CONTINUE, the button pressed (until it shows VALUE), SAVE / APPLY & CLOSE.
+void CCoopManager::TestMenuOption(const char *szWhat)
+{
+	char sz[64];
+	_snprintf(sz, sizeof(sz), "%s", szWhat);
+	sz[sizeof(sz) - 1] = 0;
+	char *pEq = strchr(sz, '=');
+	int nWant = -1;
+	if (pEq)
+	{
+		*pEq = 0;
+		nWant = atoi(pEq + 1);
+	}
+	int nButton = -1;
+	for (int i = 0; s_optNames[i].szName; i++)
+		if (stricmp(s_optNames[i].szName, sz) == 0)
+			nButton = s_optNames[i].nButton;
+	if (nButton < 0)
+	{
+		CoopTrack("event 'option:%s': unknown (difficulty, autobalance, enemy, friendly, cheats, respawn, text, ammo, level, save; =VALUE from 0)", szWhat);
+		return;
+	}
+	if (!m_bMenuOpen)
+		OpenMenu();
+	if (!m_bMenuOpen)
+	{
+		CoopTrack("event 'option:%s': the co-op screen could not be opened now", szWhat);
+		return;
+	}
+	MenuPressButton(MENU_BTN_DONE);
+	int *pVal = MenuOptionValue(nButton);
+	int nOld = *pVal;
+	for (int i = 0; i < 64; i++)
+	{
+		if (nWant >= 0 && *pVal == nWant)
+			break;
+		MenuPressButton(nButton);
+		if (nWant < 0)
+			break;
+	}
+	int nNew = *pVal;
+	MenuPressButton(MENU_BTN_GAME_CLOSE);
+	CoopTrack("event 'option:%s': %d -> %d%s, saved and closed", szWhat, nOld, nNew, nWant >= 0 && nNew != nWant ? " (NOT the value asked for)" : "");
+}
+
+int CCoopManager::RespawnDefault()
+{
+	if (!m_bMenuOpen)
+		OpenMenu();
+	if (!m_bMenuOpen)
+		return -1;
+	m_nMenuRespawn = 1;
+	MenuPressButton(MENU_BTN_DEFAULTS);
+	int n = m_nMenuRespawn;
+	// (closing keeps the players' buttons even with CANCEL: everything from the settings again first)
+	m_bMenuOpen = false;
+	OpenMenu();
+	MenuPressButton(MENU_BTN_CANCEL);
+	return n;
+}
+
+// The nearest button of the co-op game page in a direction. From nothing: the first.
+int CCoopManager::MenuGameNext(int nFrom, int nDx, int nDy) const
+{
+	if (nFrom < 0 || (int)s_btnRect[nFrom][0] != PAGE_GAME)
+		return MENU_BTN_DIFFICULTY;
+	const float *a = s_btnRect[nFrom] + 1;
+	int nBest = -1;
+	float fBest = 1e9f;
+	for (int b = 0; b < MENU_BTN_COUNT; b++)
+	{
+		if (b == nFrom || (int)s_btnRect[b][0] != PAGE_GAME)
+			continue;
+		const float *c = s_btnRect[b] + 1;
+		float fAlong = nDx > 0 ? c[0] - (a[0] + a[2]) : (nDx < 0 ? a[0] - (c[0] + c[2]) : (nDy > 0 ? c[1] - (a[1] + a[3]) : a[1] - (c[1] + c[3])));
+		if (fAlong < -1.0f)
+			continue;
+		// how far off to the side: nothing while they overlap
+		float fLo = nDx ? max(a[1], c[1]) : max(a[0], c[0]), fHi = nDx ? min(a[1] + a[3], c[1] + c[3]) : min(a[0] + a[2], c[0] + c[2]);
+		float fSide = fLo > fHi ? fLo - fHi : 0.0f;
+		float fMid = nDx ? fabsf((c[1] + c[3] * 0.5f) - (a[1] + a[3] * 0.5f)) : fabsf((c[0] + c[2] * 0.5f) - (a[0] + a[2] * 0.5f));
+		float f = fAlong + 2.0f * fSide + 0.1f * fMid;
+		if (f < fBest)
+		{
+			fBest = f;
+			nBest = b;
+		}
+	}
+	return nBest;
 }
 
 void CCoopManager::ShowCoopMenuButtons()
@@ -2334,7 +3553,10 @@ void CCoopManager::RunScript(const char *szCode)
 {
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	if (pSS)
+	{
+		CoopWatchdogScript(szCode);
 		pSS->ExecuteBuffer(szCode, strlen(szCode));
+	}
 }
 
 // Co-op saves, newest first.
@@ -2426,6 +3648,10 @@ void CCoopManager::MenuStartGame(bool bLoad)
 	int nDifficulty = CLAMP(m_nMenuDifficulty, 0, 4);
 	int nBalance = m_nMenuAutoBalance ? 1 : 0;
 	CloseMenu(true);
+	// (another game starts: the cutscene that plays now is not in it)
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bJoinWaits)
+			Join(i, m_players[i].nPad);
 	m_nPendingSession = 1;
 
 	char szCode[2048];
@@ -2537,6 +3763,853 @@ void CCoopManager::DrawPicture(float x, float y, float w, float h, int nTex, con
 	else if (szMissing && szMissing[0])
 		MenuText(x, y, w, h, szMissing, 13, 0.7f, 0.7f, 0.7f, 1, 1);
 	MenuOutline(x, y, w, h, 1, 0.9f, 0.75f, 0.35f, 0.7f);
+}
+
+
+//////////////////////////////////////////////////////////////////////
+// The game's own menus (main menu, pause, options, load/save, dialogs) with
+// a controller: a cursor moved by the left stick, D-pad jumps to the next
+// button in that direction, A = left click (held = drag), B = ESC,
+// right stick = mouse wheel, START of player 1's pad in a running game =
+// close the pause menu. Any connected pad steers an open menu.
+// Called by CUISystem::Update before it reads the mouse.
+//////////////////////////////////////////////////////////////////////
+
+// What the last presses did; read by the menu self-test (coop_selftest=menu).
+static struct SPadMenuInfo
+{
+	char  szDpad[64];     // widget the last D-pad press landed on
+	int   nDpadSeq;       // counts D-pad presses that landed somewhere
+	int   nDpadPad;       // pad (0-3) of the last D-pad press
+	bool  bDpadClickable; // that widget is clickable (button, checkbox ...)
+	char  szHover[64];    // clickable widget under the cursor now
+	int   nBSeq;          // counts B presses
+	int   nBPad;
+	int   nStickSeq;      // counts stick pushes (a push = stick moves from rest)
+	float fCursorX, fCursorY;
+	bool  bBlockA;        // self-test: A is not passed to the menu
+} s_pm;
+
+static bool PadClassIs(CUIWidget *w, const char *sz)
+{
+	return w->GetClassName() == sz;
+}
+
+// A widget a controller can use: buttons, check boxes, combo and list boxes,
+// and statics the menu script gave a click handler (links such as "Main Menu").
+bool CCoopManager::PadWidgetClickable(CUISystem *pUI, CUIWidget *w)
+{
+	if (PadClassIs(w, "UIButton") || PadClassIs(w, "UICheckBox") || PadClassIs(w, "UIComboBox") || PadClassIs(w, "UIListView"))
+		return (w->GetFlags() & UIFLAG_ENABLED) != 0;
+	if (PadClassIs(w, "UIStatic"))
+	{
+		IScriptObject *pSO = pUI->GetWidgetScriptObject(w);
+		return pSO && pSO->GetValueType("OnMouseClick") == svtFunction;
+	}
+	return false;
+}
+
+bool CCoopManager::PadWidgetCentre(CUISystem *pUI, CUIWidget *w, float &cx, float &cy)
+{
+	if (!w || !w->m_pScreen || !pUI->IsScreenActive(w->m_pScreen))
+		return false;
+	if (!(w->GetFlags() & UIFLAG_VISIBLE) || !PadWidgetClickable(pUI, w))
+		return false;
+	UIRect r;
+	if (!w->GetRect(&r) || r.fWidth < 4 || r.fHeight < 4)
+		return false;
+	float ax, ay;
+	pUI->GetAbsoluteXY(&ax, &ay, r.fLeft, r.fTop, w->m_pParent);
+	cx = ax + r.fWidth * 0.5f;
+	cy = ay + r.fHeight * 0.5f;
+	if (cx < 0 || cy < 0 || cx > 799 || cy > 599)
+		return false;
+	// Not covered by something else (the widget itself or a part of it is on top).
+	CUIWidget *pHit = pUI->FindWidgetAt(cx, cy);
+	for (CUIWidget *q = pHit; q; q = q->m_pParent)
+		if (q == w)
+			return true;
+	return false;
+}
+
+// The button B presses: the first of No, Cancel, Back, Close, Return (the pause
+// menu: back into the game), Main Menu (the link on the options pages) that is
+// on show. Logs what is on show when none matches.
+CUIWidget *CCoopManager::PadBackTarget(CUISystem *pUI, float &cx, float &cy)
+{
+	static const char *s_names[] = { "no", "cancel", "back", "close", "return", "mainmenu" };
+	CUIWidgetList *pWL = pUI->GetWidgetList();
+	if (!pWL)
+		return 0;
+	char szAll[300] = "";
+	for (int n = 0; n < 6; n++)
+		for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+		{
+			CUIWidget *w = *it;
+			float fx, fy;
+			if (!PadWidgetCentre(pUI, w, fx, fy))
+				continue;
+			string &nm = w->GetName();
+			char sz[48];
+			int i;
+			for (i = 0; nm.c_str()[i] && i < 47; i++) sz[i] = (char)tolower((unsigned char)nm.c_str()[i]);
+			sz[i] = 0;
+			if (n == 0 && strlen(szAll) < 250)
+			{
+				strcat(szAll, nm.c_str());
+				strcat(szAll, " ");
+			}
+			if (strcmp(sz, s_names[n]) == 0)
+			{
+				cx = fx; cy = fy;
+				return w;
+			}
+		}
+	CoopTrack("pad menu: B: no back button among: %s", szAll);
+	return 0;
+}
+
+void CCoopManager::PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWheel, bool &bEsc)
+{
+	bDown = bUp = bEsc = false;
+	nWheel = 0;
+	static bool  s_bA = false;
+	static float s_fLast = 0, s_fStickLog = 0;
+	static bool  s_bStick = false;
+	if (!pUI || !m_pGame->m_bMenuOverlay || m_bMenuOpen || !m_input.IsAvailable() || IsVideoUp())
+	{
+		if (s_bA)
+			bUp = true;
+		s_bA = false;
+		s_bStick = false;
+		return;
+	}
+	IConsole *pCon = m_pGame->GetSystem()->GetIConsole();
+	if (pCon && pCon->IsOpened())
+		return;
+
+	float fNow = RealTime(m_pGame);
+	float dt = fNow - s_fLast;
+	if (dt < 0 || dt > 0.25f)
+		dt = 0.016f;
+	s_fLast = fNow;
+
+	unsigned int nPressed = 0, nHeld = 0;
+	int nDpadPad = -1, nBPad = -1;
+	float sx = 0, sy = 0, wy = 0;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+	{
+		const SCoopPadState &pad = m_input.GetPad(k);
+		if (!pad.connected)
+			continue;
+		nPressed |= pad.pressed;
+		nHeld |= pad.buttons;
+		if (pad.pressed & (COOP_PAD_UP | COOP_PAD_DOWN | COOP_PAD_LEFT | COOP_PAD_RIGHT))
+			nDpadPad = k;
+		if (pad.pressed & COOP_PAD_B)
+			nBPad = k;
+		if (fabsf(pad.lx) + fabsf(pad.ly) > fabsf(sx) + fabsf(sy)) { sx = pad.lx; sy = pad.ly; }
+		if (fabsf(pad.ry) > fabsf(wy)) wy = pad.ry;
+	}
+
+	vector2f m = pUI->GetMouseXY();
+	float x = m.x, y = m.y;
+	bool bMoved = false;
+
+	// Left stick: cursor, faster the further it is pushed.
+	float fMag = sqrtf(sx * sx + sy * sy);
+	if (fMag > 0.01f)
+	{
+		float fSpeed = 80.0f + 520.0f * fMag * fMag;
+		x += sx * fSpeed * dt;
+		y -= sy * fSpeed * dt;
+		bMoved = true;
+		if (!s_bStick || fNow - s_fStickLog > 0.5f)
+		{
+			CoopTrack("pad menu: stick %.2f,%.2f cursor %.0f,%.0f -> %.0f,%.0f", sx, sy, m.x, m.y, CLAMP(x, 0.0f, 799.0f), CLAMP(y, 0.0f, 599.0f));
+			s_fStickLog = fNow;
+		}
+		if (!s_bStick)
+			s_pm.nStickSeq++;
+		s_bStick = true;
+	}
+	else
+		s_bStick = false;
+
+	// D-pad: jump to the nearest button in that direction.
+	int nDx = 0, nDy = 0;
+	if (nPressed & COOP_PAD_RIGHT) nDx = 1;
+	if (nPressed & COOP_PAD_LEFT)  nDx = -1;
+	if (nPressed & COOP_PAD_DOWN)  nDy = 1;
+	if (nPressed & COOP_PAD_UP)    nDy = -1;
+	if (nDx || nDy)
+	{
+		CUIWidgetList *pWL = pUI->GetWidgetList();
+		float ax = x, ay = y;
+		CUIWidget *pAnchor = 0;
+		{
+			CUIWidget *pHit = pUI->FindWidgetAt(x, y);
+			for (CUIWidget *q = pHit; q && !pAnchor; q = q->m_pParent)
+			{
+				float cx, cy;
+				if (PadWidgetCentre(pUI, q, cx, cy))
+				{
+					pAnchor = q;
+					ax = cx;
+					ay = cy;
+				}
+			}
+		}
+		CUIWidget *pBest = 0;
+		float fBest = 1e9f, bx = x, by = y;
+		if (pWL)
+			for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+			{
+				CUIWidget *w = *it;
+				float cx, cy;
+				if (w == pAnchor || !PadWidgetCentre(pUI, w, cx, cy))
+					continue;
+				float sc;
+				if (pAnchor)
+				{
+					float along = nDx ? (cx - ax) * nDx : (cy - ay) * nDy;
+					float across = nDx ? fabsf(cy - ay) : fabsf(cx - ax);
+					if (along < 4.0f)
+						continue;
+					sc = along + 2.0f * across;
+				}
+				else
+				{
+					// Nothing selected yet: the first button from the top left (DOWN, RIGHT)
+					// or from the bottom right (UP, LEFT).
+					sc = (nDx + nDy > 0) ? (cy + cx * 0.05f) : ((599.0f - cy) + (799.0f - cx) * 0.05f);
+				}
+				if (sc < fBest) { fBest = sc; pBest = w; bx = cx; by = cy; }
+			}
+		if (pBest)
+		{
+			x = bx; y = by; bMoved = true;
+			strncpy(s_pm.szDpad, pBest->GetName().c_str(), sizeof(s_pm.szDpad) - 1);
+			s_pm.szDpad[sizeof(s_pm.szDpad) - 1] = 0;
+			s_pm.bDpadClickable = true;
+			s_pm.nDpadPad = nDpadPad;
+			s_pm.nDpadSeq++;
+		}
+		CoopTrack("pad menu: pad %d D-pad %d,%d -> %s (%.0f,%.0f)", nDpadPad + 1, nDx, nDy, pBest ? pBest->GetName().c_str() : "no button", x, y);
+	}
+
+	if (bMoved)
+	{
+		x = CLAMP(x, 0.0f, 799.0f);
+		y = CLAMP(y, 0.0f, 599.0f);
+		pUI->SetMouseXY(x, y);
+	}
+	s_pm.fCursorX = x;
+	s_pm.fCursorY = y;
+	s_pm.szHover[0] = 0;
+	for (CUIWidget *q = pUI->FindWidgetAt(x, y); q; q = q->m_pParent)
+		if (PadWidgetClickable(pUI, q))
+		{
+			strncpy(s_pm.szHover, q->GetName().c_str(), sizeof(s_pm.szHover) - 1);
+			s_pm.szHover[sizeof(s_pm.szHover) - 1] = 0;
+			break;
+		}
+
+	// A = left mouse button (held while A is held), released = click.
+	bool bA = (nHeld & COOP_PAD_A) != 0 && !s_pm.bBlockA;
+	if (bA && !(nPressed & COOP_PAD_A) && !s_bA)
+		bA = false;   // A was already down when the menu came up: not a click
+	bDown = bA;
+	if (s_bA && !bA)
+		bUp = true;
+	if (bA && !s_bA)
+		CoopTrack("pad menu: A on %s", s_pm.szHover[0] ? s_pm.szHover : "nothing");
+	s_bA = bA;
+	// B's click on a back/No button: down on one frame, up on the next.
+	static int s_nVirt = 0;
+	if (s_nVirt == 1)
+	{
+		bDown = true;
+		s_nVirt = 2;
+	}
+	else if (s_nVirt == 2)
+	{
+		bDown = false;
+		bUp = true;
+		s_nVirt = 0;
+	}
+
+	if (nPressed & COOP_PAD_B)
+	{
+		s_pm.nBSeq++;
+		s_pm.nBPad = nBPad;
+		// The menus have no ESC handler to rely on (a synthetic ESC did nothing in the
+		// options page or the quit dialog): B clicks the screen's own back button.
+		float fbx = 0, fby = 0;
+		CUIWidget *pBack = PadBackTarget(pUI, fbx, fby);
+		if (pBack)
+		{
+			pUI->SetMouseXY(fbx, fby);
+			s_pm.fCursorX = fbx; s_pm.fCursorY = fby;
+			s_nVirt = 1;
+			strncpy(s_pm.szDpad, pBack->GetName().c_str(), sizeof(s_pm.szDpad) - 1);
+			CoopTrack("pad menu: pad %d B -> click '%s'", nBPad + 1, pBack->GetName().c_str());
+		}
+		else
+		{
+		bEsc = true;
+		// A text field with the focus would take ESC itself: hand the focus to a button first.
+		CUIWidget *pFoc = pUI->GetFocus();
+		if (pFoc && PadClassIs(pFoc, "UIEditBox"))
+		{
+			CUIWidgetList *pWL = pUI->GetWidgetList();
+			if (pWL)
+				for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+				{
+					CUIWidget *w = *it;
+					if (w->m_pScreen == pFoc->m_pScreen && PadClassIs(w, "UIButton") && (w->GetFlags() & UIFLAG_CANHAVEFOCUS) && (w->GetFlags() & UIFLAG_VISIBLE))
+					{
+						pUI->SetFocus(w);
+						break;
+					}
+				}
+		}
+		CoopTrack("pad menu: pad %d B -> ESC, no back button (focus was %s, now %s)", nBPad + 1, pFoc ? pFoc->GetName().c_str() : "none", pUI->GetFocus() ? pUI->GetFocus()->GetName().c_str() : "none");
+		}
+	}
+	// START of player 1's controller closes the pause menu of a running game
+	// (the other players do not open or close it).
+	if (IsGameRunning() && m_players[0].nPad >= 0 && m_input.GetPad(m_players[0].nPad).Pressed(COOP_PAD_START))
+	{
+		CoopTrack("pad menu: START closes the pause menu");
+		m_pGame->SendMessage("Switch");
+	}
+	if (fabsf(wy) > 0.5f)
+	{
+		// One wheel step per 0.12 s while pushed.
+		static float s_fWheel = 0;
+		if (fNow - s_fWheel > 0.12f || fNow < s_fWheel)
+		{
+			s_fWheel = fNow;
+			nWheel = wy > 0 ? 1 : -1;
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Self-test coop_selftest=menu (in coop_settings.cfg, with cvar.coop_fakepad=1
+// or real pads): runs in whatever menu is up (main menu, or the pause menu of
+// a running game), never starts a game and never presses A on a setting: A is
+// pressed only on a button called *option* (opens the screen, B goes back)
+// and *quit*/*exit* (opens the yes/no dialog, B closes it).
+// Steps, one per 0.6 s: stick, D-pad with pad 1 (first press lands on a
+// button), D-pad with pad 2, walk to Options, A, B with pad 2, walk to Quit,
+// A, B, then (running game only) the A-held leak check.
+//////////////////////////////////////////////////////////////////////
+static struct SMenuTest
+{
+	bool  bOn;
+	int   nStep;
+	float fNext;
+	int   nPass, nFail, nSkip;
+	int   nSeqD, nSeqB, nSeqS;
+	float fX, fY;
+	int   nWalk, nTarget, nRetry;
+	char  szSig[96];
+	int   nPadA, nPadStart, nRound;     // pad holding A / pad pressing START (leak check), round 0 or 1
+	bool  bFoundOpt, bFoundQuit;
+	bool  bPages;                        // coop_selftest=pages
+	int   nItem, nOld, nPress, nPadType;
+} s_mt;
+
+static void MenuTestResult(int nKind, const char *szFmt, ...)
+{
+	char sz[200];
+	va_list va;
+	va_start(va, szFmt);
+	_vsnprintf(sz, sizeof(sz), szFmt, va);
+	va_end(va);
+	sz[sizeof(sz) - 1] = 0;
+	static const char *k[3] = { "PASS", "FAIL", "SKIPPED" };
+	if (nKind == 0) s_mt.nPass++; else if (nKind == 1) s_mt.nFail++; else s_mt.nSkip++;
+	CoopTrack("SELFTEST %s: %s - %s", s_mt.bPages ? "pages" : "menu", k[nKind], sz);
+}
+
+// A short description of what the menu shows: focus screen name and how many
+// clickable widgets are on show.
+void CCoopManager::MenuSignature(CUISystem *pUI, char *szOut, int nSize)
+{
+	CUIScreen *pFS = pUI->GetFocusScreen();
+	int n = 0;
+	CUIWidgetList *pWL = pUI->GetWidgetList();
+	if (pWL)
+		for (CUIWidgetItor it = pWL->begin(); it != pWL->end(); ++it)
+			if ((*it)->m_pScreen && pUI->IsScreenActive((*it)->m_pScreen) && ((*it)->GetFlags() & UIFLAG_VISIBLE) && ((*it)->GetFlags() & UIFLAG_ENABLED) &&
+				((*it)->GetClassName() == "UIButton"))
+				n++;
+	_snprintf(szOut, nSize, "%s/%d", pFS ? pFS->GetName().c_str() : "?", n);
+	szOut[nSize - 1] = 0;
+}
+
+void CCoopManager::MenuSelfTestStart(bool bPages)
+{
+	memset(&s_mt, 0, sizeof(s_mt));
+	s_mt.bOn = true;
+	s_mt.bPages = bPages;
+	s_mt.fNext = 0;
+	if (bPages)
+	{
+		CoopTrack("SELFTEST pages: started (game running: %d)", IsGameRunning() ? 1 : 0);
+		return;
+	}
+	CoopTrack("SELFTEST menu: started (menu up: %d, game running: %d)", m_pGame->m_bMenuOverlay ? 1 : 0, IsGameRunning() ? 1 : 0);
+}
+
+static bool MenuNameHas(const char *sz, const char *szPart)
+{
+	char a[64], b[32];
+	int i;
+	for (i = 0; sz[i] && i < 63; i++) a[i] = (char)tolower((unsigned char)sz[i]);
+	a[i] = 0;
+	for (i = 0; szPart[i] && i < 31; i++) b[i] = (char)tolower((unsigned char)szPart[i]);
+	b[i] = 0;
+	return strstr(a, b) != 0;
+}
+
+void CCoopManager::MenuSelfTestTick()
+{
+	if (!s_mt.bOn)
+		return;
+	float fNow = RealTime(m_pGame);
+	if (fNow < s_mt.fNext && fNow > s_mt.fNext - 30.0f)
+		return;
+	if (s_mt.bPages)
+	{
+		PagesTestTick();
+		return;
+	}
+	CUISystem *pUI = m_pGame->GetUISystem();
+	bool bRun = IsGameRunning();
+	if (s_mt.nStep < 10 && (!pUI || !m_pGame->m_bMenuOverlay || m_bMenuOpen))
+	{
+		MenuTestResult(2, "no game menu is up (open the main menu or the pause menu first)");
+		s_mt.nStep = 11;
+	}
+	// Pads: the first two connected (real or simulated) ones.
+	int nP1 = -1, nP2 = -1;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+		if (m_input.GetPad(k).connected)
+		{
+			if (nP1 < 0) nP1 = k; else if (nP2 < 0) nP2 = k;
+		}
+	if (nP1 < 0)
+		nP1 = 0;   // Simulate counts the pad as connected
+	if (nP2 < 0)
+		nP2 = (nP1 == 1) ? 0 : 1;
+	char szNow[96];
+	switch (s_mt.nStep)
+	{
+	case 0:   // stick right
+		s_pm.bBlockA = true;
+		s_mt.nSeqS = s_pm.nStickSeq;
+		s_mt.fX = s_pm.fCursorX; s_mt.fY = s_pm.fCursorY;
+		{ float st[4] = { 0.8f, 0, 0, 0 }; m_input.Simulate(nP1, 0, 0.5f, st); }
+		s_mt.nStep = 1; s_mt.fNext = fNow + 0.9f;
+		break;
+	case 1:
+		if (s_pm.nStickSeq > s_mt.nSeqS && s_pm.fCursorX > s_mt.fX + 20.0f)
+			MenuTestResult(0, "stick moved the cursor %.0f px right", s_pm.fCursorX - s_mt.fX);
+		else
+			MenuTestResult(1, "stick did not move the cursor (x %.0f -> %.0f, pushes %d)", s_mt.fX, s_pm.fCursorX, s_pm.nStickSeq - s_mt.nSeqS);
+		s_mt.nSeqD = s_pm.nDpadSeq;
+		m_input.Simulate(nP1, COOP_PAD_DOWN, 0.1f, 0);
+		s_mt.nStep = 2; s_mt.fNext = fNow + 0.6f;
+		break;
+	case 2:
+		if (s_pm.nDpadSeq > s_mt.nSeqD && s_pm.bDpadClickable && s_pm.nDpadPad == nP1)
+			MenuTestResult(0, "pad %d D-pad DOWN landed on button '%s'", nP1 + 1, s_pm.szDpad);
+		else
+			MenuTestResult(1, "pad %d D-pad DOWN did not land on a button", nP1 + 1);
+		s_mt.nSeqD = s_pm.nDpadSeq;
+		s_mt.nRetry = 0;
+		m_input.Simulate(nP2, COOP_PAD_UP, 0.1f, 0);   // pad 1 may sit on the last button: pad 2 tries UP, then DOWN
+		s_mt.nStep = 3; s_mt.fNext = fNow + 0.6f;
+		break;
+	case 3:
+		if (!(s_pm.nDpadSeq > s_mt.nSeqD && s_pm.nDpadPad == nP2) && s_mt.nRetry == 0)
+		{
+			s_mt.nRetry = 1;
+			m_input.Simulate(nP2, COOP_PAD_DOWN, 0.1f, 0);
+			s_mt.fNext = fNow + 0.6f;
+			break;
+		}
+		if (s_pm.nDpadSeq > s_mt.nSeqD && s_pm.nDpadPad == nP2)
+			MenuTestResult(0, "pad %d steers the open menu (D-pad -> '%s')", nP2 + 1, s_pm.szDpad);
+		else
+			MenuTestResult(1, "pad %d D-pad did not move the menu", nP2 + 1);
+		s_mt.nWalk = 0; s_mt.nTarget = 0;
+		s_mt.nStep = 4; s_mt.fNext = fNow;
+		break;
+	case 4:   // walk to a button called *option* (target 0) or *quit*/*exit* (target 1)
+	{
+		bool bOpt = (s_mt.nTarget == 0);
+		bool bHit = s_pm.szDpad[0] && (bOpt ? MenuNameHas(s_pm.szDpad, "option") : (MenuNameHas(s_pm.szDpad, "quit") || MenuNameHas(s_pm.szDpad, "exit")));
+		if (bHit && s_pm.szHover[0] && strcmp(s_pm.szHover, s_pm.szDpad) == 0)
+		{
+			MenuSignature(pUI, s_mt.szSig, sizeof(s_mt.szSig));
+			s_pm.bBlockA = false;
+			m_input.Simulate(nP1, COOP_PAD_A, 0.15f, 0);
+			s_mt.nStep = 5; s_mt.fNext = fNow + 1.3f;
+			break;
+		}
+		if (s_mt.nWalk >= 24)
+		{
+			if (bOpt && bRun)
+				CoopTrack("SELFTEST menu: note - the pause menu has no Options button (hidden by the mod), skipped");
+			else
+				MenuTestResult(2, "no button called %s reached with the D-pad (last '%s')", bOpt ? "option" : "quit/exit", s_pm.szDpad);
+			s_mt.nStep = bOpt ? 3 : 10;
+			if (bOpt) { s_mt.nWalk = 0; s_mt.nTarget = 1; s_mt.nStep = 4; }
+			s_mt.fNext = fNow;
+			break;
+		}
+		m_input.Simulate(nP1, s_mt.nWalk < 12 ? COOP_PAD_DOWN : COOP_PAD_UP, 0.1f, 0);
+		s_mt.nWalk++;
+		s_mt.fNext = fNow + 0.4f;
+		break;
+	}
+	case 5:   // after A: the screen changed; then B with the other pad
+		MenuSignature(pUI, szNow, sizeof(szNow));
+		if (strcmp(szNow, s_mt.szSig) != 0)
+			MenuTestResult(0, "A on '%s' opened %s ('%s' -> '%s')", s_pm.szDpad, s_mt.nTarget ? "the quit dialog" : "the options", s_mt.szSig, szNow);
+		else
+			MenuTestResult(1, "A on '%s' changed nothing ('%s')", s_pm.szDpad, szNow);
+		s_pm.bBlockA = true;
+		m_input.Simulate(nP2, COOP_PAD_B, 0.1f, 0);
+		s_mt.nStep = 6; s_mt.fNext = fNow + 1.3f;
+		break;
+	case 6:   // after B: back where it was
+		MenuSignature(pUI, szNow, sizeof(szNow));
+		if (strcmp(szNow, s_mt.szSig) == 0)
+		{
+			MenuTestResult(0, "B (pad %d) went back from %s ('%s')", nP2 + 1, s_mt.nTarget ? "the quit dialog" : "the options", szNow);
+			if (s_mt.nTarget == 0)
+			{
+				s_mt.nWalk = 0; s_mt.nTarget = 1; s_mt.nStep = 4;
+			}
+			else
+				s_mt.nStep = 10;
+		}
+		else
+		{
+			MenuTestResult(1, "B did not go back from %s (now '%s', was '%s')", s_mt.nTarget ? "the quit dialog" : "the options", szNow, s_mt.szSig);
+			m_input.Simulate(nP2, COOP_PAD_B, 0.1f, 0);   // once more, to leave the screen for the rest
+			s_mt.nStep = 10;
+			s_mt.fNext = fNow + 1.0f;
+			break;
+		}
+		s_mt.fNext = fNow;
+		break;
+	case 10:   // leak check, only with a running game and its pause menu up
+		if (!bRun || !m_pGame->m_bMenuOverlay)
+		{
+			MenuTestResult(2, "held-A leak check needs the pause menu of a running game");
+			s_mt.nStep = 11; s_mt.fNext = fNow;
+			break;
+		}
+		s_mt.nPadStart = (m_players[0].nPad >= 0) ? m_players[0].nPad : nP1;
+		s_mt.nPadA = s_mt.nRound == 0 ? s_mt.nPadStart : ((s_mt.nPadStart == nP2) ? nP1 : nP2);   // round 1: another pad holds A
+		s_pm.bBlockA = true;
+		m_input.Simulate(s_mt.nPadA, COOP_PAD_A, 1.6f, 0);
+		s_mt.nStep = 12; s_mt.fNext = fNow + 0.3f;
+		break;
+	case 12:   // START closes the menu while A is still held
+		// A must stay down without a gap: the START press is 0.2 s long, A alone follows at 0.1 s
+		m_input.Simulate(s_mt.nPadStart, s_mt.nPadA == s_mt.nPadStart ? (COOP_PAD_A | COOP_PAD_START) : COOP_PAD_START, 0.2f, 0);
+		s_mt.nStep = 13; s_mt.fNext = fNow + 0.1f;
+		break;
+	case 13:
+		if (s_mt.nPadA == s_mt.nPadStart)
+			m_input.Simulate(s_mt.nPadA, COOP_PAD_A, 1.1f, 0);
+		s_mt.nStep = 14; s_mt.fNext = fNow + 0.6f;
+		break;
+	case 14:   // menu closed, A still down: the game must not see it
+		if (!m_pGame->m_bMenuOverlay && (m_nPadSwallow[s_mt.nPadA] & COOP_PAD_A) && m_input.GetPad(s_mt.nPadA).Held(COOP_PAD_A))
+			MenuTestResult(0, "menu closed with A held (pad %d, START on pad %d): A stays hidden from the game", s_mt.nPadA + 1, s_mt.nPadStart + 1);
+		else
+			MenuTestResult(1, "after closing with A held: menu up %d, hidden %d, A held %d", m_pGame->m_bMenuOverlay ? 1 : 0,
+				(m_nPadSwallow[s_mt.nPadA] & COOP_PAD_A) ? 1 : 0, m_input.GetPad(s_mt.nPadA).Held(COOP_PAD_A) ? 1 : 0);
+		s_mt.nStep = 15; s_mt.fNext = fNow + 1.4f;
+		break;
+	case 15:   // A let go: visible again
+		if (!(m_nPadSwallow[s_mt.nPadA] & COOP_PAD_A))
+			MenuTestResult(0, "A works for the game again once it is let go");
+		else
+			MenuTestResult(1, "A is still hidden from the game after it was let go");
+		if (s_mt.nRound == 0)
+		{
+			s_mt.nRound = 1;
+			m_pGame->SendMessage("Switch");   // open the pause menu again for the second pad
+			s_mt.nStep = 10; s_mt.fNext = fNow + 1.5f;
+		}
+		else
+		{
+			s_mt.nStep = 11; s_mt.fNext = fNow;
+		}
+		break;
+	case 11:
+	default:
+		s_pm.bBlockA = false;
+		CoopTrack("SELFTEST menu: DONE - %d PASS, %d FAIL, %d SKIPPED", s_mt.nPass, s_mt.nFail, s_mt.nSkip);
+		s_mt.bOn = false;
+		break;
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Self-test coop_selftest=pages: every item of the co-op screen with player 1's
+// controller (simulated presses through the normal input), in the main menu or
+// in a game. Each option is walked to with the D-pad, pressed with A until it has
+// its old value again; NEW GAME, LOAD and the close buttons are only walked to.
+// Ends with B, so nothing is saved.
+//////////////////////////////////////////////////////////////////////
+static const struct { int nButton; const char *szName; bool bPress; } s_pageItems[] =
+{
+	{ MENU_BTN_DIFFICULTY, "DIFFICULTY", true }, { MENU_BTN_AUTOBALANCE, "AI AUTO-BALANCE", true }, { MENU_BTN_ENEMY, "ENEMY HEALTH", true },
+	{ MENU_BTN_FRIENDLY, "FRIENDLY FIRE", true }, { MENU_BTN_CHEATS, "TEST CHEATS", true }, { MENU_BTN_RESPAWN, "BLED-OUT RESPAWN", true },
+	{ MENU_BTN_MARKERS, "PLAYER MARKERS", true }, { MENU_BTN_TEXT, "CO-OP TEXT", true }, { MENU_BTN_AMMO, "AMMO PICKUPS", true }, { MENU_BTN_HEALTH, "HEALTH PACKS", true }, { MENU_BTN_LEVEL, "LEVEL >", true }, { MENU_BTN_LEVEL_PREV, "LEVEL <", false },
+	{ MENU_BTN_SAVE, "SAVE >", true }, { MENU_BTN_SAVE_PREV, "SAVE <", false }, { MENU_BTN_LOAD, "LOAD CO-OP SAVE", false },
+	{ MENU_BTN_START, "NEW CO-OP GAME", false }, { MENU_BTN_GAME_BACK, "BACK", false }, { MENU_BTN_GAME_CLOSE, "CLOSE", false }
+};
+
+void CCoopManager::PagesTestTick()
+{
+	float fNow = RealTime(m_pGame);
+	const int nItems = sizeof(s_pageItems) / sizeof(s_pageItems[0]);
+	if (s_mt.nStep > 0 && s_mt.nStep < 50 && !m_bMenuOpen)
+	{
+		MenuTestResult(1, "the co-op screen closed by itself (step %d)", s_mt.nStep);
+		s_mt.nStep = 50;
+	}
+	int nPad = CLAMP(m_menuPads[0], 0, COOP_MAX_PADS - 1);
+	s_mt.fNext = fNow + 0.4f;
+	switch (s_mt.nStep)
+	{
+	case 0:
+		if (!m_bMenuOpen)
+			OpenMenu();
+		if (!m_bMenuOpen)
+		{
+			MenuTestResult(2, "the co-op screen could not be opened now");
+			s_mt.nStep = 50;
+			break;
+		}
+		if (m_menuPads[0] < 0)
+			MenuPlacePad(0, 0);
+		nPad = CLAMP(m_menuPads[0], 0, COOP_MAX_PADS - 1);
+		s_mt.nPadType = coop_padtype[0] ? coop_padtype[0]->GetIVal() : -1;
+		s_mt.nOld = m_menuSkin[0];
+		m_input.Simulate(nPad, COOP_PAD_RIGHT, 0.1f, 0);
+		s_mt.nStep = 1;
+		break;
+	case 1:
+		MenuTestResult(m_menuSkin[0] != s_mt.nOld ? 0 : 1, "players page, D-pad RIGHT: skin %d -> %d", s_mt.nOld, m_menuSkin[0]);
+		m_input.Simulate(nPad, COOP_PAD_LEFT, 0.1f, 0);
+		s_mt.nStep = 2;
+		break;
+	case 2:
+		s_mt.nOld = m_nMenuCount;
+		m_input.Simulate(nPad, COOP_PAD_BACK, 0.1f, 0);
+		s_mt.nStep = 3;
+		break;
+	case 3:
+		MenuTestResult(m_nMenuCount == s_mt.nOld % COOP_MAX_PLAYERS + 1 ? 0 : 1, "players page, BACK: %d -> %d players", s_mt.nOld, m_nMenuCount);
+		MenuSetCount(s_mt.nOld);
+		m_input.Simulate(nPad, COOP_PAD_RB, 0.1f, 0);
+		s_mt.nStep = 4;
+		break;
+	case 4:
+		MenuTestResult(m_nMenuPage == PAGE_SETTINGS ? 0 : 1, "RB: players settings (page %d)", m_nMenuPage);
+		s_mt.nOld = m_menuLook[0];
+		m_input.Simulate(nPad, m_menuLook[0] >= 400 ? COOP_PAD_DOWN : COOP_PAD_UP, 0.1f, 0);
+		s_mt.nStep = 5;
+		break;
+	case 5:
+		MenuTestResult(m_menuLook[0] != s_mt.nOld ? 0 : 1, "look speed %d -> %d", s_mt.nOld, m_menuLook[0]);
+		s_mt.nOld = m_menuInvert[0];
+		m_input.Simulate(nPad, COOP_PAD_RTHUMB, 0.1f, 0);
+		s_mt.nStep = 6;
+		break;
+	case 6:
+		MenuTestResult(m_menuInvert[0] != s_mt.nOld ? 0 : 1, "R3: invert look %d -> %d", s_mt.nOld, m_menuInvert[0]);
+		s_mt.nOld = m_menuRumble[0];
+		m_input.Simulate(nPad, COOP_PAD_LTHUMB, 0.1f, 0);
+		s_mt.nStep = 7;
+		break;
+	case 7:
+		MenuTestResult(m_menuRumble[0] != s_mt.nOld ? 0 : 1, "L3: rumble %d -> %d", s_mt.nOld, m_menuRumble[0]);
+		m_input.Simulate(nPad, COOP_PAD_RB, 0.1f, 0);
+		s_mt.nStep = 8;
+		break;
+	case 8:
+		MenuTestResult(m_nMenuPage == PAGE_CONTROLS ? 0 : 1, "RB: controls (page %d)", m_nMenuPage);
+		s_mt.nPress = 0;
+		s_mt.nItem = 0;
+		s_mt.nOld = m_ctlRow[0];
+		m_input.Simulate(nPad, COOP_PAD_DOWN, 0.1f, 0);
+		s_mt.nStep = 9;
+		break;
+	case 9:   // every action row once around
+		if (m_ctlRow[0] == (s_mt.nOld + 1) % COOP_ACT_COUNT)
+			s_mt.nItem++;
+		s_mt.nOld = m_ctlRow[0];
+		if (++s_mt.nPress < COOP_ACT_COUNT)
+		{
+			m_input.Simulate(nPad, COOP_PAD_DOWN, 0.1f, 0);
+			break;
+		}
+		MenuTestResult(s_mt.nItem == COOP_ACT_COUNT ? 0 : 1, "controls page: %d of %d actions reached with the D-pad", s_mt.nItem, (int)COOP_ACT_COUNT);
+		s_mt.nOld = m_menuPadType[0];
+		m_input.Simulate(nPad, COOP_PAD_RB, 0.1f, 0);
+		s_mt.nStep = 10;
+		break;
+	case 10:
+		MenuTestResult(m_menuPadType[0] != s_mt.nOld ? 0 : 1, "controls page, RB: pad picture %d -> %d", s_mt.nOld, m_menuPadType[0]);
+		m_input.Simulate(nPad, COOP_PAD_LB, 0.1f, 0);
+		s_mt.nStep = 11;
+		break;
+	case 11:
+		m_input.Simulate(nPad, COOP_PAD_B, 0.1f, 0);
+		s_mt.nStep = 12;
+		break;
+	case 12:
+		MenuTestResult(m_nMenuPage == PAGE_SETTINGS ? 0 : 1, "B: back from the controls (page %d)", m_nMenuPage);
+		m_input.Simulate(nPad, COOP_PAD_LB, 0.1f, 0);
+		s_mt.nStep = 13;
+		break;
+	case 13:
+		MenuTestResult(m_nMenuPage == PAGE_PLAYERS ? 0 : 1, "LB: back to the players (page %d)", m_nMenuPage);
+		m_input.Simulate(nPad, COOP_PAD_LB, 0.1f, 0);
+		s_mt.nStep = 45;
+		break;
+	case 45:
+		MenuTestResult(m_nMenuPage == PAGE_CONTROLS ? 0 : 1, "LB: players controls from the players page (page %d)", m_nMenuPage);
+		m_input.Simulate(nPad, COOP_PAD_B, 0.1f, 0);
+		s_mt.nStep = 46;
+		break;
+	case 46:
+		MenuTestResult(m_nMenuPage == PAGE_PLAYERS ? 0 : 1, "B: back to the players page (page %d)", m_nMenuPage);
+		m_input.Simulate(nPad, COOP_PAD_START, 0.1f, 0);
+		s_mt.nStep = 14;
+		break;
+	case 14:
+		MenuTestResult(m_nMenuPage == PAGE_GAME ? 0 : 1, "START: co-op game page (page %d)", m_nMenuPage);
+		if (m_nMenuPage != PAGE_GAME)
+		{
+			s_mt.nStep = 40;
+			break;
+		}
+		s_mt.nItem = 0;
+		s_mt.nWalk = 0;
+		s_mt.nPress = 0;
+		s_mt.nStep = 15;
+		s_mt.fNext = fNow;
+		break;
+	case 15:   // walk to the item: the shortest way over the buttons
+	{
+		int nTo = s_pageItems[s_mt.nItem].nButton;
+		if (m_nGameSel == nTo)
+		{
+			int *pVal = s_pageItems[s_mt.nItem].bPress ? MenuOptionValue(nTo) : 0;
+			bool bEmpty = (nTo == MENU_BTN_SAVE && m_saves.size() < 2) || (nTo == MENU_BTN_LEVEL && m_levels.size() < 2);
+			if (!pVal || bEmpty)
+			{
+				MenuTestResult(0, "%s reached in %d presses%s", s_pageItems[s_mt.nItem].szName, s_mt.nWalk, bEmpty ? ", nothing to choose from" : "");
+				s_mt.nStep = 17;
+				s_mt.fNext = fNow;
+				break;
+			}
+			s_mt.nOld = *pVal;
+			s_mt.nPress = 1;
+			m_input.Simulate(nPad, COOP_PAD_A, 0.1f, 0);
+			s_mt.nStep = 16;
+			break;
+		}
+		static const int s_dx[4] = { 1, -1, 0, 0 }, s_dy[4] = { 0, 0, 1, -1 };
+		static const unsigned int s_btn[4] = { COOP_PAD_RIGHT, COOP_PAD_LEFT, COOP_PAD_DOWN, COOP_PAD_UP };
+		int nFirst[MENU_BTN_COUNT];
+		std::vector<int> queue;
+		for (int i = 0; i < MENU_BTN_COUNT; i++)
+			nFirst[i] = -1;
+		int nFrom = m_nGameSel >= 0 ? m_nGameSel : (int)MENU_BTN_DIFFICULTY;
+		queue.push_back(nFrom);
+		for (size_t q = 0; q < queue.size() && nFirst[nTo] < 0; q++)
+			for (int d = 0; d < 4; d++)
+			{
+				int n = MenuGameNext(queue[q], s_dx[d], s_dy[d]);
+				if (n < 0 || n == nFrom || nFirst[n] >= 0)
+					continue;
+				nFirst[n] = queue[q] == nFrom ? d : nFirst[queue[q]];
+				queue.push_back(n);
+			}
+		if (nFirst[nTo] < 0 || s_mt.nWalk > 20)
+		{
+			MenuTestResult(1, "%s cannot be reached with the D-pad (%s)", s_pageItems[s_mt.nItem].szName, nFirst[nTo] < 0 ? "no way there" : "the presses do not move");
+			s_mt.nStep = 17;
+			s_mt.fNext = fNow;
+			break;
+		}
+		m_input.Simulate(nPad, s_btn[nFirst[nTo]], 0.1f, 0);
+		s_mt.nWalk++;
+		break;
+	}
+	case 16:   // pressed: another value each time, back to the old one in the end
+	{
+		int nTo = s_pageItems[s_mt.nItem].nButton;
+		int nVal = *MenuOptionValue(nTo);
+		if (s_mt.nPress == 1 && nVal == s_mt.nOld)
+			MenuTestResult(1, "%s: A changes nothing (stays %d)", s_pageItems[s_mt.nItem].szName, nVal);
+		else if (nVal != s_mt.nOld && s_mt.nPress < 40 && nTo != MENU_BTN_LEVEL && nTo != MENU_BTN_SAVE)
+		{
+			s_mt.nPress++;
+			m_input.Simulate(nPad, COOP_PAD_A, 0.1f, 0);
+			break;
+		}
+		else
+			MenuTestResult(0, "%s reached in %d presses, A: %d other value(s)", s_pageItems[s_mt.nItem].szName, s_mt.nWalk, nVal != s_mt.nOld ? s_mt.nPress : s_mt.nPress - 1);
+		*MenuOptionValue(nTo) = s_mt.nOld;   // (the picked level is kept even when the screen is cancelled)
+		s_mt.nStep = 17;
+		s_mt.fNext = fNow;
+		break;
+	}
+	case 17:
+		s_mt.nWalk = 0;
+		s_mt.fNext = fNow;
+		s_mt.nStep = ++s_mt.nItem < nItems ? 15 : 40;
+		break;
+	case 40:   // out again without saving
+		m_input.Simulate(nPad, COOP_PAD_B, 0.1f, 0);
+		s_mt.nStep = 41;
+		break;
+	case 41:
+		if (m_nMenuPage != PAGE_PLAYERS)
+			MenuTestResult(1, "B does not go back to the players (page %d)", m_nMenuPage);
+		CloseMenu(false);
+		s_mt.nStep = 50;
+		break;
+	default:
+		if (m_bMenuOpen)
+			CloseMenu(false);
+		// (the controls page applies the picture at once)
+		if (s_mt.nItem && coop_padtype[0] && coop_padtype[0]->GetIVal() != s_mt.nPadType)
+		{
+			coop_padtype[0]->Set(s_mt.nPadType);
+			SaveCoopSettings();
+		}
+		CoopTrack("SELFTEST pages: DONE - %d PASS, %d FAIL, %d SKIPPED", s_mt.nPass, s_mt.nFail, s_mt.nSkip);
+		s_mt.bOn = false;
+		break;
+	}
 }
 
 #endif // FC_LOCAL_COOP

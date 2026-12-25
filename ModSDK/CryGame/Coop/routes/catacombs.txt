@@ -1,0 +1,13 @@
+warp P2 998.6 723.8 78.9
+pick P2 PickupExplo9
+use P3 PlaceableExplo0 hold=6 see="charge placed at"
+warp P3 998.6 723.8 78.9
+wait 11
+warp P2 823.1 977.7 78.7
+pick P2 PickupExplo4
+warp P4 829.9 1063.8 77.9
+use P4 PlaceableExplo1 hold=6 see="charge placed at"
+warp P4 823.1 977.7 78.7
+wait 14
+warp P3 829.9 1063.8 77.9
+end P3 836.0 1063.7 77.5

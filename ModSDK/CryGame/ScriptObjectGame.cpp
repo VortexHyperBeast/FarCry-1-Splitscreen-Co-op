@@ -50,6 +50,7 @@
 #include "GameMods.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopBink.h"
 #endif
 
 #if !defined(LINUX)
@@ -216,6 +217,9 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,GetCDPath);
 #ifdef FC_LOCAL_COOP
 	REG_FUNC(CScriptObjectGame,CoopTrack);
+	REG_FUNC(CScriptObjectGame,CoopVideoOk);
+	REG_FUNC(CScriptObjectGame,CoopEndGame);
+	REG_FUNC(CScriptObjectGame,CoopAreaOf);
 #endif
 	REG_FUNC(CScriptObjectGame,GetUserName);
 	REG_FUNC(CScriptObjectGame,Load);
@@ -333,6 +337,32 @@ int CScriptObjectGame::CoopTrack(IFunctionHandler *pH)
 	const char *szText = 0;
 	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szText) && szText)
 		::CoopTrack("%s", szText);
+	return pH->EndFunction();
+}
+
+int CScriptObjectGame::CoopVideoOk(IFunctionHandler *pH)
+{
+	const char *szFile = 0;
+	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szFile) && szFile && CoopBinkCanPlay(szFile))
+		return pH->EndFunction(1);
+	return pH->EndFunctionNull();
+}
+
+int CScriptObjectGame::CoopAreaOf(IFunctionHandler *pH)
+{
+	const char *szName = 0;
+	string szOut;
+	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szName) && szName && m_pGame)
+		m_pGame->m_XAreaMgr.CoopDescribe(szName, szOut);
+	if (szOut.empty())
+		return pH->EndFunctionNull();
+	return pH->EndFunction(szOut.c_str());
+}
+
+int CScriptObjectGame::CoopEndGame(IFunctionHandler *pH)
+{
+	if (g_pCoop)
+		g_pCoop->RequestFinalEnd();
 	return pH->EndFunction();
 }
 #endif
@@ -1644,6 +1674,17 @@ int CScriptObjectGame::TouchCheckPoint(IFunctionHandler *pH)
 		//this is moved here from bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 		//instedad of overriding player's health on loading let's save desired value 
 		//this change needed for quickload to use restore health 
+#ifdef FC_LOCAL_COOP
+		// (before the health is read, which is put back after the save)
+		if (g_pCoop && m_pGame->GetMyPlayer())
+		{
+			// (the place was read from player 1, where they lay: now where they stand)
+			Vec3 vLay = m_pGame->GetMyPlayer()->GetPos();
+			g_pCoop->ReviveForSave();
+			if ((pos - vLay).Length() < 1.0f)
+				pos = pos + (m_pGame->GetMyPlayer()->GetPos() - vLay);
+		}
+#endif
 		int playerCurHealth;
 		IEntity *pLocalEnt=m_pGame->GetMyPlayer();
 		CPlayer *pPlayer=NULL;
@@ -3021,9 +3062,20 @@ int CScriptObjectGame::CreateExplosion(IFunctionHandler *pH)
 	pObj->GetValue("occlusion_res", nOccRes);
 	pObj->GetValue("occlusion_inflate", nGrow);
 
+#ifdef FC_LOCAL_COOP
+	// Rockets and grenades of the 1.4 scripts carry only their shooter's id ("shooterid"),
+	// so their blasts belonged to nobody: no kill, no hit, no friendly fire setting.
+	shooter = 0;
+	nID = 0;
+	if (pObj->GetValue("shooter", *pTempObj) && pTempObj->GetValue("id", nID))
+		shooter = m_pEntitySystem->GetEntity(nID);
+	else if (pObj->GetValue("shooterid", nID) && g_pCoop && g_pCoop->IsCoopSession() && g_pCoop->GetSlotOfEntity(nID) >= 0)     // (IsLocalPlayer: 2-4 only)
+		shooter = m_pEntitySystem->GetEntity(nID);
+#else
 	pObj->GetValue( "shooter",*pTempObj );		// it gets the EntityId from the Entity
 	pTempObj->GetValue("id",nID);
 	shooter=m_pEntitySystem->GetEntity(nID);		
+#endif
 
 	if(pObj->GetValue( "weapon",*pTempObj ))		// it gets the EntityId from the Entity
 	{

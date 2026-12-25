@@ -25,6 +25,7 @@
 #include "XClient.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopWatchdog.h"
 #endif
 
 #include "UIHud.h"
@@ -890,6 +891,7 @@ bool CXGame::Update()
 	// Controllers, F2 and the co-op players & inputs screen, also in menus.
 	if (m_pCoop)
 		m_pCoop->PreUpdate();
+	COOP_STEP("the engine's update (window messages, scripts, physics, AI, entities)");
 #endif
 
 	bool bPause=IsInPause(pProcess);
@@ -953,8 +955,10 @@ bool CXGame::Update()
 			pTimer->MeasureTime("Net");
 
 #ifdef FC_LOCAL_COOP
+			COOP_STEP("co-op: before player 1's update");
 			if (m_pCoop)
 				m_pCoop->UpdateBeforeClient();
+			COOP_STEP("player 1's update");
 #endif
 			assert(m_pClient);
 			m_pClient->Update();
@@ -963,7 +967,11 @@ bool CXGame::Update()
 				m_pClient=0;
 #ifdef FC_LOCAL_COOP
 			else if (m_pCoop)
+			{
+				COOP_STEP("co-op: players 2-4's update");
 				m_pCoop->UpdateAfterClient();
+			}
+			COOP_STEP("the server's update");
 #endif
 		}
 
@@ -1009,6 +1017,7 @@ bool CXGame::Update()
 #ifdef FC_LOCAL_COOP
 	// Splitscreen: one view per local player, each with its own HUD.
 	bool bCoopSplit = m_pCoop && m_pCoop->IsSplitActive() && m_pCoop->CanRenderSplit();
+	COOP_STEP(bCoopSplit ? "drawing: start of the split views" : "drawing one full view");
 #else
 	const bool bCoopSplit = false;
 #endif
@@ -1032,6 +1041,10 @@ bool CXGame::Update()
 	{
 		FRAME_PROFILER( "GameUpdate:HUD",m_pSystem,PROFILE_GAME );
 
+#ifdef FC_LOCAL_COOP
+		if (m_pCoop)
+			m_pCoop->BeforeSoloHud();
+#endif
 		// update hud itself
 		if(!m_pCurrentUI->Update())
 			m_bUpdateRet = false;
@@ -1043,6 +1056,10 @@ bool CXGame::Update()
     pTimer->MeasureTime("HUD Up");
 	}
 
+#ifdef FC_LOCAL_COOP
+	if (m_pCoop && bRenderFrame)
+		m_pCoop->DrawJoinTexts();
+#endif
 	if (m_pUISystem && m_pUISystem->IsEnabled())
 	{
 		FRAME_PROFILER("GameUpdate:UI", m_pSystem, PROFILE_GAME);
@@ -1094,6 +1111,9 @@ bool CXGame::Update()
 	pTimer->MeasureTime("NetStats");
 
 	// end of frame
+#ifdef FC_LOCAL_COOP
+	COOP_STEP("drawing: end of the frame (picture to the screen)");
+#endif
 	if (bRenderFrame)
   {	
 		// same thing as for render begin		
@@ -1104,6 +1124,13 @@ bool CXGame::Update()
 	}
   pTimer->MeasureTime("3Rend Up");
 	
+#ifdef FC_LOCAL_COOP
+	COOP_STEP("end of the frame (game messages, script timers)");
+	// the end of the campaign, asked for by a script during this frame
+	if (m_pCoop)
+		m_pCoop->EndOfFrame();
+#endif
+
 	// process messages from process
 	{
 		if (m_fFadingStartTime>0)

@@ -16,6 +16,10 @@
 
 #define COOP_MAX_PLAYERS 4
 
+// Health after a revive, and the least a checkpoint saves a player with: 153 = four
+// rifle hits (0.35 = 89 was gone after three).
+static const float kReviveHealthPart = 0.6f;
+
 struct IScriptSystem;
 // The engine's IScriptSystem::GetGlobalValue(int/float) reads the wrong stack
 // slot when Lua is running (class loads, script callbacks): numbers are read
@@ -24,6 +28,9 @@ bool CoopGetNumber(IScriptSystem *pSS, const char *szName, float &fVal);
 bool CoopGetNumber(IScriptSystem *pSS, const char *szName, int &nVal);
 #define COOP_MENU_BUTTON_NAME "CoopSplitscreenButton"      // one per menu screen: the screen name follows
 #define COOP_DISPLAY_BUTTON_NAME "CoopDisplayModeButton"
+
+float CoopAngle180(float f);   // degrees into -180..180
+const float *CoopPlayerColor(int nSlot);   // r, g, b of a player's number, markers and menu parts
 
 class CXGame;
 class CPlayer;
@@ -35,6 +42,10 @@ struct SCoopRect
 {
 	int x, y, w, h;
 };
+
+struct SRouteStep;
+struct WeaponInfo;
+struct WeaponParams;
 
 struct SCoopPlayer
 {
@@ -53,10 +64,14 @@ struct SCoopPlayer
 	bool        bHeat;           // players 2-4: heat goggles on (D-pad right)
 	int         nZoomEvent;      // zoom to send in this player's turn (1 on, 0 off, -1 none)
 	float       fZoom;           // players 2-4: current aim zoom of their view (1 = none)
+	string      szSwapHint;      // "drop X, take Y" while they stand at a new weapon with full slots
+	float       fSwapHintUntil;
 	string      szSwapLabel;     // players 2-4: HUD use text set during their turn
 	float       fSwapLabelUntil;
-	string      szNearLabel;     // players 2-4: "open the door" text for a door they touch
+	string      szNearLabel;     // "open the door" text for a door they touch (2-4), a button somebody else stands at (all)
 	float       fBackHeld;       // seconds BACK has been held (leave game)
+	bool        bJoinWaits;      // put in on the co-op screen during a cutscene: comes in after it
+	bool        bLeftPlace;      // not playing now, but they did: their controller gets this place back
 	Vec3        vDownPos;        // where they went down (revive there or at the body)
 	int         nReviver;        // slot holding USE on this downed player now (-1 = nobody)
 	int         nHelperNear;     // slot standing close enough to revive (-1 = nobody)
@@ -64,9 +79,17 @@ struct SCoopPlayer
 	int         nFootWeapon;     // last weapon held on foot (a vehicle's gun never counts)
 	float       fStandUntil;     // after a revive: keep trying to stand up until this time (0 = done)
 	bool        bBledOut;        // down too long: out until the checkpoint restart, no revive
+	bool        bWaitsBack;      // bled out with BLED-OUT RESPAWN on: comes back after the wait (also when it is switched off meanwhile)
 	bool        bRagdoll;        // down as a limp body (the living physics comes back on revive)
-	bool        bSlideStopped;   // the limp body slid away and was put back (logged once)
+	bool        bSlideStopped;   // the limp body lies and was sliding away: held still
+	bool        bFalls;          // hit high up (off a glider): the body still falls, its place comes when it lies
+	bool        bFarOff;         // it lies now: is a teammate near enough to come? (SettleFallen)
+	float       fBodyAt;         // when the body went limp
+	int         nBodyFixes;      // times made limp again or pushed over
 	float       fWeaponRefreshAt; // players 2-4: put the weapon away and take it out again at this time (0 = no)
+	float       fWeaponCheckAt;  // after a revive: is the weapon back in their hands? (0 = no)
+	float       fProtectUntil;   // just revived: takes no damage until then (0 = no)
+	int         nWeaponTries;    // times it was taken out again
 	bool        bBackCombo;      // BACK held together with another button (not a teleport tap)
 	float       fNextTeleport;   // BACK tap teleports to player 1 again from this time
 	Vec3        vSpawnPos;       // where they were put at a spawn
@@ -85,6 +108,11 @@ struct SCoopPlayer
 	string      szRideAnim;      // the sitting animation that played
 	int         nRideAnimTries;  // times the sitting animation was started again
 	// Crouch button (pad B / Circle): a tap crouches, holding it lies down.
+	float       fWeaponHeld;     // weapon button: seconds held, -1 = not held (tap = next weapon, hold = drop)
+	bool        bWeaponDropped;  // this hold already dropped the weapon
+	float       fDropLogAt;      // after a drop: list the pickups lying near them at this time (0 = no)
+	int         nDropPickups;    // result of that listing (-1 = not yet), for the self-test
+	int         nDropWeaponAfter;
 	float       fBHeld;          // seconds held, -1 = not held
 	bool        bBProne;         // this hold made them lie down
 	// Tracker: last logged values (coop_tracker.log).
@@ -92,6 +120,8 @@ struct SCoopPlayer
 	CXEntityProcessingCmd cmd;
 };
 
+class CUISystem;
+class CUIWidget;
 class CCoopManager
 {
 public:
@@ -107,7 +137,6 @@ public:
 	// Game loop hooks.
 	void UpdateBeforeClient();     // pads, drop-in/out, P1 pad input
 	void UpdateAfterClient();      // players 2-4 movement and actions
-	void OnLevelUnloaded();        // ids are gone, players come back at the next spawn point
 
 	// Rendering. Render() replaces ISystem::Render() and the HUD update for the frame.
 	bool IsSplitActive();
@@ -123,6 +152,8 @@ public:
 	void OnEntityScriptLoaded(const char *szClass);   // an entity class's script was just loaded
 	void UpdateLevelScripts();                        // once a second in a game
 	void UpdateGliders();                             // a glider for every player where the level has one
+	bool SaveAllPlayers(struct tPlayerPersistentData *pP1Data);   // end of a level: player 1's things as player 1's, partners' own kept (false: not a co-op game)
+	IEntity *GetP1Entity() const;                     // co-op: the real player 1, also in a partner's turn (0: not a co-op game)
 	int  PrepareSave();                               // a checkpoint is being saved: nobody saved as down (returns how many changed)
 	void FinishSave(int nOldHealth);
 	bool IsRenderingViews() const { return m_bRenderingViews; }
@@ -143,6 +174,15 @@ public:
 	// While it is open a single-player game is paused.
 	bool IsMenuOpen() const { return m_bMenuOpen; }
 	void OpenMenu();
+	void OpenControlsPage(int nSlot);
+	void TestLookAt(int nPlayer, const char *szTarget);
+	static bool CoopCarries(CPlayer *pP, int nWeapon);   // has this weapon in a slot
+	bool IsHandWeapon(int nWeapon) const;               // not a gun fixed to a vehicle, a stand or a mutant
+	int CountHandWeapons(CPlayer *pP) const;
+	void DropVehicleGuns();
+	void BeforeSoloHud();   // one full view: the use text with the pad's own button
+	void OnWeaponDropping(EntityId id, const char *szWeapon);
+	void TestFetchEnemy(int nPlayer, const char *szTarget, int nPose = -1);   // tester step "fetch"   // tester tool coop_look   // tester tool coop_ctl_open
 	void CloseMenu(bool bApply);
 	void DrawMenu();
 
@@ -168,6 +208,9 @@ public:
 	void DrawMenuLabel();   // "Splitscreen Co-op by VortexHyperBeast" + version, top right of the menus   // the client's player right now (a partner during their turn)
 	void EndPartnerScope(EntityId idPrev);
 	void EndGameToMainMenu();
+	void RequestFinalEnd() { m_bFinalEnd = true; }   // the last video is over (CoopStory.cpp)
+	void CleanMainMenu(bool bWasCoop);
+	void EndOfFrame();                           // ... and the game ends here, outside of any script or cutscene
 	void CycleDisplayMode();                     // Options > Video: FULLSCREEN / WINDOWED / BORDERLESS
 	const char *GetSessionPlayerModel(int nSlot) const; // skin for the player, 0 = game default
 
@@ -182,6 +225,14 @@ public:
 	void DumpStatus();
 
 	CCoopInput &GetInput() { return m_input; }
+
+	// Binocular tags (as the game's binoculars mark enemies on the radar): an
+	// enemy any player looks at through binoculars stays on every player's radar
+	// while it lives. GameRadar draws the ones the game's own list leaves out.
+	const std::vector<EntityId> &GetBinocTags() const { return m_binocTags; }
+	void PruneBinocTags();               // dead or removed enemies leave the tag list
+	void NoteGameRadarEntity(EntityId id);   // solo: the game's own binocular tags (log only)
+	bool IsBinocTagAlert(EntityId id);   // the tagged enemy is after a player (red icon)
 
 	// Viewport hook state (used by the renderer hook).
 	static bool      s_bViewportOverride;
@@ -204,9 +255,20 @@ private:
 	IEntity *SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroughtBack = 0);
 	void DrawFlash(int nSlot);
 	void FollowP1Teleport(CPlayer *pP1);
+	bool SameRoom(IEntity *pA, IEntity *pB);
+	void HintLeftBehind(CPlayer *pP1, float fFrameTime);   // "tap BACK: to player 1"
 	void ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem);
 	void UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime);
+	void PollGameBinoculars(bool bNow);   // one player: the game's own binoculars up or down
 	void DrawGadgets(int nSlot, EntityId idSelf);
+	void ScanBinocTags(int nSlot, EntityId idSelf);   // in the player's view, binoculars up
+	bool IsTaggableEnemy(IEntity *pE);
+	const char *TagRejectReason(IEntity *pE);   // 0 = taggable, "" = not an enemy, else why not
+	std::vector<EntityId> m_binocTags;
+	std::vector<EntityId> m_gameRadarSeen;
+	bool  m_bGameBinoc;      // one player: the game's own binoculars are up
+	float m_fGameBinocAt;
+	float m_fTagScanAt[COOP_MAX_PLAYERS];
 	void DrawMates(int nSlot, EntityId idSelf);   // teammate markers (name, distance, downed) in a view
 	void CopyLoadout(CPlayer *pFrom, CPlayer *pTo);
 	void RemovePlayerEntity(int nSlot);
@@ -214,6 +276,37 @@ private:
 	void BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState &pad, CXEntityProcessingCmd &cmd, float fFrameTime);
 	void UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime);
 	void UpdateRevive(float fFrameTime);
+	int  PickReviveTarget(int nBy);              // the downed teammate they look at, else the nearest (-1 none)
+	bool FloorUnder(const Vec3 &vFrom, float fDepth, IEntity *pSkip, float &fZ, bool bSolid = false);   // bSolid: no vehicles and loose things
+	bool BesideMate(int nSlot, int nBy, Vec3 &vOut);
+	bool SettleFallen(int nSlot, CPlayer *pPlayer, const Vec3 &vMin, const Vec3 &vMax, float fSpeed);
+	Vec3 TestSpotBeside(int nSlot, IEntity *pEnt);   // self-tests: level ground next to a downed player
+	void MakeLimp(IEntity *pEnt, bool bAnew);
+	void UpdateLimpBody(int nSlot, CPlayer *pPlayer);
+	void CheckRevivedWeapons();                  // nobody stays empty-handed after a revive
+	float HeadOverGround(CPlayer *pPlayer);
+	Vec3 ReviveSpot(int nSlot, IEntity *pEnt, int nBy);
+	Vec3 ReviveSpotRaw(int nSlot, IEntity *pEnt, int nBy);
+	bool BodyRests(int nSlot) const;
+	Vec3 DownedPlace(int nSlot, IEntity *pEnt);
+	void BodyTestDown(int nSlot);                // self-test "bodies"
+	int  RespawnTestStep(int nStep, int nSlot, char *szText, int nText);
+	int  SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, int nText);   // self-test "seats"
+	void SeatsEverybodyOut();
+	void TestLineUp();                       // tester coop_event=lineup
+	void ReportAfterLoad();                  // log: who is armed after a start or load
+	int  RespawnDefault();                       // what DEFAULTS on the co-op screen makes of BLED-OUT RESPAWN (0 = off), -1: no screen now
+	int  BodyTestStep(int nStep, int nKind, int nSlot, char *szText, int nText);   // -1 nothing to say, 0 PASS, 1 FAIL, 2 SKIPPED
+	int  m_nReviveTarget[4];                     // per player: whom they would revive now (-1 nobody)
+	void CountStat(int nSlot, const char *szWhat);
+	void DrawStats(int nViews, const int *slots);
+	void LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWhy);   // and off a ladder
+	void LeaveLadder(int nSlot, CPlayer *pPlayer, const char *szWhy);
+	void ShiftDownedClocks(float fBy);       // time that passed in the pause does not count for who is down
+	void CheckDownedMoved(bool bCutsceneEnd);    // a level event moved a downed player
+	bool IsHighUp(CPlayer *pPlayer);         // on a ladder or in the air: nobody can be put next to them
+	int  MixTestStep(int nStep, int nSlot, char *szText, int nText);   // self-test "mix" (CoopMix.cpp)
+	void AddMixTest();
 	void GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone = false);
 	void ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow);
 	void UpdateDamageHook();
@@ -229,6 +322,7 @@ private:
 	IEntity *LivingAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB, float fRadius);
 	IEntity *BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB);
 	int  PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut);
+	bool SwimSpot(IEntity *pTarget, IEntity *pMe, Vec3 &vOut);
 	int  UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel);   // use-button triggers (buttons, elevators)
 	// Riding along in vehicles (players 2-4).
 	IEntity *FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNeedCoopUser);
@@ -247,10 +341,16 @@ private:
 	std::vector<EntityId> m_aiTargetLast;
 public:
 	bool IsRiding(EntityId id) const;          // player 2-4 riding along in a vehicle
+	void ShotNearChain(IEntity *pShooter, const Vec3 &vFrom, const Vec3 &vDir, float fDist);   // Coop_ShotNearChain in CoopLevel.lua
+	void BlastNearChain(IEntity *pShooter, const Vec3 &vPos, float fRadius);
+	// Rockets and launched grenades of co-op players, for the tracker.
+	void NoteLaunch(IEntity *pShooter, IEntity *pShell, const Vec3 &vDir);
+	void NoteNoLaunch(CPlayer *pPlayer, const WeaponInfo &wi, const WeaponParams &wp);
+	void NoteBlast(IEntity *pShooter, IEntity *pShell, const Vec3 &vPos);
+	void UpdateShells();
 	void TrackAIShot(IEntity *pShooter, IEntity *pHit, float fDist, int nHits);   // tracker: an enemy's shot
 	void TrackHit(IEntity *pShooter, IEntity *pTarget, float fDamage);          // tracker: a bullet reached a player
 	void OnGrenadeThrown(IEntity *pThrower);                                   // a co-op player threw a grenade
-	IEntity *GuessExplosionOwner(const Vec3 &vPos);                           // an explosion without an owner: a co-op grenade?
 public:
 	bool IsPlayerDowned(EntityId id) const;   // downed players cannot move, shoot or use
 	void CorrectAIFire(IEntity *pShooter, Vec3 &vFireDir);   // enemies aim at players 2-4 as at player 1
@@ -274,9 +374,46 @@ private:
 
 	// Players & inputs screen.
 	void UpdateMenu();
+	unsigned int m_nPadSwallow[COOP_MAX_PADS];   // buttons held since a menu was up: the game does not see them until released
+public:
+	// The game's own menus with a controller (called by CUISystem::Update).
+	void PadMenuTick(CUISystem *pUI, bool &bDown, bool &bUp, int &nWheel, bool &bEsc);
+private:
+	bool PadWidgetCentre(CUISystem *pUI, CUIWidget *w, float &cx, float &cy);
+	bool PadWidgetClickable(CUISystem *pUI, CUIWidget *w);
+	CUIWidget *PadBackTarget(CUISystem *pUI, float &cx, float &cy);
+	void MenuSelfTestStart(bool bPages);   // coop_selftest=menu / pages
+	void MenuSelfTestTick();
+	void PagesTestTick();       // coop_selftest=pages
+	int  MenuGameNext(int nFrom, int nDx, int nDy) const;   // co-op game page: the button a D-pad press goes to
+	int *MenuOptionValue(int nButton);                      // the value behind an option button (0: not an option)
+	void TestMenuOption(const char *szWhat);                // tester: coop_event=option:NAME[=VALUE]
+	void TestLoadSave(const char *szWhich);                 // tester: coop_event=load[:N|:NAME]
+	void LoadCheckpoint(const char *szSave);                // the pause menu's LOAD
+	void MenuSignature(CUISystem *pUI, char *szOut, int nSize);
 	void ScanLevels();
 	void UpdateDisplay();          // borderless window, screen effects off in splitscreen
 	void UpdateCutscene();
+	void OnCutscene(bool bStart);  // the team at the start and end of a cutscene (CoopStory.cpp)
+	void UpdateStory();            // players outside the map: back to the team
+	bool BringToTeam(int nSlot, CPlayer *pPlayer, IEntity *pNear, const char *szWhy);   // far from the team after a load
+	void CheckTeamAfterLoad(int nSlot);
+	void BoardAfterRevive(int nSlot, EntityId idBoat);
+	bool BackToTeam(int nSlot, CPlayer *pPlayer, const char *szHow, bool bNow);
+public:
+	bool ReviveForSave();                             // false: no checkpoint now
+private:
+	void UpdateHold();             // after a long jump: kept in place until the ground is solid
+	bool FindFloorNear(const Vec3 &vPos, int nSlot, Vec3 &vOut);
+	void UpdateTeamPlaces();       // the delayed part of the two above
+	void UpdateFloors();           // solid ground around every player, rescue from below the level
+	bool OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface);
+	bool InReviveReach(int nBy, IEntity *pDowned, const SCoopPlayer &d, bool bBusy);   // bBusy: nBy is reviving them already
+	void CutsceneSkip();           // hold A in a cutscene (the game: space bar)
+	void VideoSkip();              // the same in a story video and the credits
+	bool IsVideoUp(bool *pCredits = 0) const;   // a story video or the credits fill the screen
+	void ClearCarried();
+	bool LoadCarried(int nSlot, CPlayer *pNew);    // a partner's own weapons from the level before
 	void UpdateWarp();
 	IEntity *FindWarpTarget(const char *szWarp, Vec3 &vTo, bool &bFound);
 	bool WarpOne(int nSlot, const char *szWarp, int nDoor);
@@ -306,13 +443,31 @@ private:
 	int  MenuTexture(const string &szName);   // texture id, 0 = not found
 	void DrawPicture(float x, float y, float w, float h, int nTex, const char *szMissing);
 	void MenuChangeSetting(int nSlot, int nSet, int nDir);
+	bool OnControlsPage() const;
+	void MenuApplyBinds();   // a change on the controls page is applied (and saved with the settings) at once
+	void MenuBindButton(int nSlot, int nAction, unsigned int nButton);   // swaps with the action that had it
+	void MenuControlsUpdate();           // controls page: controllers
+	bool MenuControlsClick();            // controls page: mouse, true = used the click
+	void DrawControlsPage();
 	void MenuSetCount(int nCount);
+	void MenuAddPlayer(int nSlot);
+	int  MenuJoinSlot(unsigned int nOn) const;   // whom a free controller plays after A (nOn: bit per controller that answers)
+	void MenuRemovePlayer(int nSlot);
+	bool MenuHas(int nSlot) const { return nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && m_menuIn[nSlot]; }
+	bool MenuGrab();                          // the mouse takes the controller icon under the cursor
+	void MenuDrop();                          // and lets go of it
+	bool MenuCarry(int nPad);                 // a controller carries its own icon
+	int  MenuCarryNext(int nFrom, int nDx, int nDy) const;
+	bool MenuLeaveRect(int nSlot, float &x, float &y, float &w, float &h) const;
+	int  MenuLeaveAt(float x, float y) const;
 	int  MenuDropTarget(float x, float y) const;
 	int  MenuButtonAt(float x, float y) const;
 	void MenuPressButton(int nButton);
 	void MenuStartGame(bool bLoad);
 	void ScanCoopSaves();
+public:
 	void RunScript(const char *szCode);
+private:
 	int  FindSkin(const char *szModel) const;
 	void MenuOutline(float x, float y, float w, float h, float t, float r, float g, float b, float a);
 	void MenuRect(float x, float y, float w, float h, float r, float g, float b, float a);
@@ -321,9 +476,6 @@ private:
 	CXGame      *m_pGame;
 	CCoopInput   m_input;
 	SCoopPlayer  m_players[COOP_MAX_PLAYERS];
-	struct SGrenadeThrow { EntityId id; float fTime; bool bUsed; };
-	SGrenadeThrow m_throws[8];
-	int          m_nNextThrow;
 	bool         m_bRenderingViews;
 	bool         m_bHookInstalled;
 	float        m_fLastSpawnCheck;
@@ -334,10 +486,33 @@ private:
 	string       m_szDownable;                     // the downable list last given to the scripts
 	bool         m_bModulesLogged;
 	std::vector<EntityId> m_useTriggers;           // the level's proximity triggers
+	std::vector<EntityId> m_keyTriggers;           // card slots
 	float        m_fNextTriggerScan;
+	bool AtUseTrigger(int nSlot, CPlayer *pPlayer);   // standing at a lever, button or card slot that waits for USE
 	float        m_fRestartAt;                     // death: restart from the last checkpoint at this time (0 = no)
 	void         RestartAfterDeath(int nSlot);
 	void         UpdateRestart();
+	void         RespawnBledOut(int nSlot, CPlayer *pPlayer);   // coop_death_restart 0
+	float        CoopTextScale() const;
+	void CoopLabel(const SCoopRect &rc, float fX, float fY, float fSize, const float *pColor, bool bCentre, const char *szFormat, ...);
+	float MenuTextWidth(const char *szText, float fSize);
+	void         ResetTimers();                    // the level clock started again
+	void         CheckClock();
+	void         ForgetBodies();                   // before a level or save loads
+	void         UpdateRumble();
+	float        m_fLastClock;                     // the level clock last frame
+	float        m_fRumbleEnd[COOP_MAX_PLAYERS];   // real time, 0 = still
+	int          m_nRumblePad[COOP_MAX_PLAYERS];
+	float        m_fPadLost[COOP_MAX_PLAYERS];     // real time their controller went away, 0 = it is there (or never was)
+	bool         m_bPadSeen[COOP_MAX_PLAYERS];
+	int          m_nMenuRespawn;                   // co-op game page: bled out = 0 checkpoint, 1 back next to a teammate
+	int          m_nMenuMarkers;                   // co-op game page: tags over the teammates' heads
+	int          m_nMenuText;                      // co-op game page: large co-op texts
+	int          m_nMenuHealth;                    // co-op game page: health packs for the whole team
+	int          m_nMenuAmmo;                      // co-op game page: ammo pickups for the whole team
+	bool         m_bStatsWait;                     // the level's results are in Lua (g_CoopStatLineN)
+	float        m_fStatsUntil;                    // shown until then (real time)
+	char         m_szStats[COOP_MAX_PLAYERS][96];
 	int          m_nFrame;
 	int          m_nLevelCounter;                  // +1 at each level unload (load, checkpoint, level change)
 	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
@@ -351,6 +526,7 @@ private:
 	float        m_fWakeAt;                        // next KeepPartnersAwake sweep
 	int          m_nWakeLogGen;                    // m_nSpawnGen of the last wake log
 	float        m_fNoFollowUntil;                 // no FollowP1Teleport before this (tester warps)
+	bool         m_bHeld[COOP_MAX_PLAYERS];        // see UpdateHold
 	int          m_nP1PosLevel;                    // m_nLevelCounter when m_vP1LastPos was taken (-1 none)
 
 	// Players & inputs screen.
@@ -371,11 +547,97 @@ private:
 	int          m_nMenuCloseFrame;               // START that closed it is not a join or pause
 	int          m_menuPads[COOP_MAX_PLAYERS];     // controller per player being edited, -1 = none
 	int          m_nMenuCount;                     // players chosen on the screen (1-4)
+	bool         m_menuIn[COOP_MAX_PLAYERS];       // which ones (after somebody left a game not always 1..N)
+	int          m_carryAt[COOP_MAX_PADS];         // the player whose place a controller carries its icon over (-1 tray, -2 not carrying)
+	bool         m_carryLatch[COOP_MAX_PADS];      // the stick has to come back to the middle first
+	// Joining and leaving in the game (CoopJoin.cpp).
+	float        m_fJoinAsked[COOP_MAX_PADS];      // START pressed on a free controller, not in the game yet (real time, 0 = no)
+	float        m_fJoinFrom[COOP_MAX_PADS];       // not before this time: they left while down (real time, 0 = at once)
+	float        m_fJoinHint[COOP_MAX_PADS];       // "press START to join" is shown until then
+	bool         m_bJoinSeen[COOP_MAX_PADS];       // the controller was there on the last frame
+	int          m_nJoinHintLevel;                 // m_nLevelCounter the free controllers were told in
+	float        m_fKbUse, m_fP1PadUse;            // seconds of player 1's keyboard / controller use, fading
+	float        m_fJoinTick;
+	void         UpdateJoins();
+	bool         SceneUp();                        // a cutscene plays, or has ended less than a second ago
+	int          SceneTestStep();   // coop_selftest=scene
+	void         SceneTestCamera(bool bOn);
+	const char  *JoinBlocked();                    // why nobody can come in now (0 = they can)
+	bool         JoinByPad(int nPad);
+	int          PadFreeFor(int nPad);             // what START on this controller does: the slot, -1 nothing (it plays), -2 the game is full
+	void         UpdateLeaveHold(int nSlot, float fFrameTime, bool bInGame);
+	bool         SelfTestWait(const char *szMode);  // true = the test starts later (a cutscene plays)
+	void         JoinTestTick();                   // coop_selftest=dropin / slots
+	void         JoinTestStart(const char *szTest);
+	void         JoinTestResult(int nKind, const char *szFormat, ...);
+	int          JoinTestStep();
+	int          SharedTestStep();   // coop_selftest=shared
+	int          SharedAsk(EntityId id, const char *szOp, const char *szResult);
+	bool         SharedFindPlace();
+	void         JoinTestPicture(const char *szWhat);
+public:
+	void         DrawJoinTexts();                  // over the picture, with one view or several
+private:
 	int          m_menuLook[COOP_MAX_PLAYERS];
 	int          m_menuInvert[COOP_MAX_PLAYERS];
 	int          m_menuRumble[COOP_MAX_PLAYERS];
+	unsigned int m_menuBinds[COOP_MAX_PLAYERS][COOP_ACT_COUNT];   // controls page: button per action
+	int          m_menuPadType[COOP_MAX_PLAYERS];
+	bool         m_menuPadTypeAuto[COOP_MAX_PLAYERS];   // picture picked by the pad brand, not by the player
+	int          m_ctlSlot;                        // controls page: the player shown (mouse tabs)
+	int          m_ctlRow[COOP_MAX_PLAYERS];       // controls page: selected action per player
+	bool         m_ctlListen[COOP_MAX_PLAYERS];    // controls page: waiting for the new button
+	unsigned int PadBind(int nSlot, int nAction) const;
+	void TestGive(int nPlayer, const char *szWeapon);
+	void TestFill(int nPlayer);
+	void TestPlace(int nPlayer);
+	string m_szShownRaw[COOP_MAX_PLAYERS], m_szShown[COOP_MAX_PLAYERS];   // the use text of each view: as the game set it / as shown
+	void StartSelfTest(const char *szMode);   // coop_selftest=tag|drop|binds (see CLAUDE.md)
+	void SelfTestCheck(int nCheck, int nPlayer);
+	void TeamTestAdd(const char *szPart);          // coop_selftest=ammo|hud|gun|pads|join|team
+	void TeamTestCheck(int nCheck, int nPlayer);
+	// Test driver (CoopRoute.cpp): players walk, use, pick up, shoot and drive by themselves.
+	void RouteStart(const char *szArg);
+	void RouteOne(const char *szLine);
+	void RouteStop(const char *szWhy);
+	void RouteTick();
+	bool RouteReal(float fDt);        // real conditions: fight, revive, look for ammo. true = the step waits
+	void RouteRealShoot(int n, CPlayer *pMe, IEntity *pFoe);
+	bool RouteRealWarp(int n, const Vec3 &vAt, IEntity *pBeside);
+	void RouteRealWalk(int n, const Vec3 &vAt, float fR);
+	void RouteRealSum(const char *szEnd);
+	void RouteSaved();                // a checkpoint is being saved
+	void RouteStay(const SRouteStep &st);
+	void RouteStepTick();
+	void RoutePhase(int n);
+	void RouteResult(int nRes, const string &szNote);
+	void RouteLevelDone(const char *szEnd);
+	void RouteForce(const SRouteStep &st, const string &szWhy);
+	void RouteFire(const string &szEv);
+	IEntity *RouteTarget(const SRouteStep &st, Vec3 &vAt);
+	void RouteWalkBegin(int nSlot, const Vec3 &vGoal, float fR);
+	int  RouteWalkTick(int nSlot);
+	void RouteSolid(const Vec3 &v);
+	bool RouteSpot(IEntity *pMe, const Vec3 &vAt, float fMin, Vec3 &vOut);
+	bool RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy);
+	bool RouteWarpToShoot(int nSlot, IEntity *pT, const Vec3 &vChest);
+	void RouteBeside(int i, int n);
+	void RouteBesideEnt(int i, IEntity *pN);
+	void RouteGun(CPlayer *pMe, int nNot = -1);
+	void RouteCheats();
+	void RouteShootDown(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pT, bool bLate);
+	void RouteShootChain(int n, CPlayer *pMe, const SRouteStep &st, const Vec3 &vTop, bool bLate);
+	void RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pV, bool bLate);
+	void RouteFace(int nSlot, const Vec3 &vAt, bool bLevel);
+	void RoutePad(int nSlot, unsigned int nButtons, float fSec, const float *pSticks);
+	void RouteEye(int nSlot, Vec3 &vEye) const;   // the camera that rendered this player's view
+	void TrackSpeed();
+	int  LuaTestResult(const char *szTest, int nPlayer, const char *szCall, bool bSayPass = true);
+	int PadTypeOf(int nSlot);   // 0 Xbox, 1 PlayStation, 2 Switch (own choice, else detected)
+	void PadHintText(int nSlot, const char *szIn, string &szOut);   // "Press USE" hints in this player's own button names   // this player's button for an action
 	int          m_nMenuLayout;
-	int          m_nMenuPage;                      // 0 = players and skins, 1 = players settings, 2 = co-op game
+	int          m_nMenuPage;                      // 0 = players and skins, 1 = players settings, 2 = co-op game, 3 = controls
+	int          m_nCtlFrom;                       // page the controls page was opened from (0 or 1)
 	bool         m_bCountListOpen;                 // the PLAYERS 1-4 list is open
 	ICryCharInstance *m_pSkinModel[16];     // skin previews, loaded when first shown
 	bool         m_bSkinModelTried[16];
@@ -400,11 +662,13 @@ private:
 	std::vector<void *> m_movedPauseWidgets;      // pause menu widgets already moved
 	float        m_fBackStaticTop;                 // the dark panel's own top (-1 = unknown)
 	int          m_nEndGameFrame;                  // pause menu MAIN MENU: end the game on this frame (0 = no)
+	bool         m_bFinalEnd;                      // the campaign is over: end the game after this frame
 	string       m_szSingleplayerButton;           // the renamed Campaign button
 	float        m_fCursorX, m_fCursorY;           // 800x600 screen
 	int          m_nDragPad;                       // controller chip held by the mouse, -1 = none
 	float        m_fDragDX, m_fDragDY;
 	bool         m_menuStickLatch[COOP_MAX_PADS];
+	int          m_nGameSel;                       // co-op game page: the button the controllers are on
 	float        m_fPadFlash[COOP_MAX_PADS];       // last time a button was pressed on the pad
 
 	ICVar *coop_enable;            // 0 = splitscreen off (single player as before)
@@ -420,10 +684,15 @@ private:
 	ICVar *coop_revive;            // downed/revive on
 	ICVar *coop_down_ragdoll;      // downed players fall like a body (ragdoll)
 	ICVar *coop_revive_time;       // seconds to revive
+	ICVar *coop_revive_protect;    // seconds without damage after a revive
 	ICVar *coop_bleedout_time;     // seconds until a downed player dies
 	ICVar *coop_enemy_health;      // co-op difficulty: 0 = 100%, 1 = 150%, 2 = 200% (2 players; +25% per extra)
 	ICVar *coop_death_restart;     // 1: a player's death restarts everyone from the last checkpoint
 	ICVar *coop_respawn_time;      // seconds before a dead player 2-4 respawns next to a teammate
+	ICVar *coop_share_health;      // health packs heal the whole team
+	ICVar *coop_share_ammo;        // ammo pickups go to the whole team
+	ICVar *coop_stats;             // the last level's kills / revives / downs at the next start
+	ICVar *coop_text_size;         // co-op texts in the views: 0 normal, 1 large
 	ICVar *coop_layout;            // 0 = auto, 1 = 2 players side by side
 	ICVar *coop_level;             // last level started from the co-op screen
 	ICVar *coop_borderless;        // windowed mode becomes a borderless window covering the monitor
@@ -448,6 +717,9 @@ private:
 	ICVar *coop_invert[COOP_MAX_PLAYERS];
 	ICVar *coop_rumble[COOP_MAX_PLAYERS];
 	ICVar *coop_model[COOP_MAX_PLAYERS];  // coop_p1_model..: character model (skin) per player
+	ICVar *coop_binds[COOP_MAX_PLAYERS];  // coop_p1_binds..: button per action (hex numbers, see CoopParseBinds)
+	ICVar *coop_padtype[COOP_MAX_PLAYERS]; // coop_p1_padtype..: controller picture (0 Xbox, 1 PlayStation, 2 Switch)
+	ICVar *coop_drop_hold;                // seconds holding the weapon button to drop the weapon
 	ICVar *coop_difficulty;               // co-op games' difficulty, 0 easy .. 4 realistic
 	ICVar *coop_autobalance;              // co-op games' AI auto-balance
 	ICVar *coop_tracker;                  // 1 = coop_tracker.log (development)
@@ -478,6 +750,7 @@ void CoopBootLog(const char *szText);
 // Development tracker: coop_tracker.log (see CoopTracker.cpp), on while coop_tracker is 1.
 void CoopTrack(const char *szFormat, ...);
 extern bool g_bCoopTracker;
+void CoopRouteSeen(const char *szText);   // every tracker line (CoopRoute.cpp)
 
 #endif // FC_LOCAL_COOP
 #endif // COOP_MANAGER_H

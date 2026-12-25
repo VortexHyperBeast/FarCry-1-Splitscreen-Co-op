@@ -176,7 +176,9 @@ void CMovieUser::EndCutScene()
 	}
 
   // reset subtitles
-  m_pGame->m_pClient->ResetSubtitles();
+  // (no client: the cutscene's last step ended the game, as the campaign's end does)
+  if (m_pGame->m_pClient)
+    m_pGame->m_pClient->ResetSubtitles();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -256,7 +258,8 @@ void CMovieUser::OnSoundEvent( ESoundCallbackEvent event,ISound *pSound )
 				//CryLogAlways("SOUNDEVENT: Subtitle found: %s",szLabel);   
 				//m_pGame->GetSystem()->GetILog()->
 				//m_pGame->m_pClient->AddHudMessage(szLabel,(float)(pSound->GetLengthMs())/1000.0f);
-        m_pGame->m_pClient->AddHudSubtitle(szLabel, (float)(pSound->GetLengthMs())/1000.0f);
+        if (m_pGame->m_pClient)
+          m_pGame->m_pClient->AddHudSubtitle(szLabel, (float)(pSound->GetLengthMs())/1000.0f);
 			}
 			//else
 			//CryLogAlways("SOUNDEVENT:Subtitle NOT found: %s",szLabel);

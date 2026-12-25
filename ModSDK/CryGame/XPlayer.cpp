@@ -261,6 +261,10 @@ CPlayer::CPlayer(CXGame *pGame) :
 
 	m_bAlwaysRun = true;
 	m_bSwimming=false;
+#ifdef FC_LOCAL_COOP
+	m_vCoopSwimPos.Set(0,0,0);
+	m_fCoopShallow = 0;
+#endif
 	m_bEyesInWater=false; // not in water at the beginning
 	m_stats.underwater = 0.0f;
 	// standing jump
@@ -861,10 +865,19 @@ void CPlayer::Update()
 	{
 		if( m_bSwimming && m_CurStance!=eSwim )
 			GoSwim();
+#ifdef FC_LOCAL_COOP
+		// (no room to stand in that one frame, someone in the way: again until there is)
+		else if (!m_bSwimming && (bPrevSweem || (m_CurStance == eSwim && IsAlive() && !m_stats.onLadder && g_pCoop
+			&& g_pCoop->GetSlotOfEntity(m_pEntity->GetId()) >= 0 && !g_pCoop->IsPlayerDowned(m_pEntity->GetId()))))
+#else
 		else if(bPrevSweem != m_bSwimming && !m_bSwimming)
+#endif
 		{
 			if(!RestorePrevStence())
 				if(!GoCrouch())
+#ifdef FC_LOCAL_COOP
+					if (m_bIsAI || m_stats.fInWater < 0.45f)   // (lying down in water is swimming again)
+#endif
 					GoProne();
 		}
 	}
@@ -2302,6 +2315,10 @@ void CPlayer::ProcessWeapons(CXEntityProcessingCmd &cmd)
 				return;
 			}
 
+#ifdef FC_LOCAL_COOP
+			if (g_pCoop)
+				g_pCoop->OnWeaponDropping(m_pEntity->GetId(), pSelectedWeapon->GetName().c_str());
+#endif
 			// Notify the weapon that it has been dropped
 			_SmartScriptObject pTable(m_pScriptSystem);
 			pTable->SetValue("Player", m_pEntity->GetScriptObject());
@@ -2792,6 +2809,10 @@ void CPlayer::UpdateWeapon()
 	}
 
 	WeaponInfo &wi=GetWeaponInfo();
+#ifdef FC_LOCAL_COOP
+	bool bCoopWants = g_pCoop && !m_bIsAI && m_stats.firing && wp.iFireModeType == FireMode_Projectile;
+	float fCoopShotWas = wi.fireLastShot;
+#endif
 
 	if(m_stats.weapon_busy>0)
 	{
@@ -2943,6 +2964,10 @@ void CPlayer::UpdateWeapon()
 				m_pVehicle->WeaponState( m_pEntity->GetId(), false );
 		}
 	}
+#ifdef FC_LOCAL_COOP
+	if (bCoopWants && wi.fireLastShot == fCoopShotWas)
+		g_pCoop->NoteNoLaunch(this, wi, wp);
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -6287,6 +6312,34 @@ void CPlayer::UpdateSwimState(bool bAlive)
 			depthOffset = 1.5f;
 			break;
 		}
+#ifdef FC_LOCAL_COOP
+		// Who swims goes on swimming down to 0.45 m of water, and a swimmer can't fire.
+		// In a flooded room (Cooler: 0.9 to 1.4 m on the whole floor) players swam over the
+		// floor and mutants tore at them. A co-op player with a floor within standing depth
+		// stands up: at once after a jump (teleport), else after half a second.
+		if (g_pCoop && g_pCoop->GetSlotOfEntity(m_pEntity->GetId()) >= 0)
+		{
+			Vec3 vNow = m_pEntity->GetPos();
+			bool bJumped = (vNow - m_vCoopSwimPos).Length() > 3.0f;
+			m_vCoopSwimPos = vNow;
+			bool bFloor = false;
+			if (m_CurStance == eSwim && !g_pCoop->IsPlayerDowned(m_pEntity->GetId()))
+			{
+				ray_hit hitF;
+				Vec3 vTop(vNow.x, vNow.y, fWaterLevel);
+				bFloor = vNow.z > fWaterLevel - 1.5f && m_pGame->GetSystem()->GetIPhysicalWorld()->RayWorldIntersection(vectorf(vTop), vectorf(0, 0, -1.47f),
+					ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &hitF, 1, m_pEntity->GetPhysics()) > 0;
+			}
+			if (!bFloor)
+				m_fCoopShallow = 0;
+			else if (bJumped)
+				m_fCoopShallow = 0.5f;
+			else if (m_fCoopShallow < 0.5f)
+				m_fCoopShallow += m_pTimer->GetFrameTime();
+			if (bFloor && m_fCoopShallow >= 0.5f)
+				depthOffset = 1.5f;
+		}
+#endif
 	}
 	//check if we are standing on something
 	pe_status_living status;

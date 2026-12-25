@@ -1,0 +1,37 @@
+walk P2 Message_Junction
+use P3 ProximityTrigger38
+wait 3
+walk P4 1722.1 691.4 47.3 opt
+warp P2 1803.5 674.5 43.4
+team P2
+use P2 ProximityTrigger36
+wait 2
+use P3 ProximityTrigger2
+wait 2
+warp P4 1856.0 653.0 43.6
+team P4
+walk P4 ProximityTrigger29
+wait 10
+team P4
+pick P2 KeyCard5
+pick P3 KeyCard4
+pick P4 KeyCard3
+walk P3 Message_ShutSteam
+use P3 ProximityTrigger13
+use P2 ProximityKeyTrigger1
+wait 2
+use P2 ProximityTrigger40
+use P3 ProximityKeyTrigger2
+wait 2
+use P3 ProximityTrigger41
+use P4 ProximityKeyTrigger3
+wait 2
+use P4 ProximityTrigger42
+wait 3
+walk P2 1906.0 705.5 45.0
+walk P3 1906.1 697.1 52.9
+warp P3 1907.5 711.0 53.4
+team P3
+use P2 ProximityTrigger_ExplosionMain
+wait 22
+end P4 1926.9 767.8 56.5

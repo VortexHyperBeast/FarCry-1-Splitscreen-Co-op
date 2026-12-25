@@ -1058,6 +1058,54 @@ void	CXArea::FadePartner( CXAreaUser& user, const float fadeCoeff )
 }
 
 //////////////////////////////////////////////////////////////////////////
+// Where a trigger's area really is, for the tracker: the marker of an area
+// trigger can stand metres away from the area it listens to.
+bool	CXArea::CoopDescribe( const char *szEntity, string &szOut ) const
+{
+	bool bMine = false;
+	for (unsigned int i = 0; i < m_vsEntityName.size() && !bMine; i++)
+		bMine = stricmp(m_vsEntityName[i].c_str(), szEntity) == 0;
+	if (!bMine)
+		return false;
+	char sz[160];
+	if (m_AreaType == ATP_SHAPE)
+	{
+		_snprintf(sz, sizeof(sz), "x %.1f..%.1f, y %.1f..%.1f", m_BBox.min.x, m_BBox.max.x, m_BBox.min.y, m_BBox.max.y);
+		sz[sizeof(sz) - 1] = 0;
+		if (m_VSize > 0)
+		{
+			char szZ[64];
+			_snprintf(szZ, sizeof(szZ), ", feet at %.1f..%.1f", m_VOrigin - 1.0f, m_VOrigin + m_VSize - 1.0f);   // (tested 1 m above the feet)
+			szZ[sizeof(szZ) - 1] = 0;
+			szOut += sz;
+			szOut += szZ;
+			return true;
+		}
+	}
+	else if (m_AreaType == ATP_SPHERE)
+		_snprintf(sz, sizeof(sz), "%.1f m around %.1f %.1f %.1f", m_Radius, m_Center.x, m_Center.y, m_Center.z);
+	else
+		_snprintf(sz, sizeof(sz), "a box %.1f x %.1f x %.1f m", m_Max.x - m_Min.x, m_Max.y - m_Min.y, m_Max.z - m_Min.z);
+	sz[sizeof(sz) - 1] = 0;
+	szOut += sz;
+	return true;
+}
+
+void	CXAreaMgr::CoopDescribe( const char *szEntity, string &szOut ) const
+{
+	for (unsigned int i = 0; i < m_vpAreas.size(); i++)
+	{
+		string szOne;
+		if (m_vpAreas[i]->CoopDescribe(szEntity, szOne))
+		{
+			if (!szOut.empty())
+				szOut += " and ";
+			szOut += szOne;
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
 // A co-op partner's areas: plain inside/outside per area (no exclusive
 // groups: those pick which effect area plays, which is player 1's business).
 void	CXAreaMgr::UpdatePartner(CXAreaUser& user)
