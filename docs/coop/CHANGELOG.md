@@ -1,9 +1,15 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.90 (next build), UNTESTED
+- NEW (online, for a VPN between two homes): a lost packet is sent again at once. The engine's own way made everything stand still for 0.6 s plus the ping each time a packet with a reliable message was lost. In a model of the engine's network code (60 s, 60 ms each way, 2% lost): 33 standstills over 250 ms before, none now. Off with `coop_net_link 0`.
+- NEW (tester): a bad connection on one PC: `coop_net_lag` (ms each way), `coop_net_jitter` (ms), `coop_net_loss` (percent). "link:" lines every 5 s in the log.
 - FIX (online): whoever is put out of a vehicle (on its roof, wrecked) in a rock, below the ground or inside another player is moved to a free place beside it, and their own PC is told.
 - Log: a vehicle that puts everybody out says why (on its roof for N s, under water, destroyed, engine health).
 - FIX: a host who had died alone stayed on the checkpoint menu after somebody joined: the game's rules had made them a new body behind the menu, so nothing sent everybody back to the checkpoint. That body is no longer made, and 2.5 s after the join everybody goes back to the last checkpoint.
+- FIX (online, found by reading the code): a joining PC with two players that came back before the host had noticed the lost connection could crash the host.
+- FIX: who joined during a long cutscene was thrown out after 40 s and had to load again.
+- FIX: a vehicle or gun that a further player on a joining PC left by leaving the game stood still on that PC from then on.
+- FIX: texts after a lost connection, the vehicle's keys after "waiting for ...", and START / ENTER on the online page no longer leave a running game.
 
 ## v1.89, test build (online co-op: smooth driving), UNTESTED
 - FIX: with the host riding along, the boat a joined player drives jumped on the host's screen (up to 8 m, 12 to 19 times in one ride). The host steered its own copy with the same keys and pulled it back. It now moves the vehicle along the driver's own path, a tenth of a second behind, and a late message or a slow frame fades out instead of a jump.
