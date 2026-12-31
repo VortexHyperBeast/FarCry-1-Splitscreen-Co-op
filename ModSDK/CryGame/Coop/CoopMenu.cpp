@@ -101,6 +101,8 @@ enum
 	MENU_BTN_PLAYERS_CONTROLS, // players page: straight to the controls page
 	MENU_BTN_MARKERS,         // co-op game page: tags over the teammates' heads
 	MENU_BTN_APPLY,           // players page during a game: take it over and play on
+	MENU_BTN_PROFILES,        // players page: names and profiles (CoopProfiles.cpp)
+	MENU_BTN_PROF_BACK,
 	MENU_BTN_COUNT
 };
 
@@ -144,6 +146,8 @@ static const float s_btnRect[MENU_BTN_COUNT][5] =
 	{ PAGE_PLAYERS, 620, 46, 164, 26 },         // players controls, below players settings
 	{ PAGE_GAME, kOptX, 336, kOptW, 30 },       // player markers
 	{ PAGE_PLAYERS, 642, 552, 142, 34 },        // apply & close (during a game)
+	{ PAGE_PLAYERS, 620, 76, 164, 24 },         // players profiles, below players controls
+	{ CCoopManager::PAGE_PROFILES, 330, 552, 140, 34 },   // back
 };
 
 // Players settings: one box per player.
@@ -216,6 +220,7 @@ void CCoopManager::PreUpdate()
 	CheckSpawnPlaces();
 	HandleConsoleCommands();
 	CheckSettingsFile();
+	UpdateProfiles();
 
 	ISystem *pSystem = m_pGame->GetSystem();
 	IConsole *pConsole = pSystem->GetIConsole();
@@ -253,6 +258,7 @@ void CCoopManager::PreUpdate()
 
 	MenuSelfTestTick();
 	JoinTestTick();
+	ProfileTestTick();
 	UpdateJoins();
 	// A button held while a menu is up stays hidden from the game until it is let go.
 	{
@@ -479,11 +485,60 @@ int CCoopManager::MenuNumber(int i) const
 void CCoopManager::MenuTitle(int i, char *sz, int nSize) const
 {
 	int n = MenuNumber(i);
+	string szName = MenuRemote(i) ? NameOf(i) : ProfileOf(i);
 	if (n > 0)
-		_snprintf(sz, nSize, "PLAYER %d%s", n, MenuRemote(i) ? " (ONLINE)" : "");
+		_snprintf(sz, nSize, "PLAYER %d%s%s%s", n, szName.empty() ? "" : ": ", szName.c_str(), MenuRemote(i) ? " (ONLINE)" : "");
+	else if (!szName.empty())
+		_snprintf(sz, nSize, "NEW: %s", szName.c_str());
 	else
 		_snprintf(sz, nSize, "NEW PLAYER");
 	sz[nSize - 1] = 0;
+}
+
+void CCoopManager::MenuReload(int i)
+{
+	m_menuLook[i] = coop_look[i] ? coop_look[i]->GetIVal() : 160;
+	m_menuInvert[i] = coop_invert[i] ? coop_invert[i]->GetIVal() : 0;
+	m_menuRumble[i] = coop_rumble[i] ? coop_rumble[i]->GetIVal() : 1;
+	CoopParseBinds(coop_binds[i] ? coop_binds[i]->GetString() : 0, m_menuBinds[i]);
+	int nSet = coop_padtype[i] ? coop_padtype[i]->GetIVal() : -1;
+	m_menuPadTypeAuto[i] = nSet < 0 || nSet >= COOP_PADTYPE_COUNT;
+	m_menuPadType[i] = m_menuPadTypeAuto[i] ? CoopDetectPadType() : nSet;
+	// (a player on another PC picks there: shown, not changed here)
+	m_menuSkin[i] = FindSkin(MenuRemote(i) ? CoopNetModel(i) : (coop_model[i] ? coop_model[i]->GetString() : ""));
+}
+
+void CCoopManager::MenuStore(int i)
+{
+	if (coop_model[i] && m_menuSkin[i] >= 0 && !MenuRemote(i))
+		coop_model[i]->Set(CoopSkinModel(m_menuSkin[i]));
+	if (coop_look[i])   coop_look[i]->Set(m_menuLook[i]);
+	if (coop_invert[i]) coop_invert[i]->Set(m_menuInvert[i]);
+	if (coop_rumble[i]) coop_rumble[i]->Set(m_menuRumble[i]);
+	if (coop_binds[i])
+	{
+		char szBinds[160];
+		CoopFormatBinds(m_menuBinds[i], szBinds, sizeof(szBinds));
+		coop_binds[i]->Set(szBinds);
+	}
+	if (coop_padtype[i]) coop_padtype[i]->Set(m_menuPadTypeAuto[i] ? -1 : m_menuPadType[i]);
+}
+
+// Names and profiles: from the players page, or from ONLINE CO-OP (this PC's first player).
+void CCoopManager::OpenProfilesPage(int nFrom)
+{
+	if (nFrom == PAGE_ONLINE)
+	{
+		OnlineSkinCommit();
+		s_bMenuGuest = m_bGuest && CoopNetClient();
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			MenuReload(i);
+	}
+	m_nProfFrom = nFrom;
+	m_nMenuPage = PAGE_PROFILES;
+	m_nDragPad = -1;
+	m_bCountListOpen = false;
+	ProfilesBegin();
 }
 
 void CCoopManager::OpenMenu()
@@ -508,7 +563,6 @@ void CCoopManager::OpenMenu()
 	ScanCoopSaves();
 	m_nMenuDifficulty = CLAMP(coop_difficulty->GetIVal(), 0, 4);
 	m_nMenuAutoBalance = coop_autobalance->GetIVal() ? 1 : 0;
-	int nDetected = CoopDetectPadType();
 	m_nMenuCount = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
@@ -523,19 +577,9 @@ void CCoopManager::OpenMenu()
 		if (m_menuIn[i])
 			m_nMenuCount++;
 		m_carryAt[i] = kNoCarry;
-		m_menuLook[i] = coop_look[i] ? coop_look[i]->GetIVal() : 160;
-		m_menuInvert[i] = coop_invert[i] ? coop_invert[i]->GetIVal() : 0;
-		m_menuRumble[i] = coop_rumble[i] ? coop_rumble[i]->GetIVal() : 1;
-		CoopParseBinds(coop_binds[i] ? coop_binds[i]->GetString() : 0, m_menuBinds[i]);
-		{
-			int nSet = coop_padtype[i] ? coop_padtype[i]->GetIVal() : -1;
-			m_menuPadTypeAuto[i] = nSet < 0 || nSet >= COOP_PADTYPE_COUNT;
-			m_menuPadType[i] = m_menuPadTypeAuto[i] ? nDetected : nSet;
-		}
+		MenuReload(i);
 		m_ctlRow[i] = 0;
 		m_ctlListen[i] = false;
-		// (a player on another PC picks there: shown, not changed here)
-		m_menuSkin[i] = FindSkin(!bGuest && m_players[i].bRemote ? CoopNetModel(i) : (coop_model[i] ? coop_model[i]->GetString() : ""));
 	}
 	if (m_nMenuCount < 2 && !CoopGameRunning() && !bGuest)
 	{
@@ -692,10 +736,7 @@ void CCoopManager::MenuCloseGuest(bool bApply)
 	{
 		if (!m_menuIn[i])
 			continue;
-		if (coop_model[i] && m_menuSkin[i] >= 0) coop_model[i]->Set(CoopSkinModel(m_menuSkin[i]));   // (CoopSkin.cpp tells the host)
-		if (coop_look[i])   coop_look[i]->Set(m_menuLook[i]);
-		if (coop_invert[i]) coop_invert[i]->Set(m_menuInvert[i]);
-		if (coop_rumble[i]) coop_rumble[i]->Set(m_menuRumble[i]);
+		MenuStore(i);        // (CoopSkin.cpp tells the host)
 	}
 	// Out first, then the controllers of who stays, then who comes in.
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
@@ -731,7 +772,7 @@ void CCoopManager::MenuCloseGuest(bool bApply)
 
 void CCoopManager::CloseMenu(bool bApply)
 {
-	if (m_bMenuOpen && m_nMenuPage == PAGE_ONLINE)
+	if (m_bMenuOpen && (m_nMenuPage == PAGE_ONLINE || (m_nMenuPage == PAGE_PROFILES && m_nProfFrom == PAGE_ONLINE)))
 	{
 		OnlineMenuClose();   // (nothing of the players screen to save)
 		return;
@@ -770,20 +811,7 @@ void CCoopManager::CloseMenu(bool bApply)
 	if (coop_share_health) coop_share_health->Set(m_nMenuHealth);
 	if (coop_share_ammo) coop_share_ammo->Set(m_nMenuAmmo);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-	{
-		if (coop_model[i] && m_menuSkin[i] >= 0 && !m_players[i].bRemote)
-			coop_model[i]->Set(CoopSkinModel(m_menuSkin[i]));
-		if (coop_look[i])   coop_look[i]->Set(m_menuLook[i]);
-		if (coop_invert[i]) coop_invert[i]->Set(m_menuInvert[i]);
-		if (coop_rumble[i]) coop_rumble[i]->Set(m_menuRumble[i]);
-		if (coop_binds[i])
-		{
-			char szBinds[160];
-			CoopFormatBinds(m_menuBinds[i], szBinds, sizeof(szBinds));
-			coop_binds[i]->Set(szBinds);
-		}
-		if (coop_padtype[i]) coop_padtype[i]->Set(m_menuPadTypeAuto[i] ? -1 : m_menuPadType[i]);
-	}
+		MenuStore(i);
 
 	// Player 1 is always in; the players up to the chosen count join (a player
 	// without a controller can get one later), the others leave.
@@ -1483,6 +1511,8 @@ void CCoopManager::MenuPressButton(int nButton)
 		break;
 	case MENU_BTN_SETTINGS: m_nMenuPage = 1; m_nDragPad = -1; m_bCountListOpen = false; break;
 	case MENU_BTN_BACK:     m_nMenuPage = 0; break;
+	case MENU_BTN_PROFILES: OpenProfilesPage(PAGE_PLAYERS); break;
+	case MENU_BTN_PROF_BACK: ProfileBack(); break;
 	case MENU_BTN_CONTROLS:
 	case MENU_BTN_PLAYERS_CONTROLS:
 		m_nCtlFrom = nButton == MENU_BTN_PLAYERS_CONTROLS ? PAGE_PLAYERS : PAGE_SETTINGS;   // leaving goes back there
@@ -1737,7 +1767,7 @@ void CCoopManager::UpdateMenu()
 		m_fCursorX = CLAMP(m_fCursorX, 0.0f, 799.0f);
 		m_fCursorY = CLAMP(m_fCursorY, 0.0f, 599.0f);
 
-		if (m_nFrame != m_nMenuOpenFrame)
+		if (m_nMenuPage != PAGE_PROFILES && m_nFrame != m_nMenuOpenFrame)
 		{
 			if (pInput->KeyPressed(XKEY_ESCAPE))
 			{
@@ -1770,7 +1800,9 @@ void CCoopManager::UpdateMenu()
 			}
 		}
 
-		if (m_nDragPad < 0 && pInput->MousePressed(XKEY_MOUSE1))
+		if (m_nMenuPage == PAGE_PROFILES)
+			ProfileMouse(pInput->MousePressed(XKEY_MOUSE1));
+		else if (m_nDragPad < 0 && pInput->MousePressed(XKEY_MOUSE1))
 		{
 			// Pick up a controller chip, change a player's setting, or press a button.
 			MenuGrab();
@@ -1810,6 +1842,11 @@ void CCoopManager::UpdateMenu()
 	// Controllers: each one moves its own chip and changes its own player's settings.
 	if (m_nFrame == m_nMenuOpenFrame)
 		return;
+	if (m_nMenuPage == PAGE_PROFILES)
+	{
+		ProfilesUpdate();
+		return;
+	}
 	static bool s_bStickY[COOP_MAX_PADS] = { false, false, false, false };
 	if (m_nMenuPage == PAGE_CONTROLS)
 		MenuControlsUpdate();
@@ -1910,6 +1947,11 @@ void CCoopManager::UpdateMenu()
 		if (pad.Pressed(COOP_PAD_RB))
 		{
 			MenuPressButton(m_nMenuPage == PAGE_PLAYERS ? MENU_BTN_SETTINGS : MENU_BTN_CONTROLS);
+			return;
+		}
+		if (pad.Pressed(COOP_PAD_RT) && m_nMenuPage == PAGE_PLAYERS)
+		{
+			MenuPressButton(MENU_BTN_PROFILES);
 			return;
 		}
 		if (pad.Pressed(COOP_PAD_LB))
@@ -2126,6 +2168,7 @@ void CCoopManager::DrawMenu()
 	bool bSettings = m_nMenuPage == PAGE_SETTINGS;
 	bool bGame = m_nMenuPage == PAGE_GAME;
 	bool bControls = m_nMenuPage == PAGE_CONTROLS;
+	bool bProfiles = m_nMenuPage == PAGE_PROFILES;
 
 	pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
@@ -2143,7 +2186,7 @@ void CCoopManager::DrawMenu()
 		}
 	}
 	MenuOutline(kPanelX + 2, kPanelY + 2, kPanelW - 4, kPanelH - 4, 2, gold[0], gold[1], gold[2], 0.9f);
-	MenuText(200, 14, 400, 30, bControls ? "PLAYER CONTROLS" : (bSettings ? "PLAYERS SETTINGS" : (bGame ? "CO-OP GAME" : "SPLITSCREEN CO-OP")), 22, 1, 0.85f, 0.45f, 1, 1);
+	MenuText(200, 14, 400, 30, bProfiles ? "PLAYER PROFILES" : bControls ? "PLAYER CONTROLS" : (bSettings ? "PLAYERS SETTINGS" : (bGame ? "CO-OP GAME" : "SPLITSCREEN CO-OP")), 22, 1, 0.85f, 0.45f, 1, 1);
 
 	if (bGame && s_bMenuGuest)
 	{
@@ -2178,6 +2221,8 @@ void CCoopManager::DrawMenu()
 	}
 	else if (bControls)
 		DrawControlsPage();
+	else if (bProfiles)
+		ProfilesDraw();
 	else if (bSettings)
 	{
 		// One box per player: their controls, look speed, invert, rumble.
@@ -2191,7 +2236,7 @@ void CCoopManager::DrawMenu()
 			MenuRect(rx, ry, rw, rh, c[0] * 0.2f, c[1] * 0.2f, c[2] * 0.2f, 1);
 			MenuOutline(rx, ry, rw, rh, 1.5f, c[0], c[1], c[2], 0.9f);
 			MenuRect(rx, ry, rw, 22, c[0] * 0.85f, c[1] * 0.85f, c[2] * 0.85f, 1);
-			char szTitle[32];
+			char szTitle[56];
 			MenuTitle(i, szTitle, sizeof(szTitle));
 			MenuText(rx, ry, rw, 22, szTitle, 14, 0.05f, 0.05f, 0.05f, 1, 1);
 
@@ -2277,7 +2322,7 @@ void CCoopManager::DrawMenu()
 					bTarget = true;
 			MenuOutline(rx, ry, rw, rh, bTarget ? 2.5f : 1.0f, c[0], c[1], c[2], bTarget ? 1.0f : 0.7f);
 			MenuRect(rx, ry, rw, 15, c[0] * 0.85f, c[1] * 0.85f, c[2] * 0.85f, 1);
-			char szTitle[32];
+			char szTitle[56];
 			MenuTitle(i, szTitle, sizeof(szTitle));
 			MenuText(rx, ry, rw, 15, szTitle, 12, 0.05f, 0.05f, 0.05f, 1, 1);
 			float lx, ly, lw, lh;
@@ -2456,10 +2501,10 @@ void CCoopManager::DrawMenu()
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 		if (m_input.GetPad(k).connected)
 			bAnyPad = true;
-	if (bAnyPad && !bControls)
+	if (bAnyPad && !bControls && !bProfiles)
 		MenuText(20, 586, 760, 11, bGame && s_bMenuGuest ? "D-PAD: CHOOSE     A: CHANGE / PRESS     START: SAVE & CLOSE     B: BACK" : bGame ? "D-PAD: CHOOSE     A: CHANGE / PRESS     LB/RB: LEVEL     RT: NEW GAME     START: SAVE & CLOSE     B: BACK" :
 			(bSettings ? "D-PAD UP/DOWN: LOOK SPEED     R3: INVERT LOOK     L3: RUMBLE     RB: CONTROLS     LB / B: BACK     START: CO-OP GAME" :
-			"A: JOIN / PICK UP YOUR PAD AND MOVE IT     X: LEAVE     LEFT/RIGHT: SKIN     BACK: PLAYERS     RB: SETTINGS     LB: CONTROLS     START: CONTINUE     B: CANCEL"),
+			"A: JOIN / MOVE YOUR PAD    X: LEAVE    LEFT/RIGHT: SKIN    BACK: PLAYERS    RB: SETTINGS    LB: CONTROLS    RT: PROFILES    START: CONTINUE    B: CANCEL"),
 			9, 0.85f, 0.85f, 0.85f, 1, 1);
 
 	// Buttons.
@@ -2477,7 +2522,7 @@ void CCoopManager::DrawMenu()
 			bHover = true;
 		bool bSelected = (bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4 && bn - MENU_BTN_P1 + 1 == m_nMenuCount) ||
 			(bn == MENU_BTN_CLAIM && m_bClaimPads) || (bn == MENU_BTN_HORIZONTAL && m_nMenuLayout == 0) || (bn == MENU_BTN_VERTICAL && m_nMenuLayout == 1);
-		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START || bn == MENU_BTN_BACK || bn == MENU_BTN_CTL_BACK || bn == MENU_BTN_GAME_CLOSE || bn == MENU_BTN_APPLY || (bn == MENU_BTN_LOAD && !m_saves.empty());
+		bool bMain = bn == MENU_BTN_DONE || bn == MENU_BTN_START || bn == MENU_BTN_BACK || bn == MENU_BTN_PROF_BACK || bn == MENU_BTN_CTL_BACK || bn == MENU_BTN_GAME_CLOSE || bn == MENU_BTN_APPLY || (bn == MENU_BTN_LOAD && !m_saves.empty());
 		float fBg = bSelected ? 0.42f : (bMain ? 0.3f : 0.18f);
 		MenuRect(rc[0], rc[1], rc[2], rc[3], fBg, bSelected ? 0.32f : fBg * 0.9f, bSelected ? 0.08f : fBg * 0.6f, bHover ? 1.0f : 0.88f);
 		MenuOutline(rc[0], rc[1], rc[2], rc[3], (bHover || bSelected) ? 2.0f : 1.0f, gold[0], gold[1], gold[2], (bHover || bSelected) ? 1.0f : 0.55f);
@@ -2575,12 +2620,14 @@ void CCoopManager::DrawMenu()
 		case MENU_BTN_CTL_TYPE:
 			_snprintf(szLabel, sizeof(szLabel), "PAD: %s", CoopPadTypeName(m_menuPadType[CLAMP(m_ctlSlot, 0, COOP_MAX_PLAYERS - 1)]));
 			break;
+		case MENU_BTN_PROF_BACK:
 		case MENU_BTN_BACK:       strcpy(szLabel, "BACK"); break;
+		case MENU_BTN_PROFILES:   strcpy(szLabel, "NAMES / PROFILES"); break;
 		default:                  strcpy(szLabel, "DEFAULTS"); break;
 		}
 		szLabel[sizeof(szLabel) - 1] = 0;
 		bool bDim = (bn == MENU_BTN_LOAD || bn == MENU_BTN_SAVE || bn == MENU_BTN_SAVE_PREV) && m_saves.empty();
-		bool bSmall = bn == MENU_BTN_SETTINGS || bn == MENU_BTN_PLAYERS_CONTROLS || bn == MENU_BTN_CTL_TYPE || bn == MENU_BTN_CLAIM || bn == MENU_BTN_PLAYERS || bn == MENU_BTN_HORIZONTAL || bn == MENU_BTN_VERTICAL ||
+		bool bSmall = bn == MENU_BTN_SETTINGS || bn == MENU_BTN_PROFILES || bn == MENU_BTN_PLAYERS_CONTROLS || bn == MENU_BTN_CTL_TYPE || bn == MENU_BTN_CLAIM || bn == MENU_BTN_PLAYERS || bn == MENU_BTN_HORIZONTAL || bn == MENU_BTN_VERTICAL ||
 			(bn >= MENU_BTN_P1 && bn <= MENU_BTN_P4);
 		if (bn == MENU_BTN_DIFFICULTY)
 			MenuText(rc[0] + 10, rc[1], 90, rc[3], "DIFFICULTY", 11, 0.85f, 0.85f, 0.85f, 1, 0);
@@ -2934,9 +2981,13 @@ void CCoopManager::DrawControlsPage()
 		bool bOn = i == nSlot;
 		MenuRect(x, y, w, h, pc[0] * (bOn ? 0.85f : 0.25f), pc[1] * (bOn ? 0.85f : 0.25f), pc[2] * (bOn ? 0.85f : 0.25f), 1);
 		MenuOutline(x, y, w, h, bOn ? 2.0f : 1.0f, pc[0], pc[1], pc[2], bOn ? 1.0f : 0.6f);
-		char szTab[24];
-		MenuTitle(i, szTab, sizeof(szTab));
-		MenuText(x, y, w, h, szTab, 12, bOn ? 0.05f : 1.0f, bOn ? 0.05f : 1.0f, bOn ? 0.05f : 1.0f, 1, 1);
+		char szTab[56];
+		string szName = MenuRemote(i) ? NameOf(i) : ProfileOf(i);
+		if (szName.empty())
+			MenuTitle(i, szTab, sizeof(szTab));
+		else
+			strcpy(szTab, szName.c_str());
+		MenuText(x, y, w, h, szTab, strlen(szTab) > 11 ? 9.0f : 12.0f, bOn ? 0.05f : 1.0f, bOn ? 0.05f : 1.0f, bOn ? 0.05f : 1.0f, 1, 1);
 	}
 
 	// Action rows: what the button does, and which button.

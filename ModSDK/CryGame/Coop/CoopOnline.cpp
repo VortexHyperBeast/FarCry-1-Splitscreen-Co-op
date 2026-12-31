@@ -35,6 +35,7 @@
 #include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
 #include "CoopSkin.h"
+#include "CoopProfiles.h"
 #include "CoopNetRoster.h"
 #include "Game.h"
 #include "GameShared.h"
@@ -276,6 +277,7 @@ void CoopNetInit(CXGame *pGame)
 	CoopNetWorldInit();
 	CoopNetPlayersInit();
 	CoopSkinNetInit();
+	CoopNamesNetInit();
 	CoopNetHandle(eNetCouch, OnCouch);
 	CoopNetHandle(eNetAlive, OnAlive);
 	CoopNetTestInit();
@@ -341,11 +343,21 @@ bool CoopNetAway(int nSlot)
 		(!s_remote[nSlot].pSlot || !s_remote[nSlot].bCmd || CoopNetSilence(nSlot) > kQuiet);
 }
 
+// What the others read: their name, or their number.
+static string ShownName(int nSlot)
+{
+	if (!s_remote[nSlot].szName.empty())
+		return s_remote[nSlot].szName;
+	char sz[16];
+	_snprintf(sz, sizeof(sz), "Player %d", nSlot + 1);
+	return sz;
+}
+
 bool CoopNetMissing(int nSlot, string &szName)
 {
 	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed)
 		return false;
-	szName = s_remote[nSlot].szName;
+	szName = ShownName(nSlot);
 	return !CoopNetSlot(nSlot) || s_remote[nSlot].idSent == INVALID_WID;
 }
 
@@ -370,7 +382,7 @@ void CoopNetLoading(std::vector<unsigned int> &ids, std::vector<string> &names)
 		if (bOld)
 			continue;
 		ids.push_back((unsigned int)p->GetID());
-		names.push_back(p->GetName() ? p->GetName() : "");
+		names.push_back(CoopNameFromNet(p->GetName()));
 	}
 }
 
@@ -387,7 +399,7 @@ bool CoopNetComing(int nSlot, string &szName)
 	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS)
 		return false;
 	const SRemote &r = s_remote[nSlot];
-	szName = r.szName;
+	szName = ShownName(nSlot);
 	return r.bUsed && r.pSlot && !r.nMain && !CoopNetIsIn(nSlot);
 }
 
@@ -599,7 +611,7 @@ bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szMo
 	r.szKey = szKey;
 	r.fReady = NetNow();
 	r.szModel = szModel && szModel[0] ? szModel : CoopNetRosterModel(szKey.c_str());
-	r.szName = pSlot->GetName() ? pSlot->GetName() : "";
+	r.szName = CoopNameFromNet(pSlot->GetName());
 	CoopNetRosterJoined(n);
 	pSlot->SetGameState(CGS_INPROGRESS);
 	pSlot->m_Snapshot.SetSendPerSecond(30);
@@ -635,7 +647,9 @@ static void OnCouch(int nFrom, CStream &stm)
 	SRemote &m = s_remote[nFrom];
 	char szNum[8];
 	_snprintf(szNum, sizeof(szNum), "#%d", (int)nCouch + 1);
-	string szKey = m.szKey + szNum;
+	string szKey = m.szKey + szNum, szName;
+	if (!stm.Read(szName))
+		szName = "";
 	int n = -1;
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		if (s_remote[i].bUsed && s_remote[i].szKey == szKey)
@@ -677,7 +691,7 @@ static void OnCouch(int nFrom, CStream &stm)
 	r.szKey = szKey;
 	r.fReady = NetNow();
 	r.szModel = !szModel.empty() ? szModel : string(CoopNetRosterModel(szKey.c_str()));
-	r.szName = m.szName + " " + szNum;
+	r.szName = CoopNameFromNet(szName.c_str());
 	CoopNetRosterJoined(n);
 	CoopNetTextClear(n);
 	CouchTell(r.pSlot, nCouch, n + 1);
@@ -747,6 +761,14 @@ void CoopNetSetModel(int nSlot, const char *szModel)
 		return;
 	s_remote[nSlot].szModel = szModel;
 	CoopNetRosterJoined(nSlot);      // (kept with the player, also in the save)
+}
+
+void CoopNetSetName(int nSlot, const char *szName)
+{
+	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed || s_remote[nSlot].szName == szName)
+		return;
+	s_remote[nSlot].szName = szName;
+	CoopNetRosterJoined(nSlot);      // (as the skin)
 }
 
 // Two seconds after somebody was put somewhere, on both PCs: do they swim, stand or hang in the air?

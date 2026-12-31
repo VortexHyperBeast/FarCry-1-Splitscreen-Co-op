@@ -13,6 +13,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopProfiles.h"
 #include "CoopOnline.h"
 #include "CoopNetCouch.h"
 #include "CoopNetDrive.h"
@@ -70,6 +71,7 @@ static void Tell(unsigned char nWhat, int c)
 	_snprintf(sz, sizeof(sz), "coop_p%d_model", c + 1);
 	pModel = CoopNetGame()->GetSystem()->GetIConsole()->GetCVar(sz);
 	stm.Write(pModel && pModel->GetString() ? pModel->GetString() : "");
+	stm.Write(CoopNetMyName(c).c_str());
 	CoopNetSend(0, eNetCouch, stm);
 }
 

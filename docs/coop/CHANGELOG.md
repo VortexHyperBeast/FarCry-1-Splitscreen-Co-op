@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.93 (player names and profiles, protocol 6), UNTESTED
+- NEW: players have names and their own profiles. NAMES / PROFILES on the players page (RT on a controller), or YOUR NAME on the ONLINE CO-OP page: every player of this PC has a box and picks, makes, renames or deletes a profile with their own controller (keyboard on the screen), the mouse or the real keyboard. Up to 24 profiles, names of up to 16 characters.
+- A profile keeps name, skin, buttons, controller picture, look speed, inverted look and rumble. It belongs to the person, not to the place: whoever plays as player 3 today finds their settings there. Changes made anywhere go into the profile by themselves (`coop_profiles.cfg` in the game folder).
+- The name shows instead of "Player 2" / "P2": view label, teammate and DOWN markers, revive texts, notices, level results, lobby, waiting screen, co-op screen; online on every PC. Two of the same name get their number behind it.
+- Without a profile everything is as before. The game's own player profiles and the saves are not touched.
+- Tester: `coop_selftest=profiles` (main menu or a level), `cvar.coop_p2_profile=Bob`.
+
 ## v1.92 (next build, protocol 6), UNTESTED
 - FIX (online): whoever was still coming in when the host loaded a checkpoint or a new level landed on the online page with "The host ended the game" and stayed there. That is why joining a dead host failed: the host goes back to the checkpoint at that moment. They now keep trying for 90 s and come in by themselves; only then the text appears. Same protocol as v1.91.
 - FIX (online): the pause menu on a joined PC opened only after START was held for about 3 s (0.6 s now, by the real clock).

@@ -143,7 +143,9 @@ void CCoopManager::NetNotice(const char *szWhat, int nSlot, const char *szName)
 	for (const char *q = szName ? szName : ""; *q && szWho.size() < 24; q++)
 		if ((unsigned char)*q >= 32 && *q != '$' && *q != '%')
 			szWho += *q;
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d%s%s%s %s", nSlot + 1, szWho.empty() ? "" : " (", szWho.c_str(), szWho.empty() ? "" : ")", szWhat);
+	char szNum[16];
+	_snprintf(szNum, sizeof(szNum), "Player %d", nSlot + 1);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "%s %s", szWho.empty() ? szNum : szWho.c_str(), szWhat);
 	m_szNotice[sizeof(m_szNotice) - 1] = 0;
 	m_fNoticeTime = Now();
 	m_nNoticeSlot = -1;
@@ -205,7 +207,12 @@ void CCoopManager::TakeStats()
 			const char *sz = 0;
 			m_szStats[i][0] = 0;
 			if (pSS->GetGlobalValue(szVar, sz) && sz)
-				_snprintf(m_szStats[i], sizeof(m_szStats[i]), "%s", sz);
+			{
+				// ("Player 2:  3 kills ...", by their name if they have one)
+				const char *pRest = strchr(sz, ':');
+				string szWho = pRest ? NameOf(i) : string("");
+				_snprintf(m_szStats[i], sizeof(m_szStats[i]), "%s%s", szWho.c_str(), szWho.empty() ? sz : pRest);
+			}
 			m_szStats[i][sizeof(m_szStats[i]) - 1] = 0;
 			bAny = bAny || m_szStats[i][0];
 		}
@@ -851,7 +858,7 @@ void CCoopManager::UpdateFloors()
 		CoopStopFall(pEnt);
 		if (i == 0)
 			m_nP1PosLevel = -1;   // the others stay where they are
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d fell out of the level: put back", i + 1);
+		_snprintf(m_szNotice, sizeof(m_szNotice), "%s fell out of the level: put back", PlayerName(i).c_str());
 		m_szNotice[sizeof(m_szNotice) - 1] = 0;
 		m_fNoticeTime = fNow; m_nNoticeSlot = i;
 		CoopTrack("P%d fell out of the level at %.1f %.1f %.1f: put %s P%d at %.1f %.1f %.1f", i + 1, vPos.x, vPos.y, vPos.z,
@@ -912,7 +919,7 @@ void CCoopManager::UpdateStory()
 		PlaceNextTo(pMe, pTo, vTo);
 		if (i == 0)
 			m_nP1PosLevel = -1;   // the others stay where they are
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left the area: back to player %d", i + 1, nTo + 1);
+		_snprintf(m_szNotice, sizeof(m_szNotice), "%s left the area: back to %s", PlayerName(i).c_str(), PlayerName(nTo, true).c_str());
 		m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 		CoopTrack("P%d was outside the map: put next to P%d at %.1f %.1f %.1f", i + 1, nTo + 1, vTo.x, vTo.y, vTo.z);
 	}

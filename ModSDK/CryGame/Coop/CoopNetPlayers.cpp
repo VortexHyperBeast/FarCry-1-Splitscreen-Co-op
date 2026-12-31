@@ -23,6 +23,7 @@
 #include "CoopOnline.h"
 #include "CoopNetPlayers.h"
 #include "CoopSkin.h"
+#include "CoopProfiles.h"
 #include "Game.h"
 #include "XServer.h"
 #include "XServerSlot.h"
@@ -1011,6 +1012,7 @@ void CCoopManager::GuestEnd()
 {
 	m_bGuest = m_bGuestTeam = false;
 	CoopSkinGuestReset();
+	CoopNamesGuestReset();
 	m_bCoopSession = false;
 	m_fRestartAt = 0;
 	m_binocTags.clear();
@@ -1126,6 +1128,7 @@ void CCoopManager::UpdateNetClient()
 	RumbleWhenHurt();
 	RunScript("if (Coop_NP_Frame) then Coop_NP_Frame(); end");
 	UpdateSkins();
+	UpdateNames();
 }
 
 //////////////////////////////////////////////////////////////////////

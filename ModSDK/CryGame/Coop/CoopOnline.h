@@ -60,6 +60,7 @@ enum ENetChannel
 	eNetTest,          // CoopNetTest.cpp
 	eNetExtra,         // CoopNetExtra.cpp
 	eNetAlive,         // (10) still here: a client without a body, and the host's answer
+	eNetName,          // CoopProfiles.cpp: players' names
 	eNetChannels = 16
 };
 typedef void (*CoopNetHandler)(int nFrom, CStream &stm);
@@ -98,6 +99,7 @@ void CoopNetSlotGone(CXServerSlot *pSlot, const char *szCause);
 void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm);
 const char *CoopNetModel(int nSlot);               // skin of a player from another PC, 0 = a local player
 void CoopNetSetModel(int nSlot, const char *szModel);   // they picked another one
+void CoopNetSetName(int nSlot, const char *szName);     // ... another name (clean, may be empty)
 void CoopNetHostFrame();                           // players' bodies to their connections
 void CoopNetLoading(std::vector<unsigned int> &ids, std::vector<string> &names);   // host: connections that load the level
 bool CoopNetComing(int nSlot, string &szName);      // host: has the level, but not yet in the game

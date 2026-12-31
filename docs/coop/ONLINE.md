@@ -78,6 +78,7 @@ ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, d
 - Commands of one packet: team number, limp bodies, the first player, their vehicle, count, then per further player: slot, body there or not, player, vehicle.
 
 ## Skins (CoopSkin.cpp)
+- Names (`CoopProfiles.cpp`): with the join (the player name, and behind the couch join message), changes on `eNetName`: a joined PC sends one string per player of it, the host sends all four shown names to everybody. Always through `CoopCleanName` / `CoopNameFromNet` (letters, digits, space, - _ . !; 16 long). No name = "Player N". Read names with `PlayerName(slot)` / `TagName(slot)`.
 - A joined PC sends its skin as one number on `eNetSkin` (when it changes); the host puts it into `s_remote` and the roster (`CoopNetSetModel`) and swaps the model of that body.
 - The host sends how its four players look (4 numbers, 255 = nobody or a custom model) at a change and when somebody joins; each joined PC swaps the models of its copies. Down or in a cutscene: later, each PC by itself.
 

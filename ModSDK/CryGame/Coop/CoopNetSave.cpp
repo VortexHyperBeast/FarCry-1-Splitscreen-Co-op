@@ -15,6 +15,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopProfiles.h"
 #include "CoopInput.h"
 #include "CoopOnline.h"
 #include "CoopNetSave.h"
@@ -303,6 +304,7 @@ void CoopNetWaitMsg(CStream &stm)
 			SWaitRow row;
 			if (!stm.Read(row.nNum) || !stm.Read(row.nState) || !stm.Read(row.szName))
 				return;
+			row.szName = CoopCleanName(row.szName.c_str(), true);
 			show.rows.push_back(row);
 		}
 	}
@@ -513,13 +515,8 @@ void CoopNetWaitFrame()
 			s_w.bReady[m] = false;
 			continue;
 		}
-		szName = "";
-		CoopNetMissing(m, szName);
+		szName = g_pCoop->PlayerName(m);
 		int nState = m == 0 ? eRowHost : !s_w.bLobby ? eRowIn : s_w.bReady[m] ? eRowReady : eRowNotReady;
-		char szNum[24];
-		_snprintf(szNum, sizeof(szNum), "Player %d", m + 1);
-		if (szName.empty())
-			szName = szNum;
 		show.Add(m, nState, szName.c_str());
 		if (m > 0)
 			nOthers++;
@@ -645,7 +642,7 @@ void CCoopManager::DrawNetWait()
 		char szName[64];
 		_snprintf(szName, sizeof(szName), "%s%s", row.szName.c_str(), n == nMe && bNumbered ? "  (you)" : "");
 		szName[sizeof(szName) - 1] = 0;
-		MenuText(244, y, 230, 40, szName, 15, 1, 1, 1, 1, 0);
+		MenuText(244, y, 230, 40, szName, strlen(szName) > 22 ? 12.0f : 15.0f, 1, 1, 1, 1, 0);
 		const char *szState = row.nState == eRowHost ? "HOST" : row.nState == eRowReady ? "READY" : row.nState == eRowNotReady ? "NOT READY" : row.nState == eRowIn ? "IN THE GAME" : "LOADING ...";
 		bool bGreen = row.nState == eRowHost || row.nState == eRowReady || row.nState == eRowIn;
 		MenuText(474, y, 136, 40, szState, 14, bGreen ? 0.4f : 1.0f, bGreen ? 1.0f : 0.8f, bGreen ? 0.5f : 0.3f, 1, 1);

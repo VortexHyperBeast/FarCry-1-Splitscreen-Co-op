@@ -142,7 +142,7 @@ bool CCoopManager::JoinByPad(int nPad)
 		m_players[nSlot].nPad = nPad;
 		CoopNetCouchSetPad(nSlot, nPad);
 		m_players[nSlot].fBackHeld = 0;
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d now plays with controller %d", NumOf(nSlot), nPad + 1);
+		_snprintf(m_szNotice, sizeof(m_szNotice), "%s now plays with controller %d", PlayerName(nSlot).c_str(), nPad + 1);
 		m_nNoticeSlot = nSlot;
 	}
 	else
@@ -167,7 +167,7 @@ bool CCoopManager::JoinByPad(int nPad)
 		}
 		Join(nSlot, nPad);
 		if (bFromP1)
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d joined - player 1: keyboard and mouse", nSlot + 1);
+			_snprintf(m_szNotice, sizeof(m_szNotice), "%s joined - %s: keyboard and mouse", PlayerName(nSlot).c_str(), PlayerName(0, true).c_str());
 		m_nNoticeSlot = -1;
 	}
 	m_szNotice[sizeof(m_szNotice) - 1] = 0;
@@ -333,7 +333,7 @@ void CCoopManager::UpdateLeaveHold(int nSlot, float fFrameTime, bool bInGame)
 			CoopTrack("P%d leaves the game (BACK held)", nSlot + 1);
 			m_nPadSwallow[p.nPad] |= COOP_PAD_BACK;
 			Leave(nSlot);
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left - %s joins again", NumOf(nSlot), CoopButtonName(COOP_PAD_START, PadTypeOf(nSlot)));
+			_snprintf(m_szNotice, sizeof(m_szNotice), "%s left - %s joins again", PlayerName(nSlot).c_str(), CoopButtonName(COOP_PAD_START, PadTypeOf(nSlot)));
 			m_szNotice[sizeof(m_szNotice) - 1] = 0;
 		}
 		return;
@@ -381,7 +381,7 @@ void CCoopManager::DrawJoinTexts()
 		else if (!bAsked && !m_players[nFor].bActive && (m_bGuest || !m_players[nFor].bLeftPlace))   // (several may read this: the first one gets the place)
 			_snprintf(szText, sizeof(szText), "PAD %d: press %s to join", k + 1, CoopButtonName(COOP_PAD_START, PadTypeOf(nFor)));
 		else if (!bAsked)
-			_snprintf(szText, sizeof(szText), "PAD %d: press %s to %s player %d", k + 1, CoopButtonName(COOP_PAD_START, PadTypeOf(nFor)), m_players[nFor].bActive ? "play as" : "join as", NumOf(nFor));
+			_snprintf(szText, sizeof(szText), "PAD %d: press %s to %s %s", k + 1, CoopButtonName(COOP_PAD_START, PadTypeOf(nFor)), m_players[nFor].bActive ? "play as" : "join as", PlayerName(nFor, true).c_str());
 		szText[sizeof(szText) - 1] = 0;
 		if (!szText[0])
 			continue;
@@ -400,7 +400,7 @@ void CCoopManager::DrawJoinTexts()
 			continue;
 		const float *c = CoopPlayerColor(i);
 		float fColor[4] = { 0.4f + 0.6f * c[0], 0.4f + 0.6f * c[1], 0.4f + 0.6f * c[2], 1 };
-		CoopLabel(rcAll, W * 0.5f, y * fUnit, fSize, fColor, true, "Player %d joins %s", i + 1, szBlocked);
+		CoopLabel(rcAll, W * 0.5f, y * fUnit, fSize, fColor, true, "%s joins %s", PlayerName(i).c_str(), szBlocked);
 		y += fLine;
 	}
 	if (bCut)

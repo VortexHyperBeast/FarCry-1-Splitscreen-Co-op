@@ -415,7 +415,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.bJoinWaits = false;
 		m_menuPads[i] = i;
 		coop_pad[i] = 0;
-		coop_look[i] = coop_invert[i] = coop_rumble[i] = coop_model[i] = coop_binds[i] = coop_padtype[i] = 0;
+		coop_look[i] = coop_invert[i] = coop_rumble[i] = coop_model[i] = coop_binds[i] = coop_padtype[i] = coop_profile[i] = 0;
 		m_menuSkin[i] = 0;
 		m_menuLook[i] = 160;
 		m_menuInvert[i] = 0;
@@ -588,6 +588,8 @@ void CCoopManager::Init()
 			_snprintf(szName, sizeof(szName), "coop_p%d_padtype", i + 1);
 			coop_padtype[i] = pConsole->CreateVariable(szName, "-1", VF_DUMPTODISK, "Controller picture on the controls page: -1 = by the connected pads (Sony / Nintendo, else Xbox), 0 Xbox, 1 PlayStation, 2 Switch");
 		}
+		_snprintf(szName, sizeof(szName), "coop_p%d_profile", i + 1);
+		coop_profile[i] = pConsole->CreateVariable(szName, "", VF_DUMPTODISK, "Name of this player's profile (coop_profiles.cfg), empty = none; a new name makes a new profile");
 		_snprintf(szName, sizeof(szName), "coop_p%d_model", i + 1);
 		coop_model[i] = pConsole->CreateVariable(szName, CoopDefaultSkin(i), VF_DUMPTODISK, "This player's character model (skin) in co-op games");
 	}
@@ -666,6 +668,7 @@ static void CoopSettingNames(std::vector<string> &names)
 		_snprintf(sz, sizeof(sz), "coop_p%d_model", i);  names.push_back(sz);
 		_snprintf(sz, sizeof(sz), "coop_p%d_binds", i);   names.push_back(sz);
 		_snprintf(sz, sizeof(sz), "coop_p%d_padtype", i); names.push_back(sz);
+		_snprintf(sz, sizeof(sz), "coop_p%d_profile", i); names.push_back(sz);
 	}
 }
 
@@ -1193,7 +1196,7 @@ void CCoopManager::Join(int nSlot, int nPad)
 	p.bDowned = false; p.bBledOut = false;
 	p.fReviveProgress = 0;
 	p.fBackHeld = 0;
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d joined", nSlot + 1);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "%s joined", PlayerName(nSlot).c_str());
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] player %d joined on controller %d", nSlot + 1, nPad + 1);
 }
@@ -1216,6 +1219,7 @@ void CCoopManager::Leave(int nSlot)
 	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !m_players[nSlot].bActive)
 		return;
 	SCoopPlayer &p = m_players[nSlot];
+	const string szWho = PlayerName(nSlot);      // (not known any more below)
 	CPlayer *pMe = GetPlayer(p.id);
 	// Down and out by the controller, in again with START: that must not be a free
 	// revive. (The rest of the wait after bleeding out, else 20 s.)
@@ -1250,7 +1254,7 @@ void CCoopManager::Leave(int nSlot)
 		CoopNetForget(nSlot);
 	}
 	m_input.SetRumble(m_players[nSlot].nPad, 0, 0);
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left", nSlot + 1);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "%s left", szWho.c_str());
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] player %d left", nSlot + 1);
 }
@@ -2953,11 +2957,16 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		SkinTestStart();
 		return;
 	}
+	if (strcmp(s_stMode, "profiles") == 0)
+	{
+		ProfileTestStart();
+		return;
+	}
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
 		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared, scene, skins)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared, scene, skins, profiles)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -5163,6 +5172,7 @@ void CCoopManager::UpdateAfterClient()
 	UpdateRevive(fFrameTime);
 	RumbleWhenHurt();
 	UpdateSkins();
+	UpdateNames();
 }
 
 void CCoopManager::RumbleWhenHurt()
@@ -5316,7 +5326,7 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	else if (!p.bRagdoll)
 		pPlayer->GoProne();
 	CountStat(nSlot, "down");
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is down! Hold USE next to them to revive", nSlot + 1);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "%s is down! Hold USE next to them to revive", PlayerName(nSlot).c_str());
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CryLogAlways("[Coop] P%d down at %.1f %.1f %.1f, weapon %d, %s", nSlot + 1, p.vDownPos.x, p.vDownPos.y, p.vDownPos.z, p.nLastWeapon,
 		p.bRagdoll ? "limp body" : "prone");
@@ -5464,7 +5474,7 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 	CoopTrack("P%d BACK UP (%s): health %d, weapon %d, dead state %s, body %s, %s, eyes: living expressions", nSlot + 1, szHow,
 		pPlayer->m_stats.health, pPlayer->GetSelectedWeaponId(), nFixed ? "undone" : "not used",
 		bWasRagdoll ? "living again" : "was prone", bStood ? "standing" : "standing up soon");
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back up", nSlot + 1);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "%s is back up", PlayerName(nSlot).c_str());
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 }
 
@@ -6211,7 +6221,7 @@ bool CCoopManager::TeleportP1ToTeammate()
 			pMe->GetEntity()->SetPos(vOut);
 			p.fNextTeleport = Now() + 3.0f;
 			m_nP1PosLevel = -1;
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1 teleported to player %d's vehicle", j + 1);
+			_snprintf(m_szNotice, sizeof(m_szNotice), "%s teleported to %s's vehicle", PlayerName(0).c_str(), PlayerName(j, true).c_str());
 			m_fNoticeTime = Now(); m_nNoticeSlot = 0;
 			CoopTrack("P1 teleported beside P%d's %s (%.1f %.1f %.1f)", j + 1, pV->GetName(), vOut.x, vOut.y, vOut.z);
 			return true;
@@ -6229,7 +6239,7 @@ bool CCoopManager::TeleportP1ToTeammate()
 	Vec3 vTo;
 	if (PlaceNextTo(pMe, GetEntity(m_players[nBest].id), vTo) < 0)
 	{
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1: no room next to player %d", nBest + 1);
+		_snprintf(m_szNotice, sizeof(m_szNotice), "%s: no room next to %s", PlayerName(0).c_str(), PlayerName(nBest, true).c_str());
 		m_fNoticeTime = Now(); m_nNoticeSlot = 0;
 		p.fNextTeleport = Now() + 1.0f;
 		CoopTrack("P1 teleport (T) refused: no room next to P%d", nBest + 1);
@@ -6237,7 +6247,7 @@ bool CCoopManager::TeleportP1ToTeammate()
 	}
 	p.fNextTeleport = Now() + 3.0f;
 	m_nP1PosLevel = -1;   // their own teleport: the others stay where they are
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player 1 teleported to player %d", nBest + 1);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "%s teleported to %s", PlayerName(0).c_str(), PlayerName(nBest, true).c_str());
 	m_fNoticeTime = Now(); m_nNoticeSlot = 0;
 	CryLogAlways("[Coop] P1 teleported next to P%d (%.1f %.1f %.1f)", nBest + 1, vTo.x, vTo.y, vTo.z);
 	CoopTrack("P1 teleported (T) next to P%d (%.1f %.1f %.1f)", nBest + 1, vTo.x, vTo.y, vTo.z);
@@ -6431,7 +6441,7 @@ bool CCoopManager::TeleportToP1(int nSlot)
 	char szMsg[96];
 	if (szWhy)
 	{
-		_snprintf(szMsg, sizeof(szMsg), "Player %d: no teleport, %s", nSlot + 1, szWhy);
+		_snprintf(szMsg, sizeof(szMsg), "%s: no teleport, %s", PlayerName(nSlot).c_str(), szWhy);
 		strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
 		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CryLogAlways("[Coop] P%d teleport refused: %s", nSlot + 1, szWhy);
@@ -6444,14 +6454,14 @@ bool CCoopManager::TeleportToP1(int nSlot)
 	if (k >= 0)
 	{
 		p.fNextTeleport = Now() + 3.0f;
-		_snprintf(szMsg, sizeof(szMsg), "Player %d teleported to player 1", nSlot + 1);
+		_snprintf(szMsg, sizeof(szMsg), "%s teleported to %s", PlayerName(nSlot).c_str(), PlayerName(0, true).c_str());
 		strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
 		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CryLogAlways("[Coop] P%d teleported next to P1 (%.1f %.1f %.1f, side %d)", nSlot + 1, vTo.x, vTo.y, vTo.z, k);
 		CoopTrack("P%d teleported next to P1 (%.1f %.1f %.1f)", nSlot + 1, vTo.x, vTo.y, vTo.z);
 		return true;
 	}
-	_snprintf(szMsg, sizeof(szMsg), "Player %d: no room next to player 1", nSlot + 1);
+	_snprintf(szMsg, sizeof(szMsg), "%s: no room next to %s", PlayerName(nSlot).c_str(), PlayerName(0, true).c_str());
 	strncpy(m_szNotice, szMsg, sizeof(m_szNotice) - 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 	CryLogAlways("[Coop] P%d teleport refused: no free spot next to P1", nSlot + 1);
@@ -6651,9 +6661,9 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 		p.bWaitsBack = !coop_death_restart->GetIVal();
 		p.fReviveProgress = 0;
 		if (coop_death_restart->GetIVal())
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d bled out", nSlot + 1);
+			_snprintf(m_szNotice, sizeof(m_szNotice), "%s bled out", PlayerName(nSlot).c_str());
 		else
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d bled out - back with the team in %d s", nSlot + 1, (int)coop_respawn_time->GetFVal());
+			_snprintf(m_szNotice, sizeof(m_szNotice), "%s bled out - back with the team in %d s", PlayerName(nSlot).c_str(), (int)coop_respawn_time->GetFVal());
 		m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 		CryLogAlways("[Coop] P%d bled out", nSlot + 1);
 		CoopTrack("P%d BLED OUT after %.1f s down", nSlot + 1, Now() - p.fDownedTime);
@@ -6753,7 +6763,7 @@ bool CCoopManager::BackToTeam(int nSlot, CPlayer *pPlayer, const char *szHow, bo
 	p.vDownPos = vTo;
 	if (nSlot > 0)
 		p.cmd.SetDeltaAngles(Vec3(0, 0, pMate->GetAngles().z));
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d is back, next to player %d", nSlot + 1, nTo + 1);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "%s is back, next to %s", PlayerName(nSlot).c_str(), PlayerName(nTo, true).c_str());
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CoopTrack("P%d is back (%s): next to P%d%s%s at %.1f %.1f %.1f", nSlot + 1, szHow, nTo + 1, pVehicle ? " by " : "", pVehicle ? pVehicle->GetName() : "", vTo.x, vTo.y, vTo.z);
 	return true;
@@ -6828,7 +6838,7 @@ bool CCoopManager::SettleFallen(int nSlot, CPlayer *pPlayer, const Vec3 &vMin, c
 	p.fDownedTime = p.fBodyAt = Now();     // (a new body: it falls down there once more)
 	p.nBodyFixes = 0;
 	MakeLimp(pEnt, true);
-	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d fell out of reach: now next to player %d", nSlot + 1, nTo + 1);
+	_snprintf(m_szNotice, sizeof(m_szNotice), "%s fell out of reach: now next to %s", PlayerName(nSlot).c_str(), PlayerName(nTo, true).c_str());
 	m_szNotice[sizeof(m_szNotice) - 1] = 0;
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	CoopTrack("P%d fell to %.1f %.1f %.1f, %.0f m from the nearest teammate: laid next to P%d at %.1f %.1f %.1f", nSlot + 1, vFrom.x, vFrom.y, vFrom.z, fBest, nTo + 1, vTo.x, vTo.y, vTo.z);
@@ -7758,7 +7768,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 				const int nNum = NumOf(slots[v]);   // (the number everybody knows them by)
 				const float *c = CoopPlayerColor(nNum - 1);
 				float fColor[4] = { c[0], c[1], c[2], 0.8f };
-				CoopLabel(rc, 6.0f * fUnit, 4.0f * fUnit, 12.0f, fColor, false, "P%d", nNum);
+				CoopLabel(rc, 6.0f * fUnit, 4.0f * fUnit, 12.0f, fColor, false, "%s", TagName(slots[v]).c_str());
 			}
 		}
 		// (player 1 has the keyboard as well: said for a few seconds only)
@@ -7877,16 +7887,16 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 		else if (me.bDowned)
 		{
 			if (bActive)
-				_snprintf(szText, sizeof(szText), "Player %d is reviving you", NumOf(nOther));
+				_snprintf(szText, sizeof(szText), "%s is reviving you", PlayerName(nOther).c_str());
 			else if (nOther >= 0)
-				_snprintf(szText, sizeof(szText), "Player %d can revive you", NumOf(nOther));
+				_snprintf(szText, sizeof(szText), "%s can revive you", PlayerName(nOther).c_str());
 			else
 				_snprintf(szText, sizeof(szText), "Wait for a teammate to revive you");
 		}
 		else if (bActive)
-			_snprintf(szText, sizeof(szText), "Reviving player %d", NumOf(nOther));
+			_snprintf(szText, sizeof(szText), "Reviving %s", PlayerName(nOther, true).c_str());
 		else
-			_snprintf(szText, sizeof(szText), "Hold %s to revive player %d", szKey.c_str(), NumOf(nOther));
+			_snprintf(szText, sizeof(szText), "Hold %s to revive %s", szKey.c_str(), PlayerName(nOther, true).c_str());
 
 		// Bar in the middle of the view, a little below the centre (800x600 units).
 		float sx = 800.0f / W, sy = 600.0f / H;
@@ -7950,7 +7960,7 @@ void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
 			p.bBinoc = true;
 		if (szWhy)
 		{
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: binoculars - %s", NumOf(nSlot), szWhy);
+			_snprintf(m_szNotice, sizeof(m_szNotice), "%s: binoculars - %s", PlayerName(nSlot).c_str(), szWhy);
 			m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 			CoopTrack("P%d binoculars refused: %s", nSlot + 1, szWhy);
 		}
@@ -7977,7 +7987,7 @@ void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
 	p.bHeat = nOk != 0;
 	if (!p.bHeat)
 	{
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: no heat goggles or not enough energy", NumOf(nSlot));
+		_snprintf(m_szNotice, sizeof(m_szNotice), "%s: no heat goggles or not enough energy", PlayerName(nSlot).c_str());
 		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 	}
 	CoopTrack("P%d heat goggles %s", nSlot + 1, p.bHeat ? "on" : "refused (none or no energy)");
@@ -8313,7 +8323,7 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		nNew++;
 		if (bSolo)
 			soloNew.push_back(pE->GetId());
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: enemy tagged", NumOf(nSlot));
+		_snprintf(m_szNotice, sizeof(m_szNotice), "%s: enemy tagged", PlayerName(nSlot).c_str());
 		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CoopTrack("P%d binoculars tagged %s (id %d) at %.0f m: on every player's radar (%d tagged)",
 			nSlot + 1, pE->GetName(), (int)pE->GetId(), fDist, (int)m_binocTags.size());
@@ -8336,7 +8346,7 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		if (fNow >= s_fAlreadyAt[nSlot] || s_fAlreadyAt[nSlot] - fNow > 5.0f)
 		{
 			s_fAlreadyAt[nSlot] = fNow + 2.0f;
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: enemy already tagged", NumOf(nSlot));
+			_snprintf(m_szNotice, sizeof(m_szNotice), "%s: enemy already tagged", PlayerName(nSlot).c_str());
 			m_fNoticeTime = fNow; m_nNoticeSlot = nSlot;
 			CoopTrack("P%d binoculars: %s is already tagged", nSlot + 1, szAlready);
 		}
@@ -8515,7 +8525,7 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 	CPlayer *pSelf = GetPlayer(idSelf);
 	IEntity *pMyVeh = (pSelf && pSelf->m_pVehicle) ? pSelf->m_pVehicle->GetEntity() : 0;
 	EntityId idMyRide = m_players[nSlot].idRide;
-	struct SMark { char sz[48]; float x, y, w, h, fSize, r, g, b, a; bool bBig, bEdge; };
+	struct SMark { char sz[64]; float x, y, w, h, fSize, r, g, b, a; bool bBig, bEdge; };
 	SMark marks[COOP_MAX_PLAYERS];
 	int nMarks = 0;
 	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
@@ -8600,18 +8610,19 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 					MenuRect(x - fW * 0.5f, y + 6, fW * fPart, fH, bDown || fPart < 0.35f ? 1.0f : 0.95f, bDown || fPart < 0.35f ? 0.2f : 0.8f, 0.15f, a);
 			}
 		}
-		char sz[48];
+		char sz[64];
+		const string szTag = TagName(j);
 		int nLeft = (int)(BleedTime() - (Now() - m.fDownedTime) + 0.99f);
 		if (bDown && !m.bBledOut && m.nReviver < 0 && BleedTime() > 0 && nLeft > 0)
-			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm  %d s", NumOf(j), fDist, nLeft);
+			_snprintf(sz, sizeof(sz), "%s DOWN %.0fm  %d s", szTag.c_str(), fDist, nLeft);
 		else if (bDown)
-			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm", NumOf(j), fDist);
+			_snprintf(sz, sizeof(sz), "%s DOWN %.0fm", szTag.c_str(), fDist);
 		else if (bOut)
-			_snprintf(sz, sizeof(sz), "P%d BACK IN %d s", NumOf(j), max(1, (int)(RespawnTime() - (Now() - m.fDownedTime) + 0.99f)));
+			_snprintf(sz, sizeof(sz), "%s BACK IN %d s", szTag.c_str(), max(1, (int)(RespawnTime() - (Now() - m.fDownedTime) + 0.99f)));
 		else if (fDist >= 10.0f)
-			_snprintf(sz, sizeof(sz), "P%d %.0fm", NumOf(j), fDist);
+			_snprintf(sz, sizeof(sz), "%s %.0fm", szTag.c_str(), fDist);
 		else
-			_snprintf(sz, sizeof(sz), "P%d", NumOf(j));
+			_snprintf(sz, sizeof(sz), "%s", szTag.c_str());
 		sz[sizeof(sz) - 1] = 0;
 		// Its place, in the view's 800x600 units (the font's are the whole
 		// screen's). The countdowns are larger and on a dark plate: b257's
@@ -8868,9 +8879,9 @@ void CCoopManager::RestartAfterDeath(int nSlot)
 	else if (nSlot < 0)
 		_snprintf(m_szNotice, sizeof(m_szNotice), "Everyone is down - back to the last checkpoint");
 	else if (m_players[nSlot].bBledOut)
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d bled out - back to the last checkpoint", nSlot + 1);
+		_snprintf(m_szNotice, sizeof(m_szNotice), "%s bled out - back to the last checkpoint", PlayerName(nSlot).c_str());
 	else
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d died - back to the last checkpoint", nSlot + 1);
+		_snprintf(m_szNotice, sizeof(m_szNotice), "%s died - back to the last checkpoint", PlayerName(nSlot).c_str());
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
 	const char *szWhy = nSlot == -2 ? "mission failed" : (nSlot < 0 ? "everyone is down" : "a player died or bled out");
 	CryLogAlways("[Coop] %s (P%d): restarting from the last checkpoint", szWhy, nSlot + 1);
