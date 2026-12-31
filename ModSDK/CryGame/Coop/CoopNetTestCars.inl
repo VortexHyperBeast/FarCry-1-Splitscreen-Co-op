@@ -9,6 +9,7 @@
 //	long   also: the host gets in too, the gun, the button for another seat, every seat, the
 //	       host drives, the joined player gets out while it moves, flipped over or blown up.
 //	All the time both PCs are asked where the vehicle is, how it stands and who sits where.
+//	Of each kind one picture from outside per PC: coop_pic_H_... (host), coop_pic_J_...
 //	Results: "SELFTEST online" lines in coop_tracker.log, one line per vehicle in
 //	coop_vehicles_results.txt.
 //
@@ -46,7 +47,8 @@ struct SCars
 	int    nStage;                          // 0 wait till ready, 1 a vehicle, 2 the way to the next level
 	string szFilter, szGoTo;
 	std::vector<SCar> list;
-	std::map<string, bool> done, kinds;
+	std::map<string, bool> done, kinds, pics;
+	int    nPic;                            // the picture: 0 none, 1 outside view, 2 taken, 3 done
 	int    nAt, nLevel, nFail0, nFailLevel, nPassLevel;
 	bool   bListed, bBoats, bCars;          // how the next ones are destroyed
 	float  fStage, fOk, fDo, fFrame;
@@ -61,7 +63,7 @@ struct SCars
 	float  fAsk, fSame, fBad, fMoveOff, fRestOff;
 	bool   bLongSaid;
 	string szBad, szLong;
-	SCars() : bOn(false), bOne(false), bAllFull(false), nStage(0), nAt(0), nLevel(-1), nFail0(0), nFailLevel(0), nPassLevel(0), bListed(false), bBoats(false), bCars(false), fStage(0), fOk(0), fDo(0),
+	SCars() : bOn(false), bOne(false), bAllFull(false), nStage(0), nPic(0), nAt(0), nLevel(-1), nFail0(0), nFailLevel(0), nPassLevel(0), bListed(false), bBoats(false), bCars(false), fStage(0), fOk(0), fDo(0),
 		fFrame(0), vCar(0, 0, 0), aCar(0, 0, 0), nDoor(1), nTries(0), nSeat(0), nSeats(0), nGun(0), nStart(0), nGood(0), nBadSeats(0), d1(0), fTop(0), fShot(0), bScene(false), bBoom(false),
 		vFrom(0, 0, 0), vLast(0, 0, 0), fAsk(0), fSame(0), fBad(0), fMoveOff(0), fRestOff(0), bLongSaid(false) {}
 };
@@ -246,6 +248,60 @@ static int CarSame(const char *szStep, float fIn)
 	return 1;
 }
 
+// A picture from outside: 1 = view changed, 2 = taken, 3 = view back. (Letters, digits and _ only.)
+static void CarPicHere(int nStep, const char *szName)
+{
+	if (nStep != 2)
+	{
+		CoopNetTestView();
+		return;
+	}
+	char szFile[96];
+	_snprintf(szFile, sizeof(szFile), "coop_pic_%s_%s.jpg", CoopNetClient() ? "J" : "H", szName);
+	szFile[sizeof(szFile) - 1] = 0;
+	for (char *p = szFile + 9; *p; p++)
+		if (!isalnum((unsigned char)*p) && *p != '_' && strcmp(p, ".jpg"))
+			*p = '_';
+	IRenderer *pRenderer = TGame()->GetSystem()->GetIRenderer();
+	if (pRenderer)
+		pRenderer->ScreenShot(szFile);
+	CoopTrack("net test: picture %s", szFile);
+}
+
+static void CarPicBoth(int nStep)
+{
+	SCar &c = s_cars.list[s_cars.nAt];
+	char szName[48];
+	memset(szName, 0, sizeof(szName));
+	_snprintf(szName, sizeof(szName) - 1, "%s_%s", c.szClass.c_str(), TGame()->GetLevelName());
+	SOut out;
+	unsigned char nKind = eTCarPic, n = (unsigned char)nStep;
+	out.Put(&nKind, 1);
+	out.Put(&n, 1);
+	out.Put(szName, sizeof(szName));
+	out.Send(s_nt.n);
+	CarPicHere(nStep, szName);
+	s_cars.nPic = nStep;
+}
+
+// Called every frame with the seconds since it began; true = over (one per kind in a run).
+static bool CarPic(float f, bool bEnd)
+{
+	SCar &c = s_cars.list[s_cars.nAt];
+	if (s_cars.nPic == 0 && (bEnd || s_cars.pics[c.szClass]))
+		return true;
+	if (s_cars.nPic == 0)
+	{
+		s_cars.pics[c.szClass] = true;
+		CarPicBoth(1);
+	}
+	else if (s_cars.nPic == 1 && f > 1.8f && !bEnd)
+		CarPicBoth(2);
+	else if ((s_cars.nPic == 2 && f > 2.4f) || (bEnd && s_cars.nPic < 3))
+		CarPicBoth(3);
+	return s_cars.nPic == 3 && f > 3.0f;
+}
+
 static int CarGo(int nPhase)
 {
 	s_nt.nPhase = nPhase;
@@ -348,7 +404,7 @@ enum
 	CP_BEGIN = 0, CP_IN, CP_INSAME, CP_HOSTIN, CP_HOSTSAME, CP_DRIVE, CP_DRIVEN, CP_BACK, CP_TURN, CP_ROLL, CP_DROVE, CP_DGUN, CP_CYCLE, CP_CYCLED, CP_CYCLESAME,
 	CP_OUT, CP_OUTSAME, CP_HWHEEL, CP_HWHEELIN, CP_JOINERIN, CP_BOTHSAME, CP_GUNSEAT, CP_GUN, CP_SEAT, CP_SEATSAME, CP_HDRIVE, CP_HDROVE, CP_JUMP, CP_JUMPED, CP_JUMPSAME,
 	CP_END, CP_FLIP, CP_FLIPOUT, CP_WRECK, CP_WRECKSAME,
-	CP_FLY, CP_LAND, CP_LANDED, CP_HFLY, CP_HFLYING, CP_HFLYSAME, CP_HLAND
+	CP_PIC, CP_FLY, CP_LAND, CP_LANDED, CP_HFLY, CP_HFLYING, CP_HFLYSAME, CP_HLAND
 };
 
 int CCoopManager::CarStep(SCar &c, int ph, float fIn)
@@ -441,7 +497,9 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 	case CP_HOSTSAME:
 		if (fIn < 1.0f || !CarSame("both in it", fIn))
 			return 0;
-		return CarGo(CP_DRIVE);
+		return CarGo(CP_PIC);
+	case CP_PIC:
+		return CarPic(fIn, false) ? CarGo(CP_DRIVE) : 0;
 	case CP_DRIVE:
 		s_cars.vFrom = pV->GetPos();
 		s_cars.fTop = s_cars.fMoveOff = 0;
@@ -883,6 +941,7 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		s_cars.fTop = max(s_cars.fTop, CarSpeed(pV));
 		if (bSits)
 			s_cars.vLast = pV->GetPos();
+		CarPic(fIn - 0.5f, !(bSits && bSitsThere && fIn < 25.0f));
 		float d = (s_cars.vLast - s_cars.vFrom).Length();
 		if (bSits && bSitsThere && fIn < 25.0f)
 			return 0;
@@ -1208,6 +1267,7 @@ void CCoopManager::CarsTick()
 		s_cars.fSame = s_cars.fBad = s_cars.fMoveOff = s_cars.fRestOff = 0;
 		s_cars.szBad = s_cars.szLong = s_cars.szDone = s_szNetFails = "";
 		s_cars.bScene = false;
+		s_cars.nPic = 0;
 		s_cars.nStage = 1;
 		return;
 	}

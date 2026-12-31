@@ -51,7 +51,7 @@ static ICVar *coop_net_test = 0;
 enum
 {
 	// host to the joined PC
-	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk, eTCar,
+	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk, eTCar, eTCarPic,
 	// joined PC to the host
 	eTState = 20, eTThings, eTCarIs
 };
@@ -216,6 +216,7 @@ static void CarAnswer(EntityId id);      // CoopNetTestCars.inl
 struct SRepCar;
 static void OnCar(const SRepCar &c);
 static void OnCarIn(SIn &in);
+static void CarPicHere(int nStep, const char *szName);
 
 static void SendThings(const unsigned short *pIdx, int n)
 {
@@ -400,6 +401,16 @@ void CCoopManager::NetTestDo(int nWhat, const void *pData, int nSize)
 		unsigned int id = 0;
 		if (in.Get(&id, 4))
 			CarAnswer((EntityId)id);
+		break;
+	}
+	case eTCarPic:
+	{
+		unsigned char nStep = 0;
+		char szName[48];
+		if (!in.Get(&nStep, 1) || !in.Get(szName, sizeof(szName)))
+			return;
+		szName[sizeof(szName) - 1] = 0;
+		CarPicHere(nStep, szName);
 		break;
 	}
 	}
