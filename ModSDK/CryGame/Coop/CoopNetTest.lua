@@ -67,6 +67,7 @@ function Coop_NT_Clear(id)
 	if (type(v) ~= "table" or type(v.driverT) ~= "table") then return; end
 	Coop_NT_Look(id);
 	if (g_NTS == "") then return; end
+	Game:CoopTrack("net test: its crew gets out first: "..g_NTS);
 	VC.EveryoneOutForce(v);
 	if (VC.AIDriver) then VC.AIDriver(v, 0); end
 end
@@ -90,6 +91,15 @@ function Coop_NT_Seat(id, pid, k)
 		return;
 	end
 	Coop_TR(0, "seat "..k);
+end
+
+-- What the vehicle still holds itself (its rounds are with whoever has its gun).
+function Coop_NT_Ammo(id)
+	local v = System:GetEntity(id);
+	g_NTAmmo = "vehicle has none";
+	if (type(v) == "table" and type(v.Ammo) == "table") then
+		g_NTAmmo = "vehicle holds "..tostring(v.Ammo["VehicleMG"]).." bullets, "..tostring(v.Ammo["VehicleRocket"]).." rockets";
+	end
 end
 
 function Coop_NT_Boom(id)

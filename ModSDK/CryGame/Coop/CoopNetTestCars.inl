@@ -248,14 +248,29 @@ static int CarSame(const char *szStep, float fIn)
 	return 1;
 }
 
-// A picture from outside: 1 = view changed, 2 = taken, 3 = view back. (Letters, digits and _ only.)
+// A picture is copied from the screen, so the game's window has to lie in front (both
+// games run on one PC in the tests; the other window lay over the host's in run 351).
+static void CarPicFront(bool bFront)
+{
+	IRenderer *pRenderer = TGame()->GetSystem()->GetIRenderer();
+	HWND hWnd = pRenderer ? (HWND)pRenderer->GetHWND() : 0;
+	if (hWnd && IsWindow(hWnd))
+		SetWindowPos(hWnd, bFront ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
+// Pictures from outside: 1 = view changed, host's window in front, 2 = host's picture,
+// 4 = joined PC's window in front, 5 = its picture, 3 = view back. (Letters, digits and _ only.)
 static void CarPicHere(int nStep, const char *szName)
 {
-	if (nStep != 2)
+	if (nStep != 2 && nStep != 5)
 	{
-		CoopNetTestView();
+		if (nStep != 4)
+			CoopNetTestView();
+		CarPicFront(nStep == (CoopNetClient() ? 4 : 1));
 		return;
 	}
+	if (nStep != (CoopNetClient() ? 5 : 2))
+		return;
 	char szFile[96];
 	_snprintf(szFile, sizeof(szFile), "coop_pic_%s_%s.jpg", CoopNetClient() ? "J" : "H", szName);
 	szFile[sizeof(szFile) - 1] = 0;
@@ -295,11 +310,17 @@ static bool CarPic(float f, bool bEnd)
 		s_cars.pics[c.szClass] = true;
 		CarPicBoth(1);
 	}
-	else if (s_cars.nPic == 1 && f > 1.8f && !bEnd)
-		CarPicBoth(2);
-	else if ((s_cars.nPic == 2 && f > 2.4f) || (bEnd && s_cars.nPic < 3))
+	else if (bEnd && s_cars.nPic != 3)
 		CarPicBoth(3);
-	return s_cars.nPic == 3 && f > 3.0f;
+	else if (s_cars.nPic == 1 && f > 1.8f)
+		CarPicBoth(2);
+	else if (s_cars.nPic == 2 && f > 2.2f)
+		CarPicBoth(4);
+	else if (s_cars.nPic == 4 && f > 3.0f)
+		CarPicBoth(5);
+	else if (s_cars.nPic == 5 && f > 3.6f)
+		CarPicBoth(3);
+	return s_cars.nPic == 3 && f > 4.2f;
 }
 
 static int CarGo(int nPhase)
@@ -716,7 +737,17 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		if (pMe->GetWeaponInfo().fireLastShot != s_cars.fShot)
 			CarGood("the gunner fires");
 		else
-			NetResult(1, "P%d in the gunner's seat holds FIRE for 1 s: the gun does not fire (weapon %d)", n + 1, pMe->GetSelectedWeaponId());
+		{
+			const CPlayer::PlayerStats &t = pMe->m_stats;
+			const char *szLeft = 0;
+			_snprintf(sz, sizeof(sz), "Coop_NT_Ammo(%d);", (int)s_nt.idVeh);
+			RunScript(sz);
+			if (!pSS->GetGlobalValue("g_NTAmmo", szLeft) || !szLeft)
+				szLeft = "?";
+			NetResult(1, "P%d in the gunner's seat holds FIRE for 1 s: the gun does not fire (weapon %d, clip %d, spare %d, %s; busy %.1f s, reloading %d, waits for the button up %d, allowed %d, swimming %d)", n + 1,
+				pMe->GetSelectedWeaponId(), (int)t.ammo_in_clip, (int)t.ammo, szLeft, (float)t.weapon_busy, t.reloading ? 1 : 0,
+				pMe->GetWaitForFireRelease() ? 1 : 0, t.crosshairOnScreen ? 1 : 0, pMe->IsSwimming() ? 1 : 0);
+		}
 		if (!CarSame("joined player at its gun", fIn - 3.2f))
 			return 0;
 		s_cars.nSeat = 2;

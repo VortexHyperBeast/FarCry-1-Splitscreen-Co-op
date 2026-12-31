@@ -755,7 +755,8 @@ bool CCoopManager::NetBadSpot(int nSlot, IEntity *pMe, IEntity *pVeh, const char
 		szWhy = "below the ground";
 		return true;
 	}
-	if (pWorld->RayWorldIntersection(vectorf(vMid), vectorf(vChest - vMid), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+	// (a vehicle that has driven on meanwhile says nothing: hills lie between)
+	if ((vChest - vMid).Length() < 12.0f && pWorld->RayWorldIntersection(vectorf(vMid), vectorf(vChest - vMid), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
 	{
 		szWhy = "behind something solid";
 		return true;

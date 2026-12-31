@@ -4584,7 +4584,14 @@ CWeaponClass *CPlayer::DeselectWeapon()
 	{
 			CWeaponClass *pSelectedWeapon = GetSelectedWeapon();
 			//this script event is called only for the local client
+#ifdef FC_LOCAL_COOP
+			// An enemy leaves a vehicle's gun: without this the rounds in its clip are lost
+			// and whoever takes the seat next has an empty gun (online co-op, run 351).
+			bool bCoopGun = m_bIsAI && m_pVehicle && CoopNetHosting();
+			if(IsMyPlayer() || m_pGame->IsMultiplayer() || bCoopGun)
+#else
 			if(IsMyPlayer() || m_pGame->IsMultiplayer())
+#endif
 			{
 				pSelectedWeapon->ScriptOnDeactivate(m_pEntity);
 			}

@@ -4,6 +4,8 @@
 - FIX (online): joining over a VPN with its own kind of address (Radmin 26.x, Hamachi 25.x, Tailscale 100.x) or over the internet: by the engine's source, its server throws out everybody whose address is not one of a home network ("@LanIPOnly"). The host's engine is now given a home address for them; found by reading, never seen in a test because all tests ran on one PC.
 - FIX (online): leftover multiplayer settings (sv_password, sv_maxplayers, sv_ServerType) keep nobody out any more: before, they came back when coop_settings.cfg was read again after the level start. The player's own values are put back when the game ends, the number of players too.
 - A connection that never gets into the game is closed after 3 minutes (was 4); the log says when one begins to load, and when it is in or gone.
+- FIX (online), found after run 351 (Fort, Boat7: the gunner's gun did not fire), cause by reading: an enemy who leaves a vehicle's gun took the rounds in its clip along, so the next gunner sat at an empty gun. They stay with the vehicle now.
+- Tests (vehicle sweep): getting out at speed is no FAIL any more when a hill lies between the player and the car that has driven on (351: Buggy3); a gun that does not fire is told with its rounds and state; each game's window comes to the front for its own picture.
 - Tester: coop_net_outside 1 (host): every joiner counts as coming from a VPN; 2: and the engine is told so (it should refuse them).
 
 ## v1.94 = coop-run351 (protocol 6), UNTESTED
