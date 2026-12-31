@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.89, test build (online co-op: smooth driving), UNTESTED
+- FIX: with the host riding along, the boat a joined player drives jumped on the host's screen (up to 8 m, 12 to 19 times in one ride). The host steered its own copy with the same keys and pulled it back. It now moves the vehicle along the driver's own path, a tenth of a second behind, and a late message or a slow frame fades out instead of a jump.
+- FIX: passengers and their camera are placed after the vehicle moved in the same frame.
+- FIX: a seated player who is hit keeps sitting (online).
+- Log: "Pn stopped driving: at most N m off here, put right at once N times; longest wait for its place N ms, longest frame here N ms".
+- Both PCs need this build (protocol 5).
+
 ## v1.88, test build (online co-op: more players on the joining PC), UNTESTED
 - NEW: on a PC that joined an online game, START on a free controller brings in another player there: the screen splits, they have their own weapons, health, buttons, skin, binoculars, vehicles and revives. Four players in all, on any mix of PCs. BACK held 3 s leaves, BACK tapped teleports to player 1.
 - They stay in over level changes, checkpoint loads and a lost connection, and are kept in the saves like other joined players.

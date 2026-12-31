@@ -713,6 +713,7 @@ static void EndSeat(SWorldRide &r)
 	CPlayer *pPlayer = WorldPlayer(pEnt);
 	if (!pPlayer)
 		return;
+	CoopRideLock(pEnt, false);
 	pEnt->ActivatePhysics(true);
 	pPlayer->m_AnimationSystemEnabled = 1;
 	pEnt->ResetAnimations(0);
@@ -901,6 +902,7 @@ static void ClientRides(bool bLate)
 			{
 				pChar->EnableStartAnimation(true);
 				pEnt->StartAnimation(0, r.szAnim.c_str(), 0, 0.15f);
+				CoopRideLock(pEnt, true);
 				r.bAnim = true;
 			}
 		}

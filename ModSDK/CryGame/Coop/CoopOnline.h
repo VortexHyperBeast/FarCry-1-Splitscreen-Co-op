@@ -88,6 +88,7 @@ const char *CoopNetModel(int nSlot);               // skin of a player from anot
 void CoopNetSetModel(int nSlot, const char *szModel);   // they picked another one
 void CoopNetHostFrame();                           // players' bodies to their connections
 bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming);
+void CoopNetBeforeMove(int nSlot, CPlayer *pPlayer);
 void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree);
 void CoopNetForget(int nSlot);                     // they left the co-op game
 

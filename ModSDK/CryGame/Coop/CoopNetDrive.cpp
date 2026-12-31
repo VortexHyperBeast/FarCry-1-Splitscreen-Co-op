@@ -2,8 +2,8 @@
 // Far Cry co-op: online play, vehicles a joined player drives, and guns they use.
 //
 // The driver's own PC moves the vehicle (the game's own physics there, no waiting
-// for the host), and says with every command where it is. The host keeps the same
-// vehicle rolling with the same keys and pulls it softly to that place, so its
+// for the host), and says with every command where it is. The host moves the same
+// vehicle along that path, a tenth of a second behind, so its
 // passengers, the enemies and everybody else's PC see it there; the driver gets no
 // place for it from the host. All else (damage, seats, who gets in) stays the host's.
 // When the host itself moves the vehicle (level event), it tells the driver.
@@ -33,12 +33,36 @@ static const float kDriverGone = 3.0f;    // seconds without a word: somebody el
 static const float kBrakeAfter = 1.0f;    // seconds without a word: their vehicle is slowed down
 static const float kBrakeFor   = 20.0f;   // seconds at most
 
+static const float kPathBehind = 0.1f;    // seconds the host shows a driven vehicle late (even steps, whatever the network does)
+static const float kPathAhead  = 0.25f;   // seconds it goes on by itself when nothing new comes
+static const int   kPathPoints = 24;
+
+struct SDrivePoint
+{
+	float t;                  // the driver's clock
+	Vec3  vPos, vAng, vVel, vRot;
+};
+
 struct SDrive                 // host, by co-op slot
 {
+	SDrivePoint path[kPathPoints];   // oldest first
+	int      nPath;
+	bool     bOnPath;
+	float    fPlay;           // where on it we are (the driver's clock)
+	float    fClock;          // our clock then
+	float    fNewestAt;       // our clock when the newest point came
+	Vec3     vOff, aOff;      // still to go: a correction, faded out
+	float    fMaxGap, fMaxFrame;
+	void ClearPath()
+	{
+		nPath = 0;
+		bOnPath = false;
+		fPlay = fClock = fNewestAt = 0;
+		vOff = aOff = Vec3(0, 0, 0);
+	}
 	EntityId id;              // 0 = drives nothing
 	Vec3     vPos, vAng, vVel, vRot;
 	float    fAt;
-	bool     bNew;
 	EntityId idMine;          // the vehicle vMine belongs to
 	Vec3     vMine;           // where we left it
 	float    fMineAt;
@@ -53,8 +77,9 @@ struct SDrive                 // host, by co-op slot
 		vPos = vAng = vVel = vRot = vMine = Vec3(0, 0, 0);
 		fAt = fMineAt = fWait = fHealthAt = fMaxOff = 0;
 		fHealth = -1.0f;
-		bNew = false;
 		nSnaps = 0;
+		fMaxGap = fMaxFrame = 0;
+		ClearPath();
 	}
 	SDrive() { Clear(); }
 };
@@ -84,6 +109,12 @@ static bool Drives(CPlayer *pPlayer)
 {
 	return pPlayer && pPlayer->IsAlive() && pPlayer->GetVehicle() && pPlayer->GetVehicle()->GetEntity()
 		&& pPlayer->m_stats.inVehicleState == CPlayer::PVS_DRIVER;
+}
+
+// (exact: CoopSeconds goes in steps of 16 ms, a third of a metre in a fast boat)
+static float DriveClock()
+{
+	return CoopNetGame()->GetSystem()->GetITimer()->GetAsyncCurTime();
 }
 
 static bool Sane(const Vec3 &v, float fMax)
@@ -117,6 +148,7 @@ void CoopNetDriveWrite(CStream &stm, CPlayer *pPlayer)
 	if (!bOn)
 		return;
 	stm.Write((unsigned int)pVeh->GetId());
+	stm.Write(DriveClock());
 	stm.Write(Vec3(pVeh->GetPos()));
 	stm.Write(Vec3(pVeh->GetAngles()));
 	stm.Write(Vec3(sd.v));
@@ -197,6 +229,57 @@ void CoopNetDriveClient()
 //////////////////////////////////////////////////////////////////////
 // The host.
 //////////////////////////////////////////////////////////////////////
+// Where the driver's vehicle was at a moment of the driver's clock.
+static void PathAt(const SDrive &d, float t, SDrivePoint &out)
+{
+	const SDrivePoint &last = d.path[d.nPath - 1];
+	if (t >= last.t)
+	{
+		float f = min(t - last.t, kPathAhead);
+		out = last;
+		out.vPos = last.vPos + last.vVel * f;
+		out.vAng.z = last.vAng.z + last.vRot.z * f * 57.29578f;
+		return;
+	}
+	out = d.path[0];
+	for (int i = 1; i < d.nPath; i++)
+	{
+		const SDrivePoint &a = d.path[i - 1], &b = d.path[i];
+		if (t > b.t || t < a.t)
+			continue;
+		float fGap = b.t - a.t, u = fGap > 0.0001f ? (t - a.t) / fGap : 1.0f;
+		Vec3 vMove = b.vPos - a.vPos;
+		out = b;
+		if (vMove.Length() > 3.0f + (a.vVel.Length() + b.vVel.Length()) * fGap)
+			return;                          // (it was put somewhere else)
+		float u2 = u * u, u3 = u2 * u;
+		if (fGap < 0.3f)
+			out.vPos = a.vPos + vMove * (3.0f * u2 - 2.0f * u3) + a.vVel * ((u3 - 2.0f * u2 + u) * fGap) + b.vVel * ((u3 - u2) * fGap);
+		else
+			out.vPos = a.vPos + vMove * u;
+		out.vAng.x = a.vAng.x + CoopAngle180(b.vAng.x - a.vAng.x) * u;
+		out.vAng.y = a.vAng.y + CoopAngle180(b.vAng.y - a.vAng.y) * u;
+		out.vAng.z = a.vAng.z + CoopAngle180(b.vAng.z - a.vAng.z) * u;
+		out.vVel = a.vVel + (b.vVel - a.vVel) * u;
+		out.vRot = a.vRot + (b.vRot - a.vRot) * u;
+		return;
+	}
+}
+
+// It was shown at a, it belongs to b now: the difference fades out, no jump.
+static void AddOff(SDrive &d, const SDrivePoint &a, const SDrivePoint &b)
+{
+	d.vOff = d.vOff + (a.vPos - b.vPos);
+	d.aOff.x = CoopAngle180(d.aOff.x + a.vAng.x - b.vAng.x);
+	d.aOff.y = CoopAngle180(d.aOff.y + a.vAng.y - b.vAng.y);
+	d.aOff.z = CoopAngle180(d.aOff.z + a.vAng.z - b.vAng.z);
+	if (d.vOff.Length() > kDriveSnap)
+	{
+		d.vOff = d.aOff = Vec3(0, 0, 0);
+		d.nSnaps++;
+	}
+}
+
 void CoopNetDriveRead(int nSlot, CStream &stm, CXServerSlot *pSlot)
 {
 	SDrive &d = s_drive[nSlot];
@@ -206,19 +289,52 @@ void CoopNetDriveRead(int nSlot, CStream &stm, CXServerSlot *pSlot)
 	if (!stm.Read(bOn) || !bOn)
 	{
 		d.id = 0;
+		d.ClearPath();
 		return;
 	}
-	if (!stm.Read(id) || !stm.Read(vPos) || !stm.Read(vAng) || !stm.Read(vVel) || !stm.Read(vRot))
+	float t = 0;
+	if (!stm.Read(id) || !stm.Read(t) || !stm.Read(vPos) || !stm.Read(vAng) || !stm.Read(vVel) || !stm.Read(vRot))
 		return;
 	if (!Sane(vPos, 10000.0f) || !Sane(vAng, 100000.0f) || !Sane(vVel, 300.0f) || !Sane(vRot, 300.0f))
 		return;
+	if (!(fabsf(t) < 1e8f))
+		return;
+	if (d.id != (EntityId)id || (d.nPath && (t < d.path[d.nPath - 1].t - 2.0f || t > d.path[d.nPath - 1].t + 2.0f)))
+		d.ClearPath();
+	float fClock = DriveClock();
+	if (!d.nPath || t > d.path[d.nPath - 1].t)
+	{
+		SDrivePoint was, is;
+		if (d.bOnPath)
+		{
+			PathAt(d, d.fPlay, was);
+			d.fMaxGap = max(d.fMaxGap, fClock - d.fNewestAt);
+		}
+		if (d.nPath == kPathPoints)
+		{
+			for (int i = 1; i < kPathPoints; i++)
+				d.path[i - 1] = d.path[i];
+			d.nPath--;
+		}
+		SDrivePoint &n = d.path[d.nPath++];
+		n.t = t;
+		n.vPos = vPos;
+		n.vAng = vAng;
+		n.vVel = vVel;
+		n.vRot = vRot;
+		d.fNewestAt = fClock;
+		if (d.bOnPath)
+		{
+			PathAt(d, d.fPlay, is);
+			AddOff(d, was, is);
+		}
+	}
 	d.id = (EntityId)id;
 	d.vPos = vPos;
 	d.vAng = vAng;
 	d.vVel = vVel;
 	d.vRot = vRot;
 	d.fAt = CoopSeconds();
-	d.bNew = true;
 }
 
 static void SendPlace(int nSlot, IEntity *pVeh)
@@ -237,9 +353,10 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 	IEntity *pVeh = Drives(pPlayer) ? pPlayer->GetVehicle()->GetEntity() : 0;
 	float fNow = CoopSeconds();
 	float fAge = fNow - d.fAt;
-	if (!pVeh || pVeh->GetId() != d.id || pVeh->IsHidden() || !pVeh->GetPhysics() || fAge < 0 || fAge > kDriveOld)
+	if (!pVeh || pVeh->GetId() != d.id || pVeh->IsHidden() || !pVeh->GetPhysics() || !d.nPath || fAge < 0 || fAge > kDriveOld)
 	{
 		d.idMine = 0;
+		d.bOnPath = false;
 		if (pSlot)
 			pSlot->CoopDrives(0, nSlot);
 		return;                              // (rolls on here with nobody's keys, or stands)
@@ -254,6 +371,7 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 		if ((vNow - d.vMine).Length() > kHostMoved + (fSpeed + d.vVel.Length()) * (fNow - d.fMineAt + fStep) * 2.0f)
 		{
 			d.fWait = fNow + 3.0f;
+			d.bOnPath = false;
 			SendPlace(nSlot, pVeh);
 			CoopTrack("online: %s was moved here by the level, P%d is told", pVeh->GetName(), nSlot + 1);
 		}
@@ -269,34 +387,56 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 			return;                          // not heard of it yet
 		d.fWait = 0;
 	}
-	float fAhead = min(fAge, 0.15f);
-	Vec3 vWant = d.vPos + d.vVel * fAhead;
-	Vec3 vOff = vWant - vNow;
-	float fOff = vOff.Length();
-	d.fMaxOff = max(d.fMaxOff, fOff);
-	bool bSnap = fOff > kDriveSnap;
-	if (bSnap)
-		d.nSnaps++;
-	float k = bSnap ? 1.0f : 1.0f - expf(-12.0f * fStep);
-	if (fOff > 0.02f)
+	// Along the driver's own path, a tenth of a second behind it.
+	float fClock = DriveClock(), fPassed = fClock - d.fClock;
+	d.fClock = fClock;
+	float fWant = d.path[d.nPath - 1].t + (fClock - d.fNewestAt) - kPathBehind;
+	if (!d.bOnPath || fPassed < 0 || fPassed > 2.0f)
+		d.fPlay = fWant;
+	else
 	{
-		vNow = vNow + vOff * k;
+		d.fMaxFrame = max(d.fMaxFrame, fPassed);
+		d.fPlay += fPassed;
+		float fLate = fWant - d.fPlay;
+		if (fabsf(fLate) > 0.5f)
+		{
+			SDrivePoint a, b;
+			PathAt(d, d.fPlay, a);
+			d.fPlay = fWant;
+			PathAt(d, d.fPlay, b);
+			AddOff(d, a, b);
+		}
+		else
+			d.fPlay += fLate * min(1.0f, fPassed * 1.5f);
+	}
+	SDrivePoint pt;
+	PathAt(d, d.fPlay, pt);
+	if (!d.bOnPath)
+	{
+		// (from where it is here onto the path, softly)
+		SDrivePoint here;
+		here.vPos = vNow;
+		here.vAng = pVeh->GetAngles();
+		d.vOff = d.aOff = Vec3(0, 0, 0);
+		AddOff(d, here, pt);
+		d.bOnPath = true;
+	}
+	d.fMaxOff = max(d.fMaxOff, d.vOff.Length());
+	float k = expf(-8.0f * max(0.0f, min(0.5f, fPassed)));
+	d.vOff = d.vOff * k;
+	d.aOff = d.aOff * k;
+	Vec3 vTo = pt.vPos + d.vOff, aTo = pt.vAng + d.aOff, aNow = pVeh->GetAngles();
+	if ((vTo - vNow).Length() > 0.004f)
+	{
+		vNow = vTo;
 		pVeh->SetPos(vNow);
 	}
-	Vec3 aNow = pVeh->GetAngles(), aOff;
-	aOff.x = CoopAngle180(d.vAng.x - aNow.x);
-	aOff.y = CoopAngle180(d.vAng.y - aNow.y);
-	aOff.z = CoopAngle180(d.vAng.z + d.vRot.z * fAhead * 57.29578f - aNow.z);
-	if (fabsf(aOff.x) > 0.3f || fabsf(aOff.y) > 0.3f || fabsf(aOff.z) > 0.3f)
-		pVeh->SetAngles(aNow + aOff * k);
-	if (d.bNew)
-	{
-		d.bNew = false;
-		pe_action_set_velocity sv;
-		sv.v = vectorf(d.vVel);
-		sv.w = vectorf(d.vRot);
-		pVeh->GetPhysics()->Action(&sv);
-	}
+	if (fabsf(CoopAngle180(aTo.x - aNow.x)) > 0.03f || fabsf(CoopAngle180(aTo.y - aNow.y)) > 0.03f || fabsf(CoopAngle180(aTo.z - aNow.z)) > 0.03f)
+		pVeh->SetAngles(aTo);
+	pe_action_set_velocity sv;
+	sv.v = vectorf(pt.vVel);
+	sv.w = vectorf(pt.vRot);
+	pVeh->GetPhysics()->Action(&sv);
 	d.vMine = vNow;
 }
 
@@ -383,8 +523,9 @@ void CoopNetDriveHost()
 		{
 			d.fHealth = -1.0f;
 			if (d.fMaxOff > 0)
-				CoopTrack("online: P%d stopped driving: at most %.2f m off here, put right at once %d times", i + 1, d.fMaxOff, d.nSnaps);
-			d.fMaxOff = 0;
+				CoopTrack("online: P%d stopped driving: at most %.2f m off here, put right at once %d times; longest wait for its place %.0f ms, longest frame here %.0f ms",
+					i + 1, d.fMaxOff, d.nSnaps, d.fMaxGap * 1000.0f, d.fMaxFrame * 1000.0f);
+			d.fMaxOff = d.fMaxGap = d.fMaxFrame = 0;
 			d.nSnaps = 0;
 			continue;
 		}

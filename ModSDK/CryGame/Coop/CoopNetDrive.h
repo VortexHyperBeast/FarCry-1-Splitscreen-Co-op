@@ -8,7 +8,7 @@
 
 void CoopNetDriveWrite(CStream &stm, CPlayer *pPlayer);                       // client, end of every command: where my vehicle is
 void CoopNetDriveRead(int nSlot, CStream &stm, CXServerSlot *pSlot);          // host
-void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot);     // host, every frame
+void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot);     // host, every frame, before anybody is seated or drawn
 void CoopNetDriveHost();                                                      // host, ten times a second
 bool CoopNetDriveMsg(int nWhat, CStream &stm);                                // client: a message for this part
 void CoopNetDriveClient();                                                    // client, every frame

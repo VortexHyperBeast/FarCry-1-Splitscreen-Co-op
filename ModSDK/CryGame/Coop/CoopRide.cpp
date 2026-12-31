@@ -247,6 +247,15 @@ Vec3 CCoopManager::RideFacing(IEntity *pVehicle)
 	return Vec3(0, 0, pVehicle->GetAngles().z + 180.0f);
 }
 
+// Online: a seated body takes no other animation (being hit played one, and everybody
+// saw them jump up and sit down again).
+void CoopRideLock(IEntity *pEnt, bool bLock)
+{
+	ICryCharInstance *pChar = pEnt && pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
+	if (pChar)
+		pChar->EnableStartAnimation(!bLock);
+}
+
 // The sitting pose: the vehicle's own seat animation (its driver's, which the
 // game plays for player 1), then other seats' ones, then crouching. The first the
 // character has is used.
@@ -289,6 +298,8 @@ bool CCoopManager::StartRideAnim(int nSlot, CPlayer *pPlayer, IEntity *pVehicle)
 			if (p.szRideAnim != szList[k])
 				CoopTrack("P%d vehicle: sitting animation '%s' (choice %d of %d)", nSlot + 1, szList[k].c_str(), k + 1, n);
 			p.szRideAnim = szList[k];
+			if (CoopNetOn())
+				CoopRideLock(pEnt, true);
 			return true;
 		}
 	}
@@ -479,6 +490,7 @@ void CCoopManager::EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool 
 	pEnt->SetPos(vOut);
 	pEnt->SetAngles(Vec3(0, 0, vLook.z));
 	pEnt->ActivatePhysics(true);
+	CoopRideLock(pEnt, false);
 	pPlayer->m_AnimationSystemEnabled = 1;
 	pEnt->ResetAnimations(0);
 	pPlayer->CoopForceStand();
@@ -553,6 +565,7 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 		CoopTrack("P%d vehicle: ride ended, they sit in the game's own seat now", nSlot + 1);
 		p.idRide = 0;
 		p.fRideCheckAt = 0;
+		CoopRideLock(pPlayer->GetEntity(), false);
 		pPlayer->m_AnimationSystemEnabled = 1;
 		if (p.nRideWeapon >= 0)
 			p.nLastWeapon = p.nRideWeapon;

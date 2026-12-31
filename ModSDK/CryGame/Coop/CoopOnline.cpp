@@ -50,7 +50,7 @@
 
 void CoopTrack(const char *szFormat, ...);
 
-static const int   kProtocol     = 4;       // both PCs need the same
+static const int   kProtocol     = 5;       // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
 static const float kHostAway = 600.0f;      // ... and how long a client waits for a host who quit
@@ -917,6 +917,16 @@ bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming)
 	return true;
 }
 
+// Before the players are moved: whoever rides along, and their camera, is on the
+// vehicle where it is in this frame.
+void CoopNetBeforeMove(int nSlot, CPlayer *pPlayer)
+{
+	SRemote &r = s_remote[nSlot];
+	IEntity *pEnt = pPlayer ? pPlayer->GetEntity() : 0;
+	if (pEnt && r.bUsed && r.pSlot && r.idSent == pEnt->GetId())
+		CoopNetDriveApply(nSlot, pPlayer, r.pSlot);
+}
+
 void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
 {
 	SRemote &r = s_remote[nSlot];
@@ -926,7 +936,6 @@ void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
 	if (!bFree)
 	{
 		r.bLast = false;         // (they are told their place when they are free again)
-		CoopNetDriveApply(nSlot, pPlayer, r.pSlot);
 		return;
 	}
 	Vec3 vNow = pEnt->GetPos();

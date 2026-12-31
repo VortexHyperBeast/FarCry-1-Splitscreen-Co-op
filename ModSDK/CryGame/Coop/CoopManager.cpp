@@ -4815,6 +4815,11 @@ void CCoopManager::UpdateAfterClient()
 
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
 
+	if (CoopNetHosting())
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && m_players[i].bRemote)
+				CoopNetBeforeMove(i, GetPlayer(m_players[i].id));
+
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		SCoopPlayer &p = m_players[i];
