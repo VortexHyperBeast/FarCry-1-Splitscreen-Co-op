@@ -106,6 +106,8 @@ static string LocalAddresses()
 	return sz;
 }
 
+string CoopNetAddresses() { return LocalAddresses(); }
+
 static bool ValidIP(const string &sz)
 {
 	int a, b, c, d;

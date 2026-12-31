@@ -15,6 +15,7 @@ bool CoopNetSaveOnline(const char *szSavFile);     // the save is one of an onli
 void CoopNetWaitFor(int nSlot);                    // host: a load or level change sent this player off
 bool CoopNetWaiting();                             // the game waits for somebody now (also on a joined PC)
 void CoopNetWaitFrame();
+void CoopNetReadyMsg(int nFrom, CStream &stm);     // host: a joined player in the lobby is ready, or not
 void CoopNetWaitMsg(CStream &stm);                // joined PC: the host's game stands, or goes on
 void CoopNetLobby();                               // host: a new online game waits until the host starts it
 void CoopNetLobbySkip();                           // (tests)

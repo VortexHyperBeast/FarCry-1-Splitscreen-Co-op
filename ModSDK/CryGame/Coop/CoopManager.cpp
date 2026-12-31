@@ -4500,8 +4500,8 @@ void CCoopManager::UpdateBeforeClient()
 			m_nPadSwallow[k] |= m_input.GetPad(k).buttons;
 
 	// START (Options / Menu button): a tap uses things (see BuildPadCmd), holding it
-	// opens the pause menu, on player 1's controller only.
-	if (bInGame)
+	// opens the pause menu, on player 1's controller only. (Also in the online lobby.)
+	if (bInGame || (CoopNetWaiting() && InGameNow() && !m_pGame->m_bMenuOverlay && !m_bMenuOpen))
 	{
 		static float s_fStartHeld[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
 		for (int i = 0; i < 1; i++)

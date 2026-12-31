@@ -1027,6 +1027,8 @@ static void OnWorld(int nFrom, CStream &stm)
 			CoopTrack("online: P%d skips the cutscene", nFrom + 1);
 			pMovie->StopAllCutScenes();
 		}
+		if (nType == eWReady)
+			CoopNetReadyMsg(nFrom, stm);
 		return;
 	}
 	if (!CoopNetClient() || !CoopNetGame()->m_pClient)

@@ -33,6 +33,8 @@
 #include <algorithm>
 
 static const char *s_szMagic = "COOPSAVE 1\n";
+static const float kCountdown = 3.0f;       // seconds from the host's START to the game
+static const float kAskFor   = 6.0f;       // seconds a second START counts as "yes, without them"
 static const float kWaitMost = 60.0f;      // seconds; START or ENTER goes on earlier
 
 static string s_szRoster;
@@ -137,6 +139,9 @@ bool CoopNetReopen()
 // Three reasons: a load or level change sent players off; somebody is connecting (the
 // first time, or back again); the host has just started or continued an online game and
 // says when it begins (coop_online_lobby). Everybody sees the same screen.
+const float *CoopPlayerColor(int nSlot);
+string CoopNetAddresses();          // CoopOnlineMenu.cpp
+
 struct SWait
 {
 	bool   bFor[COOP_MAX_PLAYERS];
@@ -147,17 +152,39 @@ struct SWait
 	string szAI;
 	string szNames;
 	int    nLeft;
-	SWait() { memset(bFor, 0, sizeof(bFor)); bOn = bAsked = bLobby = false; fStart = 0; nLeft = 0; }
+	bool   bReady[COOP_MAX_PLAYERS];   // the lobby: who pressed START
+	float  fGoAt;          // the countdown began, 0 = not yet
+	float  fAskAt;         // the host pressed START, somebody was not ready
+	SWait() { memset(bFor, 0, sizeof(bFor)); memset(bReady, 0, sizeof(bReady)); bOn = bAsked = bLobby = false; fStart = fGoAt = fAskAt = 0; nLeft = 0; }
 };
 static SWait s_w;
 
 // What is on the screen (the host fills it, a joined PC is sent it).
+enum { eRowHost = 1, eRowReady, eRowNotReady, eRowIn, eRowLoading };
+struct SWaitRow
+{
+	unsigned char nNum;    // 0-3, 255 = no number yet
+	unsigned char nState;
+	string szName;
+	bool operator==(const SWaitRow &o) const { return nNum == o.nNum && nState == o.nState && szName == o.szName; }
+};
 struct SWaitShow
 {
-	std::vector<string> lines;
-	bool  bLobby;
-	int   nLeft;           // seconds, -1 = no end
-	SWaitShow() : bLobby(false), nLeft(-1) {}
+	std::vector<SWaitRow> rows;
+	bool   bLobby;
+	int    nLeft;          // seconds, -1 = no end
+	int    nGo;            // the countdown, 0 = none
+	string szAsk;          // host only
+	SWaitShow() : bLobby(false), nLeft(-1), nGo(0) {}
+	void Add(int nNum, int nState, const char *szName)
+	{
+		SWaitRow r;
+		r.nNum = (unsigned char)nNum;
+		r.nState = (unsigned char)nState;
+		r.szName = string(szName).substr(0, 32);
+		if (rows.size() < 6)
+			rows.push_back(r);
+	}
 };
 static SWaitShow s_show;
 static bool  s_bHeld = false;        // joined PC: the host's game stands
@@ -221,9 +248,14 @@ static void TellWait(bool bOn)
 	{
 		stm.Write(s_show.bLobby);
 		stm.Write((short)s_show.nLeft);
-		stm.Write((unsigned char)s_show.lines.size());
-		for (size_t i = 0; i < s_show.lines.size(); i++)
-			stm.Write(s_show.lines[i]);
+		stm.Write((unsigned char)s_show.nGo);
+		stm.Write((unsigned char)s_show.rows.size());
+		for (size_t i = 0; i < s_show.rows.size(); i++)
+		{
+			stm.Write(s_show.rows[i].nNum);
+			stm.Write(s_show.rows[i].nState);
+			stm.Write(s_show.rows[i].szName);
+		}
 	}
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		if (CoopNetCouchMain(i) <= 0 && CoopNetSlot(i))
@@ -261,16 +293,17 @@ void CoopNetWaitMsg(CStream &stm)
 	if (bOn)
 	{
 		short nLeft = -1;
-		unsigned char n = 0;
-		if (!stm.Read(show.bLobby) || !stm.Read(nLeft) || !stm.Read(n))
+		unsigned char n = 0, nGo = 0;
+		if (!stm.Read(show.bLobby) || !stm.Read(nLeft) || !stm.Read(nGo) || !stm.Read(n))
 			return;
 		show.nLeft = nLeft;
+		show.nGo = nGo;
 		for (int i = 0; i < n && i < 8; i++)
 		{
-			string sz;
-			if (!stm.Read(sz))
+			SWaitRow row;
+			if (!stm.Read(row.nNum) || !stm.Read(row.nState) || !stm.Read(row.szName))
 				return;
-			show.lines.push_back(sz);
+			show.rows.push_back(row);
 		}
 	}
 	s_show = show;
@@ -284,6 +317,44 @@ void CoopNetWaitMsg(CStream &stm)
 		CoopNetFreeze(false);
 		KeysBack();
 	}
+}
+
+// Which players of this PC tapped START (ENTER: player 1) while the game stands. Held, it
+// opens the pause menu (CoopManager.cpp).
+static bool Tapped(int nSlot)
+{
+	static float s_fDown[COOP_MAX_PLAYERS] = { 0 };
+	CXGame *pGame = CoopNetGame();
+	const SCoopPlayer &p = g_pCoop->GetSlot(nSlot);
+	if (pGame->m_bMenuOverlay || g_pCoop->IsMenuOpen() || pGame->GetSystem()->GetIConsole()->IsOpened() || !p.bActive || p.bRemote)
+	{
+		s_fDown[nSlot] = 0;
+		return false;
+	}
+	IInput *pInput = pGame->GetSystem()->GetIInput();
+	if (nSlot == 0 && pInput && pInput->KeyPressed(XKEY_RETURN))
+		return true;
+	if (p.nPad < 0 || !g_pCoop->GetInput().GetPad(p.nPad).connected)
+		return false;
+	const SCoopPadState &pad = g_pCoop->GetInput().GetPad(p.nPad);
+	float fNow = CoopSeconds();
+	if (pad.Pressed(COOP_PAD_START))
+		s_fDown[nSlot] = max(fNow, 0.001f);
+	if (pad.Held(COOP_PAD_START) || s_fDown[nSlot] <= 0)
+		return false;
+	float fHeld = fNow - s_fDown[nSlot];
+	s_fDown[nSlot] = 0;
+	return fHeld >= 0 && fHeld < 0.4f;
+}
+
+// Host: somebody in the lobby is ready, or not after all.
+void CoopNetReadyMsg(int nFrom, CStream &stm)
+{
+	unsigned char n = 0;
+	if (!stm.Read(n) || n < 1 || n >= COOP_MAX_PLAYERS || (n != nFrom && CoopNetCouchMain(n) != nFrom) || !s_w.bOn || !s_w.bLobby || s_w.fGoAt > 0)
+		return;
+	s_w.bReady[n] = !s_w.bReady[n];
+	CoopTrack("online lobby: P%d is %s", n + 1, s_w.bReady[n] ? "ready" : "not ready");
 }
 
 static void HeldFrame()
@@ -304,6 +375,14 @@ static void HeldFrame()
 	if (pGame->m_pIActionMapManager)
 		pGame->m_pIActionMapManager->SetActionMap("player_dead");
 	CoopNetFreeze(true);
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (Tapped(i) && s_show.bLobby && !s_show.nGo)
+		{
+			CStream stm;
+			stm.Write((unsigned char)eWReady);
+			stm.Write((unsigned char)(g_pCoop->NumOf(i) - 1));
+			CoopNetSend(0, eNetWorld, stm);
+		}
 }
 
 void CoopNetWaitFrame()
@@ -337,9 +416,8 @@ void CoopNetWaitFrame()
 		return;
 	}
 	// Who is missing: sent off by a load ...
-	std::vector<string> names;
+	SWaitShow show, late;            // who is in, who is not
 	string szName;
-	char sz[128];
 	bool bCounted[COOP_MAX_PLAYERS] = { false };
 	int nNoLink = 0;
 	// (no bodies are made while a cutscene shows: there, having the level is enough)
@@ -347,9 +425,7 @@ void CoopNetWaitFrame()
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		if (s_w.bFor[i] && CoopNetMissing(i, szName) && !(bCut && CoopNetSlot(i)))
 		{
-			_snprintf(sz, sizeof(sz), "P%d  %.40s: loading ...", i + 1, szName.c_str());
-			sz[sizeof(sz) - 1] = 0;
-			names.push_back(sz);
+			late.Add(i, eRowLoading, szName.c_str());
 			bCounted[i] = true;
 			if (CoopNetCouchMain(i) <= 0)    // (who shares a PC has no connection of their own)
 				nNoLink++;
@@ -382,9 +458,7 @@ void CoopNetWaitFrame()
 			s_gone.push_back(ids[k]);
 			continue;
 		}
-		_snprintf(sz, sizeof(sz), "%.40s is joining ...", theirs[k].empty() ? "A player" : theirs[k].c_str());
-		sz[sizeof(sz) - 1] = 0;
-		names.push_back(sz);
+		late.Add(255, eRowLoading, theirs[k].empty() ? "A player" : theirs[k].c_str());
 	}
 	for (int j = 1; j < COOP_MAX_PLAYERS; j++)
 		if (!bCounted[j] && !(bCut && CoopNetSlot(j)) && CoopNetComing(j, szName) && CoopNetRosterMaySpawn(j))
@@ -392,12 +466,10 @@ void CoopNetWaitFrame()
 			unsigned int id = CoopNetSlotId(j);
 			if (std::find(s_gone.begin(), s_gone.end(), id) != s_gone.end())
 				continue;
-			_snprintf(sz, sizeof(sz), "P%d  %.40s is joining ...", j + 1, szName.c_str());
-			sz[sizeof(sz) - 1] = 0;
-			names.push_back(sz);
+			late.Add(j, eRowLoading, szName.c_str());
 			bCounted[j] = true;
 		}
-	s_w.nLeft = (int)names.size();
+	s_w.nLeft = (int)late.rows.size();
 	if (s_w.nLeft == 0 && !s_w.bLobby)
 	{
 		if (s_w.bOn || s_w.bAsked)
@@ -419,7 +491,7 @@ void CoopNetWaitFrame()
 		s_w.szAI = pAI ? pAI->GetString() : "1";
 		if (pMovie)
 			pMovie->Pause();
-		CoopTrack("online: the game waits: %s%s", s_w.bLobby ? "till the host starts it; " : "", names.empty() ? "nobody is loading" : names[0].c_str());
+		CoopTrack("online: the game waits: %s%s", s_w.bLobby ? "till the host starts it; " : "", late.rows.empty() ? "nobody is loading" : late.rows[0].szName.c_str());
 	}
 	// (a cutscene that begins or ends sets these too)
 	if (pAI && pAI->GetIVal())
@@ -429,44 +501,88 @@ void CoopNetWaitFrame()
 	CoopNetFreeze(true);
 	float fFor = CoopSeconds() - s_w.fStart;
 	// The screen: who is in first.
-	SWaitShow show;
 	show.bLobby = s_w.bLobby;
 	show.nLeft = s_w.bLobby ? -1 : max(0, (int)(kWaitMost - fFor) + 1);
+	int nOthers = 0;
+	string szNot;                    // the first who is not ready
 	for (int m = 0; m < COOP_MAX_PLAYERS; m++)
-		if (g_pCoop->GetSlot(m).bActive && !bCounted[m] && (m == 0 || !g_pCoop->GetSlot(m).bRemote || CoopNetIsIn(m) || (bCut && CoopNetSlot(m))))
+	{
+		const SCoopPlayer &p = g_pCoop->GetSlot(m);
+		if (!p.bActive || bCounted[m] || (m > 0 && p.bRemote && !CoopNetIsIn(m) && !(bCut && CoopNetSlot(m))))
 		{
-			szName = "";
-			CoopNetMissing(m, szName);
-			_snprintf(sz, sizeof(sz), "P%d  %.40s: ready", m + 1, m == 0 ? "Host" : szName.empty() ? "Player" : szName.c_str());
-			sz[sizeof(sz) - 1] = 0;
-			show.lines.push_back(sz);
+			s_w.bReady[m] = false;
+			continue;
 		}
-	for (k = 0; k < names.size() && show.lines.size() < 6; k++)
-		show.lines.push_back(names[k]);
+		szName = "";
+		CoopNetMissing(m, szName);
+		int nState = m == 0 ? eRowHost : !s_w.bLobby ? eRowIn : s_w.bReady[m] ? eRowReady : eRowNotReady;
+		char szNum[24];
+		_snprintf(szNum, sizeof(szNum), "Player %d", m + 1);
+		if (szName.empty())
+			szName = szNum;
+		show.Add(m, nState, szName.c_str());
+		if (m > 0)
+			nOthers++;
+		if (nState == eRowNotReady && szNot.empty())
+			szNot = szName + " is not ready";
+	}
+	if (!late.rows.empty())
+		szNot = late.rows[0].szName + " is still loading";
+	for (k = 0; k < late.rows.size(); k++)
+		show.Add(late.rows[k].nNum, eRowLoading, late.rows[k].szName.c_str());
+	const char *szGo = 0;
+	bool bHostTap = false;
+	for (int t = 0; t < COOP_MAX_PLAYERS; t++)
+		if (Tapped(t))
+		{
+			// (another player of this PC says they are ready, as on the other PCs)
+			if (t > 0 && s_w.bLobby)
+			{
+				if (s_w.fGoAt <= 0)
+					s_w.bReady[t] = !s_w.bReady[t];
+			}
+			else
+				bHostTap = true;
+		}
+	float fNow = max(CoopSeconds(), 0.001f);
+	if (s_w.fAskAt > 0 && (szNot.empty() || fNow - s_w.fAskAt > kAskFor || fNow < s_w.fAskAt))
+		s_w.fAskAt = 0;
+	if (!s_w.bLobby)
+	{
+		if (fFor > kWaitMost)
+			szGo = "somebody is still missing, they can come in later";
+		else if (bHostTap && fFor > 1.0f)
+			szGo = "the host does not want to wait";
+	}
+	else if (s_w.fGoAt > 0)
+	{
+		if (fNow - s_w.fGoAt >= kCountdown || fNow < s_w.fGoAt)
+			szGo = "all start together";
+	}
+	else if (bHostTap && fFor > 1.0f)
+	{
+		if (!nOthers && late.rows.empty())
+			szGo = "the host starts alone";
+		else if (szNot.empty() || s_w.fAskAt > 0)
+		{
+			s_w.fGoAt = fNow;
+			s_w.fAskAt = 0;
+			CoopTrack("online lobby: the host starts, %s", szNot.empty() ? "everybody is ready" : szNot.c_str());
+		}
+		else
+			s_w.fAskAt = fNow;
+	}
+	if (s_w.fAskAt > 0)
+		show.szAsk = szNot;
+	if (s_w.bLobby && s_w.fGoAt > 0)
+		show.nGo = CLAMP((int)(kCountdown - (fNow - s_w.fGoAt)) + 1, 1, (int)kCountdown);
 	static float s_fTold = 0;
-	bool bNew = show.lines != s_show.lines || show.bLobby != s_show.bLobby;
+	bool bNew = !(show.rows == s_show.rows) || show.bLobby != s_show.bLobby || show.nGo != s_show.nGo;
 	s_show = show;
 	if (bNew || fabsf(CoopSeconds() - s_fTold) > 1.0f)
 	{
 		s_fTold = CoopSeconds();
 		TellWait(true);
-	}
-	const char *szGo = 0;
-	if (!s_w.bLobby && fFor > kWaitMost)
-		szGo = "somebody is still missing, they can come in later";
-	else if (!pGame->m_bMenuOverlay && !g_pCoop->IsMenuOpen() && fFor > 1.0f)
-	{
-		IInput *pInput = pGame->GetSystem()->GetIInput();
-		bool bGo = pInput && !pGame->GetSystem()->GetIConsole()->IsOpened() && pInput->KeyPressed(XKEY_RETURN);
-		// (a controller nobody has yet: its START brings in another player)
-		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
-		{
-			const SCoopPlayer &p = g_pCoop->GetSlot(j);
-			if (p.bActive && p.nPad >= 0 && g_pCoop->GetInput().GetPad(p.nPad).connected && g_pCoop->GetInput().GetPad(p.nPad).Pressed(COOP_PAD_START))
-				bGo = true;
-		}
-		if (bGo)
-			szGo = s_w.bLobby ? "the host starts it" : "the host does not want to wait";
 	}
 	if (szGo)
 	{
@@ -488,24 +604,93 @@ void CCoopManager::DrawNetWait()
 	int W = pRenderer->GetWidth(), H = pRenderer->GetHeight();
 	pRenderer->Set2DMode(1, W, H);
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
-	MenuRect(0, 0, 800, 600, 0, 0, 0, 0.7f);
-	MenuRect(200, 170, 400, 2, 0.4f, 0.8f, 0.6f, 0.9f);
-	MenuText(100, 130, 600, 36, "WAITING FOR OTHERS TO JOIN", 22, 1, 1, 1, 1, 1);
-	float y = 190;
-	for (size_t i = 0; i < s_show.lines.size(); i++, y += 28)
+	const bool bLobby = s_show.bLobby, bHost = !CoopNetClient();
+	const int nMe = bHost ? 0 : NumOf(0) - 1;
+	MenuRect(0, 0, 800, 600, 0, 0, 0, bLobby ? 0.8f : 0.7f);
+	MenuText(100, 100, 600, 36, bLobby ? "CO-OP LOBBY" : "WAITING FOR OTHERS TO JOIN", 24, 1, 1, 1, 1, 1);
+	MenuRect(180, 142, 440, 2, 0.4f, 0.8f, 0.6f, 0.9f);
+	// Four places. Who has no number yet takes the next free line.
+	int nLine[4] = { -1, -1, -1, -1 };
+	size_t i;
+	for (i = 0; i < s_show.rows.size(); i++)
+		if (s_show.rows[i].nNum < 4)
+			nLine[s_show.rows[i].nNum] = (int)i;
+	for (i = 0; i < s_show.rows.size(); i++)
+		if (s_show.rows[i].nNum >= 4)
+			for (int f = 0; f < 4; f++)
+				if (nLine[f] < 0)
+				{
+					nLine[f] = (int)i;
+					break;
+				}
+	bool bAll = true, bMeReady = false;
+	int nIn = 0;
+	for (int n = 0; n < 4; n++)
 	{
-		bool bIn = strstr(s_show.lines[i].c_str(), ": ready") != 0;
-		MenuText(100, y, 600, 26, s_show.lines[i].c_str(), 15, bIn ? 0.6f : 1.0f, 1.0f, bIn ? 0.7f : 1.0f, 1, 1);
+		float y = 160.0f + 46.0f * n;
+		const float *c = CoopPlayerColor(n);
+		char szNum[8];
+		_snprintf(szNum, sizeof(szNum), "P%d", n + 1);
+		MenuRect(180, y, 440, 40, 0.05f, 0.12f, 0.09f, nLine[n] < 0 ? 0.4f : 0.85f);
+		if (nLine[n] < 0)
+		{
+			MenuText(190, y, 420, 40, bLobby ? "open place" : "", 13, 0.5f, 0.5f, 0.5f, 1, 1);
+			continue;
+		}
+		const SWaitRow &row = s_show.rows[nLine[n]];
+		bool bNumbered = row.nNum < 4;
+		MenuRect(180, y, 6, 40, c[0], c[1], c[2], bNumbered ? 1.0f : 0.3f);
+		if (bNumbered)
+			MenuText(196, y, 40, 40, szNum, 17, c[0], c[1], c[2], 1, 0);
+		char szName[64];
+		_snprintf(szName, sizeof(szName), "%s%s", row.szName.c_str(), n == nMe && bNumbered ? "  (you)" : "");
+		szName[sizeof(szName) - 1] = 0;
+		MenuText(244, y, 230, 40, szName, 15, 1, 1, 1, 1, 0);
+		const char *szState = row.nState == eRowHost ? "HOST" : row.nState == eRowReady ? "READY" : row.nState == eRowNotReady ? "NOT READY" : row.nState == eRowIn ? "IN THE GAME" : "LOADING ...";
+		bool bGreen = row.nState == eRowHost || row.nState == eRowReady || row.nState == eRowIn;
+		MenuText(474, y, 136, 40, szState, 14, bGreen ? 0.4f : 1.0f, bGreen ? 1.0f : 0.8f, bGreen ? 0.5f : 0.3f, 1, 1);
+		nIn++;
+		bAll = bAll && bGreen;
+		if (n == nMe && bNumbered && row.nState == eRowReady)
+			bMeReady = true;
 	}
-	char sz[96];
-	if (CoopNetClient())
-		_snprintf(sz, sizeof(sz), s_show.bLobby ? "The host starts the game" : "The game goes on when everybody is in");
-	else if (s_show.bLobby)
-		_snprintf(sz, sizeof(sz), "Press START or ENTER to start the game");
+	char sz[160];
+	if (s_show.nGo > 0)
+	{
+		_snprintf(sz, sizeof(sz), "STARTING IN %d", s_show.nGo);
+		MenuText(100, 356, 600, 44, sz, 28, 1, 1, 1, 1, 1);
+	}
 	else
-		_snprintf(sz, sizeof(sz), "START or ENTER: go on without them (%d s)", s_show.nLeft);
-	sz[sizeof(sz) - 1] = 0;
-	MenuText(100, y + 24, 600, 26, sz, 14, 0.8f, 0.8f, 0.8f, 1, 1);
+	{
+		if (!bLobby)
+		{
+			if (bHost)
+				_snprintf(sz, sizeof(sz), "START or ENTER: go on without them (%d s)", s_show.nLeft);
+			else
+				_snprintf(sz, sizeof(sz), "The game goes on when everybody is in");
+		}
+		else if (!bHost)
+			_snprintf(sz, sizeof(sz), bMeReady ? "Ready. The host starts the game.  (START or ENTER: not ready)" : "Press START or ENTER when you are ready");
+		else if (!s_show.szAsk.empty())
+			_snprintf(sz, sizeof(sz), "%s. Press START or ENTER again to start without them", s_show.szAsk.c_str());
+		else
+			_snprintf(sz, sizeof(sz), nIn < 2 ? "START or ENTER: start the game alone" : bAll ? "Everybody is ready. START or ENTER: start the game" : "START or ENTER: start the game");
+		sz[sizeof(sz) - 1] = 0;
+		bool bAsk = bHost && !s_show.szAsk.empty();
+		MenuText(60, 360, 680, 26, sz, 16, 1.0f, bAsk ? 0.8f : 1.0f, bAsk ? 0.3f : 1.0f, 1, 1);
+		if (bLobby && bHost)
+		{
+			static string s_szAddr;
+			static bool s_bAsked = false;
+			if (!s_bAsked)
+				s_szAddr = CoopNetAddresses();
+			s_bAsked = true;
+			_snprintf(sz, sizeof(sz), "Others join with ONLINE CO-OP > JOIN and your address: %s", s_szAddr.empty() ? "no network found" : s_szAddr.c_str());
+			sz[sizeof(sz) - 1] = 0;
+			MenuText(60, 396, 680, 20, sz, 12, 0.8f, 0.8f, 0.8f, 1, 1);
+		}
+	}
+	MenuText(60, 420, 680, 18, "ESC or START held: menu", 11, 0.6f, 0.6f, 0.6f, 1, 1);
 	pRenderer->Set2DMode(0, 0, 0);
 }
 
