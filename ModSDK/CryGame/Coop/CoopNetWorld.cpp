@@ -47,7 +47,7 @@ enum EWorldMsg
 	eWLabel,       // the use text for your view
 	eWSkip         // client: skip the cutscene
 };
-enum { eSeqStop = 0, eSeqPlay, eSeqSync, eSeqSynced };
+enum { eSeqStop = 0, eSeqPlay, eSeqSync, eSeqSynced, eSeqTime };
 
 static const float kMoveMin  = 0.03f;    // metres
 static const float kTurnMin  = 2.0f;     // degrees
@@ -547,6 +547,13 @@ static void HostSequences()
 		return;
 	for (size_t i = 0; i < s_seqs.size(); i++)
 		s_seqs[i].bSeen = false;
+	// How far a cutscene is, once a second: each PC plays it by its own frames, and one that
+	// stutters (loads, a slow window) fell behind for the rest of it.
+	static float s_fNextTell = 0;
+	float fNow = CoopSeconds();
+	bool bTell = fNow >= s_fNextTell || s_fNextTell - fNow > 5.0f;
+	if (bTell)
+		s_fNextTell = fNow + 1.0f;
 	for (IAnimSequence *pSeq = pIt->first(); pSeq; pSeq = pIt->next())
 	{
 		if (!pMovie->IsPlaying(pSeq) || !pSeq->GetName())
@@ -568,6 +575,8 @@ static void HostSequences()
 		}
 		else if (fTime < s_seqs[n].fTime - 0.5f && !(pSeq->GetFlags() & IAnimSequence::ORT_LOOP))
 			SendSeq(-1, eSeqPlay, pSeq->GetName(), fTime, false);     // from the start again
+		else if (bCut && bTell)
+			SendSeq(-1, eSeqTime, pSeq->GetName(), fTime, false);
 		s_seqs[n].bSeen = true;
 		s_seqs[n].fTime = fTime;
 		s_seqs[n].bCut = bCut;
@@ -629,6 +638,17 @@ static void ClientSeq(int nWhat, const char *szName, float fTime, bool bEarly)
 		CoopTrack("error: online: no sequence %s here", szName);
 		return;
 	}
+	if (nWhat == eSeqTime)
+	{
+		// (over or skipped here: nothing to put right)
+		float fOff = pMovie->IsPlaying(pSeq) ? fTime - pMovie->GetPlayingTime(pSeq) : 0;
+		if (fabsf(fOff) > 0.3f && !CoopNetWaiting())
+		{
+			pMovie->SetPlayingTime(pSeq, fTime);
+			CoopTrack("online: cutscene %s was %.1f s %s the host's, put right at %.1f s", szName, fabsf(fOff), fOff > 0 ? "behind" : "ahead of", fTime);
+		}
+		return;
+	}
 	bool bCut = (pSeq->GetFlags() & IAnimSequence::CUT_SCENE) != 0;
 	int n = FindSeq(szName);
 	if (nWhat == eSeqStop)
@@ -646,7 +666,7 @@ static void ClientSeq(int nWhat, const char *szName, float fTime, bool bEarly)
 	bool bWas = pMovie->IsPlaying(pSeq);
 	if (!bWas)
 		pMovie->PlaySequence(pSeq, bCut);
-	if (fabsf(pMovie->GetPlayingTime(pSeq) - fTime) > 0.7f)
+	if (fabsf(pMovie->GetPlayingTime(pSeq) - fTime) > 0.2f)
 		pMovie->SetPlayingTime(pSeq, fTime);
 	if (n < 0)
 	{

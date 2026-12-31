@@ -21,6 +21,7 @@
 #include "XClient.h"
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
+#include "CoopNetSave.h"
 #include <IEntitySystem.h>
 #include <IAgent.h>
 #include <ICryAnimation.h>
@@ -648,6 +649,11 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 	}
 	if (p.fAutoRideUntil > 0)
 	{
+		// Online, while the game waits: the level event that puts player 1 into their boat (Fort, Boat)
+		// is held until it goes on, so this counts from then. (The time ran out in the wait and the
+		// newcomer stood on the bow.)
+		if (CoopNetWaiting())
+			p.fAutoRideUntil = Now() + 8.0f;
 		if (Now() > p.fAutoRideUntil)
 			p.fAutoRideUntil = 0;
 		else
