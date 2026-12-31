@@ -134,11 +134,15 @@ static const char *ReasonText(const char *szReason)
 	return "The connection to the host was lost.";
 }
 
+static const char *s_szNoBody = "Connected. The host's game takes you in as soon as it can (cutscene, everybody down).";
+
 static void StatusLine(const SCoopNetStatus &st, const string &szIP, char *sz, int nSize)
 {
 	sz[0] = 0;
 	if (st.nState == NET_HOSTING)
 		_snprintf(sz, nSize, st.nPlayers == 1 ? "Hosting. 1 player from another PC is in." : "Hosting. %d players from other PCs are in.", st.nPlayers);
+	else if (st.bNoBody)
+		_snprintf(sz, nSize, "%s", s_szNoBody);
 	else if (st.nState == NET_CONNECTING)
 		_snprintf(sz, nSize, "Connecting to %s ...  (try %d)", szIP.c_str(), st.nTries > 0 ? st.nTries : 1);
 	else if (st.nState == NET_JOINED)
@@ -601,12 +605,14 @@ void CCoopManager::OnlineMenuFrame()
 // Over the game: waiting for the host, who came and who went.
 void CCoopManager::OnlineBanner()
 {
-	if (m_bMenuOpen || m_pGame->m_bMenuOverlay)
-		return;
 	SCoopNetStatus st;
 	CoopNetGetStatus(st);
+	if (m_bMenuOpen || (m_pGame->m_bMenuOverlay && !st.bNoBody))   // (the ONLINE page says it itself)
+		return;
 	const char *sz = 0;
-	if (st.nState == NET_WAITING)
+	if (st.bNoBody)
+		sz = s_szNoBody;
+	else if (st.nState == NET_WAITING)
 		sz = "Waiting for the host ...";
 	else if (UiNow(m_pGame) < s_on.fBannerUntil)
 		sz = s_on.szBanner.c_str();
@@ -615,8 +621,9 @@ void CCoopManager::OnlineBanner()
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
-	MenuRect(240, 40, 320, 30, 0.02f, 0.10f, 0.07f, 0.75f);
-	MenuText(240, 40, 320, 30, sz, 14, 1, 1, 1, 1, 1);
+	float w = st.bNoBody ? 620.0f : 320.0f, x = 400.0f - w * 0.5f;
+	MenuRect(x, 40, w, 30, 0.02f, 0.10f, 0.07f, 0.75f);
+	MenuText(x, 40, w, 30, sz, 14, 1, 1, 1, 1, 1);
 	pRenderer->Set2DMode(0, 0, 0);
 }
 

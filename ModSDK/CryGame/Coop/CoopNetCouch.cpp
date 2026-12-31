@@ -334,7 +334,29 @@ void CCoopManager::UpdateCouch(float fFrameTime)
 		bool bSent = CoopNetCouchSent(c);
 		{
 			SCoopLocalAs as(l);
+			// The engine made this body as somebody else's: seen from outside, and the
+			// weapon taken out as such. (A pad has no button for the outside view.)
+			if (!pPlayer->m_bFirstPerson)
+			{
+				pPlayer->m_bFirstPerson = true;
+				p.fWeaponRefreshAt = Now() + 0.4f;
+				CoopTrack("online couch: P%d looks through their own eyes", NumOf(l));
+			}
 			NetApplyMe(l);
+			if (p.fWeaponRefreshAt > Now() + 1.0f)
+				p.fWeaponRefreshAt = Now();     // (the clock starts again with each level)
+			if (p.fWeaponRefreshAt > 0 && Now() >= p.fWeaponRefreshAt && pPlayer->IsAlive() && !p.bDowned && !p.idRide
+				&& !pPlayer->m_pVehicle && !pPlayer->m_pMountedWeapon)
+			{
+				int nGun = pPlayer->GetSelectedWeaponId();
+				if (nGun >= 0)               // (else it waits for the first weapon)
+				{
+					p.fWeaponRefreshAt = 0;
+					pPlayer->SelectWeapon(-1, false);
+					if (!pPlayer->SelectWeapon(nGun))
+						CoopTrack("error: online couch: P%d weapon %d is not taken out again", NumOf(l), nGun);
+				}
+			}
 			if (bSent && pPlayer->IsAlive() && !p.bDowned && !p.idRide)
 			{
 				// As the game's client does for its own player: moved with the command that

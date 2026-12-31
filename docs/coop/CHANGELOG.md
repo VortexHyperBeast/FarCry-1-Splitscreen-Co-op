@@ -1,9 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.90 (next build), UNTESTED
+- FIX: a host who had died alone stayed on the checkpoint menu after somebody joined: the game's rules had made them a new body behind the menu, so nothing sent everybody back to the checkpoint. That body is no longer made, and 2.5 s after the join everybody goes back to the last checkpoint.
+
 ## v1.89, test build (online co-op: smooth driving), UNTESTED
 - FIX: with the host riding along, the boat a joined player drives jumped on the host's screen (up to 8 m, 12 to 19 times in one ride). The host steered its own copy with the same keys and pulled it back. It now moves the vehicle along the driver's own path, a tenth of a second behind, and a late message or a slow frame fades out instead of a jump.
 - FIX: passengers and their camera are placed after the vehicle moved in the same frame.
 - FIX: a seated player who is hit keeps sitting (online).
+- FIX: the second player on a joining PC saw their body from behind; now through their own eyes, with their weapon in hand.
+- FIX: a joiner waited for as long as the host, alone in the game, had the menu open or lay dead with the checkpoint menu up: the host's game stood still and heard nobody. Now it goes on as soon as somebody comes in; a dead host goes back to the last checkpoint with them.
+- NEW: a joiner who is connected but not in the game after 8 s is told why they wait.
+- Log: START with four players in the game ("four players are in the game already", also on the screen for 4 s).
+- FIX: on a joining PC the P1-P4 tag on each view (and its colour) is the number everybody knows that player by.
 - Log: "Pn stopped driving: at most N m off here, put right at once N times; longest wait for its place N ms, longest frame here N ms".
 - Both PCs need this build (protocol 5).
 

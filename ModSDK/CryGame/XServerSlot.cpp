@@ -1304,6 +1304,13 @@ void CXServerSlot::OnClientMsgPlayerProcessingCmd(CStream &stm)
 			if( (!pPlayer->IsAlive()))
 			{
 
+#ifdef FC_LOCAL_COOP
+				// Online, the host dead with the checkpoint menu up: the game goes on for
+				// those who come in, and the rules would make a new body behind the menu.
+				// Everybody goes back to the checkpoint instead (CheckPlayers).
+				if (CoopNetHosting() && m_pParent->m_pGame->m_bMenuOverlay)
+					return;
+#endif
 				if((m_PlayerProcessingCmd.CheckAction(ACTION_FIRE0)) != 0)
 				{
 					m_pParent->GetRules()->OnClientRequestRespawn(m_ScriptObjectServerSlot.GetScriptObject(),m_ClassId);

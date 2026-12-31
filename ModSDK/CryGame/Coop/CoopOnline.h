@@ -39,6 +39,7 @@ struct SCoopNetStatus
 	char szReason[64]; // why the last session ended, kept until the next join or host
 	int  nPlayers;     // host: players from other PCs who are connected
 	char szHost[64];   // the address joined
+	bool bNoBody;      // connected for a while, but the host's game has not put us in yet
 };
 void CoopNetGetStatus(SCoopNetStatus &s);
 void CoopNetSnapshotSent(int nBodies, int nSent, int nBits, float fWaited);   // host, for the log
@@ -87,6 +88,8 @@ void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm);
 const char *CoopNetModel(int nSlot);               // skin of a player from another PC, 0 = a local player
 void CoopNetSetModel(int nSlot, const char *szModel);   // they picked another one
 void CoopNetHostFrame();                           // players' bodies to their connections
+bool CoopNetSomebodyThere();                        // host: another PC is in, or its connection is being made
+void CoopNetGoesOn();                              // host: the paused game runs again because of that (log)
 bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming);
 void CoopNetBeforeMove(int nSlot, CPlayer *pPlayer);
 void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree);

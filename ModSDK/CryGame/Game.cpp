@@ -814,8 +814,8 @@ bool CXGame::IsInPause(IProcess *pProcess)
 	// The co-op players & inputs screen pauses a single-player game.
 	if (m_pCoop && m_pCoop->IsMenuOpen() && !IsMultiplayer())
 		bPause=true;
-	if (CoopNetRemoteCount() > 0)
-		bPause=false;              // others play along on their PCs
+	if (CoopNetSomebodyThere())
+		bPause=false;              // others play along on their PCs, or are coming in
 #endif
 
 	return (bPause);
@@ -902,6 +902,27 @@ bool CXGame::Update()
 #endif
 
 	bool bPause=IsInPause(pProcess);
+#ifdef FC_LOCAL_COOP
+	// Online: the host alone in the menu (or dead, with the game's checkpoint menu up)
+	// stands still, but still hears who knocks. As soon as somebody does, the game goes
+	// on: else they waited for as long as the menu was open.
+	{
+		static bool s_bStood = false;
+		if (bPause && !m_bIsLoadingLevelFromFile && CoopNetHosting() && m_pServer)
+		{
+			m_pServer->UpdateXServerNetwork();
+			bPause = IsInPause(pProcess);
+		}
+		if (s_bStood && !bPause && m_bMenuOverlay && CoopNetHosting() && !m_bIsLoadingLevelFromFile)
+		{
+			// (MenuOn stopped these)
+			m_pSystem->GetISoundSystem()->Pause(false);
+			m_pScriptTimerMgr->Pause(false);
+			CoopNetGoesOn();
+		}
+		s_bStood = bPause;
+	}
+#endif
 	if (m_bIsLoadingLevelFromFile)
 		bPause=false;
 #if !defined(LINUX)	
@@ -1811,7 +1832,7 @@ void CXGame::MenuOn()
 {
 	// stop sounds and timers affected by game pause
 #ifdef FC_LOCAL_COOP
-	if (CoopNetRemoteCount() == 0)   // (the game goes on for the others)
+	if (!CoopNetSomebodyThere())     // (the game goes on for the others)
 #endif
 	{
 	m_pSystem->GetISoundSystem()->Pause(true,true); 

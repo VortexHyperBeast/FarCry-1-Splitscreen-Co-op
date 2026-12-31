@@ -7735,9 +7735,10 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 			}
 			if (nViews > 1)
 			{
-				const float *c = CoopPlayerColor(slots[v]);
+				const int nNum = NumOf(slots[v]);   // (the number everybody knows them by)
+				const float *c = CoopPlayerColor(nNum - 1);
 				float fColor[4] = { c[0], c[1], c[2], 0.8f };
-				CoopLabel(rc, 6.0f * fUnit, 4.0f * fUnit, 12.0f, fColor, false, "P%d", slots[v] + 1);
+				CoopLabel(rc, 6.0f * fUnit, 4.0f * fUnit, 12.0f, fColor, false, "P%d", nNum);
 			}
 		}
 		// (player 1 has the keyboard as well: said for a few seconds only)
