@@ -63,6 +63,8 @@ public:
 
 	int GetCDPath(IFunctionHandler *pH);
 #ifdef FC_LOCAL_COOP
+	int CoopNetSend(IFunctionHandler *pH);   // Game:CoopNetSend(to, name, text): Coop_Net_name(from, text) on the other PC; to 0 = all
+	int CoopNetMode(IFunctionHandler *pH);   // Game:CoopNetMode(): nil no online game, 1 host, 2 client
 	int CoopTrack(IFunctionHandler *pH);   // Game:CoopTrack(text): a line in coop_tracker.log
 	int CoopVideoOk(IFunctionHandler *pH); // Game:CoopVideoOk(file): 1 if this story video can be played
 	int CoopAreaOf(IFunctionHandler *pH);  // Game:CoopAreaOf(name): "x a..b, y c..d" of the areas a trigger listens to

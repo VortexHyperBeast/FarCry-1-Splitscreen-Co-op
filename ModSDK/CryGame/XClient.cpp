@@ -2217,6 +2217,12 @@ bool CXClient::ParseIncomingStream(CStream &stm)
 			case XSERVERMSG_CMD:
 				OnServerMsgCmd(stm);
 				break;
+#ifdef FC_LOCAL_COOP
+			case XSERVERMSG_COOP:
+				if (!CoopNetReceive(0, stm))
+					return false;
+				break;
+#endif
 			case XSERVERMSG_SYNCVAR:
 				OnServerMsgSyncVar(stm);
 				break;

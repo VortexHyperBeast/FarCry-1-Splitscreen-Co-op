@@ -10,6 +10,14 @@ Separate mode beside splitscreen; code in `ModSDK/CryGame/Coop/CoopOnline.cpp` p
 - Same on both sides: `PhysicsVars.bMultiplayer` 0 and the uncompressed bit stream (snapshot formats); `g_MP_fixed_timestep` 0.
 - Level entities have no net presence by default; `CoopNetHostFrame` turns it on for all players, enemies and vehicles.
 
+## Adding synced data
+Channels (`ENetChannel` in `CoopOnline.h`, code in `CoopNetMsg.cpp`): one number per part, reliable, in order. 900 bytes at most per message: a longer one is refused, because the network would hold back it and everything after it.
+- C++: `CoopNetHandle(eNetMine, OnMine)` once at start (`void OnMine(int nFrom, CStream &stm)`), `CoopNetSend(nTo, eNetMine, stm)`. Host: `nTo` = co-op slot 1-3 or -1 for all. Client: always to the host. `nFrom` = sender's slot (0 = host).
+- Scripts: `Game:CoopNetSend(to, "Name", text)` calls `Coop_Net_Name(from, text)` on the other PC. Players count from 1 here, `to` 0 = all, up to 16000 characters. `Game:CoopNetMode()`: nil / 1 host / 2 client.
+- Late joiners and level changes: `CoopNetOnJoined(fn)` (or the script function `Coop_NetJoined(player)`) is called on the host whenever a player's PC has the level and a new body: send the whole state then, changes afterwards. After a level change or checkpoint load everybody joins anew.
+- Entity ids of level entities are the same on both PCs. State that changes every frame belongs in the entity snapshots, not in messages.
+- New global script functions go in their own files; the host decides, the client only shows.
+
 ## Settings
 `coop_online 1` (host), `coop_online_join IP` / `leave`, `coop_online_start LEVEL` (tester). LAN or direct IP, UDP port 49001 (`sv_port`).
 

@@ -754,6 +754,12 @@ bool CXServerSlot::ParseIncomingStream(CStream &stm)
 			case XCLIENTMSG_CMD:
 				OnClientMsgCmd(stm);
 				break;
+#ifdef FC_LOCAL_COOP
+			case XCLIENTMSG_COOP:
+				if (!CoopNetReceive(CoopNetFromSlot(this), stm))
+					return false;
+				break;
+#endif
 			case XCLIENTMSG_PLAYERPROCESSINGCMD:
 				{
 					short size;

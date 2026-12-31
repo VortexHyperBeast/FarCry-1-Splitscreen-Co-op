@@ -183,6 +183,8 @@ static struct SClientState
 	string szAI;                             // ai_systemupdate before
 	bool   bAI;
 	string szStop;                           // why it ended
+	bool   bIn, bWasIn;                      // my body is there now / was there before
+	int    nSlot;                            // which player I am
 } s_cl;
 
 bool CoopNetHosting() { return s_nMode == 1; }
@@ -206,8 +208,9 @@ void CoopNetInit(CXGame *pGame)
 {
 	s_pGame = pGame;
 	IConsole *pConsole = pGame->GetSystem()->GetIConsole();
-	coop_online       = pConsole->CreateVariable("coop_online", "0", VF_DUMPTODISK, "1: players on other PCs can join the co-op games started here (UDP port: sv_port, 49001)");
+	coop_online       = pConsole->CreateVariable("coop_online", "0", 0, "1: players on other PCs can join the co-op game started here, until it ends (UDP port: sv_port, 49001)");
 	coop_online_join  = pConsole->CreateVariable("coop_online_join", "", 0, "IP address of a PC that plays an online co-op game: join it; \"leave\" ends it; cleared after");
+	CoopNetMsgInit();
 	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
 }
 
@@ -217,6 +220,41 @@ static int RemoteOf(CXServerSlot *pSlot)
 		if (s_remote[i].bUsed && s_remote[i].pSlot == pSlot)
 			return i;
 	return -1;
+}
+
+CXGame *CoopNetGame() { return s_pGame; }
+int CoopNetFromSlot(CXServerSlot *pSlot) { return RemoteOf(pSlot); }
+int CoopNetMySlot() { return s_nMode == 2 ? s_cl.nSlot : (s_nMode == 1 ? 0 : -1); }
+
+CXServerSlot *CoopNetSlot(int nSlot)
+{
+	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed || !s_remote[nSlot].pSlot || !s_remote[nSlot].pSlot->IsContextReady())
+		return 0;
+	return s_remote[nSlot].pSlot;
+}
+
+void CoopNetGetStatus(SCoopNetStatus &s)
+{
+	memset(&s, 0, sizeof(s));
+	strncpy(s.szReason, s_cl.szStop.c_str(), sizeof(s.szReason) - 1);
+	s.nTries = s_cl.nTries;
+	s.nPlayers = CoopNetRemoteCount();
+	if (s_nMode == 1)
+		s.nState = 1;
+	else if (s_nMode == 2)
+		s.nState = s_cl.bIn ? 3 : (s_cl.bWasIn ? 4 : 2);
+}
+
+// The hosted game is over: later co-op games are not open to others by themselves.
+static void HostOff()
+{
+	s_nMode = 0;
+	ICVar *pStep = NetVar("g_MP_fixed_timestep");
+	if (pStep && !s_szFixedStep.empty())
+		pStep->ForceSet(s_szFixedStep.c_str());
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		s_remote[i].Clear();
+	coop_online->Set("0");
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -236,17 +274,12 @@ bool CoopNetServerStarting(bool bListen)
 		if (pStep)
 			pStep->ForceSet("0");
 		s_nMode = 1;
+		s_cl.szStop = "";
 		CoopTrack("online: this co-op game can be joined (port %s)", NetVar("sv_port") ? NetVar("sv_port")->GetString() : "?");
 		return true;
 	}
 	if (s_nMode == 1)
-	{
-		s_nMode = 0;
-		if (pStep && !s_szFixedStep.empty())
-			pStep->ForceSet(s_szFixedStep.c_str());
-		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
-			s_remote[i].Clear();
-	}
+		HostOff();
 	return bListen;
 }
 
@@ -405,7 +438,11 @@ void CoopNetHostFrame()
 			r.idSent = id;
 			r.bLast = false;
 			r.pSlot->SetPlayerID(id);
+			char szYou[32];
+			_snprintf(szYou, sizeof(szYou), "COOP YOU %d", i + 1);
+			r.pSlot->SendCommand(szYou);
 			CoopTrack("online: P%d's body is entity %d", i + 1, (int)id);
+			CoopNetTellJoined(i);
 		}
 	}
 	// Everybody and every vehicle goes into the snapshots. (Level entities are
@@ -601,6 +638,9 @@ static void ClientOff(const char *szWhy)
 		return;
 	s_nMode = 0;
 	s_cl.bWant = false;
+	s_cl.bIn = s_cl.bWasIn = false;
+	s_cl.nSlot = -1;
+	s_cl.szStop = szWhy;
 	ICVar *pAI = NetVar("ai_systemupdate");
 	if (s_cl.bAI && pAI)
 		pAI->ForceSet(s_cl.szAI.c_str());
@@ -621,6 +661,7 @@ void CoopNetDisconnected(const char *szCause)
 		szCause = "";
 	CoopTrack("online: connection ended: %s", szCause);
 	s_cl.bTp = false;
+	s_cl.bIn = false;
 	bool bEnd = strstr(szCause, "CoopVersion") || strstr(szCause, "CoopFull") || strstr(szCause, "CoopLeft") ||
 		strstr(szCause, "Kicked") || strstr(szCause, "ServerShutdown") || strstr(szCause, "VersionError");
 	if (bEnd)
@@ -641,6 +682,12 @@ bool CoopNetCommand(const char *szCmd)
 		return true;
 	int nSeq = 0;
 	float x, y, z, yaw;
+	if (sscanf(szCmd, "COOP YOU %d", &nSeq) == 1)
+	{
+		s_cl.nSlot = nSeq - 1;
+		CoopTrack("online: I am player %d", nSeq);
+		return true;
+	}
 	if (sscanf(szCmd, "COOP TP %d %f %f %f %f", &nSeq, &x, &y, &z, &yaw) == 5)
 	{
 		s_cl.bTp = true;
@@ -693,9 +740,11 @@ static void ClientFrame()
 		pAI->ForceSet("0");
 	}
 	IEntity *pMe = s_pGame->m_pClient->IsConnected() ? NetEntity(s_pGame->m_pClient->GetPlayerId()) : 0;
-	if (pMe && NetPlayer(pMe))
+	s_cl.bIn = pMe && NetPlayer(pMe);
+	if (s_cl.bIn)
 	{
 		s_cl.nTries = 0;
+		s_cl.bWasIn = true;
 		if (s_cl.bTp)
 		{
 			s_cl.bTp = false;
@@ -794,6 +843,9 @@ void CoopNetFrame()
 			s_cl.bWant = true;
 			s_cl.nTries = 0;
 			s_cl.fNextTry = 0;
+			s_cl.bIn = s_cl.bWasIn = false;
+			s_cl.nSlot = -1;
+			s_cl.szStop = "";
 		}
 	}
 	const char *szStart = coop_online_start->GetString();
@@ -810,12 +862,7 @@ void CoopNetFrame()
 	else if (s_nMode == 1 && s_nMenuFrames > 60)
 	{
 		// The host went back to the main menu.
-		s_nMode = 0;
-		ICVar *pStep = NetVar("g_MP_fixed_timestep");
-		if (pStep && !s_szFixedStep.empty())
-			pStep->ForceSet(s_szFixedStep.c_str());
-		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
-			s_remote[i].Clear();
+		HostOff();
 		CoopTrack("online: the game ended, nobody can join any more");
 	}
 	if (s_nMode)
