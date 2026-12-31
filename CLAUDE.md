@@ -51,7 +51,9 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 
 ## Online co-op (separate mode, branch claude/project-thread-jnxy03, from main v1.78)
 - Design, settings, steps: `docs/coop/ONLINE.md`. Code: `CoopOnline.cpp` + `CoopNet*` hooks. Push only to that branch; splitscreen must stay unchanged with `coop_online 0`.
-- v1.80 = coop-run288: step 1 (two PCs in one level, see each other move and shoot). Compiles, UNTESTED. Test: two copies on ROG-ALLY-2 only (never ROG-ALLY-1 until Vortex says so), `/mnt/project-files/coop-tests/v1.80-online-checklist.md`.
+- v1.80 = coop-run288: step 1 (two PCs in one level, see each other move and shoot). Ally: joining FAILED (client could read nothing from the host, stayed in the menu); fixed in v1.81 (next build, UNTESTED). Test: two copies on ROG-ALLY-2 only (never ROG-ALLY-1 until Vortex says so), `/mnt/project-files/coop-tests/v1.80-online-checklist.md`.
+- To do after co-op works by IP (Vortex, 2026-12-31): Steam invites (ISteamNetworking through Far Cry's own app id: unproven; needs two PCs with two Steam accounts, so ROG-ALLY-1 free). Joining by IP stays as backup. The PCs are on one network: no VPN for tests.
+- Synced data: `Coop/CoopNetMsg.cpp`, how-to in `docs/coop/ONLINE.md`. Parallel branches, merged here: vehicles/world/story `claude/project-thread-mr76v4` (CoopNetWorld), menu `claude/project-thread-v600rw` (CoopOnlineMenu).
 - Known gaps: script events (doors, pickups, triggers), downed state, HUD objectives, cutscenes, vehicles on the client, menu page, readable refusal messages.
 
 ## Current state (2026-12-25)

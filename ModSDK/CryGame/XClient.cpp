@@ -934,6 +934,9 @@ void CXClient::SendInputToServer( const bool bTimeToSend )
 	if(m_wPlayerID==INVALID_WID)
 		return;
 
+#ifdef FC_LOCAL_COOP
+	CoopNetFormat format(true);
+#endif
 	IEntity *en = m_pISystem->GetEntity(m_wPlayerID);
 	IBitStream *pBitStream=m_pGame->GetIBitStream();		// compressed or uncompressed
 
@@ -2094,6 +2097,9 @@ bool CXClient::ParseIncomingStream(CStream &stm)
 {
 	// this is an incoming message for the client - it should not be processed on a server
 	bool bRet = false;
+#ifdef FC_LOCAL_COOP
+	CoopNetFormat format(true);
+#endif
 	static int lastSuccessfulPacketID=-1;
 	XSERVERMSG msg=0;		
 	m_lstGarbageEntities.clear();		
@@ -2102,6 +2108,9 @@ bool CXClient::ParseIncomingStream(CStream &stm)
 	{
 		if(!stm.ReadPkd(msg))
 			return false;
+#ifdef FC_LOCAL_COOP
+		CoopNetHeard(msg, true);
+#endif
 		#ifdef DEBUG_SNAPSHOT		
 		TRACE("SERVER MESSAGE\n");
 		TRACE(">> STREAM size=%04d readpos=%04d",stm.GetSize(),stm.GetReadPos());
@@ -2266,6 +2275,9 @@ bool CXClient::ParseIncomingStream(CStream &stm)
 			
 			default:
 				m_pLog->LogError("lastSuccessfulPacketID=%i currentPacketID=%i - wrong data chunk.", (int)lastSuccessfulPacketID, (int)msg);
+#ifdef FC_LOCAL_COOP
+				CoopNetHeard(msg, false);
+#endif
 				assert(0);
 				return false;
 				break;
@@ -2748,6 +2760,9 @@ bool CXClient::OnServerMsgAddEntity(CStream &stm)
 
 	ed.Read(m_pGame->GetIBitStream(),stm);
 
+#ifdef FC_LOCAL_COOP
+	CoopNetFormat format(false);     // (a client's new entity takes the place of one with the same id)
+#endif
 	IEntity *pEntity = m_pISystem->SpawnEntity(ed);
 	NET_TRACE("<<NET>> XSERVERMSG_ADDENTITY %d",ed.id);
 
@@ -2828,6 +2843,9 @@ bool CXClient::OnServerMsgUpdateEntity(CStream &stm)
 		// Online co-op: this PC moves its own player, the host only gives health, ammo ...
 		if (CoopNetClient() && id == m_wPlayerID && !ent->IsBound())
 			bNoUpdate = true;
+		// (a body that could not be made here: the engine would stop the game)
+		if (CoopNetClient() && !ent->GetContainer() && (m_pGame->GetPlayerSystem()->IsPlayerClass(ent->GetClassId()) || m_pGame->GetVehicleSystem()->IsVehicleClass(ent->GetClassId())))
+			return false;
 #endif
 		if(!ent->Read(stm,bNoUpdate))
 		{

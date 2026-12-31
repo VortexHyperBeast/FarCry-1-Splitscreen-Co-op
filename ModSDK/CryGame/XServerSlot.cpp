@@ -16,6 +16,7 @@
 #include "stdafx.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopOnline.h"
+void CoopTrack(const char *szFormat, ...);
 #endif
 #include "XServerSlot.h"
 #include "XSystemServer.h"
@@ -526,6 +527,14 @@ size_t CXServerSlot::SendReliableMsg( XSERVERMSG msg, CStream &stm,bool bSeconda
 	CStream istm;
 	istm.WritePkd(msg);
 	istm.Write(stm);
+#ifdef FC_LOCAL_COOP
+	// (the network never sends one of 1024 bytes or more, nor anything behind it)
+	if (!m_bLocalHost && CoopNetHosting() && istm.GetSize() >= 1000*8)
+	{
+		CoopTrack("error: net message %d (%s) is too long: %d bytes, not sent", (int)msg, inszName ? inszName : "", (int)(istm.GetSize()/8));
+		return 0;
+	}
+#endif
 	m_pISSlot->SendReliable(istm,bSecondaryChannel);
 
 	m_pParent->m_NetStats.AddPacket(msg,istm.GetSize(),true);

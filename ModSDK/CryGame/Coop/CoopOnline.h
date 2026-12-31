@@ -6,6 +6,7 @@
 
 #ifdef FC_LOCAL_COOP
 
+extern bool g_bCoopNetFormat;                      // see CoopNetFormat (also declared in Game.h)
 class CXGame;
 class CXServerSlot;
 class CXEntityProcessingCmd;
@@ -19,6 +20,15 @@ const char *CoopFileName(const char *szBase, const char *szExt);   // coop_setti
 bool CoopNetHosting();        // this game can be joined (a co-op game with online on)
 bool CoopNetClient();         // this game plays along in somebody else's
 inline bool CoopNetOn() { return CoopNetHosting() || CoopNetClient(); }
+// The engine leaves the check bytes out of network data and packs positions when
+// the game is "multiplayer". The host of a co-op game is not, a client is: while a
+// client reads or writes network data it says "no" too, or nothing can be read.
+struct CoopNetFormat
+{
+	bool m_bOld;
+	CoopNetFormat(bool bOn) : m_bOld(g_bCoopNetFormat) { g_bCoopNetFormat = bOn && CoopNetClient(); }
+	~CoopNetFormat() { g_bCoopNetFormat = m_bOld; }
+};
 int  CoopNetRemoteCount();    // host: players from other PCs who are connected now
 
 // For the menu.
@@ -75,6 +85,7 @@ void CoopNetForget(int nSlot);                     // they left the co-op game
 // Client.
 void CoopNetWriteCmd(CStream &stm, CXEntityProcessingCmd &cmd, CPlayer *pPlayer);
 bool CoopNetCommand(const char *szCmd);            // a server command of ours: handled
+void CoopNetHeard(int nMsg, bool bOk);             // a message from the host was read (or could not be)
 const char *CoopNetHello();                        // what the client says about itself
 void CoopNetDisconnected(const char *szCause);
 void CoopNetUserLeft();                            // the player ended it: no reconnecting

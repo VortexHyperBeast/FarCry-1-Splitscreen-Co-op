@@ -252,6 +252,7 @@ struct PreviewMapParams
 //////////////////////////////////////////////////////////////////////
 
 class CXGame;
+extern bool g_bCoopNetFormat;		// online co-op: Coop/CoopOnline.h
 class CScriptObjectStream;
 
 //////////////////////////////////////////////////////////////////////
@@ -948,6 +949,11 @@ public:
 		switch ( eCap )
 		{
 		case EGameMultiplayer:
+#ifdef FC_LOCAL_COOP
+			// (the engine's answer also sets the format of network data: CoopNetFormat)
+			if (g_bCoopNetFormat)
+				return false;
+#endif
 			return IsMultiplayer();
 		case EGameClient:
 			return IsClient();

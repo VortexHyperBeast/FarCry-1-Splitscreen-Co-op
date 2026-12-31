@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.81, test build (online co-op: joining), UNTESTED
+- FIX: the joining PC loaded the level and then stayed in the main menu. Host and client wrote network data in two formats (the engine leaves check bytes out when the game is "multiplayer", which only the client was), so the client could read nothing the host sent. Now both use the same (`CoopNetFormat`).
+- FIX: the client's menu closes by itself once its body is there.
+- FIX: the host notices when a PC is gone without saying so (20 s without a word), their place is then kept for 45 s; the client notices a lost host the same way and tries again.
+- FIX: the host ran at 16 frames a second while its window was not in front: the engine sleeps then. Not any more in an online game (the window's title says "Far Cry online co-op" meanwhile).
+- NEW inside: message channels between the PCs for the next steps, connection state for the menu. "net client" lines say how many messages came in and whether the menu is open.
+
 ## v1.80 (coop-run288), test build (online co-op, step 1), UNTESTED
 - NEW, separate from splitscreen: a co-op game with `coop_online 1` can be joined from another PC (`coop_online_join IP`). The joining player is one of players 2-4. This step: both see each other move and shoot. Off by default; splitscreen is unchanged.
 - Test helpers: `coop_online_start LEVEL`, two copies of the game on one PC (`-DEVMODE`, `coop_window "x y"`, the second copy uses `coop_settings_2.cfg` and `coop_tracker_2.log`), "net host" / "net client" lines.
