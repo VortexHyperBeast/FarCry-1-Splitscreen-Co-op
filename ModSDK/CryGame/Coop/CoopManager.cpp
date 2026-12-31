@@ -11,6 +11,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopMarks.h"
 #include "CoopWatchdog.h"
 #include <ctype.h>
 #include <stdarg.h>
@@ -369,6 +370,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	m_nMenuHealth = 0;
 	m_bStatsWait = false;
 	m_fStatsUntil = 0;
+	m_fStatsShown = 0;
 	memset(m_szStats, 0, sizeof(m_szStats));
 	m_nGameSel = -1;
 	m_bFinalEnd = false;
@@ -2997,16 +2999,16 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		SkinTestStart();
 		return;
 	}
-	if (strcmp(s_stMode, "profiles") == 0)
+	if (strcmp(s_stMode, "profiles") == 0 || strcmp(s_stMode, "results") == 0)
 	{
-		ProfileTestStart();
+		ProfileTestStart(strcmp(s_stMode, "results") == 0);
 		return;
 	}
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
 		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared, scene, skins, profiles)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared, scene, skins, profiles, results)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -8590,9 +8592,28 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 	CPlayer *pSelf = GetPlayer(idSelf);
 	IEntity *pMyVeh = (pSelf && pSelf->m_pVehicle) ? pSelf->m_pVehicle->GetEntity() : 0;
 	EntityId idMyRide = m_players[nSlot].idRide;
-	struct SMark { char sz[64]; float x, y, w, h, fSize, r, g, b, a; bool bBig, bEdge; };
-	SMark marks[COOP_MAX_PLAYERS];
+	SCoopMark marks[COOP_MAX_PLAYERS];
 	int nMarks = 0;
+	// (top left, drawn later over the whole screen: this view's name, and the message under it)
+	SCoopTaken top[2];
+	int nTop = 0;
+	{
+		int nViews = 0;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && !m_players[i].bRemote)
+				nViews++;
+		float fText = CoopTextScale(), fLine = nViews > 2 ? 12.0f : 14.0f;
+		if (nViews > 1)
+		{
+			SCoopTaken t = { 0, 0, (10.0f + MenuTextWidth(TagName(nSlot).c_str(), 12.0f * fText)) / kx, (6.0f + 13.0f * fText) / ky };
+			top[nTop++] = t;
+		}
+		if (m_szNotice[0] && Now() - m_fNoticeTime < 4.0f && (m_nNoticeSlot < 0 || m_nNoticeSlot == nSlot))
+		{
+			SCoopTaken t = { 0, 0, (10.0f + MenuTextWidth(m_szNotice, fLine * fText)) / kx, (8.0f + (13.0f + fLine) * fText) / ky };
+			top[nTop++] = t;
+		}
+	}
 	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
 	{
 		SCoopPlayer &m = m_players[j];
@@ -8645,7 +8666,7 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		if (x < 24) x = 24;
 		if (x > 776) x = 776;
 		if (y < 24) y = 24;
-		if (y > 560) y = 560;
+		if (y > CoopMarkLowest(x)) y = CoopMarkLowest(x);      // (over the HUD, not on it)
 		const float *c = CoopPlayerColor(NumOf(j) - 1);
 		float r = bDown ? 1.0f : c[0], g = bDown ? 0.2f : c[1], b = bDown ? 0.15f : c[2];
 		float a = bDown ? (0.65f + 0.35f * cry_sinf(Now() * 6.0f)) : (fDist < 10.0f ? 0.35f + 0.08f * (fDist - 5.0f) : 0.75f);
@@ -8692,7 +8713,7 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		// Its place, in the view's 800x600 units (the font's are the whole
 		// screen's). The countdowns are larger and on a dark plate: b257's
 		// "BACK IN" could not be read in a quarter view.
-		SMark &k = marks[nMarks++];
+		SCoopMark &k = marks[nMarks++];
 		strcpy(k.sz, sz);
 		k.bBig = bDown || bOut;
 		k.bEdge = bDown && (x < 30 || x > 770);
@@ -8702,40 +8723,22 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		k.x = x;
 		if (k.x < k.w * 0.5f + 4) k.x = k.w * 0.5f + 4;
 		if (k.x > 796 - k.w * 0.5f) k.x = 796 - k.w * 0.5f;
-		k.y = k.bEdge ? y + 14 + k.h * 0.5f : y - 6 - k.h * 0.5f;
+		k.y = k.bEdge && y + 14 + k.h < CoopMarkLowest(x) ? y + 14 + k.h * 0.5f : y - 6 - k.h * 0.5f;
 		k.r = r; k.g = g; k.b = b;
 		k.a = bOut ? 1.0f : a;
 	}
 	// The texts last, the countdowns nearest to their marker; one that would
-	// lie over another moves up (at the top of the view: below it).
-	int nDone = 0, order[COOP_MAX_PLAYERS];
+	// lie over another, or over the HUD, moves (CoopMarks.h).
+	const SCoopMark *done[COOP_MAX_PLAYERS];
+	int nDone = 0;
 	for (int nPass = 0; nPass < 2; nPass++)
 		for (int i = 0; i < nMarks; i++)
 		{
-			SMark &k = marks[i];
+			SCoopMark &k = marks[i];
 			if (k.bBig != (nPass == 0))
 				continue;
-			bool bDownwards = false;
-			for (int nTry = 0; nTry < 8; nTry++)
-			{
-				if (k.y < k.h * 0.5f + 2)
-				{
-					k.y = k.h * 0.5f + 2;
-					bDownwards = true;
-				}
-				int nHit = -1;
-				for (int d = 0; d < nDone && nHit < 0; d++)
-				{
-					const SMark &o = marks[order[d]];
-					if (fabsf(o.x - k.x) < (o.w + k.w) * 0.5f && fabsf(o.y - k.y) < (o.h + k.h) * 0.5f)
-						nHit = order[d];
-				}
-				if (nHit < 0)
-					break;
-				float fStep = (marks[nHit].h + k.h) * 0.5f + 1.0f;
-				k.y = marks[nHit].y + (bDownwards ? fStep : -fStep);
-			}
-			order[nDone++] = i;
+			CoopMarkPlace(k, done, nDone, top, nTop);
+			done[nDone++] = &k;
 			if (k.bBig)
 				MenuRect(k.x - k.w * 0.5f, k.y - k.h * 0.5f, k.w, k.h, 0, 0, 0, 0.55f);
 			MenuText(k.x * kx, k.y * ky, 0, 0, k.sz, k.fSize, k.r, k.g, k.b, k.a, 1);
