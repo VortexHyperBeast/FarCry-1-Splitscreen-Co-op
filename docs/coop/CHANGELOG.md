@@ -7,6 +7,11 @@
 - FIX (online): cutscenes stay in step: the host says once a second how far one is, and a PC more than 0.3 s off is put right ("cutscene ... was N s behind the host's" in the log). Before, only the start was matched, to 0.7 s, and a PC that stuttered stayed behind.
 - Tests: `scenedrive` compares the distance with the one before the scene (the only free car in Training stands 400 m away), and a position that is no number is named as such.
 - Tests: `leavegun` and `leavedrive` end with the returned player walking: FAIL if the stick does not move them on both PCs.
+- FIX (online), found by reading: a joined player's glider that touched something put them down on their own PC only, the host still had them in the air. Their PC now reports the touch, the host ends the flight for everybody.
+- FIX (online), found by reading: a joined player's glider could start from the ground instead of 4 m up (where the host's script lifts it), and crash at once. Their PC is told the place at the start.
+- FIX (online), found by reading: a vehicle with a joined driver that the level moved by 4 to 10 m went straight back to where it was. The driver's place counts again only when their PC has heard of the move.
+- Tests: `coop_selftest=online:vehicles[:LEVEL|:NAME|:CLASS][:one][:full]`: every vehicle of every level with both PCs compared; results also in `coop_vehicles_results.txt`, pictures from outside `coop_pic_H_*.jpg` / `coop_pic_J_*.jpg`.
+- Tests: new cases `stillhost`, `alldown`, `loadtwice`, `loadride`, `leaveride`, `leaverevive`; `online:features` runs the splitscreen self-tests with the joined player.
 
 ## v1.93 = coop-run344 (player names and profiles, protocol 6), UNTESTED
 - NEW: players have names and their own profiles. NAMES / PROFILES on the players page (RT on a controller), or YOUR NAME on the ONLINE CO-OP page: every player of this PC has a box and picks, makes, renames or deletes a profile with their own controller (keyboard on the screen), the mouse or the real keyboard. Up to 24 profiles, names of up to 16 characters.

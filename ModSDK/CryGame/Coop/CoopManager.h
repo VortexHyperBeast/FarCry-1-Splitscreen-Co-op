@@ -284,6 +284,7 @@ public:
 	void NetTestCompare(int nPC);
 	void NetTestThings(int nPC, const void *pData, int nThings);
 	void NetTestTick();
+	int  CarRiders(IEntity *pV);        // who rides along on it (one bit each)
 	void NetShowLabel(int nSlot, const char *sz);
 	bool NetSceneUp();                 // host: nobody comes in now, a cutscene plays
 	void NetPlayersMessage(int nFrom, class CStream &stm);
@@ -763,6 +764,14 @@ private:
 	const char *NetTestScene();
 	void NetTestStart(const char *szArg);
 	void NetTestEnd();
+	// the vehicles (CoopNetTestCars.inl)
+	bool CarSits(CPlayer *pi, int nSlot, EntityId idVeh);
+	void CarPlace(int nSlot, int nDoor);
+	int  CarBoard(int nSlot, float fIn);
+	int  CarStep(struct SCar &c, int ph, float fIn);
+	bool CarsReady(string &szWhy);
+	void CarsList();
+	void CarsTick();
 	void RoutePad(int nSlot, unsigned int nButtons, float fSec, const float *pSticks);
 	void RouteEye(int nSlot, Vec3 &vEye) const;   // the camera that rendered this player's view
 	void TrackSpeed();

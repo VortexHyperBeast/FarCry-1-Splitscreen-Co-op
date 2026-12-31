@@ -107,6 +107,7 @@ function Coop_NW_PatchClass(name)
 			return %f(self);
 		end
 	end
+	if (name == "Paraglider") then Coop_NW_PatchGlider(c); end
 	if (name == "BreakableObject" and type(c.Dead) == "table" and type(c.Dead.OnBeginState) == "function") then
 		-- (which way it was hit stays on the host)
 		local f = c.Dead.OnBeginState;
@@ -118,6 +119,45 @@ function Coop_NW_PatchClass(name)
 			return %f(self);
 		end
 	end
+end
+
+-- The game ends a flight in a client function (OnCollide): on a joined PC only that PC
+-- put its pilot down, the host still had them in the air. There the touch is reported,
+-- the host ends the flight for everybody.
+function Coop_NW_PatchGlider(c)
+	if (type(c.OnCollide) == "function") then
+		local f = c.OnCollide;
+		c.OnCollide = function(self, hit)
+			if (g_CoopNetRole ~= 2) then return %f(self, hit); end
+			VC.OnCollideClient(self, hit);
+			if (type(hit) ~= "table" or not hit.fSpeed or hit.fSpeed <= .1) then return; end
+			if (type(self.driverT) ~= "table" or not self.driverT.entity) then return; end
+			if (self.NWLandAt and _time >= self.NWLandAt and _time - self.NWLandAt < 0.5) then return; end
+			self.NWLandAt = _time;
+			Coop_NW_Say("Land", self.id);
+		end
+	end
+	if (type(c.OnContactServer) == "function") then
+		-- (when they took off: news from before that do not count)
+		local g = c.OnContactServer;
+		c.OnContactServer = function(self, player)
+			local was = self.driverT and self.driverT.entity;
+			local r = %g(self, player);
+			if (self.driverT and self.driverT.entity and self.driverT.entity ~= was) then self.NWStartAt = _time; end
+			return r;
+		end
+	end
+end
+
+function Coop_Net_Land(from, text)
+	if (g_CoopNetRole ~= 1) then return; end
+	local v = System:GetEntity(tonumber(text));
+	if (type(v) ~= "table" or not v.bParaglider or type(v.driverT) ~= "table") then return; end
+	local s = Coop_Slot(v.driverT.entity);
+	if (not s or s < 2) then return; end
+	if (v.NWStartAt and _time >= v.NWStartAt and _time - v.NWStartAt < 1.5) then return; end
+	if (Game.CoopTrack) then Game:CoopTrack("online: P"..s.." has landed with "..tostring(v:GetName()).." (their PC says so)"); end
+	VC.EveryoneOutForce(v);
 end
 
 function Coop_NW_PatchHostOnly(c)
@@ -346,7 +386,7 @@ function Coop_NW_Start(role)
 	if (role == 0) then return; end
 	for name, evs in Coop_NW_Events do Coop_NW_PatchClass(name); end
 	for i = 1, getn(Coop_NW_HostOnly) do Coop_NW_PatchClass(Coop_NW_HostOnly[i]); end
-	local more = { "Door", "AutomaticDoor", "RaisingWater", "BreakableObject", "PlaceableExplo", "PlaceableGeneric", "Radio", "ProximityMine", "AreaMine", "FrogMine" };
+	local more = { "Door", "AutomaticDoor", "RaisingWater", "BreakableObject", "PlaceableExplo", "PlaceableGeneric", "Radio", "ProximityMine", "AreaMine", "FrogMine", "Paraglider" };
 	for i = 1, getn(more) do Coop_NW_PatchClass(more[i]); end
 	Coop_NW_Patch();
 end

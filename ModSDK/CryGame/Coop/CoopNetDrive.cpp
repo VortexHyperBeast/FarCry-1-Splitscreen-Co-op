@@ -67,6 +67,9 @@ struct SDrive                 // host, by co-op slot
 	Vec3     vMine;           // where we left it
 	float    fMineAt;
 	float    fWait;           // the host moved it: till then the driver's place does not count
+	Vec3     vTold;           // where the host put it
+	float    fNear;           // metres: nearer than this to vTold, and they have heard of it
+	EntityId idBegun;         // the vehicle this drive began with (the driver's first place was compared)
 	float    fHealth, fHealthAt;
 	EntityId idGun;           // sent: the gun they stand at
 	float    fMaxOff;
@@ -77,6 +80,9 @@ struct SDrive                 // host, by co-op slot
 		vPos = vAng = vVel = vRot = vMine = Vec3(0, 0, 0);
 		fAt = fMineAt = fWait = fHealthAt = fMaxOff = 0;
 		fHealth = -1.0f;
+		vTold = Vec3(0, 0, 0);
+		fNear = 0;
+		idBegun = 0;
 		nSnaps = 0;
 		fMaxGap = fMaxFrame = 0;
 		ClearPath();
@@ -288,7 +294,7 @@ void CoopNetDriveRead(int nSlot, CStream &stm, CXServerSlot *pSlot)
 	Vec3 vPos, vAng, vVel, vRot;
 	if (!stm.Read(bOn) || !bOn)
 	{
-		d.id = 0;
+		d.id = d.idBegun = 0;
 		d.ClearPath();
 		return;
 	}
@@ -347,6 +353,18 @@ static void SendPlace(int nSlot, IEntity *pVeh)
 	CoopNetSend(nSlot, eNetWorld, stm);
 }
 
+// The host has put a vehicle somewhere else: its driver goes on from there. Until their
+// PC has heard of it, what it says is still about the old place (4 to 10 m away it was
+// taken for the new one before, and the vehicle went straight back).
+static void TellPlace(SDrive &d, int nSlot, IEntity *pVeh)
+{
+	d.fWait = CoopSeconds() + 3.0f;
+	d.vTold = pVeh->GetPos();
+	d.fNear = max(1.0f, 0.5f * (d.vPos - d.vTold).Length());
+	d.bOnPath = false;
+	SendPlace(nSlot, pVeh);
+}
+
 void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 {
 	SDrive &d = s_drive[nSlot];
@@ -370,10 +388,19 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 		float fSpeed = pVeh->GetPhysics()->GetStatus(&sd) ? Vec3(sd.v).Length() : 0.0f;
 		if ((vNow - d.vMine).Length() > kHostMoved + (fSpeed + d.vVel.Length()) * (fNow - d.fMineAt + fStep) * 2.0f)
 		{
-			d.fWait = fNow + 3.0f;
-			d.bOnPath = false;
-			SendPlace(nSlot, pVeh);
+			TellPlace(d, nSlot, pVeh);
 			CoopTrack("online: %s was moved here by the level, P%d is told", pVeh->GetName(), nSlot + 1);
+		}
+	}
+	// A glider is lifted by the host's script when somebody boards it, before the first
+	// word of its pilot's PC: they start from up here, not from the ground.
+	if (d.idBegun != d.id)
+	{
+		d.idBegun = d.id;
+		if (stricmp(pVeh->GetEntityClassName(), "Paraglider") == 0 && vNow.z - d.vPos.z > 1.5f)
+		{
+			TellPlace(d, nSlot, pVeh);
+			CoopTrack("online: %s starts %.1f m from where P%d's PC has it, P%d is told", pVeh->GetName(), (vNow - d.vPos).Length(), nSlot + 1, nSlot + 1);
 		}
 	}
 	d.idMine = d.id;
@@ -383,7 +410,7 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 		pSlot->CoopDrives(d.id, nSlot);
 	if (d.fWait > fNow && d.fWait - fNow < 4.0f)
 	{
-		if ((d.vPos - vNow).Length() > 10.0f)
+		if ((d.vPos - d.vTold).Length() > d.fNear)
 			return;                          // not heard of it yet
 		d.fWait = 0;
 	}
