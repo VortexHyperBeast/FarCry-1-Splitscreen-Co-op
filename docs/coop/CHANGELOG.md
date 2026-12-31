@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.91 (next build, protocol 6), UNTESTED
+## v1.91 (coop-run340, protocol 6), UNTESTED
 - NEW (online): the end of the campaign shows the credits on every PC. Before, joined players got "you were taken out of the game".
 - NEW (online): a story video skipped on any PC ends on all of them; a PC that cannot play it holds nobody up.
 - NEW (online): the co-op screen (F2, BACK + START) opens on a joined PC during a game: controllers, buttons, skins, look speed, another player at this PC. The host's options stay the host's.
