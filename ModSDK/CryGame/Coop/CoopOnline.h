@@ -97,6 +97,10 @@ void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm);
 const char *CoopNetModel(int nSlot);               // skin of a player from another PC, 0 = a local player
 void CoopNetSetModel(int nSlot, const char *szModel);   // they picked another one
 void CoopNetHostFrame();                           // players' bodies to their connections
+void CoopNetLoading(std::vector<unsigned int> &ids, std::vector<string> &names);   // host: connections that load the level
+bool CoopNetComing(int nSlot, string &szName);      // host: has the level, but not yet in the game
+bool CoopNetIsIn(int nSlot);                        // host: plays, is heard
+unsigned int CoopNetSlotId(int nSlot);
 bool CoopNetSomebodyThere();                        // host: another PC is in, or its connection is being made
 void CoopNetGoesOn();                              // host: the paused game runs again because of that (log)
 bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming);

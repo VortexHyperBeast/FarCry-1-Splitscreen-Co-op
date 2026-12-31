@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.91 (after v1.90), UNTESTED
+- NEW (online): the game waits while anybody joins or comes back: everybody sees "WAITING FOR OTHERS TO JOIN" with who is ready and who still loads. It goes on by itself when they are in, after 60 s, when they drop out, or when the host presses START / ENTER.
+- NEW (online): a game the host starts or continues begins on that screen; the host starts it with START / ENTER (`coop_online_lobby 0`: at once, as before).
+- NEW (online): during the wait the joined PCs stand still too, and vehicles with a driver stop where they are, then go on at the same speed.
+- FIX (online): whoever joins while the team drives gets a seat, also when player 1 only rides along. Whoever comes back after a lost connection, and the team has driven on, is put into the vehicle or next to the team.
+- FIX (online): the wait after a load no longer runs its full 60 s when the level opens with a cutscene; the bleed-out clock stands during a wait.
+- Both PCs need this build (protocol 6).
+
 ## v1.90 (next build), UNTESTED
 - NEW (online, for a VPN between two homes): a lost packet is sent again at once. The engine's own way made everything stand still for 0.6 s plus the ping each time a packet with a reliable message was lost. In a model of the engine's network code (60 s, 60 ms each way, 2% lost): 33 standstills over 250 ms before, none now. Off with `coop_net_link 0`.
 - NEW (tester): a bad connection on one PC: `coop_net_lag` (ms each way), `coop_net_jitter` (ms), `coop_net_loss` (percent). "link:" lines every 5 s in the log.

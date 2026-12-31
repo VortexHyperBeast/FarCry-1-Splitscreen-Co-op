@@ -1888,7 +1888,7 @@ void CCoopManager::CheckClock()
 		CoopTrack("the level clock started again (%.1f -> %.1f)", m_fLastClock, fNow);
 		ResetTimers();
 	}
-	else if (m_fLastClock > 0 && (m_pGame->m_bMenuOverlay || m_bMenuOpen || fNow - m_fLastClock > 1.0f))
+	else if (m_fLastClock > 0 && (m_pGame->m_bMenuOverlay || m_bMenuOpen || CoopNetWaiting() || fNow - m_fLastClock > 1.0f))
 		ShiftDownedClocks(fNow - m_fLastClock);
 	m_fLastClock = fNow;
 }
@@ -4494,6 +4494,10 @@ void CCoopManager::UpdateBeforeClient()
 	// (the host's menu does not stop an online game: the controller belongs to the menu)
 	if (m_pGame->m_bMenuOverlay || (m_bMenuOpen && CoopNetOn()) || CoopNetWaiting())
 		bInGame = false;
+	// (what is held when the waiting ends counts from the next press)
+	if (CoopNetWaiting())
+		for (int k = 0; k < COOP_MAX_PADS; k++)
+			m_nPadSwallow[k] |= m_input.GetPad(k).buttons;
 
 	// START (Options / Menu button): a tap uses things (see BuildPadCmd), holding it
 	// opens the pause menu, on player 1's controller only.
@@ -4604,6 +4608,8 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 			if (nSw & COOP_PAD_LT) pad.lt = 0;
 			if (nSw & COOP_PAD_RT) pad.rt = 0;
 		}
+	if (CoopNetWaiting())
+		pad.buttons = pad.pressed = 0, pad.lt = pad.rt = pad.lx = pad.ly = pad.rx = pad.ry = 0;
 	SCoopPlayer &p = m_players[nSlot];
 	// After a drop: what lies near them now (the dropped weapon is a pickup the script spawns).
 	if (p.fDropLogAt > 0 && Now() >= p.fDropLogAt)

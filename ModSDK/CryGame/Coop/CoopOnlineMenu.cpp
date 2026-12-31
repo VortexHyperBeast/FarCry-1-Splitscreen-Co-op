@@ -615,6 +615,8 @@ void CCoopManager::OnlineBanner()
 	CoopNetGetStatus(st);
 	if (m_bMenuOpen || (m_pGame->m_bMenuOverlay && !st.bNoBody))   // (the ONLINE page says it itself)
 		return;
+	if (m_bGuest)
+		DrawNetWait();
 	const char *sz = 0;
 	if (st.bNoBody)
 		sz = s_szNoBody;
