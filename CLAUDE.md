@@ -59,6 +59,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - v1.85 = coop-run304: host crash on a checkpoint load with a joiner in (`CoopLocalSlot`), enemies are known as such on a joined PC (`SetNetAI`; their `GetAI()` is null there), flashbang + last level's results for joined players, F1 / seated eyes in vehicles. UNTESTED.
 - v1.83 = coop-run297: players kept (`CoopNetRoster.cpp`), saves / CONTINUE / waiting for everybody (`CoopNetSave.cpp`). UNTESTED; checklists `online-saves-checklist.md`, `v1.83-online-checklist.md`.
 - Driving by joined players: `CoopNetDrive.cpp` (driver's PC steers, host follows), after v1.85, UNTESTED; steps J1-J8 in `online-world-checklist.md`.
+- v1.87 (branch claude/project-thread-qlt58k): skins picked in a running game show at once. `CoopSkin.cpp`: `UpdateSkins` compares each body with the wanted skin every frame, `CPlayer::CoopChangeModel` swaps only the model (never remake the body); down / cutscene = waits. Channel `eNetSkin`. Tests: `coop_selftest=skins`, `coop_event=skin:N[:K]`, checklist `v1.87-skins-checklist.md`. UNTESTED in game.
 - Known gaps: couch + online mix.
 
 ## Current state (2026-12-25)
