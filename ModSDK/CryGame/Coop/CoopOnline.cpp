@@ -60,6 +60,7 @@ static const float kComeBackLost = 45.0f;   // ... and after a lost connection
 static const float kSilent       = 45.0f;   // seconds without a word: the other PC is gone (ALT+TAB in fullscreen stops a game)
 static const float kQuiet        = 3.0f;    // ... they are away: nothing hurts them
 static const float kStall        = 2.0f;    // a frame of this length: this game stood still, nobody else was silent
+static const float kNoStart      = 25.0f;   // seconds from "connecting" to the host's "load this level" (the engine waits for ever)
 static const float kHalfIn       = 240.0f;  // seconds a connection may take to load the level
 static const float kMaxDrift     = 0.15f;   // metres the host's body may be off
 static const float kJump         = 3.0f;    // metres in a frame: somebody moved them
@@ -220,10 +221,12 @@ static struct SClientState
 	float  fHeard;                           // last message from the host
 	float  fNoBody;                          // connected since then, not in the game yet (0 = no)
 	int    nMsgs, nBad, nLastMsg;
+	float  fTryAt;                           // this try began, 0 = the host answered
 	bool   bNextPort, bPortOk;                // this try went to the next port; that is where the host was
 } s_cl;
 
 bool CoopNetHosting() { return s_nMode == 1; }
+void CoopNetAnswered() { s_cl.fTryAt = 0; }
 bool CoopNetClient()  { return s_nMode == 2; }
 
 int CoopNetRemoteCount()
@@ -1358,6 +1361,7 @@ static void ClientConnect()
 	s_cl.nMsgs = s_cl.nBad = 0;
 	s_cl.nLastMsg = -1;
 	s_cl.nTries++;
+	s_cl.fTryAt = max(NetNow(), 0.001f);
 	s_cl.hist.Clear();
 	CoopNetTextClear(-1);
 	CoopNetLinkNew();
@@ -1389,6 +1393,15 @@ static void ClientFrame()
 		}
 		s_cl.fNextTry = fNow + 5.0f;
 		ClientConnect();
+		return;
+	}
+	if (s_cl.fTryAt > fNow)
+		s_cl.fTryAt = max(fNow, 0.001f);
+	if (s_cl.fTryAt > 0 && fNow - s_cl.fTryAt > kNoStart && !s_pGame->IsLoadingLevelFromFile())
+	{
+		CoopTrack("online: the connection start hangs, once more");
+		s_cl.fTryAt = 0;
+		s_pGame->m_pClient->XDisconnect("@ConnectionTimeout");
 		return;
 	}
 	// The enemies think on the host only.

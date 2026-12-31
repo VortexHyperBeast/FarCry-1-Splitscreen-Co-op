@@ -43,6 +43,7 @@ struct SCoopNetStatus
 	bool bNoBody;      // connected for a while, but the host's game has not put us in yet
 };
 void CoopNetGetStatus(SCoopNetStatus &s);
+void CoopNetAnswered();                            // client: the host said which level to load
 void CoopNetSnapshotSent(int nBodies, int nSent, int nBits, float fWaited);   // host, for the log
 
 // Messages between the PCs (CoopNetMsg.cpp): reliable, in order, 900 bytes at most.

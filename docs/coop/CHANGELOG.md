@@ -11,6 +11,7 @@
 - NEW (online): during the wait the joined PCs stand still too, and vehicles with a driver stop where they are, then go on at the same speed.
 - FIX (online): whoever joins while the team drives gets a seat, also when player 1 only rides along. Whoever comes back after a lost connection, and the team has driven on, is put into the vehicle or next to the team.
 - FIX (online): the wait after a load no longer runs its full 60 s when the level opens with a cutscene; the bleed-out clock stands during a wait.
+- FIX (online, over a bad connection): joining could stay on "Connecting to Server" for ever when one of the first packets was lost: the engine repeats a question but never an answer. The joining PC now waits up to 1.5 s until lost packets are sent again, and only then starts to connect. A start that still hangs is given up after 25 s and tried again. "link: ... start" lines in the log show the first 24 packets.
 - Both PCs need this build (protocol 6).
 
 ## v1.90, test build (online co-op: VPN, bug hunt), UNTESTED

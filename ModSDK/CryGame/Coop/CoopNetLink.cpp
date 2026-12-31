@@ -14,8 +14,10 @@
 //   mattered, it asks for it at once and holds the later ones back for that moment.
 // - Packets that matter (all but the ones with nothing but positions) go out twice, the
 //   second time 15 ms later: mostly nobody has to ask.
-// - Both sides must have it: the client says hello beside its first packets, and till
-//   the host answers all goes the old way. Packets of anything else are left alone.
+// - Both sides must have it: the client says hello first and keeps its packets back till
+//   the host answers. No answer in 1.5 s: all goes the old way. Packets of anything else
+//   are left alone. (The engine's connection start stops for ever when one of its first
+//   answers is lost: it repeats the question, but never the answer.)
 // - The biggest packet is 1136 bytes, which fits every VPN (the tightest: 1280 less 28).
 //
 // Settings: coop_net_link 0 = off (before the game starts; for comparing).
@@ -48,6 +50,7 @@ static const int   kMaxPacket = 2048;
 static const int   kHead      = 12;
 static const double kAgainAfter = 15.0;     // ms: the second copy of a packet that matters
 static const double kLateOk   = 8.0;        // ms: a packet with positions only may come after the next one
+static const double kHoldBack = 1500.0;     // ms: the client's first packets wait for the host's hello
 static const double kForget   = 300000.0;   // ms of silence
 
 enum { LINK_HELLO = 1, LINK_ACK, LINK_DATA, LINK_NACK, LINK_PING, LINK_PONG };
@@ -73,7 +76,8 @@ struct SPeer
 	NETSOCK sock;
 	SAddr   addr;
 	WORD    nSession;
-	double  fHello, fHeard, fPing, fRtt;
+	double  fBegan, fHello, fHeard, fPing, fRtt;
+	int     nTold;                     // packets of the connection start in the log
 	// out
 	WORD    nOut;
 	SPacket out[kRing];
@@ -97,6 +101,7 @@ struct SDelayed
 
 static SPeer *s_peers = 0;                  // (allocated when an online game begins)
 static std::deque<SDelayed> s_delayed;
+static std::deque<std::vector<BYTE> > s_hold;   // client: said before the host answered
 static SendToFunc s_pSendTo = 0;
 static RecvFromFunc s_pRecvFrom = 0;
 static SetOptFunc s_pSetOpt = 0;
@@ -181,7 +186,7 @@ static SPeer *NewPeer(NETSOCK s, const SAddr &a, WORD nSession)
 	p->nSession = nSession;
 	p->nOut = p->nNext = p->nTop = 1;
 	p->fRtt = 100.0;
-	p->fHeard = Ms();
+	p->fHeard = p->fBegan = Ms();
 	return p;
 }
 
@@ -201,6 +206,15 @@ static bool Matters(const BYTE *p, int n)
 	if (!stm.ReadPkd(nSeq) || !stm.ReadPkd(nAck) || !stm.Read(bPing) || !stm.Read(bUnreliable))
 		return true;
 	return !bUnreliable;
+}
+
+// The first packets both ways, for the log: a connection that hangs shows where.
+static void Told(SPeer &p, const char *szWay, const BYTE *pData, int n)
+{
+	if (p.nTold >= 24)
+		return;
+	p.nTold++;
+	CoopTrack("link: .%d start, %.0f ms, %s: kind %d, %d bytes%s", (int)p.addr.b[7], Ms() - p.fBegan, szWay, n > 0 ? (int)pData[0] : -1, n, p.bUp ? "" : " (old way)");
 }
 
 static void SendKept(SPeer &p, SPacket &k)
@@ -237,6 +251,30 @@ static int SendData(SPeer &p, const BYTE *pData, int n)
 	p.nLargest = max(p.nLargest, k.nLen);
 	SendKept(p, k);
 	return n;
+}
+
+// Client: the host answered, or has not got it. What waited goes out.
+static void LetGo(SPeer &p)
+{
+	while (!s_hold.empty())
+	{
+		std::vector<BYTE> d;
+		d.swap(s_hold.front());
+		s_hold.pop_front();
+		Told(p, "out", &d[0], (int)d.size());
+		if (p.bUp)
+			SendData(p, &d[0], (int)d.size());
+		else
+			Wire(p.sock, &d[0], (int)d.size(), p.addr);
+	}
+}
+
+static void Hello(SPeer &p)
+{
+	BYTE out[6];
+	p.fHello = Ms();
+	Head(out, LINK_HELLO, p.nSession);
+	Wire(p.sock, out, sizeof(out), p.addr);
 }
 
 static void OnData(SPeer &p, const BYTE *pData, int n)
@@ -335,6 +373,7 @@ static void OnOurs(NETSOCK s, const SAddr &from, const BYTE *p, int n)
 	{
 		pPeer->bUp = true;
 		CoopTrack("link: the host has it too, lost packets are sent again at once");
+		LetGo(*pPeer);
 	}
 	switch (p[3])
 	{
@@ -394,7 +433,19 @@ static void Tick()
 			continue;
 		}
 		if (!p.bUp)
+		{
+			if (CoopNetClient() && !s_hold.empty())
+			{
+				if (fNow - p.fBegan > kHoldBack)
+				{
+					CoopTrack("link: the host does not answer it, the old way");
+					LetGo(p);
+				}
+				else if (fNow - p.fHello > 50.0)
+					Hello(p);
+			}
 			continue;
+		}
 		for (WORD n = (WORD)(p.nOut - 32); n != p.nOut; n++)
 		{
 			SPacket &k = p.out[n & (kRing - 1)];
@@ -460,16 +511,20 @@ static int WINAPI CoopSendTo(NETSOCK s, const char *pBuf, int nLen, int nFlags, 
 		pPeer = NewPeer(s, to, (WORD)(1 + (GetTickCount() ^ (GetCurrentProcessId() << 3)) % 65000));
 		CoopTrack("link: asking the host");
 	}
-	if (pPeer && pPeer->bUp)
-		return SendData(*pPeer, p, nLen);
-	if (pPeer && Ms() - pPeer->fHello > 100.0 && Ms() - pPeer->fHeard < 20000.0)
+	if (!pPeer)
+		return Wire(s, p, nLen, to);
+	if (!pPeer->bUp && CoopNetClient())
 	{
-		BYTE out[6];
-		pPeer->fHello = Ms();
-		Head(out, LINK_HELLO, pPeer->nSession);
-		Wire(s, out, sizeof(out), to);
+		if (Ms() - pPeer->fHello > 50.0 && Ms() - pPeer->fHeard < 20000.0)
+			Hello(*pPeer);
+		if (Ms() - pPeer->fBegan < kHoldBack)
+		{
+			s_hold.push_back(std::vector<BYTE>(p, p + nLen));
+			return nLen;
+		}
 	}
-	return Wire(s, p, nLen, to);
+	Told(*pPeer, "out", p, nLen);
+	return pPeer->bUp ? SendData(*pPeer, p, nLen) : Wire(s, p, nLen, to);
 }
 
 // What waits in order goes to the engine, -1 = nothing yet.
@@ -487,6 +542,7 @@ static int HandOn(NETSOCK s, char *pBuf, int nLen, void *pFrom, int *pFromLen, b
 			bFull = bFull || (WORD)(p.nTop - p.nNext) >= kRing / 2;
 			continue;
 		}
+		Told(p, "in", k->data, k->nLen);
 		memcpy(pBuf, k->data, k->nLen);
 		if (pFrom && pFromLen)
 		{
@@ -537,6 +593,8 @@ static int WINAPI CoopRecvFrom(NETSOCK s, char *pBuf, int nLen, int nFlags, void
 			SetLastError(kTooLong);
 			return -1;
 		}
+		if (SPeer *pPeer = FindPeer(s, from))
+			Told(*pPeer, "in", s_buf, n);
 		memcpy(pBuf, s_buf, n);
 		if (pFrom && pFromLen)
 		{
@@ -628,6 +686,7 @@ void CoopNetLinkNew()
 		s_peers[i].bUsed = false;
 	s_sockSized = (NETSOCK)-1;
 	s_delayed.clear();
+	s_hold.clear();
 }
 
 void CoopNetLinkFrame()

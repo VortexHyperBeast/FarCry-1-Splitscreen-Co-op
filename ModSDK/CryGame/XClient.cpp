@@ -481,6 +481,7 @@ void CXClient::OnXContextSetup(CStream &stm)
 #ifdef FC_LOCAL_COOP
 	if (CoopNetClient())
 	{
+		CoopNetAnswered();
 		CoopTrack("online: the host answered, loading %s", m_GameContext.strMapFolder.c_str());
 		CoopWatchdogLoading();
 	}
