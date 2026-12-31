@@ -16,7 +16,7 @@ void CoopNetDriveClear();
 void CoopNetDriveJoined(int nSlot);                 // host: this player's PC has the level                                                     // another level, a load, the end
 
 // Messages on eNetWorld (after EWorldMsg's own).
-enum { eWGun = 20, eWHealth, eWPlace, eWWait, eWReady };
+enum { eWGun = 20, eWHealth, eWPlace, eWWait, eWReady, eWRest };
 
 void CoopNetFreeze(bool bOn);     // every frame while the game waits: driven vehicles stand; false: they go on as before
 
