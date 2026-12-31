@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.94 (next build, protocol 6), UNTESTED
+## v1.94 = coop-run351 (protocol 6), UNTESTED
 - FIX (online): a joined player who left with LEAVE THE GAME while at a mounted gun, and came back, was held at that gun by their own PC: no stick, no teleport moved them. Leaving on purpose now clears the gun, seat, scene and story video of the old game, as a lost connection did, and the host tells every newcomer whether they stand at a gun.
 - FIX (online): after a checkpoint load an enemy could be lost on a joined PC (its position was no number any more, and nothing the host sent could bring it back). It now gets new physics at its last good place within 0.25 s and follows the host again; "has no real place here" in the log says who and with what values.
 - FIX (online): in Fort and Boat the level puts player 1 into the boat by an event, which waits while somebody joins. The joined player's time to get in with them ran out during that wait, so they stood on the bow in the driver's view. The time now counts from the end of the wait; they sit beside the driver.
