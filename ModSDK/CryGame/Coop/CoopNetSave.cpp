@@ -175,7 +175,14 @@ static void WaitEnd(const char *szWhy)
 		if (pGame->GetSystem()->GetIMovieSystem())
 			pGame->GetSystem()->GetIMovieSystem()->Resume();
 		if (pGame->m_pIActionMapManager && !CutsceneUp())
+		{
 			pGame->m_pIActionMapManager->SetActionMap("default");
+			// (at the wheel or a vehicle's gun since the load: its keys, as VC.AddUserT sets them)
+			if (g_pCoop)
+				g_pCoop->RunScript("local p = _localplayer; local v = nil; if (type(p) == \"table\") then v = p.theVehicle; end;"
+					" if (type(v) == \"table\" and not v.CanShoot and ((type(v.driverT) == \"table\" and v.driverT.entity == p)"
+					" or (type(v.gunnerT) == \"table\" and v.gunnerT.entity == p))) then Input:SetActionMap(\"vehicle\"); end");
+		}
 	}
 	s_w = SWait();
 }
