@@ -12,6 +12,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopOnline.h"
 #include <stdarg.h>
 
 #ifdef _WIN32
@@ -36,7 +37,7 @@ void CoopTrack(const char *szFormat, ...)
 	CoopRouteSeen(szText);
 
 #ifdef _WIN32
-	HANDLE h = CreateFileA("coop_tracker.log", s_bTrackerOpened ? FILE_APPEND_DATA : GENERIC_WRITE,
+	HANDLE h = CreateFileA(CoopFileName("coop_tracker", ".log"), s_bTrackerOpened ? FILE_APPEND_DATA : GENERIC_WRITE,
 		FILE_SHARE_READ, NULL, s_bTrackerOpened ? OPEN_ALWAYS : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (h == INVALID_HANDLE_VALUE)
 		return;

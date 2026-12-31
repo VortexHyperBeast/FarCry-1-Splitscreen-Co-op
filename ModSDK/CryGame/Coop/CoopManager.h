@@ -71,6 +71,7 @@ struct SCoopPlayer
 	string      szNearLabel;     // "open the door" text for a door they touch (2-4), a button somebody else stands at (all)
 	float       fBackHeld;       // seconds BACK has been held (leave game)
 	bool        bJoinWaits;      // put in on the co-op screen during a cutscene: comes in after it
+	bool        bRemote;         // plays on another PC (CoopOnline.cpp)
 	bool        bLeftPlace;      // not playing now, but they did: their controller gets this place back
 	Vec3        vDownPos;        // where they went down (revive there or at the body)
 	int         nReviver;        // slot holding USE on this downed player now (-1 = nobody)
@@ -217,6 +218,8 @@ public:
 	// Console commands.
 	void Join(int nSlot, int nPad = -1);   // nPad -1 = the slot's saved controller
 	void Leave(int nSlot);
+	int  JoinRemote();              // a player from another PC: their slot, -1 = full
+	void StartOnlineLevel(const char *szLevel);
 	void HandleConsoleCommands();   // coop_join / coop_leave / coop_status
 	void SaveCoopSettings();   // coop_settings.cfg: the co-op screen's choices
 	void LoadCoopSettings();

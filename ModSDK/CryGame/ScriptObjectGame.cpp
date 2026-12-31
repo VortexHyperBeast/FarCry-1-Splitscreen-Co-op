@@ -50,6 +50,7 @@
 #include "GameMods.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopOnline.h"
 #include "Coop/CoopBink.h"
 #endif
 
@@ -1098,6 +1099,9 @@ int CScriptObjectGame::Disconnect(IFunctionHandler *pH)
 
 	if(!sCause)
 		sCause="@UserDisconnected";
+#ifdef FC_LOCAL_COOP
+	CoopNetUserLeft();
+#endif
 
 	m_pGame->ShutdownClient();
 	m_pGame->ShutdownServer();
@@ -1870,6 +1874,10 @@ int CScriptObjectGame::IsClient(IFunctionHandler *pH)
 int CScriptObjectGame::IsMultiplayer(IFunctionHandler *pH)
 {
 	CHECK_PARAMETERS(0);
+#ifdef FC_LOCAL_COOP
+	if (CoopNetOn())
+		return pH->EndFunction(false);   // the campaign's weapons, vehicles and HUD, also on a client
+#endif
 	return pH->EndFunction(m_pGame->IsMultiplayer());
 }
 

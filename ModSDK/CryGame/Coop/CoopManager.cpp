@@ -34,6 +34,8 @@
 #include <ICryAnimation.h>
 #include <I3DEngine.h>
 
+#include "CoopOnline.h"
+
 CCoopManager *g_pCoop = 0;
 
 void CoopBootLog(const char *szText)
@@ -462,6 +464,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
 	coop_markers = 0;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		m_players[i].bRemote = false;
 	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
@@ -575,6 +579,8 @@ void CCoopManager::Init()
 		_snprintf(szName, sizeof(szName), "coop_p%d_model", i + 1);
 		coop_model[i] = pConsole->CreateVariable(szName, CoopDefaultSkin(i), VF_DUMPTODISK, "This player's character model (skin) in co-op games");
 	}
+	pConsole->CreateVariable("coop_window", "", 0, "Test: \"x y\": with r_Fullscreen 0 a normal window with its corner there (two copies of the game on one screen)");
+	CoopNetInit(m_pGame);
 	coop_difficulty  = pConsole->CreateVariable("coop_difficulty", "1", VF_DUMPTODISK, "Co-op games' difficulty, as the campaign: 0 easy, 1 medium, 2 challenging, 3 veteran, 4 realistic");
 	coop_autobalance = pConsole->CreateVariable("coop_autobalance", "0", VF_DUMPTODISK, "Co-op games' AI auto-balance (ai_autobalance), 0/1");
 	LoadCoopSettings();
@@ -592,7 +598,8 @@ void CCoopManager::Init()
 // there. The game writes its own settings only when it quits normally, so a
 // game that was closed or crashed forgot them (2 players, first level).
 //////////////////////////////////////////////////////////////////////
-static const char *s_szSettingsFile = "coop_settings.cfg";
+static const string s_szSettingsName = CoopFileName("coop_settings", ".cfg");   // (a second copy of the game has its own)
+static const char *s_szSettingsFile = s_szSettingsName.c_str();
 static time_t s_tSettingsWritten = 0;   // the file's time when last read or written here
 
 static time_t CoopSettingsFileTime()
@@ -1099,9 +1106,10 @@ bool CCoopManager::CanSpawnNow()
 
 bool CCoopManager::InGameNow()
 {
-	if (m_pGame->IsMultiplayer() || !m_pGame->m_pServer || !m_pGame->m_pClient)
+	if (!m_pGame->m_pClient || (!CoopNetClient() && (m_pGame->IsMultiplayer() || !m_pGame->m_pServer)))
 		return false;
-	if (m_pGame->m_bMenuOverlay || m_pGame->IsLoadingLevelFromFile())
+	// (with players on other PCs the game goes on behind the host's menu)
+	if ((m_pGame->m_bMenuOverlay && CoopNetRemoteCount() == 0) || m_pGame->IsLoadingLevelFromFile())
 		return false;
 	if (m_pGame->m_pClient->m_CameraParams && m_pGame->m_pClient->m_CameraParams->nCameraId)
 		return false;   // cutscene
@@ -1150,9 +1158,9 @@ void CCoopManager::Join(int nSlot, int nPad)
 	SCoopPlayer &p = m_players[nSlot];
 	if (p.bActive)
 		return;
-	if (nPad < 0)
+	if (nPad < 0 && !p.bRemote)
 		nPad = p.nPad;
-	if (nPad < 0 && nSlot < COOP_MAX_PADS && GetSlotOfPad(nSlot, true) < 0)
+	if (nPad < 0 && !p.bRemote && nSlot < COOP_MAX_PADS && GetSlotOfPad(nSlot, true) < 0)
 		nPad = nSlot;   // no saved controller (coop_join N): pad N when it is free
 	if (nPad >= 0)
 	{
@@ -1204,7 +1212,12 @@ void CCoopManager::Leave(int nSlot)
 	m_fPadLost[nSlot] = 0;
 	p.fBackHeld = 0;
 	p.bActive = false;
-	p.bLeftPlace = true;
+	p.bLeftPlace = !p.bRemote;
+	if (p.bRemote)
+	{
+		p.bRemote = false;
+		CoopNetForget(nSlot);
+	}
 	m_input.SetRumble(m_players[nSlot].nPad, 0, 0);
 	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left", nSlot + 1);
 	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
@@ -4425,6 +4438,12 @@ void CCoopManager::UpdateBeforeClient()
 		CheckPlayers();
 	}
 
+	CoopNetHostFrame();
+
+	// (the host's menu does not stop an online game: the controller belongs to the menu)
+	if (m_pGame->m_bMenuOverlay || (m_bMenuOpen && CoopNetOn()))
+		bInGame = false;
+
 	// START (Options / Menu button): a tap uses things (see BuildPadCmd), holding it
 	// opens the pause menu, on player 1's controller only.
 	if (bInGame)
@@ -4798,7 +4817,17 @@ void CCoopManager::UpdateAfterClient()
 		}
 
 		p.cmd.Reset();
-		if (p.nPad >= 0 && m_input.GetPad(p.nPad).connected && pPlayer->IsAlive())
+		if (p.bRemote)
+		{
+			// Their command came from their own PC.
+			if (pPlayer->IsAlive())
+				CoopNetBuildCmd(i, p.cmd, p.bAiming);
+			p.nZoomEvent = -1;
+			p.nPad = -1;             // (whatever the co-op screen says)
+			if (p.bDowned)
+				p.bAiming = false;
+		}
+		else if (p.nPad >= 0 && m_input.GetPad(p.nPad).connected && pPlayer->IsAlive())
 		{
 			// Down: the stick still looks around (the view angles of the
 			// command); ProcessCmd drops moving, shooting and using.
@@ -4902,6 +4931,8 @@ void CCoopManager::UpdateAfterClient()
 					pPlayer->ProcessCmd(0, p.cmd);
 			}
 		}
+		if (p.bRemote)
+			CoopNetAfterMove(i, pPlayer, pPlayer->IsAlive() && !p.bDowned && !p.idRide && !pPlayer->m_pVehicle && !pPlayer->m_pMountedWeapon);
 
 		// Use: the game's use handler takes the things the player's box touches.
 		// If nothing took it (use_pressed stays set), try again with a slightly
@@ -6876,14 +6907,20 @@ bool CCoopManager::IsSplitActive()
 		return false;
 	if (m_pGame->m_pClient->m_CameraParams && m_pGame->m_pClient->m_CameraParams->nCameraId)
 		return false;   // cutscenes are full screen
-	int nViews = 0;
+	int nViews = 0, nRemote = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		EntityId id = (i == 0) ? GetP1Id() : m_players[i].id;
 		if (m_players[i].bActive && GetPlayer(id))
-			nViews++;
+		{
+			if (m_players[i].bRemote)
+				nRemote++;
+			else
+				nViews++;
+		}
 	}
-	return nViews > 1;
+	// (teammates on other PCs: one view, drawn the co-op way)
+	return nViews > 1 || (nViews == 1 && nRemote > 0);
 }
 
 // Alt-tab: the renderer may lose and reset its device at any frame start, and
@@ -7410,9 +7447,14 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		EntityId id = (i == 0) ? idP1 : m_players[i].id;
-		if (m_players[i].bActive && GetPlayer(id))
+		if (m_players[i].bActive && !m_players[i].bRemote && GetPlayer(id))
 			slots[nViews++] = i;
 	}
+	// Players on other PCs have a body here, but no view.
+	int nBodies = nViews;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive && m_players[i].bRemote && GetPlayer(m_players[i].id))
+			slots[nBodies++] = i;
 	m_players[0].id = idP1;
 
 	CCamera camP1 = pSystem->GetViewCamera();
@@ -7421,7 +7463,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	// (otherwise your head shows in front of the camera when you jump or crouch),
 	// in the others' views it is drawn. The game's own setting comes back after.
 	int savedBody[COOP_MAX_PLAYERS];
-	for (int v = 0; v < nViews; v++)
+	for (int v = 0; v < nBodies; v++)
 	{
 		savedBody[v] = -1;
 		CPlayer *pPlayer = GetPlayer(m_players[slots[v]].id);
@@ -7452,7 +7494,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	for (int n = 0; n < nViews; n++)
 	{
 		int v = (n + nRot) % nViews;
-		for (int w = 0; w < nViews; w++)
+		for (int w = 0; w < nBodies; w++)
 		{
 			if (savedBody[w] < 0)
 				continue;
@@ -7498,7 +7540,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	// that are drawn, and player 1 (hidden by the game for first person) would
 	// otherwise stand in a T-pose in the other views. Player 1's first-person
 	// setting comes back when splitscreen ends (UpdateDisplay).
-	for (int v = 0; v < nViews; v++)
+	for (int v = 0; v < nBodies; v++)
 	{
 		CPlayer *pPlayer = (savedBody[v] >= 0) ? GetPlayer(m_players[slots[v]].id) : 0;
 		if (pPlayer)

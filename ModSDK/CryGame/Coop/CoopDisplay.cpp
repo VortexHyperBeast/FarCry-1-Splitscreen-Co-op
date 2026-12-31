@@ -283,6 +283,24 @@ void CCoopManager::UpdateDisplay()
 			CoopTrack("window: made active (%s)", pFullscreen->GetIVal() ? "fullscreen, no messages" : "in a window");
 		}
 	}
+	// Two copies of the game on one PC: each in its own window at a given place
+	// (coop_window "x y"), without the borderless full-screen window.
+	{
+		ICVar *pWin = pConsole->GetCVar("coop_window");
+		int x = 0, y = 0;
+		if (pWin && !pFullscreen->GetIVal() && sscanf(pWin->GetString(), "%d %d", &x, &y) == 2)
+		{
+			static int s_nSet = 0;
+			HWND hWnd = (HWND)pRenderer->GetHWND();
+			if (hWnd && IsWindow(hWnd) && s_nSet < 3)
+			{
+				s_nSet++;
+				SetWindowPos(hWnd, HWND_NOTOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+			}
+			s_bForceBorderless = false;
+			return;
+		}
+	}
 	if (!coop_borderless->GetIVal() || pFullscreen->GetIVal())
 	{
 		// Windowed again: frame back, window the size of the picture, centred.

@@ -14,6 +14,9 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopOnline.h"
+#endif
 #include "XServerSlot.h"
 #include "XSystemServer.h"
 
@@ -161,6 +164,11 @@ void CXServerSlot::OnXServerSlotDisconnect(const char *szCause)
 {
 	// if the player is not fully connected,
 	// no action should be taken
+#ifdef FC_LOCAL_COOP
+	if (CoopNetHosting() && !m_bLocalHost)
+		CoopNetSlotGone(this);   // (their body belongs to the co-op game)
+	else
+#endif
 	if (m_bContextIsReady)
 	{
 		m_pParent->GetRules()->OnClientDisconnect(m_ScriptObjectServerSlot.GetScriptObject());
@@ -401,6 +409,19 @@ void CXServerSlot::FinishOnContextReady()
 		if(m_pParent->m_pGame->IsLoadingLevelFromFile())
 			return;
 	}
+#ifdef FC_LOCAL_COOP
+	// Online co-op: they become one of the co-op game's players.
+	if (CoopNetHosting() && !m_bLocalHost)
+	{
+		m_iLastCommandServerPhysTime = 0;
+		m_iLastCommandClientPhysTime = 0;
+		m_iClientWorldPhysTimeDelta = 0;
+		m_idClientVehicle = 0;
+		m_fClientVehicleSimTime = -1.0f;
+		CoopNetSlotReady(this, m_strClientColor.c_str(), m_strPlayerModel.c_str());
+		return;
+	}
+#endif
 	// create the player and register it
 	int nClassID=m_pParent->GetRules()->OnClientConnect(m_ScriptObjectServerSlot.GetScriptObject(),m_ClientRequestedClassId);
 	
@@ -1220,6 +1241,13 @@ void CXServerSlot::OnClientMsgPlayerProcessingCmd(CStream &stm)
 			stm.Read(posClient);
 	}
 
+#ifdef FC_LOCAL_COOP
+	if (CoopNetHosting() && !m_bLocalHost)
+	{
+		CoopNetReadCmd(this, stm);   // used in the co-op players' turn
+		return;
+	}
+#endif
 	//////////////////////////////////////////////////////////////////////
 	//if the player is asking the scoreboard send it
 	if(m_PlayerProcessingCmd.CheckAction(ACTION_SCORE_BOARD) || m_bForceScoreBoard)

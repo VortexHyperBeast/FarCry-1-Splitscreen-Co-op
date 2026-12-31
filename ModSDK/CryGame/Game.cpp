@@ -26,6 +26,7 @@
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
 #include "Coop/CoopWatchdog.h"
+#include "Coop/CoopOnline.h"
 #endif
 
 #include "UIHud.h"
@@ -813,6 +814,8 @@ bool CXGame::IsInPause(IProcess *pProcess)
 	// The co-op players & inputs screen pauses a single-player game.
 	if (m_pCoop && m_pCoop->IsMenuOpen() && !IsMultiplayer())
 		bPause=true;
+	if (CoopNetRemoteCount() > 0)
+		bPause=false;              // others play along on their PCs
 #endif
 
 	return (bPause);
@@ -881,6 +884,10 @@ bool CXGame::Update()
 		m_frTimeGran = 1.0f/fTimeGran;
 	}
 	pVars->bMultiplayer = IsMultiplayer() ? 1:0;
+#ifdef FC_LOCAL_COOP
+	if (CoopNetOn())
+		pVars->bMultiplayer = 0;   // (sets the format of the physics snapshots: the same on host and client)
+#endif
 
 	//check what is the current process 	
 	IProcess *pProcess=m_pSystem->GetIProcess();
@@ -1681,6 +1688,11 @@ bool CXGame::IsMultiplayer()
 	if(!bServer && !bClient)
 		return false;
 
+#ifdef FC_LOCAL_COOP
+	// An online co-op game runs by the single-player rules on the host.
+	if (CoopNetHosting())
+		return !bServer || !bClient;
+#endif
 	return !bServer || !bClient || m_pServer->m_bListen;
 };
 
@@ -1783,8 +1795,13 @@ void CXGame::GotoGame(bool bTriggerOnSwitch)
 void CXGame::MenuOn()
 {
 	// stop sounds and timers affected by game pause
+#ifdef FC_LOCAL_COOP
+	if (CoopNetRemoteCount() == 0)   // (the game goes on for the others)
+#endif
+	{
 	m_pSystem->GetISoundSystem()->Pause(true,true); 
 	m_pScriptTimerMgr->Pause(true);
+	}
 
 	if (m_pSystem->GetIMusicSystem())
 	{

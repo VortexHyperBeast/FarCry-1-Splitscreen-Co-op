@@ -30,6 +30,9 @@
 #include <IEntitySystem.h>
 #include "UISystem.h"
 #include "ScriptObjectUI.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopOnline.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 //! create the server
@@ -40,6 +43,9 @@ bool CXGame::StartupServer(bool listen, const char *szName)
 	ShutdownServer();	// to be sure
 
 	int nPort = sv_port->GetIVal();
+#ifdef FC_LOCAL_COOP
+	listen = CoopNetServerStarting(listen);   // an online co-op game: others can connect
+#endif
 
 	// set port and create server
 	if(!m_pServer)
@@ -80,6 +86,9 @@ void CXGame::ShutdownServer()
 	if(!m_pServer->IsInDestruction())
 	{
 		m_pLog->Log("Shutdown CXServer");
+#ifdef FC_LOCAL_COOP
+		CoopNetServerGone();
+#endif
 		SAFE_DELETE(m_pServer);
 		m_pLog->Log("CXServer shutdowned");
 	}

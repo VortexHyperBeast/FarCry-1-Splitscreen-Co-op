@@ -39,6 +39,7 @@
 #include "Synched2DTable.h"							// CSynched2DTable
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopOnline.h"
 #endif
 
 
@@ -908,7 +909,11 @@ bool CXSystemBase::SpawnEntityFromXMLNode(XDOM::IXMLDOMNodePtr pNode,CEntityStre
 
 
 	// [marco] check if this entity should be skipped on low spec config
+#ifdef FC_LOCAL_COOP
+	if (!m_pGame->IsMultiplayer() && !CoopNetOn())
+#else
 	if (!m_pGame->IsMultiplayer()) // [marco] not in multiplayer or it will screw up on different machines config!
+#endif
 	{			
 		if (pSkipOnLowSpec!=NULL && (atoi(pSkipOnLowSpec->getText()) > 0))
 		{

@@ -1,0 +1,857 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry co-op: online play.
+//
+// The host plays its normal co-op game (single-player rules, everything the
+// splitscreen mode has). A player from another PC is one of players 2-4 there:
+// their body is the same "CoopPlayerN", only its command comes from the network
+// instead of a controller. The other PC runs the game's own multiplayer client:
+// it loads the level, gets every body and enemy from the host in snapshots and
+// moves its own player itself.
+//
+// - Client to host, with every command: the last three commands' buttons (a lost
+//   packet loses no press), the look, the place and speed of the player.
+// - The host moves the body with those buttons and puts it right where it drifts
+//   from the client's place. When the host itself moves a player (spawn, teleport,
+//   cutscene, out of a vehicle) it sends "COOP TP" and ignores the client's place
+//   until the client says it is there.
+// - A level change or checkpoint load sends the clients off; they connect again
+//   by themselves and get their player back (known by a key of that game's run).
+//
+// Settings: coop_online 1 = others can join my co-op games; coop_online_join IP =
+// join; coop_online_start LEVEL = tester: start a co-op game from the main menu.
+//////////////////////////////////////////////////////////////////////
+#include "stdafx.h"
+
+#ifdef FC_LOCAL_COOP
+
+#include "CoopManager.h"
+#include "CoopOnline.h"
+#include "Game.h"
+#include "GameShared.h"
+#include "XServer.h"
+#include "XServerSlot.h"
+#include "XClient.h"
+#include "XPlayer.h"
+#include "XVehicle.h"
+#include <IEntitySystem.h>
+#include <IScriptSystem.h>
+#include <IPhysics.h>
+#include <windows.h>
+
+void CoopTrack(const char *szFormat, ...);
+
+static const int   kProtocol     = 1;       // both PCs need the same
+static const BYTE  kCmdMagic     = 0xC5;
+static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
+static const float kComeBackLost = 45.0f;   // ... and after a lost connection
+static const float kMaxDrift     = 0.15f;   // metres the host's body may be off
+static const float kJump         = 3.0f;    // metres in a frame: somebody moved them
+
+static CXGame *s_pGame = 0;
+static ICVar *coop_online = 0, *coop_online_join = 0, *coop_online_start = 0;
+static int s_nMode = 0;                      // 0 off, 1 host, 2 client
+
+static float NetNow()
+{
+	return s_pGame ? s_pGame->GetSystem()->GetITimer()->GetAsyncCurTime() : 0;
+}
+
+static IEntity *NetEntity(EntityId id)
+{
+	return (s_pGame && id != INVALID_WID && id != 0) ? s_pGame->GetSystem()->GetIEntitySystem()->GetEntity(id) : 0;
+}
+
+static CPlayer *NetPlayer(IEntity *pEnt)
+{
+	CPlayer *pPlayer = 0;
+	if (pEnt && !pEnt->IsGarbage() && pEnt->GetContainer())
+		pEnt->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pPlayer);
+	return pPlayer;
+}
+
+static void NetScript(const char *szCode)
+{
+	s_pGame->GetSystem()->GetIScriptSystem()->ExecuteBuffer(szCode, strlen(szCode));
+}
+
+//////////////////////////////////////////////////////////////////////
+// Two copies of the game on one PC: the second one has its own settings and logs.
+//////////////////////////////////////////////////////////////////////
+const char *CoopInstanceTag()
+{
+	static char s_szTag[8];
+	static bool s_bDone = false;
+	if (!s_bDone)
+	{
+		s_bDone = true;
+		s_szTag[0] = 0;
+		for (int i = 1; i <= 4; i++)
+		{
+			char szName[48];
+			_snprintf(szName, sizeof(szName), "FarCryCoopModCopy%d", i);
+			HANDLE h = CreateMutexA(0, FALSE, szName);   // (kept until the game ends)
+			if (h && GetLastError() == ERROR_ALREADY_EXISTS)
+			{
+				CloseHandle(h);
+				continue;
+			}
+			if (i > 1)
+				_snprintf(s_szTag, sizeof(s_szTag), "%d", i);
+			break;
+		}
+	}
+	return s_szTag;
+}
+
+const char *CoopFileName(const char *szBase, const char *szExt)
+{
+	static char s_szName[4][64];
+	static int s_n = 0;
+	s_n = (s_n + 1) & 3;
+	const char *szTag = CoopInstanceTag();
+	_snprintf(s_szName[s_n], sizeof(s_szName[0]), "%s%s%s%s", szBase, szTag[0] ? "_" : "", szTag, szExt);
+	s_szName[s_n][sizeof(s_szName[0]) - 1] = 0;
+	return s_szName[s_n];
+}
+
+//////////////////////////////////////////////////////////////////////
+// State.
+//////////////////////////////////////////////////////////////////////
+struct SRemote
+{
+	bool          bUsed;
+	CXServerSlot *pSlot;          // 0 = not connected now, their place is kept
+	string        szKey, szModel, szName;
+	float         fGoneAt, fKeep;
+	EntityId      idSent;         // the body their game was told is theirs
+	// their command
+	unsigned int  nSeq;
+	unsigned int  nHeld[2], nPend[2];
+	bool          bCmd, bAim;
+	Vec3          vAng;
+	float         fLean;
+	bool          bPos;
+	Vec3          vPos, vVel;
+	float         fRecv;
+	int           nGot;
+	// places given by the host
+	BYTE          nTpSeq, nTpAck;
+	bool          bLast, bFirstTp;
+	Vec3          vLast;
+	float         fMaxDrift;
+	int           nPutRight;
+
+	SRemote() { Clear(); }
+	void NewLink()
+	{
+		idSent = INVALID_WID;
+		nSeq = 0;
+		nHeld[0] = nHeld[1] = nPend[0] = nPend[1] = 0;
+		bCmd = bAim = bPos = bLast = false;
+		bFirstTp = true;
+		vAng = vPos = vVel = vLast = Vec3(0, 0, 0);
+		fLean = fRecv = 0;
+		nGot = 0;
+		nTpSeq = nTpAck = 0;
+		fMaxDrift = 0;
+		nPutRight = 0;
+	}
+	void Clear()
+	{
+		bUsed = false;
+		pSlot = 0;
+		szKey = szModel = szName = "";
+		fGoneAt = fKeep = 0;
+		NewLink();
+	}
+};
+static SRemote s_remote[COOP_MAX_PLAYERS];   // by co-op slot
+static string s_szFixedStep;                 // g_MP_fixed_timestep before hosting
+
+static struct SClientState
+{
+	string szIP;
+	bool   bWant;
+	float  fNextTry;
+	int    nTries;
+	unsigned int nSeq;
+	unsigned int nHist[3][2];
+	bool   bTp, bTpYaw;
+	BYTE   nTpSeq, nTpAck;
+	Vec3   vTp;
+	float  fTpYaw;
+	string szAI;                             // ai_systemupdate before
+	bool   bAI;
+	string szStop;                           // why it ended
+} s_cl;
+
+bool CoopNetHosting() { return s_nMode == 1; }
+bool CoopNetClient()  { return s_nMode == 2; }
+
+int CoopNetRemoteCount()
+{
+	int n = 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (s_nMode == 1 && s_remote[i].bUsed && s_remote[i].pSlot)
+			n++;
+	return n;
+}
+
+static ICVar *NetVar(const char *szName)
+{
+	return s_pGame->GetSystem()->GetIConsole()->GetCVar(szName);
+}
+
+void CoopNetInit(CXGame *pGame)
+{
+	s_pGame = pGame;
+	IConsole *pConsole = pGame->GetSystem()->GetIConsole();
+	coop_online       = pConsole->CreateVariable("coop_online", "0", VF_DUMPTODISK, "1: players on other PCs can join the co-op games started here (UDP port: sv_port, 49001)");
+	coop_online_join  = pConsole->CreateVariable("coop_online_join", "", 0, "IP address of a PC that plays an online co-op game: join it; \"leave\" ends it; cleared after");
+	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
+}
+
+static int RemoteOf(CXServerSlot *pSlot)
+{
+	for (int i = 1; i < COOP_MAX_PLAYERS && pSlot; i++)
+		if (s_remote[i].bUsed && s_remote[i].pSlot == pSlot)
+			return i;
+	return -1;
+}
+
+//////////////////////////////////////////////////////////////////////
+// Host: the server and its connections.
+//////////////////////////////////////////////////////////////////////
+bool CoopNetServerStarting(bool bListen)
+{
+	if (s_nMode == 2)
+		CoopNetUserLeft();     // a game of their own now
+	bool bHost = s_pGame && !s_pGame->m_bEditor && g_pCoop && g_pCoop->IsCoopSession() && coop_online && coop_online->GetIVal();
+	ICVar *pStep = NetVar("g_MP_fixed_timestep");
+	if (bHost)
+	{
+		if (s_nMode != 1 && pStep)
+			s_szFixedStep = pStep->GetString();
+		// (the whole team runs on the host's clock: no scheduled physics steps)
+		if (pStep)
+			pStep->ForceSet("0");
+		s_nMode = 1;
+		CoopTrack("online: this co-op game can be joined (port %s)", NetVar("sv_port") ? NetVar("sv_port")->GetString() : "?");
+		return true;
+	}
+	if (s_nMode == 1)
+	{
+		s_nMode = 0;
+		if (pStep && !s_szFixedStep.empty())
+			pStep->ForceSet(s_szFixedStep.c_str());
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			s_remote[i].Clear();
+	}
+	return bListen;
+}
+
+void CoopNetServerGone()
+{
+	// (over a level change the new server comes at once: the mode stays)
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		s_remote[i].pSlot = 0;
+}
+
+void CoopNetLevelChange()
+{
+	if (s_nMode != 1)
+		return;
+	float fNow = NetNow();
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		SRemote &r = s_remote[i];
+		if (!r.bUsed)
+			continue;
+		CXServerSlot *pSlot = r.pSlot;
+		r.pSlot = 0;
+		r.fGoneAt = fNow;
+		r.fKeep = kComeBackLoad;
+		r.NewLink();
+		if (pSlot)
+		{
+			CoopTrack("online: P%d waits for the next level", i + 1);
+			pSlot->Disconnect("@CoopLevel");
+		}
+	}
+	if (s_pGame->m_pServer)
+		s_pGame->m_pServer->UpdateXServerNetwork();
+}
+
+// "FCCOOP|protocol|key" in the place of the player's colour.
+static bool ParseHello(const char *szColor, int &nProto, string &szKey)
+{
+	if (!szColor || strncmp(szColor, "FCCOOP|", 7) != 0)
+		return false;
+	nProto = atoi(szColor + 7);
+	const char *sz = strchr(szColor + 7, '|');
+	szKey = sz ? sz + 1 : "";
+	return !szKey.empty();
+}
+
+bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szModel)
+{
+	if (s_nMode != 1 || !pSlot || !g_pCoop)
+		return false;
+	int nProto = 0;
+	string szKey;
+	if (!ParseHello(szColor, nProto, szKey) || nProto != kProtocol)
+	{
+		CoopTrack("online: %s refused, %s", pSlot->GetName(), szKey.empty() ? "the game there has no co-op mod" : "another version of the mod");
+		pSlot->Disconnect("@CoopVersion");
+		return true;
+	}
+	int n = -1;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (s_remote[i].bUsed && s_remote[i].szKey == szKey)
+			n = i;
+	bool bBack = n >= 0;
+	if (!bBack)
+		n = g_pCoop->JoinRemote();
+	if (n < 1)
+	{
+		CoopTrack("online: %s refused, four players are in", pSlot->GetName());
+		pSlot->Disconnect("@CoopFull");
+		return true;
+	}
+	SRemote &r = s_remote[n];
+	if (!bBack)
+		r.Clear();
+	r.NewLink();
+	r.bUsed = true;
+	r.pSlot = pSlot;
+	r.szKey = szKey;
+	r.szModel = szModel ? szModel : "";
+	r.szName = pSlot->GetName() ? pSlot->GetName() : "";
+	pSlot->SetGameState(CGS_INPROGRESS);
+	pSlot->m_Snapshot.SetSendPerSecond(30);
+	pSlot->m_Snapshot.SetClientBitsPerSecond(8000000);
+	CoopTrack("online: P%d (%s) %s, ping %d", n + 1, r.szName.c_str(), bBack ? "is back" : "joined from another PC", (int)pSlot->GetPing());
+	return true;
+}
+
+void CoopNetSlotGone(CXServerSlot *pSlot)
+{
+	int n = RemoteOf(pSlot);
+	if (n < 0)
+		return;
+	SRemote &r = s_remote[n];
+	r.pSlot = 0;
+	r.fGoneAt = NetNow();
+	r.fKeep = kComeBackLost;
+	r.NewLink();
+	CoopTrack("online: P%d (%s) lost the connection, their place is kept for %.0f s", n + 1, r.szName.c_str(), r.fKeep);
+}
+
+void CoopNetForget(int nSlot)
+{
+	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed)
+		return;
+	CXServerSlot *pSlot = s_remote[nSlot].pSlot;
+	s_remote[nSlot].Clear();
+	if (pSlot)
+		pSlot->Disconnect("@CoopLeft");
+}
+
+const char *CoopNetModel(int nSlot)
+{
+	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed || s_remote[nSlot].szModel.empty())
+		return 0;
+	return s_remote[nSlot].szModel.c_str();
+}
+
+static void NewPlace(int nSlot, IEntity *pEnt)
+{
+	SRemote &r = s_remote[nSlot];
+	if (!r.pSlot)
+		return;
+	if (++r.nTpSeq == 0)
+		r.nTpSeq = 1;
+	Vec3 v = pEnt->GetPos();
+	char sz[128];
+	_snprintf(sz, sizeof(sz), "COOP TP %d %.3f %.3f %.3f %.1f", (int)r.nTpSeq, v.x, v.y, v.z, r.bFirstTp ? pEnt->GetAngles().z : -1000.0f);
+	r.bFirstTp = false;
+	r.pSlot->SendCommand(sz);
+	CoopTrack("online: P%d is put at %.1f %.1f %.1f", nSlot + 1, v.x, v.y, v.z);
+}
+
+// Their bodies: a new one (spawn, load, revive) is told to their game.
+void CoopNetHostFrame()
+{
+	if (s_nMode != 1 || !s_pGame->m_pServer || !g_pCoop)
+		return;
+	float fNow = NetNow();
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		SRemote &r = s_remote[i];
+		if (!r.bUsed)
+			continue;
+		if (!r.pSlot)
+		{
+			if (fNow - r.fGoneAt > r.fKeep)
+			{
+				CoopTrack("online: P%d (%s) did not come back", i + 1, r.szName.c_str());
+				g_pCoop->Leave(i);
+			}
+			continue;
+		}
+		EntityId id = g_pCoop->GetSlot(i).id;
+		if (id != INVALID_WID && id != r.idSent && NetPlayer(NetEntity(id)))
+		{
+			r.idSent = id;
+			r.bLast = false;
+			r.pSlot->SetPlayerID(id);
+			CoopTrack("online: P%d's body is entity %d", i + 1, (int)id);
+		}
+	}
+	// Everybody and every vehicle goes into the snapshots. (Level entities are
+	// left out by the game: in its multiplayer levels nothing of them moves.)
+	static float s_fNext = 0;
+	if (fNow < s_fNext && s_fNext - fNow < 2.0f)
+		return;
+	s_fNext = fNow + 1.0f;
+	IEntityItPtr pIt = s_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage() || pE->GetNetPresence() || !pE->GetContainer())
+			continue;
+		CVehicle *pVeh = 0;
+		if (NetPlayer(pE) || (pE->GetContainer()->QueryContainerInterface(CIT_IVEHICLE, (void **)&pVeh) && pVeh))
+			pE->SetNetPresence(true);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Commands.
+//////////////////////////////////////////////////////////////////////
+static const int s_heldActions[] = { ACTION_MOVE_LEFT, ACTION_MOVE_RIGHT, ACTION_MOVE_FORWARD, ACTION_MOVE_BACKWARD, ACTION_MOVEMODE,
+	ACTION_FIRE0, ACTION_TURNLR, ACTION_TURNUD, ACTION_WALK, ACTION_LEANRIGHT, ACTION_LEANLEFT, ACTION_HOLDBREATH, ACTION_CONCENTRATION,
+	ACTION_RUNSPRINT };
+
+static void HeldMask(unsigned int nMask[2])
+{
+	CXEntityProcessingCmd c;
+	for (int i = 0; i < (int)(sizeof(s_heldActions) / sizeof(s_heldActions[0])); i++)
+		c.AddAction(s_heldActions[i]);
+	nMask[0] = c.m_nActionFlags[0];
+	nMask[1] = c.m_nActionFlags[1];
+}
+
+void CoopNetWriteCmd(CStream &stm, CXEntityProcessingCmd &cmd, CPlayer *pPlayer)
+{
+	if (s_nMode != 2 || !pPlayer || !pPlayer->GetEntity())
+		return;
+	CXEntityProcessingCmd c = cmd;
+	c.RemoveAction(ACTION_ZOOM_TOGGLE);      // (said by the aim bit)
+	c.RemoveAction(ACTION_SCORE_BOARD);
+	for (int k = 2; k > 0; k--)
+	{
+		s_cl.nHist[k][0] = s_cl.nHist[k - 1][0];
+		s_cl.nHist[k][1] = s_cl.nHist[k - 1][1];
+	}
+	s_cl.nHist[0][0] = c.m_nActionFlags[0];
+	s_cl.nHist[0][1] = c.m_nActionFlags[1];
+	s_cl.nSeq++;
+	IEntity *pEnt = pPlayer->GetEntity();
+	pe_status_dynamics sd;
+	Vec3 vVel(0, 0, 0);
+	if (pEnt->GetPhysics() && pEnt->GetPhysics()->GetStatus(&sd))
+		vVel = sd.v;
+	stm.Write((unsigned char)kCmdMagic);
+	stm.Write(s_cl.nSeq);
+	for (int k = 0; k < 3; k++)
+	{
+		stm.Write(s_cl.nHist[k][0]);
+		stm.Write(s_cl.nHist[k][1]);
+	}
+	Vec3 vAng = cmd.GetDeltaAngles();
+	stm.Write(vAng);
+	stm.Write(pPlayer->GetWalkParams().fCurrLean);
+	stm.Write(Vec3(pEnt->GetPos()));
+	stm.Write(vVel);
+	stm.Write((unsigned char)s_cl.nTpAck);
+	stm.Write((bool)(pPlayer->m_stats.aiming != 0));
+}
+
+void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
+{
+	int n = RemoteOf(pSlot);
+	if (n < 0)
+		return;
+	unsigned char nMagic = 0, nAck = 0;
+	if (!stm.Read(nMagic) || nMagic != kCmdMagic)
+		return;
+	unsigned int nSeq = 0, h[3][2];
+	Vec3 vAng, vPos, vVel;
+	float fLean = 0;
+	bool bAim = false;
+	stm.Read(nSeq);
+	for (int k = 0; k < 3; k++)
+	{
+		stm.Read(h[k][0]);
+		stm.Read(h[k][1]);
+	}
+	stm.Read(vAng);
+	stm.Read(fLean);
+	stm.Read(vPos);
+	stm.Read(vVel);
+	stm.Read(nAck);
+	if (!stm.Read(bAim))
+		return;
+	SRemote &r = s_remote[n];
+	if (r.bCmd && nSeq <= r.nSeq)
+		return;                              // late or twice
+	unsigned int nNew = r.bCmd ? nSeq - r.nSeq : 1;
+	for (unsigned int k = 0; k < 3 && k < nNew; k++)
+	{
+		r.nPend[0] |= h[k][0];
+		r.nPend[1] |= h[k][1];
+	}
+	r.nSeq = nSeq;
+	r.bCmd = true;
+	r.nHeld[0] = h[0][0];
+	r.nHeld[1] = h[0][1];
+	r.vAng = vAng;
+	r.fLean = fLean;
+	r.vPos = vPos;
+	r.vVel = vVel;
+	r.bPos = true;
+	r.bAim = bAim;
+	r.nTpAck = nAck;
+	r.fRecv = NetNow();
+	r.nGot++;
+}
+
+bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming)
+{
+	SRemote &r = s_remote[nSlot];
+	bAiming = false;
+	if (!r.bUsed || !r.bCmd)
+		return false;
+	unsigned int nMask[2];
+	HeldMask(nMask);
+	bool bFresh = NetNow() - r.fRecv < 0.5f;     // nothing heard: they let go of everything
+	for (int k = 0; k < 2; k++)
+	{
+		cmd.m_nActionFlags[k] = r.nPend[k] | (bFresh ? (r.nHeld[k] & nMask[k]) : 0);
+		r.nPend[k] = 0;
+	}
+	cmd.GetDeltaAngles() = r.vAng;
+	cmd.SetLeaning(r.fLean);
+	bAiming = bFresh && r.bAim;
+	return true;
+}
+
+void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
+{
+	SRemote &r = s_remote[nSlot];
+	IEntity *pEnt = pPlayer ? pPlayer->GetEntity() : 0;
+	if (!pEnt || !r.bUsed || !r.pSlot || r.idSent != pEnt->GetId())
+		return;
+	if (!bFree)
+	{
+		r.bLast = false;         // (they are told their place when they are free again)
+		return;
+	}
+	Vec3 vNow = pEnt->GetPos();
+	if (!r.bLast || (vNow - r.vLast).Length() > kJump)
+		NewPlace(nSlot, pEnt);
+	r.bLast = true;
+	float fAge = NetNow() - r.fRecv;
+	if (r.bPos && r.nTpAck == r.nTpSeq && fAge >= 0 && fAge < 1.0f)
+	{
+		Vec3 vWant = r.vPos + r.vVel * min(fAge, 0.15f);
+		float fOff = (vWant - vNow).Length();
+		if (fOff > r.fMaxDrift)
+			r.fMaxDrift = fOff;
+		if (fOff > kMaxDrift)
+		{
+			pEnt->SetPos(vWant);
+			vNow = vWant;
+			r.nPutRight++;
+		}
+	}
+	r.vLast = vNow;
+}
+
+//////////////////////////////////////////////////////////////////////
+// Client.
+//////////////////////////////////////////////////////////////////////
+const char *CoopNetHello()
+{
+	static char s_sz[64];
+	if (!s_sz[0])
+	{
+		LARGE_INTEGER li;
+		QueryPerformanceCounter(&li);
+		_snprintf(s_sz, sizeof(s_sz), "FCCOOP|%d|%08x%08x%04x", kProtocol, (unsigned)li.LowPart, (unsigned)(GetTickCount() * 2654435761u), (unsigned)(GetCurrentProcessId() & 0xffff));
+		s_sz[sizeof(s_sz) - 1] = 0;
+	}
+	return s_sz;
+}
+
+static void ClientOff(const char *szWhy)
+{
+	if (s_nMode != 2)
+		return;
+	s_nMode = 0;
+	s_cl.bWant = false;
+	ICVar *pAI = NetVar("ai_systemupdate");
+	if (s_cl.bAI && pAI)
+		pAI->ForceSet(s_cl.szAI.c_str());
+	s_cl.bAI = false;
+	CoopTrack("online: not in the other game any more (%s)", szWhy);
+}
+
+void CoopNetUserLeft()
+{
+	ClientOff("left");
+}
+
+void CoopNetDisconnected(const char *szCause)
+{
+	if (s_nMode != 2)
+		return;
+	if (!szCause)
+		szCause = "";
+	CoopTrack("online: connection ended: %s", szCause);
+	s_cl.bTp = false;
+	bool bEnd = strstr(szCause, "CoopVersion") || strstr(szCause, "CoopFull") || strstr(szCause, "CoopLeft") ||
+		strstr(szCause, "Kicked") || strstr(szCause, "ServerShutdown") || strstr(szCause, "VersionError");
+	if (bEnd)
+	{
+		ClientOff(szCause);
+		return;
+	}
+	if (strstr(szCause, "CoopLevel"))
+		s_cl.nTries = 0;                     // the host changes the level: wait for it
+	s_cl.fNextTry = NetNow() + 3.0f;
+}
+
+bool CoopNetCommand(const char *szCmd)
+{
+	if (!szCmd || strncmp(szCmd, "COOP ", 5) != 0)
+		return false;
+	if (s_nMode != 2)
+		return true;
+	int nSeq = 0;
+	float x, y, z, yaw;
+	if (sscanf(szCmd, "COOP TP %d %f %f %f %f", &nSeq, &x, &y, &z, &yaw) == 5)
+	{
+		s_cl.bTp = true;
+		s_cl.nTpSeq = (BYTE)nSeq;
+		s_cl.vTp = Vec3(x, y, z);
+		s_cl.bTpYaw = yaw > -999.0f;
+		s_cl.fTpYaw = yaw;
+	}
+	return true;
+}
+
+static void ClientConnect()
+{
+	s_cl.nTries++;
+	s_cl.nSeq = 0;
+	memset(s_cl.nHist, 0, sizeof(s_cl.nHist));
+	s_cl.bTp = false;
+	s_cl.nTpSeq = s_cl.nTpAck = 0;
+	CoopTrack("online: connecting to the host, try %d", s_cl.nTries);
+	char sz[160];
+	_snprintf(sz, sizeof(sz), "Game:Connect(\"%s\", 0, 0);", s_cl.szIP.c_str());
+	sz[sizeof(sz) - 1] = 0;
+	NetScript(sz);
+}
+
+static void ClientFrame()
+{
+	float fNow = NetNow();
+	if (s_pGame->m_pServer)
+		return;
+	if (!s_pGame->m_pClient)
+	{
+		if (!s_cl.bWant || fNow < s_cl.fNextTry)
+			return;
+		if (s_cl.nTries >= 40)
+		{
+			ClientOff("no answer from the host");
+			return;
+		}
+		s_cl.fNextTry = fNow + 5.0f;
+		ClientConnect();
+		return;
+	}
+	// The enemies think on the host only.
+	ICVar *pAI = NetVar("ai_systemupdate");
+	if (pAI && !s_cl.bAI)
+	{
+		s_cl.szAI = pAI->GetString();
+		s_cl.bAI = true;
+		pAI->ForceSet("0");
+	}
+	IEntity *pMe = s_pGame->m_pClient->IsConnected() ? NetEntity(s_pGame->m_pClient->GetPlayerId()) : 0;
+	if (pMe && NetPlayer(pMe))
+	{
+		s_cl.nTries = 0;
+		if (s_cl.bTp)
+		{
+			s_cl.bTp = false;
+			pMe->SetPos(s_cl.vTp);
+			if (s_cl.bTpYaw)
+				s_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() = Vec3(0, 0, s_cl.fTpYaw);
+			s_cl.nTpAck = s_cl.nTpSeq;
+			CoopTrack("online: the host puts me at %.1f %.1f %.1f", s_cl.vTp.x, s_cl.vTp.y, s_cl.vTp.z);
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Every frame.
+//////////////////////////////////////////////////////////////////////
+static bool InMainMenu()
+{
+	return s_pGame->m_bMenuOverlay && !s_pGame->m_pServer && !s_pGame->m_pClient && !s_pGame->IsLoadingLevelFromFile();
+}
+
+// Both games write where everybody is, with the PC's clock, so the two logs can be compared.
+static void NetReport()
+{
+	static float s_fNext = 0;
+	float fNow = NetNow();
+	if (fNow < s_fNext && s_fNext - fNow < 5.0f)
+		return;
+	s_fNext = fNow + 2.0f;
+	if (!s_pGame->m_pClient || (s_nMode == 1 && CoopNetRemoteCount() == 0))
+		return;
+	IEntity *pMe = NetEntity(s_pGame->m_pClient->GetPlayerId());
+	Vec3 vMe = pMe ? pMe->GetPos() : Vec3(0, 0, 0);
+	int nAll = 0, nAI = 0;
+	string szTeam, szNear;
+	IEntityItPtr pIt = s_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		nAll++;
+		CPlayer *pP = NetPlayer(pE);
+		if (!pP)
+			continue;
+		Vec3 v = pE->GetPos();
+		char sz[160];
+		_snprintf(sz, sizeof(sz), " | %d %s %.1f %.1f %.1f yaw %.0f hp %d wpn %d%s%s", (int)pE->GetId(), pE->GetName(), v.x, v.y, v.z, pE->GetAngles().z,
+			pP->m_stats.health, pP->GetSelectedWeaponId(), pP->m_stats.firing ? " FIRING" : "", pE == pMe ? " (me)" : "");
+		sz[sizeof(sz) - 1] = 0;
+		if (!pP->m_bIsAI)
+			szTeam += sz;
+		else
+		{
+			if (nAI < 200 && szNear.size() < 420 && (v - vMe).Length() < 60.0f)
+				szNear += sz;
+			nAI++;
+		}
+	}
+	CoopTrack("net %s: %d entities, %d enemies/friends%s", s_nMode == 1 ? "host" : "client", nAll, nAI, szTeam.c_str());
+	if (!szNear.empty())
+		CoopTrack("net %s near me%s", s_nMode == 1 ? "host" : "client", szNear.c_str());
+	for (int i = 1; i < COOP_MAX_PLAYERS && s_nMode == 1; i++)
+	{
+		SRemote &r = s_remote[i];
+		if (!r.bUsed || !r.pSlot)
+			continue;
+		CoopTrack("net host: P%d ping %d ms, %d commands in 2 s, most off %.2f m, put right %d times, place %d/%d", i + 1,
+			(int)r.pSlot->GetPing(), r.nGot, r.fMaxDrift, r.nPutRight, (int)r.nTpAck, (int)r.nTpSeq);
+		r.nGot = r.nPutRight = 0;
+		r.fMaxDrift = 0;
+	}
+}
+
+void CoopNetFrame()
+{
+	if (!s_pGame || !coop_online_join)
+		return;
+	static int s_nMenuFrames = 0;
+	s_nMenuFrames = InMainMenu() ? s_nMenuFrames + 1 : 0;
+
+	const char *szJoin = coop_online_join->GetString();
+	if (szJoin && szJoin[0])
+	{
+		if (stricmp(szJoin, "leave") == 0)
+		{
+			coop_online_join->Set("");
+			if (s_nMode == 2)
+				NetScript("Game:Disconnect();");
+		}
+		else if (s_nMenuFrames > 120 || (s_nMode == 2 && !s_pGame->m_pClient))
+		{
+			s_cl.szIP = "";
+			for (const char *p = szJoin; *p && s_cl.szIP.size() < 63; p++)
+				if (isalnum((unsigned char)*p) || *p == '.' || *p == ':' || *p == '-')
+					s_cl.szIP += *p;
+			coop_online_join->Set("");
+			s_nMode = 2;
+			s_cl.bWant = true;
+			s_cl.nTries = 0;
+			s_cl.fNextTry = 0;
+		}
+	}
+	const char *szStart = coop_online_start->GetString();
+	if (szStart && szStart[0] && s_nMenuFrames > 120 && g_pCoop && s_nMode == 0)
+	{
+		string szLevel = szStart;
+		coop_online_start->Set("");
+		coop_online->Set(1);
+		g_pCoop->StartOnlineLevel(szLevel.c_str());
+	}
+
+	if (s_nMode == 2)
+		ClientFrame();
+	else if (s_nMode == 1 && s_nMenuFrames > 60)
+	{
+		// The host went back to the main menu.
+		s_nMode = 0;
+		ICVar *pStep = NetVar("g_MP_fixed_timestep");
+		if (pStep && !s_szFixedStep.empty())
+			pStep->ForceSet(s_szFixedStep.c_str());
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			s_remote[i].Clear();
+		CoopTrack("online: the game ended, nobody can join any more");
+	}
+	if (s_nMode)
+		NetReport();
+}
+
+//////////////////////////////////////////////////////////////////////
+// Players from other PCs in the co-op game.
+//////////////////////////////////////////////////////////////////////
+int CCoopManager::JoinRemote()
+{
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		if (p.bActive || p.bJoinWaits)
+			continue;
+		p.bRemote = true;
+		Join(i);
+		return i;
+	}
+	return -1;
+}
+
+void CCoopManager::StartOnlineLevel(const char *szLevel)
+{
+	m_nPendingSession = 1;
+	char szCode[640];
+	_snprintf(szCode, sizeof(szCode),
+		"setglobal(\"g_LevelStated\", 0);"
+		"setglobal(\"g_GameType\", \"Default\");"
+		"local szL = \"%s\"; local szS = szL;"
+		"if (DEFIANT) then for i, t in DEFIANT do if (strlower(t[1]) == strlower(szL)) then szS = t[1]..\" \"..t[2]; end; end; end;"
+		"Game:SendMessage(\"StartLevel \"..szS);", szLevel);
+	szCode[sizeof(szCode) - 1] = 0;
+	CoopTrack("online: starting %s", szLevel);
+	RunScript(szCode);
+}
+
+#endif // FC_LOCAL_COOP

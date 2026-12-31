@@ -16,6 +16,9 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopOnline.h"
+#endif
 #include "XSystemServer.h"
 #include <I3dengine.h>
 
@@ -710,7 +713,11 @@ void CXServer::ClearSlots()
 	{
 		CXServerSlot *pSlot=itor->second;
 
+#ifdef FC_LOCAL_COOP
+		if ((m_pGame->IsMultiplayer() || CoopNetHosting()) && !pSlot->IsLocalHost())
+#else
 		if (m_pGame->IsMultiplayer() && !pSlot->IsLocalHost())
+#endif
 			pSlot->Disconnect("@ServerShutdown");
 
 		++itor;
@@ -781,6 +788,11 @@ void CXServer::Update()
 
 			bool sendsnap = m_pGame->IsMultiplayer() && (fRelTime)>(1.f/pSlot->m_Snapshot.GetSendPerSecond());
 
+#ifdef FC_LOCAL_COOP
+			// online co-op: snapshots for the players on other PCs only
+			if (CoopNetHosting())
+				sendsnap = !pSlot->IsLocalHost() && pSlot->IsContextReady() && fRelTime > 1.f/pSlot->m_Snapshot.GetSendPerSecond();
+#endif
 			if(fRelTime<0)						// timer was reseted
 			{
 				fRelTime=0;

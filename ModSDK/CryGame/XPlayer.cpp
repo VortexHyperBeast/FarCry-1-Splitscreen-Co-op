@@ -20,6 +20,7 @@
 #include "WeaponClass.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopOnline.h"
 #endif
 #include "XVehicle.h"
 #include "WeaponSystemEx.h"
@@ -4037,10 +4038,17 @@ bool CPlayer::Write( CStream &stream,EntityCloneState *cs)
 	if(bLocalHostEntity)
 	{
 		assert(m_stats.health>=0);
+		int nWriteHealth = m_stats.health;
+#ifdef FC_LOCAL_COOP
+		if (cs && nWriteHealth > 255)
+			nWriteHealth = 255;           // (sent to another PC: this body keeps what it has)
+		else
+#endif
 		if(m_stats.health>255)
 		{
 			GameWarning(" Player health=%d is bigger than 255 (name %s). Change properties", m_stats.health,m_pEntity->GetName());
 			m_stats.health = 255;
+			nWriteHealth = 255;
 		}
 
 		assert(m_stats.armor>=0);
@@ -4059,7 +4067,7 @@ bool CPlayer::Write( CStream &stream,EntityCloneState *cs)
 		assert(m_stats.stamina>=0 && m_stats.stamina<255);
 		stream.WritePkd( (BYTE)m_stats.stamina );
 
-		stream.WritePkd( (BYTE)m_stats.health );
+		stream.WritePkd( (BYTE)nWriteHealth );
 		stream.WritePkd( (BYTE)m_stats.armor );
 
 		if((unsigned int)(m_stats.ammo_in_clip)>1023)
@@ -4238,6 +4246,19 @@ bool CPlayer::Read( CStream &stream )
 	VERIFY_COOKIE(stream);
 	stream.Read(stats.firing_grenade);
 	stream.ReadPkd(weapon);
+#ifdef FC_LOCAL_COOP
+	// empty hands (-1) come as 255
+	if (CoopNetClient() && weapon == 255)
+	{
+		if (stats.weapon != -1)
+		{
+			SelectWeapon(-1, false);
+			stats.weapon = -1;
+			stats.firing = false;
+		}
+	}
+	else
+#endif
 	if (weapon!=stats.weapon)
 	{
 		SelectWeapon(weapon, false);

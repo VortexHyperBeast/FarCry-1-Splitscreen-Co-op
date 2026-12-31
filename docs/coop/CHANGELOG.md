@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.80, test build (online co-op, step 1), UNTESTED
+- NEW, separate from splitscreen: a co-op game with `coop_online 1` can be joined from another PC (`coop_online_join IP`). The joining player is one of players 2-4. This step: both see each other move and shoot. Off by default; splitscreen is unchanged.
+- Test helpers: `coop_online_start LEVEL`, two copies of the game on one PC (`-DEVMODE`, `coop_window "x y"`, the second copy uses `coop_settings_2.cfg` and `coop_tracker_2.log`), "net host" / "net client" lines.
+
 ## v1.78 (coop-run286), release candidate
 - Ally on 286: scene in Fort (2 players) 19, slots 18, 0 FAIL, no crash. By START and the co-op screen during a real cutscene (Training) and START during a story video (dam.bik): the player waits and comes in after it. Player 1 alone + saving the co-op screen: nobody comes back. The full campaign was not run again on 286 (last: 280 with 4 players, 283 with 3, 284 with 2).
 - FIX: when everybody but player 1 had left a running game, the co-op screen showed the number of players chosen last time. Saving any option there brought them all back. Now it shows player 1 alone. (Main menu: still the players from last time.) Found by `scene` in Fort with 2 players on 285: 2 more players came in than before.

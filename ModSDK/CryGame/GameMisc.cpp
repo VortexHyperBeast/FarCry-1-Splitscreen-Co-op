@@ -30,6 +30,7 @@
 #include "UISystem.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopOnline.h"
 #endif
 #include "ScriptObjectUI.h"
 #include "ScriptObjectBoids.h"
@@ -417,6 +418,10 @@ bool CXGame::GoreOn() const
 //////////////////////////////////////////////////////////////////////////
 IBitStream *CXGame::GetIBitStream()
 {
+#ifdef FC_LOCAL_COOP
+	if (CoopNetOn())
+		return &m_BitStreamBase;   // (host and client of an online co-op game speak the same way)
+#endif
 	if(IsMultiplayer())
 		return &m_BitStreamCompressed;
 

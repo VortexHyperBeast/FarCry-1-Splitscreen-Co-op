@@ -197,6 +197,7 @@ void CCoopManager::PreUpdate()
 		CoopGammaFrame(pR ? pR->GetHWND() : 0);
 	}
 	CheckClock();
+	CoopNetFrame();
 	UpdateRumble();
 	m_nFrame++;
 	InstallViewportHook();
@@ -664,7 +665,7 @@ void CCoopManager::CloseMenu(bool bApply)
 		if (p.bActive && p.nPad != nPad)
 			m_input.SetRumble(p.nPad, 0, 0);
 		// (with their controller still on them: who leaves while down waits before START works again)
-		if (!m_menuIn[i] && p.bActive)
+		if (!m_menuIn[i] && p.bActive && !p.bRemote)
 			Leave(i);
 		p.nPad = nPad;
 		p.bJoinWaits = false;
@@ -2927,6 +2928,7 @@ void CCoopManager::OnStartOrLoad(bool bStartLevel)
 	for (int i = 1; i < COOP_MAX_PLAYERS && bLeave; i++)
 		if (m_players[i].bActive)
 			Leave(i);
+	CoopNetLevelChange();
 	ForgetBodies();
 	if (m_nPendingSession < 0)
 		return;   // a level change or a checkpoint reload: the same kind of game
@@ -3535,6 +3537,8 @@ void CCoopManager::LayoutPauseMenu()
 
 const char *CCoopManager::GetSessionPlayerModel(int nSlot) const
 {
+	if (IsCoopOn() && CoopNetModel(nSlot))
+		return CoopNetModel(nSlot);
 	if (!IsCoopOn() || nSlot < 0 || nSlot >= COOP_MAX_PLAYERS || !coop_model[nSlot])
 		return 0;
 	const char *szModel = coop_model[nSlot]->GetString();

@@ -16,6 +16,9 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopOnline.h"
+#endif
 #include "XClient.h"
 #include "XPlayer.h"
 #include "UIHud.h"
@@ -342,6 +345,9 @@ void CXClient::OnXClientDisconnect(const char *szCause)
 	}
 
 	TRACE(szCause);
+#ifdef FC_LOCAL_COOP
+	CoopNetDisconnected(szCause);
+#endif
 	SetPlayerID(0);
 	// <<FIXME>> Should cleanup the stuff with a new function of the IXSystem interface
 
@@ -452,6 +458,11 @@ void CXClient::OnXContextSetup(CStream &stm)
 	}
 
 	m_pGame->g_GameType->Set(m_GameContext.strGameType.c_str());
+#ifdef FC_LOCAL_COOP
+	// (the rules' tables are read by the campaign's scripts on a client too)
+	if (CoopNetClient())
+		m_pGame->ExecuteScript("scripts/Default/GameRules.lua", true);
+#endif
 	m_Snapshot.Reset();
 
 	m_pLog->Log("CXClient::OnXContextSetup - map : %s\n", m_GameContext.strMapFolder.c_str());
@@ -517,6 +528,10 @@ void CXClient::OnXContextSetup(CStream &stm)
 				model = m_pGame->mp_model;		// multiplayer model
 			else
 				model = m_pGame->p_model;			// single player model
+#ifdef FC_LOCAL_COOP
+			if (CoopNetClient() && m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_p1_model"))
+				model = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_p1_model");   // the skin chosen on the co-op screen
+#endif
 
 			if(!model->GetString())
 				stm.Write("");
@@ -531,6 +546,11 @@ void CXClient::OnXContextSetup(CStream &stm)
 		{
 			ICVar *color = m_pGame->p_color;			// player's color in non team base multiplayer mods
 
+#ifdef FC_LOCAL_COOP
+			if (CoopNetClient())
+				stm.Write(CoopNetHello());
+			else
+#endif
 			if(!color->GetString())
 				stm.Write("");
 			else
@@ -584,7 +604,11 @@ void CXClient::OnXContextSetup(CStream &stm)
 
 	if (!m_pGame->m_bIsLoadingLevelFromFile)
 	{
+#ifdef FC_LOCAL_COOP
+		if (m_pGame->IsMultiplayer() && !CoopNetClient())
+#else
 		if (m_pGame->IsMultiplayer())
+#endif
 		{
 			m_pGame->GotoMenu(true);
 		}
@@ -1011,6 +1035,9 @@ void CXClient::SendInputToServer( const bool bTimeToSend )
 			else
 				stm.Write(false);
 			stm.Write(false); // client pos (used for spectators)
+#ifdef FC_LOCAL_COOP
+			CoopNetWriteCmd(stm, m_PlayerProcessingCmd, pPlayer);   // (the host reads to the end of the packet)
+#endif
 
 			// send the main streams
 			SendUnreliableMsg(XCLIENTMSG_PLAYERPROCESSINGCMD,m_Snapshot.GetReliableStream(),true);		// with size
@@ -2790,7 +2817,13 @@ bool CXClient::OnServerMsgUpdateEntity(CStream &stm)
 	
 	if(ent)
 	{
-		if(!ent->Read(stm,m_bIgnoreSnapshot))
+		bool bNoUpdate = m_bIgnoreSnapshot;
+#ifdef FC_LOCAL_COOP
+		// Online co-op: this PC moves its own player, the host only gives health, ammo ...
+		if (CoopNetClient() && id == m_wPlayerID && !ent->IsBound())
+			bNoUpdate = true;
+#endif
+		if(!ent->Read(stm,bNoUpdate))
 		{
 			m_pLog->Log("WARNING ENTITY [%d] error reading from the snapshot!!",id);
 			return false;
@@ -2903,6 +2936,10 @@ bool CXClient::OnServerMsgCmd(CStream &stm)
 	stm.Read(cmd);
 
 	stm.Read(bExtra);
+#ifdef FC_LOCAL_COOP
+	if (!bExtra && CoopNetCommand(cmd.c_str()))
+		return true;
+#endif
 	if(bExtra)
 	{
 		{

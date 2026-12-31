@@ -14,6 +14,9 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopOnline.h"
+#endif
 #include "XSnapshot.h"
 #include "Stream.h"
 #include "XSystemBase.h"
@@ -220,6 +223,10 @@ void CXSnapshot::BuildAndSendSnapshot()
 		 else
 			maxRateBps=(unsigned int)m_pServer->sv_maxrate_lan->GetIVal();
 
+#ifdef FC_LOCAL_COOP
+		if (CoopNetHosting())
+			maxRateBps = 4000000;   // (a campaign level has far more bodies than a multiplayer map)
+#endif
 		maxRateBps=min(maxRateBps,m_clientMaxBitsPerSecond);
 	}
 

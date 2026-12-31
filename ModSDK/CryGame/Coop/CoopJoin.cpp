@@ -107,7 +107,7 @@ int CCoopManager::PadFreeFor(int nPad)
 		{
 			// (player 1 may play with the keyboard: only if they had a controller)
 			int nHad = m_players[i].nPad;
-			if (m_players[i].bActive && (nHad >= 0 ? !m_input.GetPad(nHad).connected && (i > 0 || (s_bPadSeen[nHad] && !bKeys)) : i > 0))
+			if (m_players[i].bActive && !m_players[i].bRemote && (nHad >= 0 ? !m_input.GetPad(nHad).connected && (i > 0 || (s_bPadSeen[nHad] && !bKeys)) : i > 0))
 				return i;
 		}
 	if (!coop_dropin->GetIVal())
