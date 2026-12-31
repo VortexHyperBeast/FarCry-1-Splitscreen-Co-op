@@ -585,6 +585,17 @@ static void HostSequences()
 	}
 }
 
+// The wait ends: everybody's scenes stand where the host's do, so that all see them from
+// the same moment on.
+void CoopNetSeqAgain()
+{
+	if (!CoopNetHosting() || CoopNetRemoteCount() == 0)
+		return;
+	HostSequences();
+	for (size_t i = 0; i < s_seqs.size(); i++)
+		SendSeq(-1, eSeqPlay, s_seqs[i].szName.c_str(), s_seqs[i].fTime, false);
+}
+
 static void ClientSeq(int nWhat, const char *szName, float fTime, bool bEarly)
 {
 	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();

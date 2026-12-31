@@ -140,6 +140,7 @@ bool CoopNetReopen()
 // first time, or back again); the host has just started or continued an online game and
 // says when it begins (coop_online_lobby). Everybody sees the same screen.
 const float *CoopPlayerColor(int nSlot);
+void CoopNetSeqAgain();              // CoopNetWorld.cpp
 string CoopNetAddresses();          // CoopOnlineMenu.cpp
 
 struct SWait
@@ -201,6 +202,27 @@ static ICVar *WaitVar(const char *szName)
 	return CoopNetGame()->GetSystem()->GetIConsole()->GetCVar(szName);
 }
 
+// Host: the level's own timers and events stand still too, or its first texts, sounds and
+// scenes were over before the others are in. nOn: 1 stop, 0 go on, -1 forget them.
+static bool s_bHeldLevel = false, s_bMenuWas = false;
+static void HoldLevel(int nOn)
+{
+	CXGame *pGame = CoopNetGame();
+	IEntitySystem *pEnts = pGame->GetSystem()->GetIEntitySystem();
+	bool bMenu = pGame->m_bMenuOverlay;
+	// (closing the menu starts the timers)
+	if (nOn > 0 && (!s_bHeldLevel || (s_bMenuWas && !bMenu)))
+		pEnts->PauseTimers(true);
+	s_bMenuWas = bMenu;
+	if ((nOn > 0) == s_bHeldLevel)
+		return;
+	s_bHeldLevel = nOn > 0;
+	if (nOn <= 0)
+		pEnts->PauseTimers(false);
+	if (g_pCoop)
+		g_pCoop->RunScript(nOn > 0 ? "if (Coop_NW_Hold) then Coop_NW_Hold(1); end" : nOn == 0 ? "if (Coop_NW_Hold) then Coop_NW_Hold(0); end" : "if (Coop_NW_Hold) then Coop_NW_Hold(-1); end");
+}
+
 static bool CutsceneUp()
 {
 	CXClient *pClient = CoopNetGame()->m_pClient;
@@ -225,11 +247,24 @@ void CoopNetLobby()
 
 void CoopNetLobbySkip() { s_w.bLobby = false; }
 
+// (one that was stopped at its very first frame has no camera yet: CutsceneUp says no)
+static bool CutscenePlays()
+{
+	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
+	ISequenceIt *pIt = pMovie ? pMovie->GetSequences() : 0;
+	bool bPlays = false;
+	for (IAnimSequence *p = pIt ? pIt->first() : 0; p && !bPlays; p = pIt->next())
+		bPlays = (p->GetFlags() & IAnimSequence::CUT_SCENE) && pMovie->IsPlaying(p);
+	if (pIt)
+		pIt->Release();
+	return bPlays;
+}
+
 // The keys as the game had them: at the wheel or a vehicle's gun the vehicle's (VC.AddUserT).
 static void KeysBack()
 {
 	CXGame *pGame = CoopNetGame();
-	if (!pGame->m_pIActionMapManager || !pGame->m_pClient || CutsceneUp())
+	if (!pGame->m_pIActionMapManager || !pGame->m_pClient || CutsceneUp() || CutscenePlays())
 		return;
 	pGame->m_pIActionMapManager->SetActionMap("default");
 	if (g_pCoop)
@@ -280,7 +315,20 @@ static void WaitEnd(const char *szWhy)
 	s_w = SWait();
 	s_show = SWaitShow();
 	if (bWas && CoopNetHosting())
+	{
+		CoopNetSeqAgain();
 		TellWait(false);
+	}
+	HoldLevel(pGame->IsLoadingLevelFromFile() || !pGame->m_pServer ? -1 : 0);
+}
+
+static void HeldEnd()
+{
+	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
+	if (pMovie)
+		pMovie->Resume();
+	CoopNetFreeze(false);
+	KeysBack();
 }
 
 // Joined PC: the host's game stands, or goes on.
@@ -313,10 +361,7 @@ void CoopNetWaitMsg(CStream &stm)
 	s_bHeld = bOn;
 	CoopTrack(bOn ? "online: the host's game waits" : "online: the host's game goes on");
 	if (!bOn)
-	{
-		CoopNetFreeze(false);
-		KeysBack();
-	}
+		HeldEnd();
 }
 
 // Which players of this PC tapped START (ENTER: player 1) while the game stands. Held, it
@@ -367,13 +412,15 @@ static void HeldFrame()
 	{
 		s_bHeld = false;
 		s_show = SWaitShow();
-		CoopNetFreeze(false);
-		KeysBack();
+		HeldEnd();
 		CoopTrack("online: nothing more about the host's wait, it is over here");
 		return;
 	}
 	if (pGame->m_pIActionMapManager)
 		pGame->m_pIActionMapManager->SetActionMap("player_dead");
+	// (scenes too: the host's stands at the same place. Every frame: closing the menu starts them)
+	if (pGame->GetSystem()->GetIMovieSystem())
+		pGame->GetSystem()->GetIMovieSystem()->Pause();
 	CoopNetFreeze(true);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		if (Tapped(i) && s_show.bLobby && !s_show.nGo)
@@ -413,8 +460,10 @@ void CoopNetWaitFrame()
 			s_w.bAsked = keep.bAsked;
 			s_w.bLobby = keep.bLobby;
 		}
+		HoldLevel(-1);
 		return;
 	}
+	HoldLevel(s_w.bOn || ((s_w.bLobby || s_w.bAsked) && (!g_pCoop->NetSceneUp() || CutsceneUp())) ? 1 : 0);
 	// Who is missing: sent off by a load ...
 	SWaitShow show, late;            // who is in, who is not
 	string szName;
@@ -489,8 +538,6 @@ void CoopNetWaitFrame()
 		s_w.bOn = true;
 		s_w.fStart = CoopSeconds();
 		s_w.szAI = pAI ? pAI->GetString() : "1";
-		if (pMovie)
-			pMovie->Pause();
 		CoopTrack("online: the game waits: %s%s", s_w.bLobby ? "till the host starts it; " : "", late.rows.empty() ? "nobody is loading" : late.rows[0].szName.c_str());
 	}
 	// (a cutscene that begins or ends sets these too)
@@ -498,6 +545,8 @@ void CoopNetWaitFrame()
 		pAI->Set(0);
 	if (pGame->m_pIActionMapManager)
 		pGame->m_pIActionMapManager->SetActionMap("player_dead");
+	if (pMovie)
+		pMovie->Pause();       // (again after the menu was closed)
 	CoopNetFreeze(true);
 	float fFor = CoopSeconds() - s_w.fStart;
 	// The screen: who is in first.

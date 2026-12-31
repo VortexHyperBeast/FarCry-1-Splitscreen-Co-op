@@ -4501,9 +4501,12 @@ void CCoopManager::UpdateBeforeClient()
 
 	// START (Options / Menu button): a tap uses things (see BuildPadCmd), holding it
 	// opens the pause menu, on player 1's controller only. (Also in the online lobby.)
-	if (bInGame || (CoopNetWaiting() && InGameNow() && !m_pGame->m_bMenuOverlay && !m_bMenuOpen))
+	if (bInGame || (CoopNetWaiting() && !m_pGame->m_bMenuOverlay && !m_bMenuOpen))
 	{
 		static float s_fStartHeld[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+		static float s_fStartLook = 0;
+		float fStartStep = CLAMP(CoopSeconds() - s_fStartLook, 0.0f, 0.3f);
+		s_fStartLook = CoopSeconds();
 		for (int i = 0; i < 1; i++)
 		{
 			SCoopPlayer &p = m_players[i];
@@ -4514,10 +4517,13 @@ void CCoopManager::UpdateBeforeClient()
 				s_fStartHeld[i] = 0;
 				continue;
 			}
+			// (by the wall clock: a slow window's frame time is cut short)
 			float fBefore = s_fStartHeld[i];
-			s_fStartHeld[i] += fFrameTime;
+			s_fStartHeld[i] += fBefore > 0 ? max(fFrameTime, fStartStep) : fFrameTime;
 			if (fBefore < kPauseHoldTime && s_fStartHeld[i] >= kPauseHoldTime)
 			{
+				if (CoopNetWaiting())
+					CoopTrack("online: START held, the menu opens over the waiting screen");
 				m_pGame->SendMessage("Switch");   // open the menu, same as ESC
 				return;
 			}

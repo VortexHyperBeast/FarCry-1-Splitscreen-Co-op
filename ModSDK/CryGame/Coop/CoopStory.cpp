@@ -30,6 +30,7 @@
 #include <I3DEngine.h>
 #include <IPhysics.h>
 #include "CoopNetExtra.h"
+#include "CoopNetSave.h"
 #include "UISystem.h"
 #include "UIScreen.h"
 
@@ -401,7 +402,7 @@ void CCoopManager::CutsceneSkip()
 			bHeld = true;
 	}
 	// (A already held when it started does not count: let go first)
-	if (!m_bHiddenForCutscene)
+	if (!m_bHiddenForCutscene || CoopNetWaiting())
 		s_bDone = bHeld;
 	if (!bHeld || m_pGame->m_bMenuOverlay)
 	{
