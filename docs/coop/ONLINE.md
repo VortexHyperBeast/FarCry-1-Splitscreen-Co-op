@@ -19,6 +19,14 @@ Channels (`ENetChannel` in `CoopOnline.h`, code in `CoopNetMsg.cpp`): one number
 - Entity ids of level entities are the same on both PCs. State that changes every frame belongs in the entity snapshots, not in messages.
 - New global script functions go in their own files; the host decides, the client only shows.
 
+## World, vehicles, story (`CoopNetWorld.cpp`, `CoopNetWorld.lua`)
+The game itself sends every level entity's script state (doors, lifts, destroyed things) and who sits in a vehicle's own seats, also to late joiners. Added on `eNetWorld`:
+- Things of the level, numbered by their place in the level file (`CoopNetLevelEntity`, from XSystemBase.cpp): place, hidden, removed. Not pickups, people, vehicles; not what a sequence, a door or a running lift moves by itself. Loose things pushed on a client only go back after 3 s.
+- Sequences: start, end, time on joining. A client that skips a cutscene asks the host, which ends it for all. On a client a sequence calls no level script (`SendGlobalEvent`).
+- Riders (`idRide`): the client holds the body in the seat each frame. Use texts: `NetLabel`.
+- Scripts, only patched while `g_CoopNetRole` is 1 (host) or 2 (client): classes in `Coop_NW_HostOnly` do nothing on a client; events in `Coop_NW_Events` run on the host and are repeated on the clients (`Coop_NW_Note` keeps them for late joiners); messages and sounds from inside a level event, objectives, water, explosions, videos. After editing the .lua run `python3 tools/coop_lua_to_inl.py`.
+- Log lines: "online: P2 gets the level", "the host's level: things", "cutscene", "sits along".
+
 ## Settings
 `coop_online 1` (host), `coop_online_join IP` / `leave`, `coop_online_start LEVEL` (tester). LAN or direct IP, UDP port 49001 (`sv_port`).
 

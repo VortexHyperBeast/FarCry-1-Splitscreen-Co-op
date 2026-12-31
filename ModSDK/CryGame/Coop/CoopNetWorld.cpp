@@ -48,8 +48,8 @@ enum { eSeqStop = 0, eSeqPlay, eSeqSync, eSeqSynced };
 
 static const float kMoveMin  = 0.03f;    // metres
 static const float kTurnMin  = 2.0f;     // degrees
-static const int   kPerMove  = 30;       // things in one message
-static const int   kPerFull  = 1600;
+static const int   kPerMove  = 25;       // things in one message (900 bytes at most, check bytes too)
+static const int   kPerFull  = 1600;     // (a multiple of 4)
 
 struct SWorldEnt
 {
@@ -270,8 +270,8 @@ struct SMoveOut
 			stm.Write((unsigned char)eWMove);
 		stm.Write(true);
 		stm.Write((unsigned short)nEnt);
-		stm.Write(v);
-		stm.Write(a);
+		float f[6] = { v.x, v.y, v.z, a.x, a.y, a.z };
+		stm.WriteBits((BYTE *)f, sizeof(f) * 8);
 		if (++n >= kPerMove)
 			Flush();
 	}
@@ -344,17 +344,22 @@ static void SendWorld(int nSlot)
 		stm.Write((unsigned short)nAll);
 		stm.Write((unsigned short)nAt);
 		stm.Write((unsigned short)n);
+		BYTE bits[kPerFull / 4];       // 2 bits each: gone, hidden
+		memset(bits, 0, sizeof(bits));
 		for (int i = nAt; i < nAt + n; i++)
 		{
 			SWorldEnt &e = s_ents[i];
 			LookUp(e);
 			IEntity *pEnt = WorldEntity(e.id);
 			bool bGone = pEnt == 0 && !e.bPickup;
-			stm.Write(bGone);
-			stm.Write((bool)(pEnt && !e.bPickup && !WorldPlayer(pEnt) && pEnt->IsHidden()));
+			bool bHidden = pEnt && !e.bPickup && !WorldPlayer(pEnt) && pEnt->IsHidden();
+			int k = i - nAt;
+			bits[k / 4] |= ((bGone ? 1 : 0) | (bHidden ? 2 : 0)) << (k % 4 * 2);
 			if (bGone)
 				nGone++;
 		}
+		if (n > 0)
+			stm.WriteBits(bits, (n + 3) / 4 * 8);
 		CoopNetSend(nSlot, eNetWorld, stm);
 	}
 	SMoveOut out(nSlot);
@@ -855,11 +860,13 @@ static void OnWorld(int nFrom, CStream &stm)
 		}
 		s_bMatch = true;
 		int nGone = 0;
+		BYTE bits[kPerFull / 4];
+		if (n > kPerFull || (n > 0 && !stm.ReadBits(bits, (n + 3) / 4 * 8)))
+			return;
 		for (int i = nAt; i < nAt + n && i < nAll; i++)
 		{
-			bool bGone = false, bHidden = false;
-			if (!stm.Read(bGone) || !stm.Read(bHidden))
-				return;
+			int nBits = bits[(i - nAt) / 4] >> ((i - nAt) % 4 * 2);
+			bool bGone = (nBits & 1) != 0, bHidden = (nBits & 2) != 0;
 			nGone += bGone ? 1 : 0;
 			ApplyFlags(i, bGone, bHidden);
 		}
@@ -880,11 +887,11 @@ static void OnWorld(int nFrom, CStream &stm)
 		while (stm.Read(bMore) && bMore)
 		{
 			unsigned short i = 0;
-			Vec3 v, a;
-			if (!stm.Read(i) || !stm.Read(v) || !stm.Read(a))
+			float f[6];
+			if (!stm.Read(i) || !stm.ReadBits((BYTE *)f, sizeof(f) * 8))
 				return;
 			if (s_bMatch && i < nAll)
-				SetMove(i, v, a);
+				SetMove(i, Vec3(f[0], f[1], f[2]), Vec3(f[3], f[4], f[5]));
 		}
 		return;
 	}

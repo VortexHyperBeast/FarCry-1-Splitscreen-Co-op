@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## Online world and story (branch claude/project-thread-mr76v4, on top of v1.81), UNTESTED
+- NEW, online only: the joined PCs show the host's level. Crates and other loose things (place, hidden, removed), doors, lifts, blown up things, water levels, the effects of level events (animations, lights, sounds, music, particles), objectives and the radar goal, level messages and sounds, cutscenes and story videos (a skip by anybody ends a cutscene for everybody), riding along in vehicles, "Press USE" texts. Somebody who joins later, after a checkpoint or in the next level gets it all as it stands.
+- Triggers and level scripts run on the host only.
+
 ## v1.81, test build (online co-op: joining), UNTESTED
 - FIX: the joining PC loaded the level and then stayed in the main menu. Host and client wrote network data in two formats (the engine leaves check bytes out when the game is "multiplayer", which only the client was), so the client could read nothing the host sent. Now both use the same (`CoopNetFormat`).
 - FIX: the client's menu closes by itself once its body is there.
