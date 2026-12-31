@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
-## After v1.98 (branch n3sze8), UNTESTED
+## v1.99 (in work), UNTESTED
+- FIX (splitscreen too): the DOWN marker and the other teammate markers stay clear of the HUD in every view: radar, health, armor, ammo, weapon strip, and the view's own name and message top left. Checked offline with 800,000 random places in all splits and text sizes (`tools/coop_marks_test.cpp`).
+- FIX (splitscreen too): the results of the last level could be over before anybody saw them: their 12 s also ran during the opening scene, "waiting for others" and menus. Online, players of other PCs could be "Player 2" in them; names are taken at the end of the level now.
+- FIX: - and _ could not be typed for a name on a German keyboard, M not on a French one.
+- Tests: `coop_selftest=results` (level with 2+ players: ends it, checks names and time of the results in the next one); `coop_selftest=profiles` also types a name with the keyboard.
 - Tests, five new online cases (`coop_selftest=online:nade,light,ladder,leaveladder,leavescene`): a real hand grenade of either player kills an enemy on both PCs; flashlight and heat goggles handed out, switched on and off by either player; either player climbs a ladder, jumps off, the joined player goes down on one; leaving on a ladder and in the middle of a cutscene, then coming back. The report of the joined PC (tests only) changed: both copies need the same build.
 
 ## v1.98 = coop-run381 (protocol 9), UNTESTED

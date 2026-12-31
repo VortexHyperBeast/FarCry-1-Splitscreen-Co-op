@@ -15,7 +15,8 @@
 // (with the join, later on eNetName), the host tells everybody the four that are shown.
 // A name from another PC is cleaned before anything else sees it.
 //
-// Tester: cvar.coop_p2_profile=Bob (a new name makes a new profile); coop_selftest=profiles.
+// Tester: cvar.coop_p2_profile=Bob (a new name makes a new profile); coop_selftest=profiles,
+// =results (the names on the level results).
 //////////////////////////////////////////////////////////////////////
 #include "stdafx.h"
 
@@ -746,6 +747,26 @@ void CCoopManager::ProfileBack()
 	m_nMenuPage = m_nProfFrom;
 }
 
+// The game's key codes are places on an American keyboard: the letter there is asked
+// from Windows (Y and Z on a German one, whose - is where the American / is).
+static const BYTE s_scan[] = {
+	0x1e, 0x30, 0x2e, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19, 0x10, 0x13, 0x1f, 0x14, 0x16, 0x2f, 0x11, 0x2d, 0x15, 0x2c,
+	0x0b, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0c, 0x34, 0x35, 0x27, 0x33 };
+static const int kTypeKeys = sizeof(s_scan) / sizeof(s_scan[0]);
+static int TypeKey(int k)
+{
+	static const int s_rest[] = { XKEY_MINUS, XKEY_PERIOD, XKEY_SLASH, XKEY_SEMICOLON, XKEY_COMMA };
+	return k < 26 ? XKEY_A + k : k < 36 ? XKEY_0 + (k - 26) : s_rest[k - 36];
+}
+
+// A key went down, or the self-test says so.
+static int  s_nTestKey = 0;
+static bool s_bTestShift = false;
+static bool KeyHit(IInput *pInput, int nKey)
+{
+	return s_nTestKey ? nKey == s_nTestKey : pInput->KeyPressed(nKey);
+}
+
 // Controllers and the keyboard.
 void CCoopManager::ProfilesUpdate()
 {
@@ -760,7 +781,7 @@ void CCoopManager::ProfilesUpdate()
 			for (i = 0; i < COOP_MAX_PLAYERS; i++)
 				if (ProfileHere(i) && s_box[i].nMode != BOX_LIST)
 					break;
-		if (pInput->KeyPressed(XKEY_ESCAPE))
+		if (KeyHit(pInput, XKEY_ESCAPE))
 		{
 			if (i < COOP_MAX_PLAYERS)
 				ProfilePress(i, PR_CANCEL);
@@ -772,15 +793,10 @@ void CCoopManager::ProfilesUpdate()
 		}
 		else if (i < COOP_MAX_PLAYERS && Typing(i))
 		{
-			// The game's key codes are places on an American keyboard: the letter there
-			// is asked from Windows (Y and Z on a German one).
-			static const BYTE s_scan[38] = {
-				0x1e, 0x30, 0x2e, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19, 0x10, 0x13, 0x1f, 0x14, 0x16, 0x2f, 0x11, 0x2d, 0x15, 0x2c,
-				0x0b, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0c, 0x34 };
-			bool bShift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-			for (int k = 0; k < 38; k++)
+			bool bShift = s_nTestKey ? s_bTestShift : (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+			for (int k = 0; k < kTypeKeys; k++)
 			{
-				if (!pInput->KeyPressed(k < 26 ? XKEY_A + k : k < 36 ? XKEY_0 + (k - 26) : k == 36 ? XKEY_MINUS : XKEY_PERIOD))
+				if (!KeyHit(pInput, TypeKey(k)))
 					continue;
 				unsigned int vk = MapVirtualKeyA(s_scan[k], 1);
 				if (vk >= 'A' && vk <= 'Z')
@@ -795,16 +811,17 @@ void CCoopManager::ProfilesUpdate()
 					ProfileKey(i, '.');
 			}
 			for (int k = 0; k <= 9; k++)
-				if (pInput->KeyPressed(XKEY_NUMPAD0 + k))
+				if (KeyHit(pInput, XKEY_NUMPAD0 + k))
 					ProfileKey(i, (char)('0' + k));
-			if (pInput->KeyPressed(XKEY_SPACE))
+			if (KeyHit(pInput, XKEY_SPACE))
 				ProfileKey(i, ' ');
-			if (pInput->KeyPressed(XKEY_BACKSPACE))
+			if (KeyHit(pInput, XKEY_BACKSPACE))
 				ProfilePress(i, PR_DEL);
-			if (pInput->KeyPressed(XKEY_RETURN))
+			if (KeyHit(pInput, XKEY_RETURN))
 				ProfilePress(i, PR_OK);
 		}
 	}
+	s_nTestKey = 0;
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 	{
 		const SCoopPadState &pad = m_input.GetPad(k);
@@ -1080,16 +1097,17 @@ void CCoopManager::ProfilesDraw()
 //////////////////////////////////////////////////////////////////////
 static struct SProfTest
 {
-	bool  bOn;
+	bool  bOn, bResults;
+	int   nLevel;
 	int   nStep, nNext, nPad, nPresses;
 	float fNext, fStart;
 	int   nPass, nFail;
 	string szType;                         // still to be typed
-	string szOldName, szOldNames[COOP_MAX_PLAYERS];
+	string szOldName, szOldNames[COOP_MAX_PLAYERS], szWho[COOP_MAX_PLAYERS];
 	SCoopProfile old;
 	int   nOldPad, nLook;
 	std::vector<SCoopProfile> oldProf;
-	SProfTest() : bOn(false), nStep(0), nNext(0), nPad(0), nPresses(0), fNext(0), fStart(0), nPass(0), nFail(0), nOldPad(-1), nLook(0) {}
+	SProfTest() : bOn(false), bResults(false), nLevel(0), nStep(0), nNext(0), nPad(0), nPresses(0), fNext(0), fStart(0), nPass(0), nFail(0), nOldPad(-1), nLook(0) {}
 } s_pt;
 
 static void ProfResult(bool bOk, const char *szFormat, ...)
@@ -1101,7 +1119,7 @@ static void ProfResult(bool bOk, const char *szFormat, ...)
 	va_end(va);
 	sz[sizeof(sz) - 1] = 0;
 	if (bOk) s_pt.nPass++; else s_pt.nFail++;
-	CoopTrack("SELFTEST profiles: %s - %s", bOk ? "PASS" : "FAIL", sz);
+	CoopTrack("SELFTEST %s: %s - %s", s_pt.bResults ? "results" : "profiles", bOk ? "PASS" : "FAIL", sz);
 }
 
 // The profile as it is on the disk now.
@@ -1114,7 +1132,7 @@ static bool OnDisk(const char *szName, SCoopProfile &p)
 	return n >= 0;
 }
 
-void CCoopManager::ProfileTestStart()
+void CCoopManager::ProfileTestStart(bool bResults)
 {
 	if (s_pt.bOn)
 		return;
@@ -1125,8 +1143,11 @@ void CCoopManager::ProfileTestStart()
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		s_pt.szOldNames[i] = ProfileOf(i);
 	s_pt.bOn = true;
+	s_pt.bResults = bResults;
 	s_pt.fStart = CoopSeconds();
-	CoopTrack("SELFTEST profiles: started, %d profile(s) there", (int)s_prof.size());
+	CoopTrack("SELFTEST %s: started, %d profile(s) there", bResults ? "results" : "profiles", (int)s_prof.size());
+	if (bResults)
+		return;
 	struct { const char *szIn, *szOut; } s_names[] = { { "  Bob  ", "Bob" }, { "a$%s\"\n[b]=c", "asbc" }, { "...", "" }, { "", "" }, { "12345678901234567890", "1234567890123456" }, { "Two  Words", "Two Words" } };
 	for (int n = 0; n < (int)(sizeof(s_names) / sizeof(s_names[0])); n++)
 	{
@@ -1135,6 +1156,62 @@ void CCoopManager::ProfileTestStart()
 			ProfResult(false, "name number %d cleaned to '%s', not '%s'", n + 1, sz.c_str(), s_names[n].szOut);
 	}
 	ProfResult(CoopNameFromNet("Jack Carver").empty() && CoopNameFromNet("Bob") == "Bob", "names from another PC: the game's own default is no name");
+}
+
+// coop_selftest=results: in a level with 2+ players. Everybody without a name gets one for
+// the test, the level ends, and the next one has to show the results by name, long enough
+// to be read, whatever scene or waiting it opens with. false: not done yet.
+bool CCoopManager::ResultsTestTick()
+{
+	float fNow = CoopSeconds();
+	char sz[96];
+	int i;
+	if (s_pt.nStep == 0)
+	{
+		if (m_bGuest || !InGameNow() || GetPlayerCount() < 2 || IsCutscene())
+		{
+			ProfResult(false, "needs a level with 2 or more players, on the host's PC, not during a scene");
+			s_pt.nStep = 90;
+			return true;
+		}
+		for (i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && !m_players[i].bRemote && ProfileOf(i).empty() && coop_profile[i])
+			{
+				_snprintf(sz, sizeof(sz), "Tester %c", 'A' + i);
+				coop_profile[i]->Set(sz);
+			}
+		s_pt.nStep = 1;
+		s_pt.fNext = fNow + 1.0f;
+		return false;
+	}
+	if (s_pt.nStep == 1)
+	{
+		for (i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			s_pt.szWho[i] = m_players[i].bActive ? PlayerName(i) : string("");
+			if (m_players[i].bActive)
+				CountStat(i, "revive");
+		}
+		s_pt.nLevel = m_nLevelCounter;
+		s_pt.nStep = 2;
+		RunScript("if (Coop_LevelEnd) then Coop_LevelEnd(\"next\"); end");
+		return false;
+	}
+	bool bNew = m_nLevelCounter != s_pt.nLevel && !m_bStatsWait;
+	bool bLate = fNow - s_pt.fStart > 240.0f;
+	if (!bLate && (!bNew || m_fStatsShown < 10.0f))
+		return false;
+	ProfResult(bNew && m_fStatsShown >= 10.0f, "the results were on the screen for %.0f s%s", bNew ? m_fStatsShown : 0.0f, bNew ? "" : " (no new level came)");
+	for (i = 0; i < COOP_MAX_PLAYERS && bNew; i++)
+	{
+		if (s_pt.szWho[i].empty())
+			continue;
+		string szBegin = s_pt.szWho[i] + ":";
+		ProfResult(strncmp(m_szStats[i], szBegin.c_str(), szBegin.size()) == 0 && strstr(m_szStats[i], "revives") && !strstr(m_szStats[i], "  0 revives"),
+			"player %d, %s: '%s'", i + 1, s_pt.szWho[i].c_str(), m_szStats[i]);
+	}
+	s_pt.nStep = 90;
+	return true;
 }
 
 void CCoopManager::ProfileTestTick()
@@ -1148,7 +1225,9 @@ void CCoopManager::ProfileTestTick()
 	SProfBox &b = s_box[0];
 	SCoopProfile p;
 	int nPad = s_pt.nPad;
-	if (s_pt.nStep > 0 && s_pt.nStep < 90 && (!m_bMenuOpen || fNow - s_pt.fStart > 150.0f))
+	if (s_pt.bResults && s_pt.nStep < 90 && !ResultsTestTick())
+		return;
+	if (s_pt.nStep > 0 && s_pt.nStep < 90 && (!m_bMenuOpen || fNow - s_pt.fStart > 180.0f))
 	{
 		ProfResult(false, "%s (step %d)", m_bMenuOpen ? "took too long" : "the co-op screen closed by itself", s_pt.nStep);
 		s_pt.nStep = 90;
@@ -1315,12 +1394,48 @@ void CCoopManager::ProfileTestTick()
 		break;
 	case 17:
 		ProfResult(ProfileOf(0).empty() && !OnDisk("Qx", p) && s_prof.size() == s_pt.oldProf.size(), "deleted, %d profile(s) left", (int)s_prof.size());
-		s_pt.nStep = 90;
+		if (b.nSel != RowCount() - 1)
+		{
+			b.nSel = RowCount() - 1;
+			ShowRow(0);
+		}
+		m_input.Simulate(nPad, COOP_PAD_A, 0.1f, 0);
+		s_pt.szType = "Yz\b\byz Q7-_!.x\b\n";
+		s_pt.nStep = 18;
 		break;
+	case 18:     // the real keyboard: which place a letter has is asked from Windows, as a person does by looking
+	{
+		if (s_pt.szType.empty())
+		{
+			ProfResult(ProfileOf(0) == "yz Q7-_!." && OnDisk("yz Q7-_!.", p), "typed with the keyboard: player 1 is '%s'", ProfileOf(0).c_str());
+			s_pt.nStep = 90;
+			break;
+		}
+		if (!Typing(0))
+		{
+			ProfResult(false, "the name could not be typed with the keyboard");
+			s_pt.nStep = 90;
+			break;
+		}
+		char c = s_pt.szType[0];
+		s_pt.szType = s_pt.szType.substr(1);
+		s_pt.fNext = fNow + 0.1f;
+		s_bTestShift = (c >= 'A' && c <= 'Z') || c == '_' || c == '!';
+		s_nTestKey = c == '\b' ? XKEY_BACKSPACE : c == '\n' ? XKEY_RETURN : c == ' ' ? XKEY_SPACE : 0;
+		UINT vk = c == '-' || c == '_' ? 0xbd : c == '.' ? 0xbe : c == '!' ? '1' : c >= 'a' && c <= 'z' ? c - 32 : c;
+		UINT nScan = s_nTestKey ? 0 : MapVirtualKeyA(vk, 0);
+		for (int k = 0; k < kTypeKeys && !s_nTestKey; k++)
+			if (s_scan[k] == nScan)
+				s_nTestKey = TypeKey(k);
+		if (!s_nTestKey)
+			ProfResult(false, "no key of this keyboard gives '%c' (scan code %x)", c, nScan);
+		break;
+	}
 	default:     // all as it was
 	{
 		s_prof = s_pt.oldProf;
-		ProfileApply(0, s_pt.old);
+		if (!s_pt.bResults)
+			ProfileApply(0, s_pt.old);
 		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		{
 			s_szIs[i] = s_pt.szOldNames[i];
@@ -1328,11 +1443,11 @@ void CCoopManager::ProfileTestTick()
 				coop_profile[i]->Set(s_szIs[i].c_str());
 			s_box[i].nMode = BOX_LIST;
 		}
-		if (m_bMenuOpen)
+		if (m_bMenuOpen && !s_pt.bResults)
 			CloseMenu(false);
 		SaveProfiles();
 		SaveCoopSettings();
-		CoopTrack("SELFTEST profiles: DONE - %d PASS, %d FAIL, 0 SKIPPED", s_pt.nPass, s_pt.nFail);
+		CoopTrack("SELFTEST %s: DONE - %d PASS, %d FAIL, 0 SKIPPED", s_pt.bResults ? "results" : "profiles", s_pt.nPass, s_pt.nFail);
 		s_pt.bOn = false;
 		break;
 	}
