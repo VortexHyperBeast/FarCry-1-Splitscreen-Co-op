@@ -715,6 +715,113 @@ static void EndSeat(SWorldRide &r)
 	pPlayer->m_AnimationSystemEnabled = 1;
 	pEnt->ResetAnimations(0);
 	pPlayer->CoopForceStand();
+	if (CoopNetGame()->m_pClient && CoopNetGame()->m_pClient->GetPlayerId() == r.idBody)
+		CoopNetGame()->SetViewMode(false);
+}
+
+IEntity *CoopNetRideOf(EntityId idBody)
+{
+	if (!CoopNetClient() || !idBody)
+		return 0;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (s_rides[i].bOn && s_rides[i].idVehicle && s_rides[i].idBody == idBody)
+			return WorldEntity(s_rides[i].idVehicle);
+	return 0;
+}
+
+// Client, riding along: the camera at the sitting body's eyes, or (F1) around
+// the vehicle, turned by the player's own look. The game's camera would stand
+// at a standing player's eyes. Runs after the game set this frame's camera.
+static void RideCamera(CXClient *pClient, CPlayer *pPlayer, IEntity *pVeh)
+{
+	IEntity *pEnt = pPlayer->GetEntity();
+	IEntityCamera *pEntCam = pEnt->GetCamera();
+	ISystem *pSystem = CoopNetGame()->GetSystem();
+	IMovieSystem *pMovie = pSystem->GetIMovieSystem();
+	if (!pEntCam || !pPlayer->IsAlive() || (pClient->m_CameraParams && pClient->m_CameraParams->nCameraId)
+		|| (pMovie && pMovie->GetCameraParams().cameraNode))
+		return;
+	Vec3 vLook = pClient->m_PlayerProcessingCmd.GetDeltaAngles();
+	vLook.x = max(-80.0f, min(80.0f, CoopAngle180(vLook.x)));
+	vLook.y = 0;
+	Vec3 vEye;
+	if (pPlayer->m_bFirstPerson)
+	{
+		Vec3 vHead;
+		vEye = pEnt->GetPos() + Vec3(0, 0, 0.9f);
+		if (pPlayer->CoopGetHeadPos(vHead) && fabsf(vHead.z - vEye.z) < 0.6f && (vHead - vEye).Length() < 1.2f)
+			vEye = vHead - Vec3(0, 0, 0.15f);
+	}
+	else
+	{
+		CVehicle *pV = 0;
+		float fRange = 7.0f;
+		if (pVeh->GetContainer() && pVeh->GetContainer()->QueryContainerInterface(CIT_IVEHICLE, (void **)&pV) && pV
+			&& (pV->GetType() == VHT_BOAT || pV->GetType() == VHT_PARAGLIDER))
+			fRange = max(4.0f, min(20.0f, pV->CoopCameraDist()));
+		Vec3 vFrom = pVeh->GetPos() + Vec3(0, 0, 1.7f);
+		Vec3 vBack = ConvertToRadAngles(vLook) * -fRange;
+		IPhysicalWorld *pW = pSystem->GetIPhysicalWorld();
+		ray_hit hit;
+		float fPart = 1.0f;
+		if (pW && pW->RayWorldIntersection(vectorf(vFrom), vectorf(vBack), ent_terrain | ent_static, rwi_stop_at_pierceable, &hit, 1, pVeh->GetPhysics()))
+			fPart = max(0.15f, hit.dist / fRange - 0.05f);
+		vEye = vFrom + vBack * fPart;
+		I3DEngine *p3D = pSystem->GetI3DEngine();
+		float fWater = p3D ? p3D->GetWaterLevel(&vEye) : -1e6f;
+		if (fWater > -1e5f && pVeh->GetPos().z > fWater - 1.0f && vEye.z < fWater + 0.4f)
+			vEye.z = fWater + 0.4f;
+	}
+	pEntCam->SetPos(vEye);
+	pEntCam->SetAngles(vLook);
+	CCamera cam = pEntCam->GetCamera();
+	cam.SetPos(vEye);
+	cam.SetAngle(vLook + pPlayer->m_vShake);
+	cam.Update();
+	pSystem->SetViewCamera(cam);
+}
+
+// Tester (coop_event=view): what F1 does on this PC, then where everybody sits.
+static float s_fViewSaid = 0;
+
+void CoopNetTestView()
+{
+	CXClient *pClient = CoopNetGame() ? CoopNetGame()->m_pClient : 0;
+	if (!pClient)
+		return;
+	pClient->m_PlayerProcessingCmd.AddAction(ACTION_CHANGE_VIEW);
+	s_fViewSaid = CoopSeconds() + 1.0f;
+}
+
+static void ViewReport()
+{
+	if (!s_fViewSaid || CoopSeconds() < s_fViewSaid || !CoopNetGame() || !CoopNetGame()->m_pClient || !g_pCoop)
+		return;
+	s_fViewSaid = 0;
+	EntityId idMe = CoopNetGame()->m_pClient->GetPlayerId();
+	CPlayer *pMe = WorldPlayer(WorldEntity(idMe));
+	Vec3 vCam = CoopNetGame()->GetSystem()->GetViewCamera().GetPos();
+	CoopTrack("view: %s person, camera at %.1f %.1f %.1f", !pMe ? "no player," : pMe->m_bFirstPerson ? "first" : "third", vCam.x, vCam.y, vCam.z);
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = g_pCoop->GetSlot(i);
+		IEntity *pEnt = p.bActive ? WorldEntity(p.id) : 0;
+		CPlayer *pPlayer = WorldPlayer(pEnt);
+		if (!pPlayer)
+			continue;
+		IEntity *pVeh = pPlayer->GetVehicle() ? pPlayer->GetVehicle()->GetEntity() : CoopNetClient() ? CoopNetRideOf(p.id) : p.idRide ? WorldEntity(p.idRide) : 0;
+		if (!pVeh)
+		{
+			CoopTrack("view: P%d%s on foot", i + 1, p.id == idMe ? " (this PC)" : "");
+			continue;
+		}
+		Vec3 ax, ay, az;
+		Axes(pVeh, ax, ay, az);
+		Vec3 d = pEnt->GetPos() - pVeh->GetPos();
+		Vec3 vV = pVeh->GetPos();
+		CoopTrack("view: P%d%s in %s (at %.1f %.1f %.1f%s), %s, at %.2f %.2f %.2f of it", i + 1, p.id == idMe ? " (this PC)" : "", pVeh->GetName(),
+			vV.x, vV.y, vV.z, pVeh->IsHidden() ? ", HIDDEN" : "", pPlayer->GetVehicle() ? "the game's own seat" : "rides along", d.Dot(ax), d.Dot(ay), d.Dot(az));
+	}
 }
 
 // Client: held in their seats, as the host holds them (UpdateRide).
@@ -772,6 +879,8 @@ static void ClientRides(bool bLate)
 			fRel = max(-110.0f, min(110.0f, fRel));
 			a.z = fYaw + 180.0f + fRel;
 			a.x = max(-70.0f, min(70.0f, CoopAngle180(a.x)));
+			if (bLate)
+				RideCamera(pClient, pPlayer, pVeh);
 		}
 		r.fYaw = fYaw;
 	}
@@ -1038,6 +1147,7 @@ void CoopNetWorldFrame()
 
 void CoopNetWorldLate()
 {
+	ViewReport();
 	if (!CoopNetClient() || !CoopNetGame() || !CoopNetGame()->m_pClient)
 		return;
 	ClientRides(true);

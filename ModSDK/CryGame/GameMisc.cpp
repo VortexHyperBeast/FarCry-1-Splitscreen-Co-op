@@ -31,6 +31,7 @@
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
 #include "Coop/CoopOnline.h"
+#include "Coop/CoopNetWorld.h"
 #endif
 #include "ScriptObjectUI.h"
 #include "ScriptObjectBoids.h"
@@ -143,7 +144,12 @@ void CXGame::SetViewMode(bool bThirdPerson)
 				return;
 			
 			// disable third person view when not in vehicle AND not in devmode
+#ifdef FC_LOCAL_COOP
+			// (online, a joined player who rides along: their seat is ours, not the game's)
+			if(!IsDevModeEnable() && bThirdPerson && !pPlayer->GetVehicle() && !CoopNetRideOf(pPlayer->GetEntity()->GetId()))
+#else
 			if(!IsDevModeEnable() && bThirdPerson && !pPlayer->GetVehicle())
+#endif
 				return;
 
 			pPlayer->m_bFirstPerson = !bThirdPerson;

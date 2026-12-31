@@ -585,6 +585,7 @@ void CoopNetWriteCmd(CStream &stm, CXEntityProcessingCmd &cmd, CPlayer *pPlayer)
 	CXEntityProcessingCmd c = cmd;
 	c.RemoveAction(ACTION_ZOOM_TOGGLE);      // (said by the aim bit)
 	c.RemoveAction(ACTION_SCORE_BOARD);
+	c.RemoveAction(ACTION_CHANGE_VIEW);      // (F1 changes the picture on this PC only)
 	for (int k = 2; k > 0; k--)
 	{
 		s_cl.nHist[k][0] = s_cl.nHist[k - 1][0];

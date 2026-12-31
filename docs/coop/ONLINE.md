@@ -23,7 +23,7 @@ Channels (`ENetChannel` in `CoopOnline.h`, code in `CoopNetMsg.cpp`): one number
 The game itself sends every level entity's script state (doors, lifts, destroyed things) and who sits in a vehicle's own seats, also to late joiners. Added on `eNetWorld`:
 - Things of the level, numbered by their place in the level file (`CoopNetLevelEntity`, from XSystemBase.cpp): place, hidden, removed. Not pickups, people, vehicles; not what a sequence, a door or a running lift moves by itself. Loose things pushed on a client only go back after 3 s.
 - Sequences: start, end, time on joining. A client that skips a cutscene asks the host, which ends it for all. On a client a sequence calls no level script (`SendGlobalEvent`).
-- Riders (`idRide`): the client holds the body in the seat each frame. Use texts: `NetLabel`.
+- Riders (`idRide`): the client holds the body in the seat each frame and sets the camera itself (`RideCamera`: eyes, or around the vehicle after F1). F1 stays on its own PC. Tester `coop_event=view`, on either PC. Use texts: `NetLabel`.
 - Scripts, only patched while `g_CoopNetRole` is 1 (host) or 2 (client): classes in `Coop_NW_HostOnly` do nothing on a client; events in `Coop_NW_Events` run on the host and are repeated on the clients (`Coop_NW_Note` keeps them for late joiners); messages and sounds from inside a level event, objectives, water, explosions, videos. After editing the .lua run `python3 tools/coop_lua_to_inl.py`.
 - Log lines: "online: P2 gets the level", "the host's level: things", "cutscene", "sits along".
 

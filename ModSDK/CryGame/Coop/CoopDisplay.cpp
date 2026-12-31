@@ -15,6 +15,7 @@
 
 #include "CoopManager.h"
 #include "CoopWatchdog.h"
+#include "CoopNetWorld.h"
 #include <map>
 #include "Game.h"
 #include "XClient.h"
@@ -406,7 +407,23 @@ static bool CoopHasText(const char *sz, const char *szFind)
 void CCoopManager::UpdateWarp()
 {
 	if (m_bGuest)
+	{
+		// Online, on a joined PC: only "view" is this PC's own business.
+		if (coop_event && coop_event->GetString() && stricmp(coop_event->GetString(), "view") == 0)
+		{
+			coop_event->Set("");
+			CoopNetTestView();
+		}
+		else if (!g_coopEvents.empty())
+		{
+			if (strnicmp(g_coopEvents.front().c_str(), "view", 4) == 0)
+				CoopNetTestView();
+			else
+				CoopTrack("event '%s': only the host can do that", g_coopEvents.front().c_str());
+			g_coopEvents.erase(g_coopEvents.begin());
+		}
 		return;
+	}
 	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
 	if (!pES || !IsCoopOn())
 		return;
@@ -475,6 +492,8 @@ void CCoopManager::UpdateWarp()
 			szCode[sizeof(szCode) - 1] = 0;
 			RunScript(szCode);
 		}
+		else if (!pSp && stricmp(szEv, "view") == 0)
+			CoopNetTestView();   // F1: first / third person
 		else if (!pSp && strnicmp(szEv, "lineup", 6) == 0)
 			TestLineUp();
 		else if (!pSp && strnicmp(szEv, "explosives:", 11) == 0)
