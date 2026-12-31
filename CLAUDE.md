@@ -54,7 +54,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - v1.80 = coop-run288: step 1 (two PCs in one level, see each other move and shoot). Ally: joining FAILED (client could read nothing from the host, stayed in the menu); fixed in v1.81 (next build, UNTESTED). Test: two copies on ROG-ALLY-2 only (never ROG-ALLY-1 until Vortex says so), `/mnt/project-files/coop-tests/v1.80-online-checklist.md`.
 - To do after co-op works by IP (Vortex, 2026-12-31): Steam invites (ISteamNetworking through Far Cry's own app id: unproven; needs two PCs with two Steam accounts, so ROG-ALLY-1 free). Joining by IP stays as backup. The PCs are on one network: no VPN for tests.
 - Synced data: `Coop/CoopNetMsg.cpp`, how-to in `docs/coop/ONLINE.md`. Parallel branches, merged here: vehicles/world/story `claude/project-thread-mr76v4` (CoopNetWorld), menu `claude/project-thread-v600rw` (CoopOnlineMenu).
-- v1.82 (run 295 or later) = join fix + menu (292) + world/story + step 2 (`CoopNetPlayers.cpp/.lua`: team, revive, hits, pickups, ammo, voices, tags). UNTESTED; checklist `/mnt/project-files/coop-tests/v1.82-online-checklist.md`. Offline check of the scripts: Lua 4 from CryScriptSystem/LUA builds with small stubs.
+- v1.82 = coop-run295 (compiles) = join fix + menu (292) + world/story + step 2 (`CoopNetPlayers.cpp/.lua`: team, revive, hits, pickups, ammo, voices, tags). UNTESTED; checklist `/mnt/project-files/coop-tests/v1.82-online-checklist.md`. Offline check of the scripts: Lua 4 from CryScriptSystem/LUA builds with small stubs.
 - Known gaps: vehicles driven by a client, couch + online mix, level stats on clients, flashbang per client.
 
 ## Current state (2026-12-25)
