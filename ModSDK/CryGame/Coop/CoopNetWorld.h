@@ -25,6 +25,15 @@ void CoopNetWorldClass(const char *szClass);   // an entity class's script was l
 
 // The level file's entities, in its order (the same on every PC).
 void CoopNetLevelClear();
+int  CoopNetLevelCount();
+struct SCoopLevelLook                       // for the tests (CoopNetTest.cpp)
+{
+	const char *szClass;                    // 0 = not to be compared (no such thing, or a cutscene moves it)
+	const char *szName, *szState;
+	bool bGone, bHidden, bPlaced, bPickup, bDoor, bPerson;
+	Vec3 v;
+};
+void CoopNetLevelLook(const unsigned short *pIdx, int n, SCoopLevelLook *pOut);
 void CoopNetLevelEntity(EntityId id, const char *szClass, const Vec3 &vPos, const Vec3 &vAng);
 
 #endif // FC_LOCAL_COOP

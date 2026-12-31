@@ -33,6 +33,8 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopOnline.h"
+#include "CoopNetTest.h"
 #include "Game.h"
 #include "GameShared.h"
 #include "XServer.h"
@@ -619,7 +621,7 @@ void CCoopManager::RoutePad(int nSlot, unsigned int nButtons, float fSec, const 
 	}
 	else if ((int)(s_dwUntil[nPad] - dwNow) > 0 && (int)(s_dwUntil[nPad] - dwNow) < 20000)
 		nButtons = s_nHeld[nPad];
-	m_input.Simulate(nPad, nButtons, fSec, pSticks);
+	TestPad(nSlot, nPad, nButtons, fSec, pSticks, true);
 }
 
 void CCoopManager::RouteFace(int nSlot, const Vec3 &vAt, bool bLevel)
@@ -634,7 +636,10 @@ void CCoopManager::RouteFace(int nSlot, const Vec3 &vAt, bool bLevel)
 	if (v.x * v.x + v.y * v.y < 0.0025f)
 		return;
 	float fPitch = bLevel ? 0.0f : -RAD2DEG(atan2f(v.z, sqrtf(v.x * v.x + v.y * v.y)));
-	pC->SetDeltaAngles(Vec3(fPitch < -75.0f ? -75.0f : (fPitch > 75.0f ? 75.0f : fPitch), 0, RAD2DEG(atan2f(v.x, -v.y))));
+	Vec3 vAng(fPitch < -75.0f ? -75.0f : (fPitch > 75.0f ? 75.0f : fPitch), 0, RAD2DEG(atan2f(v.x, -v.y)));
+	pC->SetDeltaAngles(vAng);
+	if (m_players[nSlot].bRemote)
+		CoopNetTestLook(nSlot, vAng);       // (their view is on another PC)
 }
 
 // A free place near vAt with nothing between, for a short warp: from there they walk.
@@ -2858,7 +2863,7 @@ void CCoopManager::RouteTick()
 				if (m_players[s_rt.nSkipPad].bActive)
 					nPad = m_players[s_rt.nSkipPad].nPad >= 0 ? m_players[s_rt.nSkipPad].nPad : s_rt.nSkipPad;
 			}
-			m_input.Simulate(nPad < 0 ? 0 : nPad, COOP_PAD_A, 1.3f, 0);
+			TestPad(s_rt.nSkipPad, nPad < 0 ? 0 : nPad, COOP_PAD_A, 1.3f, 0, false);
 		}
 		return;
 	}

@@ -55,8 +55,9 @@ enum ENetChannel
 	eNetMenu,
 	eNetSkin,          // CoopSkin.cpp
 	eNetCouch,         // CoopNetCouch.cpp: another player on a joined PC
-	// (8 and 9: CoopNetTest and CoopNetExtra, branch "Make online match splitscreen")
-	eNetAlive = 10,    // client: still here, without a body (nobody handles it: that it came is all)
+	eNetTest,          // CoopNetTest.cpp
+	eNetExtra,         // CoopNetExtra.cpp
+	eNetAlive,         // (10) client: still here, without a body (nobody handles it: that it came is all)
 	eNetChannels = 16
 };
 typedef void (*CoopNetHandler)(int nFrom, CStream &stm);

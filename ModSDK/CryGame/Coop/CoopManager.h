@@ -277,6 +277,12 @@ public:
 	Vec3 &NetLook(int nSlot) { return m_players[nSlot].cmd.GetDeltaAngles(); }
 	CXEntityProcessingCmd &NetCmd(int nSlot) { return m_players[nSlot].cmd; }
 	void NetSay(const char *sz);
+	void NetTestReport();
+	void NetTestDo(int nWhat, const void *pData, int nSize);
+	bool NetTestCompares();
+	void NetTestCompare(int nPC);
+	void NetTestThings(int nPC, const void *pData, int nThings);
+	void NetTestTick();
 	void NetShowLabel(int nSlot, const char *sz);
 	bool NetSceneUp();                 // host: nobody comes in now, a cutscene plays
 	void NetPlayersMessage(int nFrom, class CStream &stm);
@@ -705,6 +711,20 @@ private:
 	void RouteShootChain(int n, CPlayer *pMe, const SRouteStep &st, const Vec3 &vTop, bool bLate);
 	void RouteDrive(int n, CPlayer *pMe, const SRouteStep &st, IEntity *pV, bool bLate);
 	void RouteFace(int nSlot, const Vec3 &vAt, bool bLevel);
+	// Tests with two PCs (CoopNetTest.cpp).
+	void TestPad(int nSlot, int nPad, unsigned int nButtons, float fSec, const float *pSticks, bool bActions);
+	void NetAct(int nSlot, int nAction, float fSec);
+	void NetPut(int nSlot, const Vec3 &v);
+	bool NetFreeWay(int nSlot, float fDist, float &fYaw);
+	bool NetTestReady(string &szWhy);
+	int  NetTestWheel(int nSlot);
+	int  NetTestCase(int c, int ph);
+	int  NetTestAway(bool bGoing, const char *szWhat);
+	int  NetTestLong(int c, int ph, float fIn);
+	void NetTestSave();
+	const char *NetTestScene();
+	void NetTestStart(const char *szArg);
+	void NetTestEnd();
 	void RoutePad(int nSlot, unsigned int nButtons, float fSec, const float *pSticks);
 	void RouteEye(int nSlot, Vec3 &vEye) const;   // the camera that rendered this player's view
 	void TrackSpeed();
