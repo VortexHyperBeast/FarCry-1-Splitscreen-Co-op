@@ -3,6 +3,8 @@
 //	Far Cry co-op: online play, the vehicle test (part of CoopNetTest.cpp).
 //
 //	coop_selftest=online:vehicles[:LEVEL|:NAME|:CLASS][:one][:full]
+//	coop_selftest=online:vehicles:failed[:LEVEL][:one]   only what has FAIL as its last line in
+//	coop_vehicles_results.txt (and the whole level where a run was stopped)
 //	From this level (or LEVEL) on, every vehicle of every level that has some. The first of
 //	each kind in a level gets the long test, the others the short one:
 //	short  the joined player gets in with their USE button, drives, gets out;
@@ -43,7 +45,8 @@ struct SCar
 
 struct SCars
 {
-	bool   bOn, bOne, bAllFull;
+	bool   bOn, bOne, bAllFull, bFailed;
+	std::map<string, int> again;             // bFailed: "level name" -> 1 short, 2 long; "level" -> 1 some, 2 all of it
 	int    nStage;                          // 0 wait till ready, 1 a vehicle, 2 the way to the next level
 	string szFilter, szGoTo;
 	std::vector<SCar> list;
@@ -57,13 +60,15 @@ struct SCars
 	int    nDoor, nTries, nSeat, nSeats, nGun, nStart, nGood, nBadSeats;
 	float  d1, fTop, fShot;
 	bool   bScene, bBoom;
-	Vec3   vFrom, vLast;
+	bool   bBare;                           // the joined driver hardly moved it: does the host?
+	float  dBare;
+	Vec3   vFrom, vLast, vOut;              // vOut: where it was when they got out
 	string szDone;
 	// the two PCs
 	float  fAsk, fSame, fBad, fMoveOff, fRestOff;
 	bool   bLongSaid;
 	string szBad, szLong;
-	SCars() : bOn(false), bOne(false), bAllFull(false), nStage(0), nPic(0), nAt(0), nLevel(-1), nFail0(0), nFailLevel(0), nPassLevel(0), bListed(false), bBoats(false), bCars(false), fStage(0), fOk(0), fDo(0),
+	SCars() : bOn(false), bOne(false), bAllFull(false), bFailed(false), bBare(false), dBare(0), vOut(0, 0, 0), nStage(0), nPic(0), nAt(0), nLevel(-1), nFail0(0), nFailLevel(0), nPassLevel(0), bListed(false), bBoats(false), bCars(false), fStage(0), fOk(0), fDo(0),
 		fFrame(0), vCar(0, 0, 0), aCar(0, 0, 0), nDoor(1), nTries(0), nSeat(0), nSeats(0), nGun(0), nStart(0), nGood(0), nBadSeats(0), d1(0), fTop(0), fShot(0), bScene(false), bBoom(false),
 		vFrom(0, 0, 0), vLast(0, 0, 0), fAsk(0), fSame(0), fBad(0), fMoveOff(0), fRestOff(0), bLongSaid(false) {}
 };
@@ -542,7 +547,12 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 			return CarGo(CP_BACK);
 		}
 		if (d < 1.5f)
-			NetResult(1, "P%d at the wheel, stick forwards and back: it only moved %.1f m", n + 1, d);
+		{
+			// (stuck where it is parked, or a fault? The host tries it from the same place)
+			CoopTrack("SELFTEST online %s: P%d at the wheel, stick forwards and back: it only moved %.1f m, the host will try", c.szName.c_str(), n + 1, d);
+			s_cars.bBare = true;
+			s_cars.dBare = d;
+		}
 		s_cars.d1 = d;
 		if (!c.bFull)
 			return CarGo(CP_ROLL);
@@ -564,7 +574,12 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		if (!CarSame("joined player drives", fIn))
 			return 0;
 		if (!bSits)
+		{
+			float fSurface = 0;
+			if ((c.bFull && !bHostSits) || pMe->IsSwimming() || OverWater(pV->GetPos(), pV, fSurface))
+				SKIP("it was driven into the water, or the level put everybody out (the reason is in the \"seat:\" lines)");
 			FAILED("P%d fell out of it while driving", n + 1);
+		}
 		if (c.bFull && !bHostSits)
 			NetResult(1, "the host is not in it any more after the drive");
 		CoopTrack("SELFTEST online %s: P%d drove %.1f m, %.1f m/s, at most %.2f m between the PCs while it moved, %.2f m after it", c.szName.c_str(), n + 1, s_cars.d1, s_cars.fTop, s_cars.fMoveOff, s_cars.fRestOff);
@@ -641,6 +656,8 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		NetAct(n, COOP_ACT_USE, 0.2f);
 		return CarGo(CP_OUTSAME);
 	case CP_OUTSAME:
+		if (bSits)
+			s_cars.vOut = pV->GetPos();
 		if (bSits && fIn > 2.5f && s_cars.nTries < 2)
 		{
 			s_cars.nTries++;
@@ -660,13 +677,14 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		else
 		{
 			const char *szWhy = "";
-			if (!pMe->IsSwimming() && NetBadSpot(n, pEnt, pV, szWhy))
+			// (what lies between counts from where it was: it may have rolled on)
+			if (!pMe->IsSwimming() && NetBadSpot(n, pEnt, pV, szWhy) && (strncmp(szWhy, "behind", 6) || (pV->GetPos() - s_cars.vOut).Length() < 1.0f))
 				NetResult(1, "P%d got out into a bad place: %s", n + 1, szWhy);
 			float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
 			if (fOff > 1.5f)
 				NetResult(1, "P%d got out, the two PCs have them %.1f m apart", n + 1, fOff);
 		}
-		if (!c.bFull)
+		if (!c.bFull && !s_cars.bBare)
 			return CarGo(CP_END);
 		SeatsEverybodyOut();
 		return CarGo(CP_HWHEEL);
@@ -690,7 +708,7 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 				return 2;
 		}
 		BOARD_AGAIN();
-		return CarGo(CP_JOINERIN);
+		return CarGo(s_cars.bBare && !c.bFull ? CP_HDRIVE : CP_JOINERIN);
 	}
 	case CP_JOINERIN:
 	{
@@ -823,7 +841,18 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 				s_nt.fPhase = CoopSeconds();
 				return 0;
 			}
-			NetResult(1, "the host at the wheel, stick forwards and back: it only moved %.1f m", d);
+			if (!s_cars.bBare)
+				NetResult(1, "the host at the wheel, stick forwards and back: it only moved %.1f m", d);
+		}
+		if (s_cars.bBare)
+		{
+			s_cars.bBare = false;
+			if (d < 1.5f)
+				NetResult(2, "nobody gets it to move where it stands (P%d %.1f m, the host %.1f m)", n + 1, s_cars.dBare, d);
+			else
+				NetResult(1, "P%d at the wheel, stick forwards and back: it only moved %.1f m, with the host %.1f m from the same place", n + 1, s_cars.dBare, d);
+			if (!c.bFull)
+				return CarGo(CP_END);
 		}
 		if (!bSits)
 			FAILED("P%d fell out of it while the host drove", n + 1);
@@ -834,6 +863,8 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		return CarGo(CP_JUMPED);
 	}
 	case CP_JUMPED:
+		if (bSits)
+			s_cars.vOut = pV->GetPos();
 		if (bSits && fIn > 1.5f && s_cars.nTries < 2)
 		{
 			s_cars.nTries++;
@@ -851,7 +882,8 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		{
 			float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length(), fSurface = 0;
 			const char *szWhy = "";
-			bool bBad = !pMe->IsSwimming() && !OverWater(pEnt->GetPos(), pEnt, fSurface) && NetBadSpot(n, pEnt, pV, szWhy);
+			bool bBad = !pMe->IsSwimming() && !OverWater(pEnt->GetPos(), pEnt, fSurface) && NetBadSpot(n, pEnt, pV, szWhy) &&
+				(strncmp(szWhy, "behind", 6) || (pV->GetPos() - s_cars.vOut).Length() < 1.0f);
 			bool bUp = pMe->IsAlive() && !p.bDowned && !(rn.nFlags & RP_DOWN);
 			if (bBad || !bUp || fOff > 1.5f || bSitsThere)
 				NetResult(1, "P%d got out at %.1f m/s: %s, %.1f m between the two PCs%s%s%s", n + 1, s_cars.d1, bUp ? "up" : "DOWN", fOff, bBad ? ", " : "", bBad ? szWhy : "", bSitsThere ? ", STILL seated there" : "");
@@ -1063,6 +1095,81 @@ static void CarFile(const char *szFmt, ...)
 	fclose(f);
 }
 
+static string CarKey(const char *szLevel, const char *szName)
+{
+	string sz = string(szLevel) + (szName ? " " : "") + (szName ? szName : "");
+	for (size_t i = 0; i < sz.size(); i++)
+		sz[i] = (char)tolower((unsigned char)sz[i]);
+	return sz;
+}
+
+// Which ones failed, by their last line in the results file.
+static void CarsFailed()
+{
+	std::map<string, int> last, whole;
+	FILE *f = fopen("coop_vehicles_results.txt", "rt");
+	char sz[1400], szLevel[64], szName[128], szClass[64], szKind[32], szLong[32];
+	while (f && fgets(sz, sizeof(sz), f))
+	{
+		szLevel[0] = szName[0] = szKind[0] = szLong[0] = 0;
+		if (strstr(sz, ": stopped:"))
+		{
+			if (sscanf(sz, "%60[^:]", szLevel) == 1)
+				whole[CarKey(szLevel, 0)] = 2;
+			continue;
+		}
+		if (sscanf(sz, "%60s %120s %60s %30s %30s", szLevel, szName, szClass, szKind, szLong) < 4)
+			continue;
+		last[CarKey(szLevel, szName)] = strcmp(szKind, "FAIL") ? 0 : strncmp(szLong, "long", 4) ? 1 : 2;
+	}
+	if (f)
+		fclose(f);
+	int nAll = 0;
+	for (std::map<string, int>::iterator it = last.begin(); it != last.end(); ++it)
+		if (it->second)
+		{
+			nAll++;
+			s_cars.again[it->first] = it->second;
+			s_cars.again[it->first.substr(0, it->first.find(' '))] = 1;
+		}
+	for (std::map<string, int>::iterator iw = whole.begin(); iw != whole.end(); ++iw)
+	{
+		// (stopped before its first vehicle, and not done since)
+		std::map<string, int>::iterator il = last.lower_bound(iw->first + " ");
+		if (il == last.end() || strncmp(il->first.c_str(), (iw->first + " ").c_str(), iw->first.size() + 1))
+			s_cars.again[iw->first] = 2;
+	}
+	CoopTrack("SELFTEST online vehicles: %d vehicles have FAIL as their last result%s", nAll, f ? "" : " (there is no coop_vehicles_results.txt)");
+}
+
+// The next level of the run behind the one at nAt - 1 (-1 = none).
+static int CarsNextLevel(int nAt)
+{
+	for (; nAt < kCarLevels; nAt++)
+		if (!s_cars.bFailed || s_cars.again.find(CarKey(s_carLevels[nAt], 0)) != s_cars.again.end())
+			return nAt;
+	return -1;
+}
+
+// On the joined PC: what its vehicle does while it drives (tests only).
+static void CarPedals(float fNow)
+{
+	static float s_fAt = 0;
+	if (!coop_net_test || !coop_net_test->GetIVal() || (fNow < s_fAt && s_fAt - fNow < 2.0f))
+		return;
+	s_fAt = fNow + 1.0f;
+	CPlayer *pMe = TPlayer(TEntity(TGame()->m_pClient->GetPlayerId()));
+	if (!pMe || !pMe->GetVehicle() || pMe->m_stats.inVehicleState != CPlayer::PVS_DRIVER)
+		return;
+	IEntity *pV = pMe->GetVehicle()->GetEntity();
+	pe_status_vehicle sv;
+	if (!pV || !pV->GetPhysics() || !pV->GetPhysics()->GetStatus(&sv))
+		return;
+	Vec3 v = pV->GetPos();
+	CoopTrack("net test: I drive %s at %.2f %.2f %.2f: pedal %.2f, handbrake %d, brake %.2f, gear %d, %.0f rpm, clutch %.2f, wheels on the ground %d, touches %d things, %.1f m/s, frame %.0f ms", pV->GetName(), v.x, v.y, v.z,
+		sv.pedal, sv.bHandBrake, sv.footbrake, sv.iCurGear, sv.engineRPM, sv.clutch, sv.bWheelContact, sv.nActiveColliders, Vec3(sv.vel).Length(), TGame()->GetSystem()->GetITimer()->GetFrameTime() * 1000.0f);
+}
+
 static bool CarsStart(const string &szArg)
 {
 	s_cars = SCars();
@@ -1090,8 +1197,18 @@ static bool CarsStart(const string &szArg)
 			s_cars.bOne = true;
 		else if (stricmp(t.c_str(), "full") == 0)
 			s_cars.bAllFull = true;
+		else if (stricmp(t.c_str(), "failed") == 0)
+			s_cars.bFailed = true;
 		else
 			s_cars.szFilter = t;
+	}
+	if (s_cars.bFailed)
+	{
+		CarsFailed();
+		int nFirst = CarsNextLevel(0);
+		if (s_cars.szGoTo.empty() && nFirst >= 0)
+			s_cars.szGoTo = s_carLevels[nFirst];
+		return nFirst >= 0;
 	}
 	return true;
 }
@@ -1202,6 +1319,21 @@ void CCoopManager::CarsList()
 			continue;
 		if (!s_cars.szFilter.empty() && stricmp(s_cars.szFilter.c_str(), c.szName.c_str()) && stricmp(s_cars.szFilter.c_str(), c.szClass.c_str()))
 			continue;
+		int nAgain = 0;
+		if (s_cars.bFailed)
+		{
+			const char *szLevel = m_pGame->GetLevelName();
+			std::map<string, int>::iterator ia = s_cars.again.find(CarKey(szLevel, c.szName.c_str())), il = s_cars.again.find(CarKey(szLevel, 0));
+			nAgain = ia != s_cars.again.end() ? ia->second : 0;
+			if (!nAgain && (il == s_cars.again.end() || il->second != 2))
+				continue;
+			c.bFull = nAgain == 2;
+			if (nAgain)
+			{
+				s_cars.list.push_back(c);
+				continue;
+			}
+		}
 		if (c.szWhy.empty() && (s_cars.bAllFull || !s_cars.kinds[c.szClass]))
 		{
 			c.bFull = true;
@@ -1270,7 +1402,8 @@ void CCoopManager::CarsTick()
 			for (int i = 0; i < kCarLevels; i++)
 				if (stricmp(s_carLevels[i], szHere.c_str()) == 0)
 					nNext = i + 1;
-			if (s_cars.bOne || nNext >= kCarLevels)
+			nNext = CarsNextLevel(nNext);
+			if (s_cars.bOne || nNext < 0)
 			{
 				NetTestEnd();
 				return;
@@ -1297,7 +1430,7 @@ void CCoopManager::CarsTick()
 		s_cars.nFail0 = s_nt.nFail;
 		s_cars.fSame = s_cars.fBad = s_cars.fMoveOff = s_cars.fRestOff = 0;
 		s_cars.szBad = s_cars.szLong = s_cars.szDone = s_szNetFails = "";
-		s_cars.bScene = false;
+		s_cars.bScene = s_cars.bBare = false;
 		s_cars.nPic = 0;
 		s_cars.nStage = 1;
 		return;
@@ -1375,6 +1508,11 @@ void CCoopManager::CarsTick()
 	}
 	if (nR != 2)
 		return;
+	if (s_cars.bBare)
+	{
+		s_cars.bBare = false;
+		NetResult(1, "P%d at the wheel, stick forwards and back: it only moved %.1f m (the host did not get to try)", s_nt.n + 1, s_cars.dBare);
+	}
 	int nBad = s_nt.nFail - s_cars.nFail0;
 	const char *szScene = s_cars.bScene ? " (a cutscene or a wait came in between)" : "";
 	if (!nBad)

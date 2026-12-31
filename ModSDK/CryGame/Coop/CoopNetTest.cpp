@@ -211,6 +211,7 @@ struct SIn
 // The joined PC.
 //////////////////////////////////////////////////////////////////////
 static float  s_fStateAt = 0, s_fThingsAt = 0;
+static void CarPedals(float fNow);              // CoopNetTestCars.inl
 static int    s_nThing = 0;
 static float  s_fBackAt = 0;          // left for a test: joins again then
 static string s_szBackTo;
@@ -475,6 +476,7 @@ static void ClientFrame()
 		s_fStateAt = fNow + kStateEvery;
 		g_pCoop->NetTestReport();
 	}
+	CarPedals(fNow);
 	if ((fNow >= s_fThingsAt || s_fThingsAt - fNow > 1.0f) && TEntity(TGame()->m_pClient->GetPlayerId()))
 	{
 		s_fThingsAt = fNow + kThingsEvery;
@@ -901,7 +903,7 @@ static bool Answers(int nSlot)
 	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !CoopNetHosting() || !CoopNetSlot(nSlot))
 		return false;
 	float f = CoopSeconds() - s_rep[PcOf(nSlot)].fAt;
-	return s_rep[PcOf(nSlot)].fAt > 0 && f >= 0 && f < 10.0f;
+	return s_rep[PcOf(nSlot)].fAt > 0 && f > -1.0f && f < 10.0f;
 }
 
 bool CoopNetTestRemote(int nSlot) { return Answers(nSlot); }
@@ -1220,7 +1222,8 @@ void CCoopManager::NetTestStart(const char *szArg)
 	else if (strnicmp(sz.c_str(), "vehicles", 8) == 0)
 	{
 		s_nt.bCars = true;
-		CarsStart(sz.size() > 9 ? sz.substr(9) : string(""));
+		if (!CarsStart(sz.size() > 9 ? sz.substr(9) : string("")))
+			return;                          // (nothing has failed)
 	}
 	else
 	{

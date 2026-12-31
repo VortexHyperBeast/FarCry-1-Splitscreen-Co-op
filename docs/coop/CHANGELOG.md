@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.96 (not released yet), UNTESTED
+- FIX (online), found on 351 (vehicle sweep): a joined player who took the gun of a boat while the host was at the wheel sat at an empty gun. The driver's gun had taken the vehicle's 500 rounds into its clip, and they were lost when the gunner got in (a Humvee has 700, so 200 were left there). The rounds go back to the vehicle now. The same line of code runs in splitscreen (player 1 at the wheel, another player gets in at the gun); splitscreen is left as it is.
+- FIX: the mod's own clock (`CoopSeconds`) gave times that could lie a hair before a time just kept, from about 17 minutes after the start on. In the vehicle sweep the host then took the joined PC for gone (51 FAIL lines and the stop in Swamp on 351; it had never left). In a game the vehicle of a joined driver could lose the driver's path for a frame.
+- Tests (vehicle sweep): `coop_selftest=online:vehicles:failed` runs only the vehicles whose last line in coop_vehicles_results.txt is FAIL. When the joined player hardly gets a vehicle to move, the host tries it from the same place: FAIL only if it moves for the host, else SKIPPED. Driven into the sea or put out by the level = SKIPPED. "Behind something solid" counts only while the vehicle still stands where they got out. The joined PC writes once a second what its vehicle does ("net test: I drive ...": pedal, brake, gear, wheels on the ground).
+
 ## v1.95 = coop-run360 (protocol 7), UNTESTED
 - FIX (online): where the lost enemies came from. The engine works out a body's speed as way / time, and on a joined PC that time could be 0. The result, no number, stayed in the angle of the legs and went from there into the physics and the place. Such a speed is now replaced ("speed is no number" in the log), and an angle that is none is straightened. The repair from v1.94 stays as a second net.
 - FIX (online): an enemy the host's game puts to rest in the middle of a walk (nobody near) walked on for metres on the joined PCs, because the game sends no place for a resting body. The host now says where they stand.

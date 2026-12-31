@@ -237,7 +237,11 @@ bool CCoopInput::Init()
 float CoopSeconds()
 {
 	static const DWORD s_dwBase = GetTickCount();
-	return 1000.0f + (float)(GetTickCount() - s_dwBase) * 0.001f;     // (over 1000: a time of 0 is long ago)
+	// (through memory: built with /arch:IA32 /fp:fast the value comes back in a register with
+	// more digits than a float holds, so that a time just kept could lie "after" now, and
+	// every "now - then < 0" was true once in a while: run 351, all vehicle tests after 17 minutes)
+	volatile float f = 1000.0f + (float)(GetTickCount() - s_dwBase) * 0.001f;     // (over 1000: a time of 0 is long ago)
+	return f;
 }
 
 // Stand-in for XInputGetState (test tool, see SetFake): returns 0 when the pad is "plugged in".
