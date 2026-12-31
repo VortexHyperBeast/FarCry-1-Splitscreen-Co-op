@@ -284,6 +284,8 @@ public:
 	void DrawNetWait();                // "Waiting for P2 ..." (CoopNetSave.cpp)
 	EntityId NetGunOf(int nSlot, bool bAny);   // online: the mounted gun a player uses, 0 = none (CoopNetDrive.cpp)
 	void NetDriverGone(int nSlot);
+	void NetCheckOut();                       // host: whoever just got out of a vehicle stands in a free place
+	bool NetBadSpot(int nSlot, IEntity *pMe, IEntity *pVeh, const char *&szWhy);
 	EntityId NetWheelOf(int nSlot);            // the vehicle a joined player drives, 0 = none or a glider
 	const char *NetLabel(int nSlot);   // the use text for a player on another PC (CoopNetWorld.cpp)
 

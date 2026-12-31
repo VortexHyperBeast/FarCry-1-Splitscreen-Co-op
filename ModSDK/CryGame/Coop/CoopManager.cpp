@@ -4819,6 +4819,7 @@ void CCoopManager::UpdateAfterClient()
 		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 			if (m_players[i].bActive && m_players[i].bRemote)
 				CoopNetBeforeMove(i, GetPlayer(m_players[i].id));
+	NetCheckOut();
 
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{

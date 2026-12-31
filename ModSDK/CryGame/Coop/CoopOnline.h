@@ -92,6 +92,7 @@ bool CoopNetSomebodyThere();                        // host: another PC is in, o
 void CoopNetGoesOn();                              // host: the paused game runs again because of that (log)
 bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming);
 void CoopNetBeforeMove(int nSlot, CPlayer *pPlayer);
+void CoopNetTellPlace(int nSlot);              // host: this player was moved, their PC is told in this frame
 void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree);
 void CoopNetForget(int nSlot);                     // they left the co-op game
 

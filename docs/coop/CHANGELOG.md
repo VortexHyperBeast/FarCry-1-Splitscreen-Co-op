@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.90 (next build), UNTESTED
+- FIX (online): whoever is put out of a vehicle (on its roof, wrecked) in a rock, below the ground or inside another player is moved to a free place beside it, and their own PC is told.
+- Log: a vehicle that puts everybody out says why (on its roof for N s, under water, destroyed, engine health).
 - FIX: a host who had died alone stayed on the checkpoint menu after somebody joined: the game's rules had made them a new body behind the menu, so nothing sent everybody back to the checkpoint. That body is no longer made, and 2.5 s after the join everybody goes back to the last checkpoint.
 
 ## v1.89, test build (online co-op: smooth driving), UNTESTED

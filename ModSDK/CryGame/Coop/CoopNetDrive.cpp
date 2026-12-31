@@ -560,6 +560,109 @@ EntityId CCoopManager::NetWheelOf(int nSlot)
 	return stricmp(pVeh->GetEntityClassName(), "Paraglider") == 0 ? 0 : pVeh->GetId();
 }
 
+static const int kSolid = ent_terrain | ent_static;
+
+// Inside the scenery, below the ground, or with a wall between them and the vehicle?
+bool CCoopManager::NetBadSpot(int nSlot, IEntity *pMe, IEntity *pVeh, const char *&szWhy)
+{
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	if (!p3D || !pWorld)
+		return false;
+	Vec3 v = pMe->GetPos(), vLo, vHi;
+	pVeh->GetBBox(vLo, vHi);
+	Vec3 vMid = (vLo + vHi) * 0.5f, vChest = v + Vec3(0, 0, 1.0f);
+	p3D->CheckPhysicalized(v - Vec3(2, 2, 2), v + Vec3(2, 2, 2));
+	ray_hit hit;
+	IPhysicalEntity *pSkip1 = pVeh->GetPhysics(), *pSkip2 = pMe->GetPhysics();
+	if (!p3D->GetVisAreaFromPos(vChest) && v.z < p3D->GetTerrainElevation(v.x, v.y) - 0.3f)
+	{
+		szWhy = "below the ground";
+		return true;
+	}
+	if (pWorld->RayWorldIntersection(vectorf(vMid), vectorf(vChest - vMid), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+	{
+		szWhy = "behind something solid";
+		return true;
+	}
+	for (int k = 0; k < 8; k++)
+	{
+		float a = (k & 3) * gf_PI * 0.5f;
+		if (pWorld->RayWorldIntersection(vectorf(v + Vec3(0, 0, k < 4 ? 0.7f : 1.5f)), vectorf(Vec3(0.3f * cry_cosf(a), 0.3f * cry_sinf(a), 0)), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+		{
+			szWhy = "against something solid";
+			return true;
+		}
+	}
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+	{
+		CPlayer *pj = m_players[j].bActive && j != nSlot ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+		if (!pj || !pj->GetEntity() || pj->m_pVehicle || m_players[j].idRide)
+			continue;
+		Vec3 d = pj->GetEntity()->GetPos() - v;
+		if (fabsf(d.z) < 1.5f && d.x * d.x + d.y * d.y < 0.5f * 0.5f)
+		{
+			szWhy = "inside another player";
+			return true;
+		}
+	}
+	return false;
+}
+
+// A vehicle on its side or roof puts everybody out at its seats' exits, which can then
+// be in the ground or a rock. The host looks at the place right after, moves them beside
+// the vehicle if it is bad, and their own PC is told (run 325, Fort: the joiner's camera
+// stood in the scenery).
+void CCoopManager::NetCheckOut()
+{
+	static EntityId s_idIn[COOP_MAX_PLAYERS] = { 0 };
+	if (!CoopNetHosting())
+	{
+		memset(s_idIn, 0, sizeof(s_idIn));
+		return;
+	}
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		CPlayer *pMe = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
+		IEntity *pEnt = pMe ? pMe->GetEntity() : 0;
+		EntityId idWas = s_idIn[i];
+		s_idIn[i] = !pEnt ? 0 : p.idRide ? p.idRide : (pMe->m_pVehicle && pMe->m_pVehicle->GetEntity()) ? pMe->m_pVehicle->GetEntity()->GetId() : 0;
+		if (!idWas || s_idIn[i] || !pEnt || !pMe->IsAlive() || p.bDowned || IsCutscene())
+			continue;
+		IEntity *pVeh = GetEntity(idWas);
+		if (!pVeh || pVeh->IsGarbage() || stricmp(pVeh->GetEntityClassName(), "Paraglider") == 0)
+			continue;
+		Vec3 vWas = pEnt->GetPos();
+		float fSurface = 0;
+		if ((vWas - pVeh->GetPos()).Length() > 12.0f || OverWater(vWas, pEnt, fSurface))
+			continue;                        // (moved by the level, or swimming)
+		const char *szWhy = "";
+		if (!NetBadSpot(i, pEnt, pVeh, szWhy))
+			continue;
+		Vec3 vLo, vHi, vOut;
+		pVeh->GetBBox(vLo, vHi);
+		float fHalf = 0.5f * max(vHi.x - vLo.x, vHi.y - vLo.y);
+		static const float kDeg[8] = { 90.0f, -90.0f, 135.0f, -135.0f, 45.0f, -45.0f, 180.0f, 0.0f };
+		bool bFound = false;
+		bool bOnly = m_bSpotOnlyPreferred;
+		m_bSpotOnlyPreferred = true;
+		for (int k = 0; k < 16 && !bFound; k++)
+			bFound = FindFreeSpot(pVeh, pEnt, kDeg[k & 7], min(fHalf, 5.0f) + (k < 8 ? 0.8f : 2.2f), vOut) >= 0;
+		m_bSpotOnlyPreferred = bOnly;
+		if (!bFound)
+			bFound = FindFloorNear((vLo + vHi) * 0.5f, i, vOut);
+		if (bFound)
+		{
+			pEnt->SetPos(vOut);
+			CoopNetTellPlace(i);
+			CoopTrack("online: P%d got out of %s %s at %.1f %.1f %.1f, put at %.1f %.1f %.1f", i + 1, pVeh->GetName(), szWhy, vWas.x, vWas.y, vWas.z, vOut.x, vOut.y, vOut.z);
+		}
+		else
+			CoopTrack("online: P%d got out of %s %s at %.1f %.1f %.1f, no free place found", i + 1, pVeh->GetName(), szWhy, vWas.x, vWas.y, vWas.z);
+	}
+}
+
 // Nothing heard from the driver or gunner: they ride along till they are back, so the
 // wheel or gun is free (also with nobody else in it: somebody beside it could not take it).
 void CCoopManager::NetDriverGone(int nSlot)

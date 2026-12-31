@@ -1493,7 +1493,12 @@ function Coop_PatchVC()
 	if (type(VC.EveryoneOutForce) == "function") then
 		Coop_VC_OrigAllOut = VC.EveryoneOutForce;
 		VC.EveryoneOutForce = function(self)
-			g_CoopOutWhy = "the vehicle puts everybody out (reset, flipped or destroyed)";
+			local why = "reset or taken away";
+			if (self.bExploded == 1) then why = "destroyed";
+			elseif (type(self.flipTime) == "number" and self.flipTime > 3) then why = "on its side or roof for "..format("%.1f", self.flipTime).." s";
+			elseif (type(self.inWarterTime) == "number" and self.inWarterTime > 1) then why = "under water for "..format("%.1f", self.inWarterTime).." s"; end
+			if (self.cnt and type(self.cnt.engineHealthReadOnly) == "number") then why = why..", engine "..format("%.0f", self.cnt.engineHealthReadOnly); end
+			g_CoopOutWhy = "the vehicle puts everybody out ("..why..")";
 			local r = Coop_VC_OrigAllOut(self);
 			g_CoopOutWhy = nil;
 			return r;

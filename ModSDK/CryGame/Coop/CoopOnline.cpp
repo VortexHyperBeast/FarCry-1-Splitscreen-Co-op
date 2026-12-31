@@ -948,6 +948,11 @@ void CoopNetBeforeMove(int nSlot, CPlayer *pPlayer)
 		CoopNetDriveApply(nSlot, pPlayer, r.pSlot);
 }
 
+void CoopNetTellPlace(int nSlot)
+{
+	s_remote[nSlot].bLast = false;
+}
+
 void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
 {
 	SRemote &r = s_remote[nSlot];
@@ -1182,7 +1187,14 @@ static void ClientFrame()
 		s_cl.nTries = 0;
 		s_cl.fWaitUntil = 0;
 		s_cl.bWasIn = true;
-		if (s_cl.bTp)
+		// (told while still in the seat here: getting out would move them again)
+		static float s_fTpSeat = 0;
+		CPlayer *pSeat = s_cl.bTp ? NetPlayer(pMe) : 0;
+		if (!pSeat || !pSeat->GetVehicle())
+			s_fTpSeat = 0;
+		else if (s_fTpSeat <= 0 || s_fTpSeat > fNow)
+			s_fTpSeat = max(fNow, 0.001f);
+		if (s_cl.bTp && (s_fTpSeat <= 0 || fNow - s_fTpSeat > 1.0f))
 		{
 			s_cl.bTp = false;
 			pMe->SetPos(s_cl.vTp);
