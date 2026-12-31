@@ -350,7 +350,8 @@ void CCoopManager::DrawJoinTexts()
 {
 	if (!IsCoopOn() || m_bMenuOpen || m_pGame->m_bMenuOverlay || !GetPlayer(GetP1Id()))
 		return;
-	DrawNetWait();
+	if (!m_bGuest)
+		DrawNetWait();
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	int W = pRenderer ? pRenderer->GetWidth() : 0, H = pRenderer ? pRenderer->GetHeight() : 0;
 	if (W < 1 || H < 1)

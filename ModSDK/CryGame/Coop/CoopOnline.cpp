@@ -52,7 +52,7 @@
 
 void CoopTrack(const char *szFormat, ...);
 
-static const int   kProtocol     = 5;       // both PCs need the same
+static const int   kProtocol     = 6;       // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
 static const float kHostAway = 600.0f;      // ... and how long a client waits for a host who quit
@@ -159,6 +159,7 @@ struct SRemote
 	// places given by the host
 	BYTE          nTpSeq, nTpAck;
 	bool          bLast, bFirstTp;
+	bool          bRegroup;       // was away while the others played on
 	Vec3          vLast;
 	float         fMaxDrift;
 	int           nPutRight;
@@ -173,6 +174,7 @@ struct SRemote
 		nHeld[0] = nHeld[1] = nPend[0] = nPend[1] = 0;
 		bCmd = bAim = bPos = bLast = false;
 		bFirstTp = true;
+		bRegroup = false;
 		vAng = vPos = vVel = vLast = Vec3(0, 0, 0);
 		fLean = fRecv = fHeard = 0;
 		nGot = 0;
@@ -342,6 +344,53 @@ bool CoopNetMissing(int nSlot, string &szName)
 	return !CoopNetSlot(nSlot) || s_remote[nSlot].idSent == INVALID_WID;
 }
 
+void CoopNetLoading(std::vector<unsigned int> &ids, std::vector<string> &names)
+{
+	if (s_nMode != 1 || !s_pGame->m_pServer || !g_pCoop)
+		return;
+	// (four players are in: they will be refused)
+	bool bRoom = false;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (!g_pCoop->GetSlot(i).bActive || (s_remote[i].bUsed && !s_remote[i].pSlot))
+			bRoom = true;
+	CXServer::XSlotMap &slots = s_pGame->m_pServer->GetSlotsMap();
+	for (CXServer::XSlotMap::iterator it = slots.begin(); bRoom && it != slots.end(); ++it)
+	{
+		CXServerSlot *p = it->second;
+		if (!p || p->IsLocalHost() || p->IsXServerSlotGarbage() || RemoteOf(p) >= 0)
+			continue;
+		bool bOld = false;
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			bOld = bOld || (s_bOldLink[i] && s_nOldLink[i] == p->GetID());
+		if (bOld)
+			continue;
+		ids.push_back((unsigned int)p->GetID());
+		names.push_back(p->GetName() ? p->GetName() : "");
+	}
+}
+
+bool CoopNetIsIn(int nSlot)
+{
+	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS)
+		return false;
+	const SRemote &r = s_remote[nSlot];
+	return r.bUsed && r.pSlot && r.idSent != INVALID_WID && r.bCmd;
+}
+
+bool CoopNetComing(int nSlot, string &szName)
+{
+	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS)
+		return false;
+	const SRemote &r = s_remote[nSlot];
+	szName = r.szName;
+	return r.bUsed && r.pSlot && !r.nMain && !CoopNetIsIn(nSlot);
+}
+
+unsigned int CoopNetSlotId(int nSlot)
+{
+	return nSlot >= 1 && nSlot < COOP_MAX_PLAYERS && s_remote[nSlot].pSlot ? (unsigned int)s_remote[nSlot].pSlot->GetID() : 0;
+}
+
 float CoopNetSilence(int nSlot)
 {
 	string szName;
@@ -423,6 +472,8 @@ bool CoopNetServerStarting(bool bListen)
 		// (the whole team runs on the host's clock: no scheduled physics steps)
 		if (pStep)
 			pStep->ForceSet("0");
+		if (s_nMode != 1)
+			CoopNetLobby();
 		s_nMode = 1;
 		CoopNetWorldRole();      // (before the level's scripts load)
 		s_cl.szStop = "";
@@ -537,6 +588,7 @@ bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szMo
 		r.Clear();
 	r.fKeep = 0;
 	r.NewLink();
+	r.bRegroup = bLost;
 	r.bUsed = true;
 	r.pSlot = pSlot;
 	r.szKey = szKey;
@@ -855,6 +907,9 @@ void CoopNetHostFrame()
 			r.pSlot->SendCommand(szYou);
 			CoopTrack("online: P%d's body is entity %d", i + 1, (int)id);
 			CoopNetTellJoined(i);
+			if (r.bRegroup)
+				g_pCoop->NetRegroup(i);
+			r.bRegroup = false;
 		}
 		if (r.fAgain > 0 && (fNow >= r.fAgain || r.fAgain - fNow > 5.0f))
 		{

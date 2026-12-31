@@ -21,6 +21,7 @@
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
 #include "CoopNetDrive.h"
+#include "CoopNetSave.h"
 #include "CoopNetCouch.h"
 #include "Game.h"
 #include "XServer.h"
@@ -1116,6 +1117,9 @@ static void OnWorld(int nFrom, CStream &stm)
 	}
 	case eWLabel:
 		stm.Read(s_szLabel[CoopNetForLocal()]);
+		return;
+	case eWWait:
+		CoopNetWaitMsg(stm);
 		return;
 	default:
 		CoopNetDriveMsg(nType, stm);

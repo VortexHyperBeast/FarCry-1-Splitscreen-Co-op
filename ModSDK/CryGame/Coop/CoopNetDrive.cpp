@@ -560,6 +560,148 @@ EntityId CCoopManager::NetWheelOf(int nSlot)
 	return stricmp(pVeh->GetEntityClassName(), "Paraglider") == 0 ? 0 : pVeh->GetId();
 }
 
+// (as in CoopManager.cpp: not yet put on a place)
+static bool CoopNowhere(IEntity *pE)
+{
+	return !pE || (fabsf(pE->GetPos().x) < 1.0f && fabsf(pE->GetPos().y) < 1.0f);
+}
+
+bool CCoopManager::NetP1Lives()
+{
+	CPlayer *pP1 = GetPlayer(GetP1Id());
+	return pP1 && pP1->IsAlive();
+}
+
+// Back after a lost connection: the body stood where it was, the others went on.
+void CCoopManager::NetRegroup(int nSlot)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
+	if (!pMe || !pMe->IsAlive() || p.bDowned || p.idRide || pMe->m_pVehicle)
+		return;                              // (in a seat they went along)
+	Vec3 vMe = pMe->GetEntity()->GetPos();
+	int nTo = -1;
+	float fBest = 1e9f;
+	IEntity *pTo = 0, *pVeh = 0;
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+	{
+		CPlayer *pj = j != nSlot && m_players[j].bActive && !m_players[j].bDowned ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+		if (!pj || !pj->IsAlive() || CoopNowhere(pj->GetEntity()))
+			continue;
+		IEntity *pV = pj->m_pVehicle ? pj->m_pVehicle->GetEntity() : GetEntity(m_players[j].idRide);
+		if (pV && stricmp(pV->GetEntityClassName(), "Paraglider") == 0)
+			continue;
+		float f = (pj->GetEntity()->GetPos() - vMe).Length();
+		if (f < fBest)
+		{
+			fBest = f;
+			nTo = j;
+			pTo = pj->GetEntity();
+			pVeh = pV;
+		}
+	}
+	if (nTo < 0 || fBest < (pVeh ? 15.0f : 40.0f))
+		return;
+	Vec3 vTo;
+	bool bIn = pVeh && StartRide(nSlot, pMe, pVeh, "back, the team drove on");
+	if (!bIn)
+	{
+		if (IsHighUp(GetPlayer(pTo->GetId())))
+			return;
+		PlaceNextTo(pMe, pTo, vTo);
+		CoopNetTellPlace(nSlot);
+	}
+	CoopTrack("online: P%d is back %.0f m from P%d: %s", nSlot + 1, fBest, nTo + 1, bIn ? "into their vehicle" : "put next to them");
+}
+
+//////////////////////////////////////////////////////////////////////
+// The game waits: vehicles somebody sits in, or that still roll, stand where they are
+// and go on with the same speed after it. A joined player's own PC holds the one they drive.
+//////////////////////////////////////////////////////////////////////
+struct SFrozen { EntityId id; Vec3 vPos, vAng, vVel, vRot; };
+static std::vector<SFrozen> s_frozen;
+static float s_fFreezeLook = 0;
+
+static bool FreezeHere(CVehicle *pVeh)
+{
+	int nSlot = pVeh->m_DriverID ? g_pCoop->GetSlotOfEntity((EntityId)pVeh->m_DriverID) : -1;
+	if (CoopNetClient())
+		return nSlot >= 0 && (nSlot == 0 || g_pCoop->IsLocalPlayer((EntityId)pVeh->m_DriverID));
+	return nSlot < 1 || !g_pCoop->GetSlot(nSlot).bRemote || CoopNetSilence(nSlot) > 1.0f;
+}
+
+void CoopNetFreeze(bool bOn)
+{
+	CXGame *pGame = CoopNetGame();
+	if (!bOn)
+	{
+		for (size_t i = 0; i < s_frozen.size(); i++)
+		{
+			IEntity *pEnt = pGame->m_pClient ? DriveEntity(s_frozen[i].id) : 0;
+			if (!DriveVehicle(pEnt) || !pEnt->GetPhysics() || s_frozen[i].vVel.Length() < 0.3f)
+				continue;
+			pe_action_set_velocity sv;
+			sv.v = vectorf(s_frozen[i].vVel);
+			sv.w = vectorf(s_frozen[i].vRot);
+			pEnt->GetPhysics()->Action(&sv);
+		}
+		s_frozen.clear();
+		s_fFreezeLook = 0;
+		return;
+	}
+	if (!g_pCoop)
+		return;
+	float fNow = CoopSeconds();
+	if (s_fFreezeLook <= 0 || fabsf(fNow - s_fFreezeLook) > 0.5f)
+	{
+		s_fFreezeLook = max(fNow, 0.001f);
+		IEntityItPtr pIt = pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+		IEntity *pE;
+		while (pIt && (pE = pIt->Next()) != 0)
+		{
+			CVehicle *pVeh = DriveVehicle(pE);
+			pe_status_dynamics sd;
+			if (!pVeh || pE->IsGarbage() || !pE->GetPhysics() || !FreezeHere(pVeh) || !pE->GetPhysics()->GetStatus(&sd))
+				continue;
+			if (!pVeh->HasDriver() && Vec3(sd.v).Length() < 1.0f)
+				continue;
+			bool bHave = false;
+			for (size_t i = 0; i < s_frozen.size() && !bHave; i++)
+				bHave = s_frozen[i].id == pE->GetId();
+			if (bHave)
+				continue;
+			SFrozen f;
+			f.id = pE->GetId();
+			f.vPos = pE->GetPos();
+			f.vAng = pE->GetAngles();
+			f.vVel = sd.v;
+			f.vRot = sd.w;
+			s_frozen.push_back(f);
+			CoopTrack("online: %s stands during the wait (%.1f m/s)", pE->GetName(), f.vVel.Length());
+		}
+	}
+	for (size_t i = 0; i < s_frozen.size(); )
+	{
+		IEntity *pEnt = DriveEntity(s_frozen[i].id);
+		CVehicle *pVeh = DriveVehicle(pEnt);
+		if (!pVeh || !pEnt->GetPhysics() || !FreezeHere(pVeh))
+		{
+			s_frozen.erase(s_frozen.begin() + i);
+			continue;
+		}
+		if ((Vec3(pEnt->GetPos()) - s_frozen[i].vPos).Length() > 0.002f)
+			pEnt->SetPos(s_frozen[i].vPos);
+		Vec3 a = pEnt->GetAngles();
+		if (fabsf(CoopAngle180(a.x - s_frozen[i].vAng.x)) > 0.05f || fabsf(CoopAngle180(a.y - s_frozen[i].vAng.y)) > 0.05f || fabsf(CoopAngle180(a.z - s_frozen[i].vAng.z)) > 0.05f)
+			pEnt->SetAngles(s_frozen[i].vAng);
+		pe_action_set_velocity sv;
+		sv.v = vectorf(0, 0, 0);
+		sv.w = vectorf(0, 0, 0);
+		pEnt->GetPhysics()->Action(&sv);
+		i++;
+	}
+}
+
 static const int kSolid = ent_terrain | ent_static;
 
 // Inside the scenery, below the ground, or with a wall between them and the vehicle?

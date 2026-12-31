@@ -653,7 +653,21 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 		else
 		{
 			CPlayer *pP1 = GetPlayer(GetP1Id());
-			if (pP1 && pP1->m_pVehicle && pP1->m_pVehicle->GetEntity() && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
+			if (CoopNetHosting())
+			{
+				// Player 1 rides along in a joined player's vehicle, or is down: into the team's.
+				bool bUp = pP1 && pP1->IsAlive() && !m_players[0].bDowned;
+				IEntity *pV = 0;
+				for (int j = 0; j < COOP_MAX_PLAYERS && !pV && (j == 0 || !bUp); j++)
+				{
+					CPlayer *pj = j != nSlot && m_players[j].bActive && !m_players[j].bDowned ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+					if (pj && pj->IsAlive())
+						pV = pj->m_pVehicle ? pj->m_pVehicle->GetEntity() : GetEntity(m_players[j].idRide);
+				}
+				if (pV && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
+					StartRide(nSlot, pPlayer, pV, "the team is in it");
+			}
+			else if (pP1 && pP1->m_pVehicle && pP1->m_pVehicle->GetEntity() && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle)
 				StartRide(nSlot, pPlayer, pP1->m_pVehicle->GetEntity(), "start with player 1");
 		}
 	}

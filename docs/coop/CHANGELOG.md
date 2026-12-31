@@ -6,6 +6,12 @@
 - NEW (online): the co-op screen (F2, BACK + START) opens on a joined PC during a game: controllers, buttons, skins, look speed, another player at this PC. The host's options stay the host's.
 - NEW (online): stealth meter and the music that goes by it work for joined players; the camera shakes for them in level events; pickup messages of a second player on a joined PC show there.
 - FIX: on the host's co-op screen a controller could be put on a player who plays on another PC, and online players counted as players of the next splitscreen game.
+- NEW (online): the game waits while anybody joins or comes back: everybody sees "WAITING FOR OTHERS TO JOIN" with who is ready and who still loads. It goes on by itself when they are in, after 60 s, when they drop out, or when the host presses START / ENTER.
+- NEW (online): a game the host starts or continues begins on that screen; the host starts it with START / ENTER (`coop_online_lobby 0`: at once, as before).
+- NEW (online): during the wait the joined PCs stand still too, and vehicles with a driver stop where they are, then go on at the same speed.
+- FIX (online): whoever joins while the team drives gets a seat, also when player 1 only rides along. Whoever comes back after a lost connection, and the team has driven on, is put into the vehicle or next to the team.
+- FIX (online): the wait after a load no longer runs its full 60 s when the level opens with a cutscene; the bleed-out clock stands during a wait.
+- Both PCs need this build (protocol 6).
 
 ## v1.90, test build (online co-op: VPN, bug hunt), UNTESTED
 - FIX (online): while a level or checkpoint loaded the host read "A player from another PC left" although nobody had left.

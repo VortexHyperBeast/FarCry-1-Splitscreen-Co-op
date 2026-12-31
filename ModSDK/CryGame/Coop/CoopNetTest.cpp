@@ -1126,6 +1126,7 @@ void CCoopManager::NetTestStart(const char *szArg)
 	s_nt.fRespawn = coop_respawn_time->GetFVal();
 	ICVar *pIgnore = TVar("ai_ignoreplayer");
 	s_nt.szIgnore = pIgnore ? pIgnore->GetString() : "0";
+	CoopNetLobbySkip();          // (nobody is there to press START)
 	CoopTrack("SELFTEST online: waits for a joined PC with coop_net_test 1");
 }
 
