@@ -18,6 +18,7 @@
 #include "stdafx.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopOnline.h"
+void CoopTrack(const char *szFormat, ...);
 #endif
 #include "XSystemServer.h"
 #include <I3dengine.h>
@@ -142,6 +143,9 @@ CXServer::CXServer(CXGame *pGame, WORD nPort, const char *szName, bool listen)
 	sv_max_scheduling_delay = pConsole->GetCVar("sv_max_scheduling_delay");
 	sv_min_scheduling_delay = pConsole->GetCVar("sv_min_scheduling_delay");
 	m_bIsLoadingLevel=false;
+#ifdef FC_LOCAL_COOP
+	m_bCoopLocalConnect = false;
+#endif
 
   m_bListen = listen;
     
@@ -424,6 +428,10 @@ bool CXServer::CreateServerSlot(IServerSlot *pIServerSlot)
 	}
 
 	CXServerSlot *pSlot = new CXServerSlot(this,pIServerSlot);
+#ifdef FC_LOCAL_COOP
+	if (m_bCoopLocalConnect)
+		pSlot->SetCoopLocal();
+#endif
 	NET_TRACE("<<NET>>REGISTERING SERVER SLOT");
 	RegisterSlot(pSlot);
 	return true;
@@ -722,6 +730,19 @@ void CXServer::UnregisterXSlot(DWORD nClientID)
 }
 
 //////////////////////////////////////////////////////////////////////
+#ifdef FC_LOCAL_COOP
+CXServer::XSlotMap::iterator CXServer::CoopLocalSlot()
+{
+	for (XSlotMap::iterator i = m_mapXSlots.begin(); i != m_mapXSlots.end(); ++i)
+		if (i->second->IsLocalHost() && !i->second->IsXServerSlotGarbage())
+			return i;
+	if (m_mapXSlots.size() != 1)
+		CoopTrack("error: %d connections and none is this PC's own", (int)m_mapXSlots.size());
+	return m_mapXSlots.begin();
+}
+
+//////////////////////////////////////////////////////////////////////
+#endif
 void CXServer::ClearSlots()
 {
 	XSlotMap::iterator itor;

@@ -1623,10 +1623,18 @@ void CXGame::LoadLevelCS(bool keepclient, const char *szMapName, const char *szM
 	{
 		if(m_pClient)
 		{			
+#ifdef FC_LOCAL_COOP
+			if (m_pServer)
+				m_pServer->m_bCoopLocalConnect = true;
+#endif
 			if (IsMultiplayer() && m_pServer->m_pIServer->GetServerType()!=eMPST_LAN)
      			m_pClient->XConnect("127.0.0.1",false,true);
 			else
 				m_pClient->XConnect("127.0.0.1");
+#ifdef FC_LOCAL_COOP
+			if (m_pServer)
+				m_pServer->m_bCoopLocalConnect = false;
+#endif
 		}
 	}
 	

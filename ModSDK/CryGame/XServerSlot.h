@@ -91,6 +91,9 @@ public:
 	bool IsXServerSlotGarbage();
 	//!
 	bool IsLocalHost();
+#ifdef FC_LOCAL_COOP
+	void SetCoopLocal() { m_bLocalHost = true; }	// (known before it says so itself)
+#endif
 	//! \return pin in milliseconds
 	unsigned int GetPing();
 	//! \param idPlayer

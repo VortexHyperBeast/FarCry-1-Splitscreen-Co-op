@@ -344,7 +344,12 @@ void CXServerSlot::OnContextReady(CStream &stm)
 	
 	ValidateName();
 
+#ifdef FC_LOCAL_COOP
+	// (a save's things and players come after the level: a joined player gets the finished world)
+	if(m_pParent->m_bIsLoadingLevel || (CoopNetHosting() && !m_bLocalHost && m_pParent->m_pGame->IsLoadingLevelFromFile()))
+#else
 	if(m_pParent->m_bIsLoadingLevel)
+#endif
 	{
 		m_bWaitingForContextReady=true;
 		return;
@@ -637,7 +642,11 @@ void CXServerSlot::Update(bool send_snap, bool send_events)
 		m_sClientString="";
 	}
 
+#ifdef FC_LOCAL_COOP
+	if(m_bWaitingForContextReady && !m_pParent->m_bIsLoadingLevel && (m_bLocalHost || !CoopNetHosting() || !m_pParent->m_pGame->IsLoadingLevelFromFile()))
+#else
 	if(m_bWaitingForContextReady && !m_pParent->m_bIsLoadingLevel)
+#endif
 	{
 		FinishOnContextReady();
 		m_bWaitingForContextReady=false;

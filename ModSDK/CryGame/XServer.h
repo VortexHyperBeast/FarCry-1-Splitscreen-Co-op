@@ -220,6 +220,10 @@ public:
 	CXServerRules* GetRules() { return &m_ServerRules; };
 	//!
   void OnMapChanged();
+#ifdef FC_LOCAL_COOP
+	XSlotMap::iterator CoopLocalSlot();		// this PC's own connection
+	bool m_bCoopLocalConnect;							// it is being made at this moment
+#endif
 	//!
 	bool IsIDBanned(const BannedID &ID);
 	//!

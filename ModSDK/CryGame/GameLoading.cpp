@@ -1250,8 +1250,13 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 				if(!isdemo)
 				{
 					CXServer::XSlotMap::iterator itor;
+#ifdef FC_LOCAL_COOP
+					// (online co-op: somebody on another PC may be connected already, even before us)
+					itor = m_pServer->CoopLocalSlot();
+#else
 					ASSERT(m_pServer->GetSlotsMap().size()==1);
 					itor = m_pServer->GetSlotsMap().begin();
+#endif
 
 					CXServerSlot *pSSlot=itor->second;							// serverslot associated with the player
 					
@@ -2272,8 +2277,13 @@ bool CXGame::LoadFromStream_RELEASEVERSION(CStream &stm, bool isdemo, CScriptObj
 				if(!isdemo)
 				{
 					CXServer::XSlotMap::iterator itor;
+#ifdef FC_LOCAL_COOP
+					// (online co-op: somebody on another PC may be connected already, even before us)
+					itor = m_pServer->CoopLocalSlot();
+#else
 					ASSERT(m_pServer->GetSlotsMap().size()==1);
 					itor = m_pServer->GetSlotsMap().begin();
+#endif
 
 					CXServerSlot *pSSlot=itor->second;							// serverslot associated with the player
 					
@@ -2852,8 +2862,13 @@ bool CXGame::LoadFromStream_PATCH_1(CStream &stm, bool isdemo, CScriptObjectStre
 				if(!isdemo)
 				{
 					CXServer::XSlotMap::iterator itor;
+#ifdef FC_LOCAL_COOP
+					// (online co-op: somebody on another PC may be connected already, even before us)
+					itor = m_pServer->CoopLocalSlot();
+#else
 					ASSERT(m_pServer->GetSlotsMap().size()==1);
 					itor = m_pServer->GetSlotsMap().begin();
+#endif
 
 					CXServerSlot *pSSlot=itor->second;							// serverslot associated with the player
 
