@@ -34,6 +34,7 @@ void CoopTrack(const char *szFormat, ...);
 #include <IMovieSystem.h>
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopNetWorld.h"
+#include "Coop/CoopNetExtra.h"
 #endif
 #include <ISound.h>
 #include <IAISystem.h>
@@ -352,7 +353,11 @@ void CXClient::OnXClientDisconnect(const char *szCause)
 
 	TRACE(szCause);
 #ifdef FC_LOCAL_COOP
+	// (the campaign is over: no message box about a lost connection)
+	bool bOver = CoopNetClient() && CoopNetCampaignOver(szCause);
 	CoopNetDisconnected(szCause);
+	if (bOver)
+		szCause = "@ClientHasQuit";
 #endif
 	SetPlayerID(0);
 	// <<FIXME>> Should cleanup the stuff with a new function of the IXSystem interface

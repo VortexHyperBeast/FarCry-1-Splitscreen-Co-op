@@ -29,6 +29,7 @@
 #include <IMovieSystem.h>
 #include <I3DEngine.h>
 #include <IPhysics.h>
+#include "CoopNetExtra.h"
 #include "UISystem.h"
 #include "UIScreen.h"
 
@@ -491,7 +492,7 @@ void CCoopManager::EndOfFrame()
 		s_bWasCoop = false;
 	}
 	s_bCredits = bCredits;
-	if (!m_bFinalEnd)
+	if (!m_bFinalEnd || CoopNetEndWait())
 		return;
 	m_bFinalEnd = false;
 	if (!m_pGame->m_pClient)

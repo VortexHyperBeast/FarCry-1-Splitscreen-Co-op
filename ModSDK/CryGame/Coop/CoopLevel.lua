@@ -37,7 +37,10 @@ Coop_PickSlotStub = {
 		if (cmd == "GI B") then Coop_PickGear = "B"; elseif (cmd == "GI F") then Coop_PickGear = "F"; elseif (cmd == "GI C") then Coop_PickGear = "C"; end
 	end,
 	SendText = function(self, msg, lifetime)
-		if (msg and Hud and type(Hud.AddMessage) == "function") then Hud:AddMessage(msg, lifetime); end
+		if (not msg) then return; end
+		-- (a second player on a joined PC has no connection of their own: this place, too)
+		if (Coop_PickSlotFor and Coop_SlotSay(g_CoopSlots[Coop_PickSlotFor], "Msg", tostring(msg))) then return; end
+		if (Hud and type(Hud.AddMessage) == "function") then Hud:AddMessage(msg, lifetime); end
 	end,
 	GetId = function(self) return -1; end,
 	GetPlayerId = function(self) return Coop_PickSlotFor or 0; end,
@@ -862,6 +865,11 @@ end
 -- there is: moved to another place (the talks with Val in Swamp, the vaccine in
 -- Factory: 5 to 25 m, below the distance at which the team follows by itself),
 -- healed (Swamp), shaken (the Research generator). The team gets the same.
+function Coop_SlotSay(slot, name, text)   -- to the PC of a player who plays online; nil: they play here
+	if (not slot or slot < 2 or not Game.CoopNetMode or Game:CoopNetMode() ~= 1) then return nil; end
+	return Game:CoopNetSend(slot, name, text);
+end
+
 function Coop_MissionEvent(f, name)
 	return function(a, b, c)
 		local p1 = nil;
@@ -888,6 +896,7 @@ function Coop_MissionEvent(f, name)
 				if (slot ~= 1 and type(p) == "table" and p.cnt and (p.cnt.health or 0) > 1) then
 					if (heal and p.cnt.health < h2) then p.cnt.health = h2; Coop_Log("level event "..%name..": P"..slot.." healed too"); end
 					if (shake and p.cnt.ShakeCameraL) then p.cnt:ShakeCameraL(0.1, 8, 2); end
+					if (shake) then Coop_SlotSay(slot, "Shake", "1"); end
 				end
 			end
 		end
