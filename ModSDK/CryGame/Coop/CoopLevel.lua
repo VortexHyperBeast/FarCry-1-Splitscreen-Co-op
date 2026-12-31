@@ -1624,6 +1624,8 @@ end
 -- for its local player; each player who sees the flash gets a white fade in
 -- their own view instead (CCoopManager draws g_CoopFlashN until its end time).
 function Coop_FlashExplode(self)
+	-- (a joined PC is told by the host when its player is blinded)
+	if (g_CoopNetRole == 2) then self:DrawObject(0, 0); return; end
 	if (g_CoopOn ~= 1 or type(g_CoopSlots) ~= "table" or (not PlayerCanSee)) then
 		return Coop_Flash_Orig(self);
 	end

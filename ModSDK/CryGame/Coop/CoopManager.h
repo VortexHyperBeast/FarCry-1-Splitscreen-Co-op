@@ -266,6 +266,7 @@ public:
 	void GuestBegin();
 	void GuestEnd();
 	void NetHostPlayers();
+	void NetHostExtras();         // flashbang, last level's results
 	void NetTeamDirty();
 	bool NetBodyMaySend(IEntity *pEnt, CPlayer *pPlayer);
 	BYTE NetLimpMask() const;
@@ -346,6 +347,7 @@ private:
 	int  BodyTestStep(int nStep, int nKind, int nSlot, char *szText, int nText);   // -1 nothing to say, 0 PASS, 1 FAIL, 2 SKIPPED
 	int  m_nReviveTarget[4];                     // per player: whom they would revive now (-1 nobody)
 	void CountStat(int nSlot, const char *szWhat);
+	void TakeStats();
 	void DrawStats(int nViews, const int *slots);
 	void LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWhy);   // and off a ladder
 	void LeaveLadder(int nSlot, CPlayer *pPlayer, const char *szWhy);

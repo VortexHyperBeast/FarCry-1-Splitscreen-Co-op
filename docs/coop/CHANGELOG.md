@@ -5,6 +5,8 @@
 - FIX: a joined player who rides along looked from a standing player's eyes, over the front of the boat (Fort's start: only water). The camera is now at the sitting body's eyes and moves with the vehicle.
 - NEW: F1 (outside view) works for a joined player who rides along: around the vehicle, turned with the mouse or stick. Back to first person on getting out.
 - FIX: F1 on a joined PC also switched that player's body on the host's PC.
+- FIX: a flashbang blinds each joined player on their own PC, for as long as they saw it (the host decides).
+- NEW: joined players see the results of the last level (kills, revives, downs) at the start of the next one.
 - Tester: `cvar.coop_event=view` (add ` #2` to repeat) = F1 on that PC, then "view:" lines with everybody's seat.
 
 ## v1.84 (coop-run298), test build (online co-op: weapon in hand, crash), UNTESTED

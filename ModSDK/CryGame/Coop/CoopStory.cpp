@@ -18,6 +18,7 @@
 
 #include "CoopManager.h"
 #include "CoopNetRoster.h"
+#include "CoopOnline.h"
 #include "Game.h"
 #include "GameShared.h"
 #include "XServer.h"
@@ -188,10 +189,8 @@ void CCoopManager::CountStat(int nSlot, const char *szWhat)
 
 // The level before: kills, revives and downs per player, in every view for the
 // first seconds of the new one.
-void CCoopManager::DrawStats(int nViews, const int *slots)
+void CCoopManager::TakeStats()
 {
-	if (IsCutscene())
-		return;
 	float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
 	if (m_bStatsWait && s_nStatsLevel != m_nLevelCounter)
 	{
@@ -211,6 +210,14 @@ void CCoopManager::DrawStats(int nViews, const int *slots)
 		}
 		m_fStatsUntil = bAny && coop_stats->GetIVal() ? fReal + 12.0f : 0;
 	}
+}
+
+void CCoopManager::DrawStats(int nViews, const int *slots)
+{
+	if (IsCutscene())
+		return;
+	float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+	TakeStats();
 	if (fReal > m_fStatsUntil)
 		return;
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
@@ -229,7 +236,7 @@ void CCoopManager::DrawStats(int nViews, const int *slots)
 				continue;
 			y += fStep;
 			float fOwn[4] = { 1, 1, 1, 1 }, fOther[4] = { 0.7f, 0.7f, 0.7f, 1 };
-			CoopLabel(rc, x, y, fSize, i == slots[v] ? fOwn : fOther, false, "%s", m_szStats[i]);
+			CoopLabel(rc, x, y, fSize, i == (m_bGuest ? CoopNetMySlot() : slots[v]) ? fOwn : fOther, false, "%s", m_szStats[i]);
 		}
 	}
 }

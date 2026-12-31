@@ -46,7 +46,7 @@ void CoopTrack(const char *szFormat, ...);
 float CoopSeconds();
 bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);
 
-enum { MSG_TEAM = 1, MSG_NOTICE, MSG_TAGS, MSG_TAGREQ, MSG_TELEPORT, MSG_ANIM, MSG_PICKS, MSG_ME };
+enum { MSG_TEAM = 1, MSG_NOTICE, MSG_TAGS, MSG_TAGREQ, MSG_TELEPORT, MSG_ANIM, MSG_PICKS, MSG_ME, MSG_FLASH, MSG_STATS };
 
 int g_nCoopInPlayerUpdate = 0;       // > 0: CPlayer::Update runs (its animations follow from the snapshot)
 
@@ -757,6 +757,50 @@ void CCoopManager::NetHostPlayers()
 			}
 	if (Due(s_fNextPicks, fNow, 0.5f))
 		HostPicks(-1);
+	NetHostExtras();
+}
+
+// A flashbang blinds a player on their own PC (Coop_FlashExplode found out who saw it);
+// the results of the last level, once they are in the new one.
+static float s_fFlashSent[COOP_MAX_PLAYERS];
+static int s_nStatsSent[COOP_MAX_PLAYERS];
+
+void CCoopManager::NetHostExtras()
+{
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	float fTime = 0;
+	if (!CoopGetNumber(pSS, "_time", fTime))
+		return;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (!m_players[i].bActive || !m_players[i].bRemote || !CoopNetSlot(i) || !GetPlayer(m_players[i].id))
+			continue;
+		char sz[32];
+		float fEnd = 0;
+		_snprintf(sz, sizeof(sz), "g_CoopFlash%d", i + 1);
+		if (CoopGetNumber(pSS, sz, fEnd) && fEnd != s_fFlashSent[i])
+		{
+			s_fFlashSent[i] = fEnd;
+			if (fEnd > fTime && fEnd - fTime < 60.0f)
+			{
+				CStream stm;
+				stm.Write((unsigned char)MSG_FLASH);
+				stm.Write(fEnd - fTime);
+				CoopNetSend(i, eNetPlayers, stm);
+			}
+		}
+		if (s_nStatsSent[i] == m_nLevelCounter)
+			continue;
+		s_nStatsSent[i] = m_nLevelCounter;
+		TakeStats();
+		if (m_fStatsUntil <= 0 || m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime() > m_fStatsUntil + 120.0f)
+			continue;
+		CStream stm;
+		stm.Write((unsigned char)MSG_STATS);
+		for (int k = 0; k < COOP_MAX_PLAYERS; k++)
+			WriteText(stm, m_szStats[k], 100);
+		CoopNetSend(i, eNetPlayers, stm);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1179,6 +1223,29 @@ void CCoopManager::NetPlayersMessage(int nFrom, CStream &stm)
 		ClientPicks(stm);
 	else if (nMsg == MSG_ME)
 		NetReadMe(stm);
+	else if (nMsg == MSG_FLASH)
+	{
+		float fLen = 0;
+		if (!stm.Read(fLen) || !(fLen > 0) || !(fLen < 60.0f) || !m_bGuest)
+			return;
+		char sz[128];
+		_snprintf(sz, sizeof(sz), "g_CoopFlash1 = _time + %.2f; g_CoopFlashLen1 = %.2f;", fLen, fLen);
+		RunScript(sz);
+	}
+	else if (nMsg == MSG_STATS)
+	{
+		char sz[COOP_MAX_PLAYERS][101];
+		for (int k = 0; k < COOP_MAX_PLAYERS; k++)
+			if (!ReadText(stm, sz[k], 100))
+				return;
+		for (int k = 0; k < COOP_MAX_PLAYERS; k++)
+		{
+			strncpy(m_szStats[k], sz[k], sizeof(m_szStats[k]) - 1);
+			m_szStats[k][sizeof(m_szStats[k]) - 1] = 0;
+		}
+		m_bStatsWait = false;
+		m_fStatsUntil = coop_stats->GetIVal() ? m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime() + 12.0f : 0;
+	}
 }
 
 static void OnPlayers(int nFrom, CStream &stm)
