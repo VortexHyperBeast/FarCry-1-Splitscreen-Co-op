@@ -331,6 +331,8 @@ static void PlaceMate(int l, int nNum, EntityId id, const Vec3 &vHost, bool bFre
 	if (!pEnt || pEnt->IsGarbage() || !bFree || !pEnt->GetPhysics() || pEnt->GetPhysics()->GetType() != PE_LIVING)
 	{
 		// (a seat and a limp body have their own ways, and give the body its collisions back)
+		if (m.bOff && pEnt && !pEnt->IsGarbage() && pEnt->IsHidden())
+			MateCollides(pEnt, true);
 		m.bOff = false;
 		m.fSince = CoopSeconds();
 		return;
