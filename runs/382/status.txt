@@ -1,0 +1,7 @@
+run=382
+sha=6e2f6d4503c84ceda43594faf5481f732e1021bb
+ref=claude/project-thread-oulalm
+outcome=success
+error_lines=0
+release=success
+package=success
