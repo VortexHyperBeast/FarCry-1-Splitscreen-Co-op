@@ -42,6 +42,7 @@ function Coop_NT_List()
 			if (v.bExploded == 1) then why = "a_wreck_already"; end
 			if (type(v.Properties) == "table" and v.Properties.bUsable == 0) then why = "not_usable_in_the_original_game"; end
 			if (type(v.PropertiesInstance) == "table" and v.PropertiesInstance.bUsable == 0) then why = "not_usable_in_the_original_game"; end
+			if (type(v.Properties) == "table" and v.Properties.bLockUser == 1) then why = "nobody_drives_it_in_the_original_game_(its_seats_are_locked)"; end
 			if (why == "-" and not v.bParaglider and VC.VehicleUsable(v) == nil) then why = "a_boat_out_of_the_water"; end
 			g_NTList = g_NTList..v.id.." "..why..";";
 		end

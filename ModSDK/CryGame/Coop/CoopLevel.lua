@@ -2061,7 +2061,8 @@ function Coop_FriendlyRide(id, range)
 		if (type(e) == "table" and type(e.driverT) == "table" and (not e.driverT.entity) and e.GetPos and Game.CoopTrack) then
 			local ep = e:GetPos();
 			local ddn = (ep.x - mp.x) * (ep.x - mp.x) + (ep.y - mp.y) * (ep.y - mp.y);
-			local isFork = (type(e.fileModelDead) == "string" and strfind(strlower(e.fileModelDead), "forklift"));
+			-- (only one that nobody can drive: in Regulator and Archive USE gives the wheel, run 366)
+			local isFork = (type(e.fileModelDead) == "string" and strfind(strlower(e.fileModelDead), "forklift") and type(e.Properties) == "table" and e.Properties.bUsable == 0);
 			if (ddn < range * range and isFork) then
 				-- Val's forklift moves on its own path with nobody in the seat:
 				-- ride it anyway (the game did not seat this player in it)

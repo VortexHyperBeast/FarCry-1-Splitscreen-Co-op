@@ -1174,9 +1174,21 @@ static void CarPedals(float fNow)
 		return;
 	IEntity *pV = pMe->GetVehicle()->GetEntity();
 	pe_status_vehicle sv;
-	if (!pV || !pV->GetPhysics() || !pV->GetPhysics()->GetStatus(&sv))
+	if (!pV || !pV->GetPhysics())
 		return;
 	Vec3 v = pV->GetPos();
+	if (stricmp(pV->GetEntityClassName(), "Boat") == 0 || stricmp(pV->GetEntityClassName(), "InflatableBoat") == 0)
+	{
+		pe_status_dynamics sd;
+		pe_status_awake sa;
+		bool bDyn = pV->GetPhysics()->GetStatus(&sd) != 0;
+		CoopTrack("net test: I drive %s at %.2f %.2f %.2f: water at %.2f, its engine %s, %s, %.1f m/s", pV->GetName(), v.x, v.y, v.z,
+			TGame()->GetSystem()->GetI3DEngine()->GetWaterLevel(pV), pMe->GetVehicle()->m_btInWater ? "is in the water" : "is OUT of the water: does nothing",
+			pV->GetPhysics()->GetStatus(&sa) ? "awake" : "asleep", bDyn ? Vec3(sd.v).Length() : 0.0f);
+		return;
+	}
+	if (!pV->GetPhysics()->GetStatus(&sv))
+		return;
 	CoopTrack("net test: I drive %s at %.2f %.2f %.2f: pedal %.2f, handbrake %d, brake %.2f, gear %d, %.0f rpm, clutch %.2f, wheels on the ground %d, touches %d things, %.1f m/s, frame %.0f ms", pV->GetName(), v.x, v.y, v.z,
 		sv.pedal, sv.bHandBrake, sv.footbrake, sv.iCurGear, sv.engineRPM, sv.clutch, sv.bWheelContact, sv.nActiveColliders, Vec3(sv.vel).Length(), TGame()->GetSystem()->GetITimer()->GetFrameTime() * 1000.0f);
 }
