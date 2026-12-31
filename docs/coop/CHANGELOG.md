@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## Online: F1 in vehicles, UNTESTED
+- FIX: a joined player who rides along looked from a standing player's eyes, over the front of the boat (Fort's start: only water). The camera is now at the sitting body's eyes and moves with the vehicle.
+- NEW: F1 (outside view) works for a joined player who rides along: around the vehicle, turned with the mouse or stick. Back to first person on getting out.
+- FIX: F1 on a joined PC also switched that player's body on the host's PC.
+- Tester: `cvar.coop_event=view` (add ` #2` to repeat) = F1 on that PC, then "view:" lines with everybody's seat.
+
 ## v1.84, test build (online co-op: weapon in hand, crash), UNTESTED
 - FIX: the joined player had no weapon and no ammo on their screen, and full health all the time: the engine leaves out what it gets for a body that this PC moves itself. Health, armor, weapons, ammo, grenades, fire mode and reloading now come in a message of their own (`MSG_ME`), 20 times a second when something changes.
 - FIX: the host crashed when the other player left and their menu looked for games on the network. The host does not answer such questions any more (joining is by address).

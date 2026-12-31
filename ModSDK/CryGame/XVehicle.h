@@ -167,6 +167,9 @@ public:
 
 	bool	IsBoat()	{ return (m_Type == VHT_BOAT); }
 	int		GetType() { return (m_Type); }
+#ifdef FC_LOCAL_COOP
+	float	CoopCameraDist() const { return m_BoatParams.m_fCameraDist; }
+#endif
 	void	SetType( VHC_TYPE type ) { m_Type = type; }
 
 	void SaveAIState(CStream & stm, CScriptObjectStream & scriptStream);
