@@ -9,7 +9,9 @@
 - Code: `Coop/CoopSkin.cpp` (`UpdateSkins`, `CPlayer::CoopChangeModel`), network channel `eNetSkin`. Tester: `cvar.coop_selftest=skins`, `cvar.coop_event=skin:N[:K]` (on a joined PC `skin:1`), log lines "skin of Pn", "skin check Pn".
 - Somebody at a mounted gun takes the gunner's pose with the new look at once (it was blended in from the model's basic pose). The tester's check compares the hands before and after there and in seats.
 
-## Next (after v1.86), test build (online co-op: boats), UNTESTED
+## Also in v1.87 (online co-op), UNTESTED
+- FIX: after a checkpoint load the host sent all of the level's things (doors, pickups, boxes) like bodies, about 250 more, so enemies updated much less often for joined players, and those things' places were no longer synced their own way. The loader marks everything as present on the network; that is taken back.
+- Things that stand still, vehicles too, now wait for the ones that move.
 - FIX: a joined player who got out of a boat stood on or in it instead of swimming beside it, on the host's screen: their PC took the new place while its own seat still held the body, and the host's copy was pulled back there.
 - FIX: a joined player who rides along could not look around (first person or F1): the seat turned the look straight ahead again in every frame. The outside view now goes all the way round.
 - Log, 2 s after somebody was put somewhere: "their body / my body 2 s later at ..., swims | stands | in the air".

@@ -595,7 +595,17 @@ void CoopNetHostFrame()
 	IEntity *pE;
 	while ((pE = pIt->Next()) != 0)
 	{
-		if (pE->IsGarbage() || pE->GetNetPresence() || !pE->GetContainer())
+		if (pE->IsGarbage())
+			continue;
+		if (!pE->GetContainer())
+		{
+			// (the loader of a checkpoint makes them all present: they took the enemies'
+			// place in the packets, and CoopNetWorld.cpp left them alone)
+			if (pE->GetNetPresence() && s_pGame->m_pServer->m_pISystem->IsLevelEntity(pE->GetId()))
+				pE->SetNetPresence(false);
+			continue;
+		}
+		if (pE->GetNetPresence())
 			continue;
 		CVehicle *pVeh = 0;
 		CPlayer *pPlayer = NetPlayer(pE);

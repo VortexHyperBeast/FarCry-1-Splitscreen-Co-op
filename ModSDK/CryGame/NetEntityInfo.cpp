@@ -297,11 +297,10 @@ float CNetEntityInfo::CoopUrgency(const Vec3 &vViewer, float &fWaited)
 	Vec3 vPos = m_pEntity->GetPos();
 	float f = (vPos - vViewer).Length();
 	f = f < 30.0f ? 4.0f : f < 80.0f ? 2.0f : f < 200.0f ? 1.0f : 0.3f;
-	if (!pPlayer)
-		f *= 2.0f;                                    // vehicles are faster
-	else if (pPlayer->m_stats.firing)
-		f *= 2.0f;
-	else if (m_bCoopSent && (vPos - m_vCoopPos).len2() < 0.0001f && (m_pEntity->GetAngles() - m_vCoopAng).len2() < 1.0f)
+	bool bFires = pPlayer && pPlayer->m_stats.firing;
+	if (!pPlayer || bFires)
+		f *= 2.0f;                                    // (vehicles and things in flight are faster)
+	if (!bFires && m_bCoopSent && (vPos - m_vCoopPos).len2() < 0.0001f && (m_pEntity->GetAngles() - m_vCoopAng).len2() < 1.0f)
 		f *= 0.1f;                                    // stands still, as it was told last
 	return f * (fWaited + 0.001f);
 }
