@@ -8,6 +8,7 @@ Separate mode beside splitscreen; code in `ModSDK/CryGame/Coop/CoopOnline.cpp` p
 - Client moves its own body; each command packet ends with our block (buttons of the last 3 commands, look, place, speed). The host corrects its body when it is off by more than 0.15 m. When the host moves a player: `COOP TP` command, the client's place is ignored until it acknowledges.
 - Level change / checkpoint load: the host sends clients off (`@CoopLevel`), they reconnect by themselves; known by a random key, so they get their player back.
 - Same on both sides: `PhysicsVars.bMultiplayer` 0 and the uncompressed bit stream (snapshot formats); `g_MP_fixed_timestep` 0.
+- `GetModuleState(EGameMultiplayer)` (asked by the engine) also sets the format of network data (check bytes, packed positions): false on the host, so the client answers false too while it reads or writes network data (`CoopNetFormat`). Build 288 lacked this: the client could read nothing.
 - Level entities have no net presence by default; `CoopNetHostFrame` turns it on for all players, enemies and vehicles.
 
 ## Adding synced data

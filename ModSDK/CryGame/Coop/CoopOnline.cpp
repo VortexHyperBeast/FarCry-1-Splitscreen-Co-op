@@ -45,12 +45,14 @@ static const int   kProtocol     = 1;       // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
 static const float kComeBackLost = 45.0f;   // ... and after a lost connection
+static const float kSilent       = 20.0f;   // seconds without a word: the other PC is gone
 static const float kMaxDrift     = 0.15f;   // metres the host's body may be off
 static const float kJump         = 3.0f;    // metres in a frame: somebody moved them
 
 static CXGame *s_pGame = 0;
 static ICVar *coop_online = 0, *coop_online_join = 0, *coop_online_start = 0;
 static int s_nMode = 0;                      // 0 off, 1 host, 2 client
+bool g_bCoopNetFormat = false;
 
 static float NetNow()
 {
@@ -124,6 +126,7 @@ struct SRemote
 	CXServerSlot *pSlot;          // 0 = not connected now, their place is kept
 	string        szKey, szModel, szName;
 	float         fGoneAt, fKeep;
+	float         fReady;         // when they had the level
 	EntityId      idSent;         // the body their game was told is theirs
 	// their command
 	unsigned int  nSeq;
@@ -162,7 +165,7 @@ struct SRemote
 		bUsed = false;
 		pSlot = 0;
 		szKey = szModel = szName = "";
-		fGoneAt = fKeep = 0;
+		fGoneAt = fKeep = fReady = 0;
 		NewLink();
 	}
 };
@@ -186,6 +189,8 @@ static struct SClientState
 	string szStop;                           // why it ended
 	bool   bIn, bWasIn;                      // my body is there now / was there before
 	int    nSlot;                            // which player I am
+	float  fHeard;                           // last message from the host
+	int    nMsgs, nBad, nLastMsg;
 } s_cl;
 
 bool CoopNetHosting() { return s_nMode == 1; }
@@ -362,6 +367,7 @@ bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szMo
 	r.bUsed = true;
 	r.pSlot = pSlot;
 	r.szKey = szKey;
+	r.fReady = NetNow();
 	r.szModel = szModel ? szModel : "";
 	r.szName = pSlot->GetName() ? pSlot->GetName() : "";
 	pSlot->SetGameState(CGS_INPROGRESS);
@@ -434,6 +440,16 @@ void CoopNetHostFrame()
 				CoopTrack("online: P%d (%s) did not come back", i + 1, r.szName.c_str());
 				g_pCoop->Leave(i);
 			}
+			continue;
+		}
+		// (the game's own check for this is for multiplayer games only)
+		float fSilent = fNow - max(r.fRecv, r.fReady);
+		if (fSilent > (r.fRecv > 0 ? kSilent : 2 * kSilent))
+		{
+			CoopTrack("online: nothing from P%d for %.0f s", i + 1, fSilent);
+			r.pSlot->Disconnect("@ClientTimeout");
+			if (r.pSlot)
+				CoopNetSlotGone(r.pSlot);
 			continue;
 		}
 		EntityId id = g_pCoop->GetSlot(i).id;
@@ -704,8 +720,22 @@ bool CoopNetCommand(const char *szCmd)
 	return true;
 }
 
+void CoopNetHeard(int nMsg, bool bOk)
+{
+	if (s_nMode != 2)
+		return;
+	s_cl.fHeard = NetNow();
+	s_cl.nMsgs++;
+	if (!bOk && s_cl.nBad++ < 20)
+		CoopTrack("error: message %d from the host cannot be read (after %d)", nMsg, s_cl.nLastMsg);
+	s_cl.nLastMsg = nMsg;
+}
+
 static void ClientConnect()
 {
+	s_cl.fHeard = 0;
+	s_cl.nMsgs = s_cl.nBad = 0;
+	s_cl.nLastMsg = -1;
 	s_cl.nTries++;
 	s_cl.nSeq = 0;
 	memset(s_cl.nHist, 0, sizeof(s_cl.nHist));
@@ -745,7 +775,22 @@ static void ClientFrame()
 		pAI->ForceSet("0");
 	}
 	IEntity *pMe = s_pGame->m_pClient->IsConnected() ? NetEntity(s_pGame->m_pClient->GetPlayerId()) : 0;
+	bool bWasIn = s_cl.bIn;
 	s_cl.bIn = pMe && NetPlayer(pMe);
+	if (s_cl.fHeard > 0 && fNow - s_cl.fHeard > kSilent && s_pGame->m_pClient->IsConnected())
+	{
+		CoopTrack("online: nothing from the host for %.0f s", fNow - s_cl.fHeard);
+		s_cl.fHeard = 0;
+		s_pGame->m_pClient->XDisconnect("@ServerTimeout");
+		return;
+	}
+	if (s_cl.bIn && !bWasIn && s_pGame->m_bMenuOverlay)
+	{
+		// (a multiplayer client waits in the menu; here the game begins)
+		CoopTrack("online: my body is here, the menu closes");
+		NetScript("if (UI and UI.EnableSwitch) then UI:EnableSwitch(1); end");
+		s_pGame->MenuOff();
+	}
 	if (s_cl.bIn)
 	{
 		s_cl.nTries = 0;
@@ -807,6 +852,10 @@ static void NetReport()
 		}
 	}
 	CoopTrack("net %s: %d entities, %d enemies/friends%s", s_nMode == 1 ? "host" : "client", nAll, nAI, szTeam.c_str());
+	if (s_nMode == 2)
+		CoopTrack("net client: connected %d, ready %d, menu %d, my body %d, %d messages from the host (%d unreadable), last %d, %.1f s ago",
+			(int)s_pGame->m_pClient->IsConnected(), (int)s_pGame->m_pClient->IsReady(), (int)s_pGame->m_bMenuOverlay, (int)s_pGame->m_pClient->GetPlayerId(),
+			s_cl.nMsgs, s_cl.nBad, s_cl.nLastMsg, s_cl.fHeard > 0 ? fNow - s_cl.fHeard : -1.0f);
 	if (!szNear.empty())
 		CoopTrack("net %s near me%s", s_nMode == 1 ? "host" : "client", szNear.c_str());
 	for (int i = 1; i < COOP_MAX_PLAYERS && s_nMode == 1; i++)
@@ -821,10 +870,35 @@ static void NetReport()
 	}
 }
 
+// The engine sleeps 50 ms a frame while its window is not the active one, by the
+// window's title: the others would play at 16 frames a second then.
+static void NetTitle()
+{
+	static string s_szOld;
+	static bool s_bOnline = false;
+	bool bOnline = s_nMode != 0;
+	if (bOnline == s_bOnline)
+		return;
+	HWND hWnd = (HWND)s_pGame->GetSystem()->GetIRenderer()->GetHWND();
+	if (!hWnd)
+		return;
+	s_bOnline = bOnline;
+	if (bOnline)
+	{
+		char sz[128] = "";
+		GetWindowTextA(hWnd, sz, sizeof(sz));
+		s_szOld = sz;
+		SetWindowTextA(hWnd, "Far Cry online co-op");
+	}
+	else
+		SetWindowTextA(hWnd, s_szOld.c_str());
+}
+
 void CoopNetFrame()
 {
 	if (!s_pGame || !coop_online_join)
 		return;
+	NetTitle();
 	static int s_nMenuFrames = 0;
 	s_nMenuFrames = InMainMenu() ? s_nMenuFrames + 1 : 0;
 
