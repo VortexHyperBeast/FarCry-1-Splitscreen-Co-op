@@ -13,7 +13,8 @@ Case names: `coop_selftest=online:NAME` (`CoopNetTest.cpp`); "f:" = part of `onl
 | Binocular tags | PASS (313) | f:tag |
 | Kills, damage | PASS (313) | shoot |
 | Friendly fire off and on (host's option) | CODE | f:ff |
-| Grenades, flashlight, goggles, fire mode, ladders, swimming | CODE | C1 to C4 |
+| Grenades, flashlight, goggles, ladders | AUTO, UNTESTED | nade, light, ladder, leaveladder |
+| Fire mode, swimming | swimming (revive in water) PASS (374), fire mode CODE | C2, C4 |
 | Down, revive both ways | PASS (321), AUTO (340) | downj, downh, f:bodies |
 | Bled out = checkpoint; BLED-OUT RESPAWN option | AUTO (340) | bleed, respawn, f:st-respawn |
 | Mounted guns | PASS (319) | gun, f:st-gun |
@@ -26,7 +27,7 @@ Case names: `coop_selftest=online:NAME` (`CoopNetTest.cpp`); "f:" = part of `onl
 | Players saved with the checkpoint, same place when they come back | PASS (313), AUTO (340) | loadaway, leavedown |
 | Lost connection, bad connection | PASS (340) | lostdown, still, stillhost |
 | Lobby, waiting screen | mostly PASS (340) | by hand |
-| Cutscenes, skip by anybody | AUTO (340) but scenedrive FAIL | scenedown, scenedrive, scenejoin |
+| Cutscenes, skip by anybody | AUTO (340) but scenedrive FAIL | scenedown, scenedrive, scenejoin, leavescene (UNTESTED) |
 | Story videos, skip by anybody | AUTO (340) | video, videohost |
 | End of the campaign: credits on every PC | CODE | end of `online:campaign` |
 | Host pauses | OWN: the game goes on while somebody is in; AUTO (340) | menu |
