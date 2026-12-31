@@ -278,6 +278,17 @@ function Coop_NW_PatchLift(c)
 			local f = t.OnBeginState;
 			t.OnBeginState = function(self)
 				self.nwDir = %dir;
+				-- (joined, or a checkpoint loaded, with the lift up: this PC counts from the start
+				-- stop and would drop it there at once; it sets off from where it is)
+				if (g_CoopNetRole == 2 and self.base_pos) then
+					local b, q, p = self.base_pos, self.Properties.Direction, self:GetPos();
+					local n = q.X * q.X + q.Y * q.Y + q.Z * q.Z;
+					if (n > 0) then
+						local d = ((p.x - b.x) * q.X + (p.y - b.y) * q.Y + (p.z - b.z) * q.Z) * (self.MoveDir or 1) / n;
+						if (d < 0) then d = 0; elseif (d > self.Properties.MovingDistance) then d = self.Properties.MovingDistance; end
+						self.Distance = d;
+					end
+				end
 				return %f(self);
 			end
 		end

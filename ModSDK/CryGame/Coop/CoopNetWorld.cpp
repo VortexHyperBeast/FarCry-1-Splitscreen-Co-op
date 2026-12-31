@@ -66,13 +66,14 @@ struct SWorldEnt
 	bool     bPickup;          // not ours
 	bool     bLift;            // moves by itself on every PC while it runs
 	bool     bDoor;            // moves by itself on every PC
+	bool     bFlies;           // a helicopter
 	bool     bGone, bHidden;
 };
 static std::vector<SWorldEnt> s_ents;
 static int   s_nNext = 0;             // the next one to look at
 static bool  s_bMatch = true;         // client: the same level file as the host's
 
-struct SWorldMove { int n; Vec3 vPos, vAng; };
+struct SWorldMove { int n; Vec3 vPos, vAng, vVel; float fAt; bool bLead; };
 static std::vector<SWorldMove> s_moves;    // client: on their way
 
 struct SWorldSeq
@@ -199,7 +200,7 @@ void CoopNetLevelEntity(EntityId id, const char *szClass, const Vec3 &vPos, cons
 	e.vXmlPos = e.vSent = vPos;
 	e.vXmlAng = e.aSent = vAng;
 	e.fSentAt = 0;
-	e.bLooked = e.bPickup = e.bLift = e.bDoor = e.bGone = e.bHidden = false;
+	e.bLooked = e.bPickup = e.bLift = e.bDoor = e.bFlies = e.bGone = e.bHidden = false;
 	if (s_ents.size() < 65000)
 		s_ents.push_back(e);
 }
@@ -212,6 +213,7 @@ static void LookUp(SWorldEnt &e)
 	const char *sz = e.szClass.c_str();
 	e.bLift = strstr(sz, "Elevator") != 0;
 	e.bDoor = strstr(sz, "Door") != 0;
+	e.bFlies = strcmp(sz, "Gunship") == 0 || strcmp(sz, "V22") == 0;
 	EntityClass *pClass = CoopNetGame()->GetClassRegistry()->GetByClass(sz, false);
 	if (pClass)
 	{
@@ -356,7 +358,7 @@ static void HostEntities()
 			stm.Write(bHidden);
 			CoopNetSend(-1, eNetWorld, stm);
 		}
-		if (!pEnt || !Placed(e, pEnt) || (fNow - e.fSentAt < 0.15f && fNow >= e.fSentAt))
+		if (!pEnt || !Placed(e, pEnt) || (fNow - e.fSentAt < (e.bFlies ? 0.08f : 0.15f) && fNow >= e.fSentAt))
 			continue;
 		Vec3 v = pEnt->GetPos(), a = pEnt->GetAngles();
 		if (!Differs(v, a, e.vSent, e.aSent) || InSequence(pEnt, seqEnts))
@@ -437,20 +439,33 @@ static void ApplyFlags(int i, bool bGone, bool bHidden)
 static void SetMove(int i, const Vec3 &v, const Vec3 &a)
 {
 	SWorldEnt &e = s_ents[i];
+	LookUp(e);
+	// (a helicopter is shown where it is by now, not where it was: 2 to 3 m behind on 381, so
+	// a joined player's shots, which the host judges, went past it)
+	float fNow = CoopSeconds(), fPast = fNow - e.fSentAt;
+	Vec3 vVel(0, 0, 0);
+	if (e.bFlies && fPast > 0.03f && fPast < 0.6f && (v - e.vSent).Length() < 60.0f * fPast)
+		vVel = (v - e.vSent) * (1.0f / fPast);
 	e.vSent = v;
 	e.aSent = a;
-	e.fSentAt = CoopSeconds();
+	e.fSentAt = fNow;
 	for (size_t k = 0; k < s_moves.size(); k++)
 		if (s_moves[k].n == i)
 		{
 			s_moves[k].vPos = v;
 			s_moves[k].vAng = a;
+			s_moves[k].vVel = s_moves[k].vVel * 0.5f + vVel * 0.5f;      // (messages come unevenly)
+			s_moves[k].fAt = fNow;
+			s_moves[k].bLead = e.bFlies;
 			return;
 		}
 	SWorldMove m;
 	m.n = i;
 	m.vPos = v;
 	m.vAng = a;
+	m.vVel = vVel;
+	m.fAt = fNow;
+	m.bLead = e.bFlies;
 	s_moves.push_back(m);
 }
 
@@ -465,14 +480,19 @@ static void ClientMoves(float fDt)
 		if (pEnt)
 		{
 			Vec3 v = pEnt->GetPos(), a = pEnt->GetAngles();
-			Vec3 d = m.vPos - v;
+			Vec3 vTo = m.vPos;
+			float fAge = CoopSeconds() - m.fAt;
+			bool bLead = m.bLead && fAge >= 0 && fAge < 0.35f;
+			if (bLead)
+				vTo += m.vVel * (fAge + 0.1f);       // (0.1 = what fPart lags behind)
+			Vec3 d = vTo - v;
 			Vec3 t(CoopAngle180(m.vAng.x - a.x), CoopAngle180(m.vAng.y - a.y), CoopAngle180(m.vAng.z - a.z));
 			float fOff = d.Length();
-			if (fOff > 3.0f || (fOff < 0.01f && t.Length() < 0.5f))
+			if (fOff > (m.bLead ? 12.0f : 3.0f) || (!bLead && fOff < 0.01f && t.Length() < 0.5f))
 			{
-				pEnt->SetPos(m.vPos);
+				pEnt->SetPos(vTo);
 				pEnt->SetAngles(m.vAng);
-				bDone = true;
+				bDone = !bLead;
 			}
 			else
 			{
@@ -490,6 +510,26 @@ static void ClientMoves(float fDt)
 		else
 			k++;
 	}
+	// Coop_NW_PatchLift stops a lift at its stop. This is only the net under it: a lift that stands
+	// and still has its speed loses it. Its place is left alone: e.vSent is still the stop it came
+	// from until the host's next word, and it would drop whoever stands on it.
+	for (size_t i = 0; i < s_ents.size() && s_bMatch; i++)
+	{
+		if (!s_ents[i].bLift)
+			continue;
+		IEntity *pEnt = WorldEntity(s_ents[i].id);
+		if (!pEnt || !Placed(s_ents[i], pEnt) || !pEnt->GetPhysics() || pEnt->GetPhysics()->GetType() != PE_RIGID)
+			continue;
+		pe_status_dynamics sd;
+		if (!pEnt->GetPhysics()->GetStatus(&sd) || !(Vec3(sd.v).Length() > 0.01f))
+			continue;
+		pe_action_set_velocity sv;
+		sv.v = vectorf(0, 0, 0);
+		pEnt->GetPhysics()->Action(&sv);
+		static int s_nSaid = 0;
+		if (s_nSaid++ < 20)
+			CoopTrack("online: %s stands on the host's PC and still moved here (%.1f m/s): stopped", pEnt->GetName(), Vec3(sd.v).Length());
+	}
 	// Loose things that were pushed on this PC only go back to where they are for the host.
 	int nAll = (int)s_ents.size();
 	float fNow = CoopSeconds();
@@ -504,7 +544,10 @@ static void ClientMoves(float fDt)
 		LookUp(e);
 		IEntity *pEnt = WorldEntity(e.id);
 		if (!pEnt || !Placed(e, pEnt) || !pEnt->GetPhysics() || pEnt->GetPhysics()->GetType() != PE_RIGID)
+		{
+			e.fSentAt = fNow;       // (a lift under way: 3 s from here on, not from its last stop)
 			continue;
+		}
 		if ((pEnt->GetPos() - e.vSent).Length() < 0.5f || InSequence(pEnt, seqEnts))
 			e.fSentAt = fNow;
 		else if (fNow - e.fSentAt > 3.0f)
@@ -935,6 +978,40 @@ static void SitRight(const SWorldBind &w, IEntity *pIn, IEntity *pE)
 			!bNoSeat ? "" : HasSeat(pE) ? ", sits now" : ", still without a seat");
 }
 
+// Who sits somewhere moves with it, wherever that is. The engine leaves somebody asleep, whom
+// this PC has never drawn, where they climbed in, and never draws them because they are not
+// in the picture there: the crews of Fort's helicopters stood 240 m away and fired from an empty
+// seat (run 381).
+struct SSeated { SWorldBind b; int nBad; };
+static std::vector<SSeated> s_seated;
+
+static void ClientSeated()
+{
+	for (size_t i = 0; i < s_seated.size(); i++)
+	{
+		SSeated &s = s_seated[i];
+		IEntity *pIn = WorldEntity(s.b.idIn), *pE = WorldEntity(s.b.id);
+		if (!pIn || !pE || !pE->IsBound() || !WorldPlayer(pE))
+			continue;
+		pE->SetSleep(false);
+		Vec3 ax, ay, az, l = pE->GetPos(false);
+		Axes(pIn, ax, ay, az);
+		Vec3 v = pIn->GetPos() + ax * l.x + ay * l.y + az * l.z;
+		float fOff = (pE->GetPos() - v).Length();
+		if (fOff < 3.0f || !(l.Length() < 60.0f))
+		{
+			s.nBad = 0;
+			continue;
+		}
+		if (++s.nBad < 4)               // (the engine moves them after their vehicle)
+			continue;
+		pE->SetPos(v);
+		static int s_nSaid = 0;
+		if (s.nBad == 4 && s_nSaid++ < 20)
+			CoopTrack("online: %s did not move along with %s, %.1f m off: put there", pE->GetName(), pIn->GetName(), fOff);
+	}
+}
+
 static void ClientBinds(CStream &stm)
 {
 	unsigned char n = 0;
@@ -950,6 +1027,14 @@ static void ClientBinds(CStream &stm)
 		b.idIn = idIn;
 		b.id = id;
 		want.push_back(b);
+	}
+	s_seated.clear();
+	for (size_t i = 0; i < want.size(); i++)
+	{
+		SSeated s;
+		s.b = want[i];
+		s.nBad = 0;
+		s_seated.push_back(s);
 	}
 	SBindSink here;
 	FindBinds(here);
@@ -1619,6 +1704,7 @@ void CoopNetWorldNewLevel()
 	s_seqs.clear();
 	s_rest.clear();
 	s_binds.clear();
+	s_seated.clear();
 	s_fBindsAt = 0;
 	CoopNetDriveClear();
 	if (s_nRole)
@@ -1689,6 +1775,7 @@ void CoopNetWorldFrame()
 	if (!pGame->m_pClient->IsConnected() || !WorldEntity(pGame->m_pClient->GetPlayerId()))
 		return;
 	ClientMoves(pGame->GetSystem()->GetITimer()->GetFrameTime());
+	ClientSeated();
 	ClientSequences();
 	ClientRides(false);
 	CoopNetDriveClient();
