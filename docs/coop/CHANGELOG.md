@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## After v1.98 (branch n3sze8), UNTESTED
+- Tests, five new online cases (`coop_selftest=online:nade,light,ladder,leaveladder,leavescene`): a real hand grenade of either player kills an enemy on both PCs; flashlight and heat goggles handed out, switched on and off by either player; either player climbs a ladder, jumps off, the joined player goes down on one; leaving on a ladder and in the middle of a cutscene, then coming back. The report of the joined PC (tests only) changed: both copies need the same build.
+
 ## v1.98 = coop-runNNN (protocol 9), UNTESTED
 - FIX (online), found on 374: when the host went to the main menu, joined players read "You were taken out of the game.". They read "The host ended the game." now.
 - Tests: the run through the campaign (`coop_selftest=online:campaign`) stands still while the waiting screen is up, says how many players are on another PC in each level, and gives a FAIL when one did not come along.
