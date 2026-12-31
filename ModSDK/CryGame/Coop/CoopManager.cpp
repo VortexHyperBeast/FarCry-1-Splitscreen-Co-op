@@ -1517,6 +1517,7 @@ void CCoopManager::CheckPlayers()
 	{
 		m_players[0].id = idP1;
 		m_players[0].bDowned = false; m_players[0].bBledOut = false;
+		m_players[0].idRide = 0;     // (a new body)
 		m_players[0].fJoinTime = Now();
 		m_players[0].fWeaponRefreshAt = m_players[0].fWeaponCheckAt = m_players[0].fProtectUntil = 0;
 		m_players[0].bRagdoll = m_players[0].bSlideStopped = m_players[0].bFalls = m_players[0].bFarOff = false;
@@ -4621,7 +4622,14 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 		cmd.AddAction(ACTION_WALK);
 
 	// Sprint: click the left stick, lasts until the stick is let go.
-	if (pad.Pressed(bnd[COOP_ACT_SPRINT]))
+	if (CoopNetOn() && pPlayer->m_pVehicle)
+	{
+		// (in a vehicle it changes seats: once per press, also with the stick let go)
+		if (pad.Pressed(bnd[COOP_ACT_SPRINT]))
+			cmd.AddAction(ACTION_RUNSPRINT);
+		p.bSprint = false;
+	}
+	else if (pad.Pressed(bnd[COOP_ACT_SPRINT]))
 		p.bSprint = !p.bSprint;
 	if (fMove < kMoveThreshold)
 		p.bSprint = false;
@@ -4842,6 +4850,31 @@ void CCoopManager::UpdateAfterClient()
 			bool bUseEdge = bUseNow && !s_bUseHeld;
 			s_bUseHeld = bUseNow;
 			p.szNearLabel = "";
+			// Online: player 1 rides along where a joined player drives, as the others do.
+			static DWORD s_dwInSeat = 0;
+			bool bJustOut = s_dwInSeat && GetTickCount() - s_dwInSeat < 600;
+			if (pPlayer->m_pVehicle || p.idRide)
+				s_dwInSeat = GetTickCount() | 1;
+			if (p.idRide)
+			{
+				CXEntityProcessingCmd &cmdP1 = m_pGame->m_pClient->m_PrevPlayerProcessingCmd;
+				if (cmdP1.CheckAction(ACTION_CHANGE_VIEW))
+					m_pGame->SetViewMode(pPlayer->m_bFirstPerson);
+				if (cmdP1.CheckAction(ACTION_FLASHLIGHT) && pPlayer->m_stats.has_flashlight)
+					pPlayer->SwitchFlashLight(!pPlayer->m_bLightOn);
+				if (bUseEdge && Now() - p.fRideSince > 0.6f && !ReviveTargetNear(0))
+					EndRide(0, pPlayer, "use");
+				if (p.idRide)
+					p.szNearLabel = ReviveTargetNear(0) ? "" : "Press USE to get out";
+				continue;
+			}
+			if (bUseEdge && !bJustOut && CoopNetHosting() && !p.bDowned && pPlayer->IsAlive() && !pPlayer->m_pVehicle && !pPlayer->m_pMountedWeapon
+				&& !IsNextToDowned(0) && !AtUseTrigger(0, pPlayer))
+			{
+				IEntity *pRide = FindRideVehicle(pPlayer, 6.5f, true);
+				if (pRide && StartRide(0, pPlayer, pRide, "use"))
+					continue;
+			}
 			if (GetPlayerCount() > 1 && !p.bDowned && pPlayer->IsAlive() && !pPlayer->m_pVehicle && !pPlayer->m_pMountedWeapon && !IsNextToDowned(0))
 			{
 				if (bUseEdge)
@@ -5078,6 +5111,14 @@ void CCoopManager::UpdateAfterClient()
 		SetActiveLocalPlayer(GetP1Id());
 	}
 
+	// (the vehicle has moved since: player 1 sits where it is now, and sees it from there)
+	if (m_players[0].idRide)
+	{
+		CPlayer *pP1 = GetPlayer(GetP1Id());
+		if (pP1)
+			UpdateRide(0, pP1);
+		CoopNetP1Camera();
+	}
 	UpdateRevive(fFrameTime);
 	RumbleWhenHurt();
 	UpdateSkins();
@@ -7300,6 +7341,14 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		if (pPlayer && m_players[nSlot].bDowned && m_players[nSlot].bRagdoll && pPlayer->CoopGetHeadPos(vHead))
 		{
 			cam.SetPos(vHead);
+			bOwnLook = true;
+		}
+		else if (pPlayer && nSlot == 0 && CoopNetP1Rides() && GetEntity(m_players[0].idRide))
+		{
+			// (online: at the sitting body's eyes, or around the vehicle after F1)
+			Vec3 vEye;
+			CoopNetRideEye(pPlayer, GetEntity(m_players[0].idRide), RideLook(0), vEye);
+			cam.SetPos(vEye);
 			bOwnLook = true;
 		}
 		else if (pPlayer && nSlot > 0 && m_players[nSlot].idRide && GetEntity(m_players[nSlot].idRide))

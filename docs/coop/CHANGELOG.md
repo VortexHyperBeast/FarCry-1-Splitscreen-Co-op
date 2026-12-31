@@ -10,6 +10,10 @@
 - Somebody at a mounted gun takes the gunner's pose with the new look at once (it was blended in from the model's basic pose). The tester's check compares the hands before and after there and in seats.
 
 ## Also in v1.87 (online co-op), UNTESTED
+- NEW: the host (player 1) rides along when a joined player drives a boat or car without a free seat: USE next to it, USE again gets out, F1 for the outside view. Before, only players 2-4 could ("no free seat (riding on it needs a teammate driving it)"). Only online: splitscreen is unchanged.
+- FIX: when the game of a joined player who drives is closed or silent, the vehicle slows down after 1 s and stops, and after 3 s the wheel is free, also when nobody else is in it. Before, a boat ran on past the map's edge and nobody could take it.
+- FIX: at the edge of the map a joined player's own vehicle and body were held at x 0 (a multiplayer rule) while the host's went on. A joined PC no longer does that.
+- FIX: changing seats with a controller online is one press of the sprint button (click the left stick), also without pushing the stick.
 - FIX: after a checkpoint load the host sent all of the level's things (doors, pickups, boxes) like bodies, about 250 more, so enemies updated much less often for joined players, and those things' places were no longer synced their own way. The loader marks everything as present on the network; that is taken back.
 - Things that stand still, vehicles too, now wait for the ones that move.
 - FIX: a joined player who got out of a boat stood on or in it instead of swimming beside it, on the host's screen: their PC took the new place while its own seat still held the body, and the host's copy was pulled back there.

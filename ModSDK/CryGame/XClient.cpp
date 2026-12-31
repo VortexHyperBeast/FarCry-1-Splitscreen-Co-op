@@ -31,6 +31,9 @@ void CoopTrack(const char *szFormat, ...);
 #include <I3dengine.h>
 #include <IEntitySystem.h>
 #include <IMovieSystem.h>
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopNetWorld.h"
+#endif
 #include <ISound.h>
 #include <IAISystem.h>
 
@@ -979,6 +982,11 @@ void CXClient::SendInputToServer( const bool bTimeToSend )
 		if(m_nGameState==CGS_INTERMISSION)
 			m_PlayerProcessingCmd.Reset();
 
+#ifdef FC_LOCAL_COOP
+		// (riding along: the seat holds the body, the look is only the camera's)
+		bool bCoopRides = CoopNetP1Rides();
+		if (!bCoopRides)
+#endif
 		// to clamp the angles (up/down)
 		pPlayer->ProcessAngles(m_PlayerProcessingCmd);
 
@@ -991,6 +999,9 @@ void CXClient::SendInputToServer( const bool bTimeToSend )
 		//////////////////////////////////////////////////////////////////////////
 		if (!bSendToServer)
 		{
+#ifdef FC_LOCAL_COOP
+			if (!bCoopRides)
+#endif
 			// Perform player processing locally.
 			pPlayer->ProcessCmd( 0,m_PlayerProcessingCmd );
 			m_PrevPlayerProcessingCmd = m_PlayerProcessingCmd;

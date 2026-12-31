@@ -65,7 +65,8 @@ ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, d
 - The driver's PC runs the vehicle's physics and appends its place, turn and speeds to every command (`CoopNetDriveWrite`). The host accepts it only for the vehicle that player drives in its own game, keeps the same vehicle rolling with the same keys and pulls it to that place (`CoopNetDriveApply`: over 4 m off = at once).
 - That vehicle is left out of the driver's snapshots (`CXServerSlot::CoopDrives`); its health comes as `eWHealth`, a move by the level as `eWPlace`. A ground gun: `eWGun`, the gun is left out as well (`CoopGun`).
 - Seat changes are the host's: the key goes with the command, the engine's bind messages bring the result.
-- Silent for 3 s: `CCoopManager::NetDriverGone`.
+- Player 1 (host) rides along too, only while hosting: `StartRide(0, ...)`, look = the client command (`RideLook`), its command is not run meanwhile (`CoopNetP1Rides` in XClient.cpp), camera `CoopNetP1Camera` / `CoopNetRideEye`.
+- Silent for 1 s: the vehicle is slowed down (`Brake`). Silent for 3 s: `CCoopManager::NetDriverGone`, they ride along, wheel and gun are free.
 - Log: "online: Pn stopped driving: at most N m off here, put right at once N times".
 
 ## Skins (CoopSkin.cpp)

@@ -29,6 +29,8 @@ static const float kDriveOld   = 0.5f;    // seconds: older news do not move the
 static const float kDriveSnap  = 4.0f;    // metres off: put there at once
 static const float kHostMoved  = 4.0f;    // metres it jumped here by itself: the host's own move
 static const float kDriverGone = 3.0f;    // seconds without a word: somebody else may drive
+static const float kBrakeAfter = 1.0f;    // seconds without a word: their vehicle is slowed down
+static const float kBrakeFor   = 20.0f;   // seconds at most
 
 struct SDrive                 // host, by co-op slot
 {
@@ -56,6 +58,8 @@ struct SDrive                 // host, by co-op slot
 	SDrive() { Clear(); }
 };
 static SDrive s_drive[COOP_MAX_PLAYERS];
+static EntityId s_idBrake[COOP_MAX_PLAYERS];   // host: vehicles whose driver's PC is gone
+static float    s_fBrakeAt[COOP_MAX_PLAYERS];
 static EntityId s_idGun = 0;           // client: the gun I stand at, by the host
 static bool     s_bGunSet = false;
 static float    s_fGunAt = 0;
@@ -90,7 +94,10 @@ static bool Sane(const Vec3 &v, float fMax)
 void CoopNetDriveClear()
 {
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
 		s_drive[i].Clear();
+		s_idBrake[i] = 0;
+	}
 	s_idGun = 0;
 	s_bGunSet = false;
 	s_fGunAt = 0;
@@ -287,6 +294,46 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 	d.vMine = vNow;
 }
 
+// The driver's PC is gone: the vehicle comes to a stop by itself. (A boat has nothing
+// that slows it past the map's edge, it went on for ever.)
+static void Brake(int nSlot, float fNow)
+{
+	EntityId idWheel = CoopNetSilence(nSlot) > kBrakeAfter ? g_pCoop->NetWheelOf(nSlot) : 0;
+	EntityId &id = s_idBrake[nSlot];
+	if (idWheel && idWheel != id)
+	{
+		id = idWheel;
+		s_fBrakeAt[nSlot] = fNow;
+	}
+	if (!id)
+		return;
+	IEntity *pEnt = DriveEntity(id);
+	CVehicle *pVeh = DriveVehicle(pEnt);
+	pe_status_dynamics sd;
+	if (!pVeh || (!idWheel && pVeh->HasDriver()) || fNow < s_fBrakeAt[nSlot] || fNow - s_fBrakeAt[nSlot] > kBrakeFor
+		|| !pEnt->GetPhysics() || !pEnt->GetPhysics()->GetStatus(&sd))
+	{
+		id = 0;                              // (somebody drives it again, or it had its time)
+		return;
+	}
+	Vec3 v(sd.v), w(sd.w);
+	float fFlat = sqrtf(v.x * v.x + v.y * v.y);
+	if (fFlat < 0.3f)
+	{
+		if (!idWheel)
+		{
+			Vec3 vAt = pEnt->GetPos();
+			CoopTrack("online: %s stands still at %.1f %.1f %.1f, its driver's PC is gone", pEnt->GetName(), vAt.x, vAt.y, vAt.z);
+			id = 0;
+		}
+		return;
+	}
+	pe_action_set_velocity sv;
+	sv.v = vectorf(v.x * 0.8f, v.y * 0.8f, v.z);     // (ten times a second)
+	sv.w = vectorf(w * 0.8f);
+	pEnt->GetPhysics()->Action(&sv);
+}
+
 void CoopNetDriveHost()
 {
 	float fNow = CoopSeconds();
@@ -298,8 +345,10 @@ void CoopNetDriveHost()
 		{
 			if (d.id || d.idGun)
 				d.Clear();
+			s_idBrake[i] = 0;
 			continue;
 		}
+		Brake(i, fNow);
 		// The driver or gunner is gone: the wheel and the gun are for the others.
 		if (CoopNetSilence(i) > kDriverGone)
 		{
@@ -355,7 +404,17 @@ EntityId CCoopManager::NetGunOf(int nSlot, bool bAny)
 	return pPlayer->m_pMountedWeapon->GetId();
 }
 
-// Nothing heard from the driver or gunner: they ride along till they are back.
+EntityId CCoopManager::NetWheelOf(int nSlot)
+{
+	CPlayer *pPlayer = m_players[nSlot].bActive ? GetPlayer(m_players[nSlot].id) : 0;
+	if (!pPlayer || !pPlayer->m_pVehicle || !pPlayer->m_pVehicle->GetEntity() || pPlayer->m_stats.inVehicleState != CPlayer::PVS_DRIVER)
+		return 0;
+	IEntity *pVeh = pPlayer->m_pVehicle->GetEntity();
+	return stricmp(pVeh->GetEntityClassName(), "Paraglider") == 0 ? 0 : pVeh->GetId();
+}
+
+// Nothing heard from the driver or gunner: they ride along till they are back, so the
+// wheel or gun is free (also with nobody else in it: somebody beside it could not take it).
 void CCoopManager::NetDriverGone(int nSlot)
 {
 	CPlayer *pPlayer = GetPlayer(m_players[nSlot].id);
@@ -371,21 +430,14 @@ void CCoopManager::NetDriverGone(int nSlot)
 		return;
 	IEntity *pVeh = pPlayer->m_pVehicle->GetEntity();
 	bool bGlider = pVeh && stricmp(pVeh->GetEntityClassName(), "Paraglider") == 0;
-	bool bWithOthers = false;
-	for (int i = 0; i < COOP_MAX_PLAYERS && pVeh; i++)
-	{
-		CPlayer *pj = i != nSlot && m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
-		if (pj && ((pj->m_pVehicle && pj->m_pVehicle->GetEntity() == pVeh) || m_players[i].idRide == pVeh->GetId()))
-			bWithOthers = true;
-	}
-	if (bGlider || !bWithOthers)
-		return;                              // nobody needs the seat: they stay where they are
+	if (bGlider || !pVeh)
+		return;                              // (they stay where they are)
 	char sz[96];
 	_snprintf(sz, sizeof(sz), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)pPlayer->GetEntity()->GetId());
 	sz[sizeof(sz) - 1] = 0;
 	RunScript(sz);
 	bool bOut = !pPlayer->m_pVehicle;
-	bool bRides = bOut && StartRide(nSlot, pPlayer, pVeh, "their PC is gone, the seat is free");
+	bool bRides = bOut && StartRide(nSlot, pPlayer, pVeh, "their PC is gone, the seat is free", true);
 	CoopTrack("online: P%d is gone at the wheel or gun of %s: %s", nSlot + 1, pVeh->GetName(), !bOut ? "could not get them out" : bRides ? "rides along" : "beside it");
 }
 

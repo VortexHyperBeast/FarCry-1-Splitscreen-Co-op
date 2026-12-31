@@ -276,6 +276,7 @@ public:
 	void DrawNetWait();                // "Waiting for P2 ..." (CoopNetSave.cpp)
 	EntityId NetGunOf(int nSlot, bool bAny);   // online: the mounted gun a player uses, 0 = none (CoopNetDrive.cpp)
 	void NetDriverGone(int nSlot);
+	EntityId NetWheelOf(int nSlot);            // the vehicle a joined player drives, 0 = none or a glider
 	const char *NetLabel(int nSlot);   // the use text for a player on another PC (CoopNetWorld.cpp)
 
 private:
@@ -377,7 +378,9 @@ private:
 	int  UseTriggers(int nSlot, CPlayer *pPlayer, bool bUse, string *pLabel);   // use-button triggers (buttons, elevators)
 	// Riding along in vehicles (players 2-4).
 	IEntity *FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNeedCoopUser);
-	bool StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy);
+	bool StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy, bool bAlong = false);   // bAlong: none of the game's own seats
+	Vec3 &RideLook(int nSlot);
+	Vec3 m_vP1Ride;                  // where player 1 was put while riding along (online)
 	int  TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy);   // the vehicle's own free seat (1 gunner, 2 passenger, 0 none)
 	bool StartRideAnim(int nSlot, CPlayer *pPlayer, IEntity *pVehicle);   // sitting pose: the vehicle's own, else a crouch
 	void EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool bPlaceOutside = true);

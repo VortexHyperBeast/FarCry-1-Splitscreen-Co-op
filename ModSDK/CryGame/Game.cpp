@@ -1725,6 +1725,11 @@ void CXGame::ResetState(void)
 bool CXGame::ConstrainToSandbox(IEntity *pEntity)
 {
 	bool bPosChanged = false;
+#ifdef FC_LOCAL_COOP
+	// (co-op plays the campaign: its sea goes on past the map's edge on every PC)
+	if (CoopNetClient())
+		return false;
+#endif
 	if (IsMultiplayer())
 	{
 		Vec3 vPos, vBounds[2]={Vec3(0,0,0),Vec3(0,0,0)};

@@ -674,7 +674,7 @@ static void SendRide(int nTo, int nSlot)
 
 static void HostRides()
 {
-	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		const SCoopPlayer &p = g_pCoop->GetSlot(i);
 		SWorldRide &r = s_rides[i];
@@ -736,6 +736,8 @@ void CoopNetEndMyRide(EntityId idBody)
 
 IEntity *CoopNetRideOf(EntityId idBody)
 {
+	if (CoopNetHosting() && g_pCoop && g_pCoop->GetSlot(0).idRide && g_pCoop->GetSlot(0).id == idBody)
+		return WorldEntity(g_pCoop->GetSlot(0).idRide);
 	if (!CoopNetClient() || !idBody)
 		return 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -747,19 +749,10 @@ IEntity *CoopNetRideOf(EntityId idBody)
 // Client, riding along: the camera at the sitting body's eyes, or (F1) around
 // the vehicle, turned by the player's own look. The game's camera would stand
 // at a standing player's eyes. Runs after the game set this frame's camera.
-static void RideCamera(CXClient *pClient, CPlayer *pPlayer, IEntity *pVeh)
+void CoopNetRideEye(CPlayer *pPlayer, IEntity *pVeh, const Vec3 &vLook, Vec3 &vEye)
 {
 	IEntity *pEnt = pPlayer->GetEntity();
-	IEntityCamera *pEntCam = pEnt->GetCamera();
 	ISystem *pSystem = CoopNetGame()->GetSystem();
-	IMovieSystem *pMovie = pSystem->GetIMovieSystem();
-	if (!pEntCam || !pPlayer->IsAlive() || (pClient->m_CameraParams && pClient->m_CameraParams->nCameraId)
-		|| (pMovie && pMovie->GetCameraParams().cameraNode))
-		return;
-	Vec3 vLook = pClient->m_PlayerProcessingCmd.GetDeltaAngles();
-	vLook.x = max(-80.0f, min(80.0f, CoopAngle180(vLook.x)));
-	vLook.y = 0;
-	Vec3 vEye;
 	if (pPlayer->m_bFirstPerson)
 	{
 		Vec3 vHead;
@@ -787,6 +780,22 @@ static void RideCamera(CXClient *pClient, CPlayer *pPlayer, IEntity *pVeh)
 		if (fWater > -1e5f && pVeh->GetPos().z > fWater - 1.0f && vEye.z < fWater + 0.4f)
 			vEye.z = fWater + 0.4f;
 	}
+}
+
+static void RideCamera(CXClient *pClient, CPlayer *pPlayer, IEntity *pVeh)
+{
+	IEntity *pEnt = pPlayer->GetEntity();
+	IEntityCamera *pEntCam = pEnt->GetCamera();
+	ISystem *pSystem = CoopNetGame()->GetSystem();
+	IMovieSystem *pMovie = pSystem->GetIMovieSystem();
+	if (!pEntCam || !pPlayer->IsAlive() || (pClient->m_CameraParams && pClient->m_CameraParams->nCameraId)
+		|| (pMovie && pMovie->GetCameraParams().cameraNode))
+		return;
+	Vec3 vLook = pClient->m_PlayerProcessingCmd.GetDeltaAngles();
+	vLook.x = max(-80.0f, min(80.0f, CoopAngle180(vLook.x)));
+	vLook.y = 0;
+	Vec3 vEye;
+	CoopNetRideEye(pPlayer, pVeh, vLook, vEye);
 	pEntCam->SetPos(vEye);
 	pEntCam->SetAngles(vLook);
 	CCamera cam = pEntCam->GetCamera();
@@ -794,6 +803,17 @@ static void RideCamera(CXClient *pClient, CPlayer *pPlayer, IEntity *pVeh)
 	cam.SetAngle(vLook + pPlayer->m_vShake);
 	cam.Update();
 	pSystem->SetViewCamera(cam);
+}
+
+void CoopNetP1Camera()
+{
+	CXClient *pClient = CoopNetGame() ? CoopNetGame()->m_pClient : 0;
+	if (!pClient || !CoopNetP1Rides())
+		return;
+	CPlayer *pPlayer = WorldPlayer(WorldEntity(pClient->GetPlayerId()));
+	IEntity *pVeh = WorldEntity(g_pCoop->GetSlot(0).idRide);
+	if (pPlayer && pVeh)
+		RideCamera(pClient, pPlayer, pVeh);
 }
 
 // Tester (coop_event=view): what F1 does on this PC, then where everybody sits.
@@ -1072,7 +1092,7 @@ static void OnJoined(int nSlot)
 	for (size_t i = 0; i < s_seqs.size(); i++)
 		SendSeq(nSlot, eSeqSync, s_seqs[i].szName.c_str(), s_seqs[i].fTime, false);
 	SendSeq(nSlot, eSeqSynced, "", 0, false);
-	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		if (s_rides[i].idVehicle)
 			SendRide(nSlot, i);
 	s_szLabel[nSlot] = "";

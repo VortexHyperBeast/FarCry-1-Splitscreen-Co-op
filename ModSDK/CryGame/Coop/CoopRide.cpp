@@ -18,6 +18,9 @@
 #include "XPlayer.h"
 #include "XVehicle.h"
 #include "WeaponClass.h"
+#include "XClient.h"
+#include "CoopOnline.h"
+#include "CoopNetWorld.h"
 #include <IEntitySystem.h>
 #include <IAgent.h>
 #include <ICryAnimation.h>
@@ -51,11 +54,24 @@ static Vec3 WorldToVehicle(IEntity *pVehicle, const Vec3 &vWorld)
 	return Vec3(d.Dot(ax), d.Dot(ay), d.Dot(az));
 }
 
+// Player 1 rides along only online, when a joined player drives (on one screen they
+// have the game's own seats). Their command is the client's: no walking or shooting then.
+bool CoopNetP1Rides()
+{
+	return g_pCoop && CoopNetHosting() && g_pCoop->GetSlot(0).idRide != 0;
+}
+
+// The view angles a player's own command holds.
+Vec3 &CCoopManager::RideLook(int nSlot)
+{
+	return nSlot == 0 && m_pGame->m_pClient ? m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() : m_players[nSlot].cmd.GetDeltaAngles();
+}
+
 bool CCoopManager::IsRiding(EntityId id) const
 {
 	if (!IsCoopOn() || id == INVALID_WID)
 		return false;
-	for (int i = m_bGuest ? 0 : 1; i < COOP_MAX_PLAYERS; i++)
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		if (m_players[i].bActive && m_players[i].idRide && m_players[i].id == id)
 			return true;
 	return false;
@@ -330,10 +346,10 @@ int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, c
 	return nSeat;
 }
 
-bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy)
+bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy, bool bAlong)
 {
 	SCoopPlayer &p = m_players[nSlot];
-	if (nSlot <= 0 || !pVehicle || pPlayer->m_pVehicle || p.idRide || p.bDowned || !pPlayer->IsAlive())
+	if (nSlot < 0 || (nSlot == 0 && !CoopNetHosting()) || !pVehicle || pPlayer->m_pVehicle || p.idRide || p.bDowned || !pPlayer->IsAlive())
 		return false;
 	// Nobody rides along on a glider (each player has their own, see UpdateGliders).
 	if (stricmp(pVehicle->GetEntityClassName(), "Paraglider") == 0)
@@ -341,7 +357,7 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	LeaveMountedGun(nSlot, pPlayer, "into a vehicle");
 	// The vehicle's own free seat first (a jeep has a gunner and 5 passengers,
 	// the truck 9): riding along on it is for a full vehicle.
-	if (TakeGameSeat(nSlot, pPlayer, pVehicle, szWhy) > 0)
+	if (!bAlong && TakeGameSeat(nSlot, pPlayer, pVehicle, szWhy) > 0)
 	{
 		p.fAutoRideUntil = 0;
 		return true;
@@ -355,14 +371,14 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	for (bool bTaken = true; bTaken && nSeat < 3; )
 	{
 		bTaken = false;
-		for (int j = 1; j < COOP_MAX_PLAYERS; j++)
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
 			if (j != nSlot && m_players[j].bActive && m_players[j].idRide == pVehicle->GetId() && m_players[j].nRideSeat == nSeat)
 				bTaken = true;
 		if (bTaken)
 			nSeat++;
 	}
 	if (nSeat > 2)
-		nSeat = nSlot - 1;
+		nSeat = max(0, nSlot - 1);
 
 	// Hands free while riding (as the game's passengers); the weapon comes back on leaving.
 	int nWeapon = pPlayer->GetSelectedWeaponId();
@@ -394,7 +410,13 @@ bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, con
 	if (pPlayer->m_pBoneSpine2) pPlayer->m_pBoneSpine2->ResetPlusRotation();
 	pPlayer->m_LegRotation = false;
 	// Looking to the front at first; the look then turns with the vehicle.
-	p.cmd.SetDeltaAngles(Vec3(0, 0, pVehicle->GetAngles().z + 180.0f));
+	RideLook(nSlot) = Vec3(0, 0, pVehicle->GetAngles().z + 180.0f);
+	if (nSlot == 0)
+	{
+		pPlayer->m_stats.use_pressed = false;
+		pPlayer->m_stats.firing = false;
+		m_vP1Ride = pEnt->GetPos();
+	}
 	p.fRideYaw = pVehicle->GetAngles().z;
 
 	p.idRide = pVehicle->GetId();
@@ -453,7 +475,7 @@ void CCoopManager::EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool 
 		if (!bFound)
 			vOut = VehicleToWorld(pVehicle, vSeat + Vec3(0, 0, 1.8f));
 	}
-	Vec3 vLook = p.cmd.GetDeltaAngles();
+	Vec3 vLook = RideLook(nSlot);
 	pEnt->SetPos(vOut);
 	pEnt->SetAngles(Vec3(0, 0, vLook.z));
 	pEnt->ActivatePhysics(true);
@@ -463,8 +485,13 @@ void CCoopManager::EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool 
 	if (p.nRideWeapon >= 0)
 	{
 		p.nLastWeapon = p.nRideWeapon;
-		p.fWeaponRefreshAt = Now();   // taken out in their own turn, as them
+		if (nSlot == 0)
+			pPlayer->SelectWeapon(p.nRideWeapon);
+		else
+			p.fWeaponRefreshAt = Now();   // taken out in their own turn, as them
 	}
+	if (nSlot == 0 && !pPlayer->m_bFirstPerson)
+		m_pGame->SetViewMode(false);
 	p.nRideWeapon = -1;
 	CryLogAlways("[Coop] P%d out of the vehicle (%s) at %.1f %.1f %.1f", nSlot + 1, szWhy, vOut.x, vOut.y, vOut.z);
 	CoopTrack("P%d vehicle: out (%s) at %.1f %.1f %.1f", nSlot + 1, szWhy, vOut.x, vOut.y, vOut.z);
@@ -496,13 +523,29 @@ bool CCoopManager::VehicleSunk(IEntity *pVehicle)
 	return v.z < p3D->GetWaterLevel(&v) - 0.6f;
 }
 
-// Each frame for a player 2-4: getting in on their own (after a spawn or load,
+// Each frame (player 1: online only): getting in on their own (after a spawn or load,
 // into player 1's vehicle) and the vehicle going away under them.
 void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 {
 	SCoopPlayer &p = m_players[nSlot];
-	if (nSlot <= 0)
+	if (nSlot < 0 || (nSlot == 0 && !p.idRide))
 		return;
+	if (nSlot == 0 && !pPlayer->m_pVehicle && pPlayer->IsAlive())
+	{
+		// The level put player 1 somewhere else (nothing else moves a sitting body).
+		Vec3 vNow = pPlayer->GetEntity()->GetPos();
+		if ((vNow - m_vP1Ride).Length() > 3.0f)
+		{
+			EndRide(0, pPlayer, "the level moved player 1");
+			pPlayer->GetEntity()->SetPos(vNow);
+			return;
+		}
+		if (!CoopNetHosting())
+		{
+			EndRide(0, pPlayer, "not hosting any more");
+			return;
+		}
+	}
 	if (p.idRide && pPlayer->m_pVehicle)
 	{
 		// A script put them into one of the game's own seats: that one counts. (Both at once
@@ -546,7 +589,14 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			}
 			IEntity *pEnt = pPlayer->GetEntity();
 			pEnt->SetPos(RideSeatPos(pVehicle, p.nRideSeat));
-			pEnt->SetAngles(RideFacing(pVehicle));
+			if (nSlot == 0)
+			{
+				// (without a word to the player: that would turn their look straight ahead)
+				pEnt->SetAngles(RideFacing(pVehicle), false, false);
+				m_vP1Ride = pEnt->GetPos();
+			}
+			else
+				pEnt->SetAngles(RideFacing(pVehicle));
 			// Still sitting? (Something can stop the pose; start it again, a few times.)
 			ICryCharInstance *pChar = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
 			if (pChar && !p.szRideAnim.empty() && p.nRideAnimTries < 20)
@@ -560,7 +610,7 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 				}
 			}
 			// The look turns with the vehicle and is only the camera's (the body is not turned).
-			Vec3 &a = p.cmd.GetDeltaAngles();
+			Vec3 &a = RideLook(nSlot);
 			float fYaw = pVehicle->GetAngles().z;
 			float fTurn = fYaw - p.fRideYaw;
 			fTurn = CoopAngle180(fTurn);
@@ -571,8 +621,11 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			// either side of the front, 70 up and down).
 			float fRel = a.z - (fYaw + 180.0f);
 			fRel = CoopAngle180(fRel);
-			if (fRel > 110.0f) fRel = 110.0f;
-			if (fRel < -110.0f) fRel = -110.0f;
+			if (nSlot > 0 || pPlayer->m_bFirstPerson)     // (player 1's outside view goes all the way round)
+			{
+				if (fRel > 110.0f) fRel = 110.0f;
+				if (fRel < -110.0f) fRel = -110.0f;
+			}
 			a.z = fYaw + 180.0f + fRel;
 			a.x = CoopAngle180(a.x);
 			if (a.x > 70.0f) a.x = 70.0f;

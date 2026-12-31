@@ -420,6 +420,9 @@ int CCoopManager::PrepareSave()
 		return -2;
 	RouteSaved();
 	int nChanged = 0;
+	// (player 1 riding along: saved with the weapon they had, it is put away again after)
+	if (m_players[0].idRide && m_players[0].nRideWeapon >= 0 && GetPlayer(GetP1Id()))
+		GetPlayer(GetP1Id())->SelectWeapon(m_players[0].nRideWeapon, false);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		m_nSaveHealth[i] = -1;
