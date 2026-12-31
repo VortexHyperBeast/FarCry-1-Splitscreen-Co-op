@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.97 (protocol 8), UNTESTED
+## v1.97 = coop-run374 (protocol 8), UNTESTED
 - FIX (splitscreen too), found on 366 (Pier, drivetopier): when a level gave a car to its crew (GoChase, GoPath, ...) while a player drove it, the player was thrown out at full speed. The player keeps the wheel now. The game's own scripts have this check, commented out. Log: "the level wants ... for its crew", and "seat:" lines name the reason "the level or the vehicle's crew puts everybody out".
 - FIX (online), found on 366 (Pier, Humvee14): a joined player whom the host moved by less than 3 m (beside a vehicle, out of the scenery) was put back by their own PC in the next moment. Their PC is now told of every move too long for a frame's walking or falling.
 - FIX (splitscreen too), found on 366 (Regulator Forklift0, Archive Forklift1): USE at an empty forklift made players 2-4 ride along on it with nobody at the wheel. They get the wheel now. Only the forklifts that nobody can drive in the original game (Factory, Swamp) are still ridden without a driver.
