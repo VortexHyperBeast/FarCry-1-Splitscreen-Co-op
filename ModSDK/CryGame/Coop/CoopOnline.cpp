@@ -508,9 +508,9 @@ static void WaterReport(int nSlot, CPlayer *pPlayer)
 	pe_status_living sl;
 	bool bLiving = pEnt->GetPhysics() && pEnt->GetPhysics()->GetStatus(&sl);
 	float fWater = s_pGame->GetSystem()->GetI3DEngine()->GetWaterLevel(&v);
-	CoopTrack("online: %s 2 s later at %.1f %.1f %.1f, %s, %.2f m of water, stance %d%s", s_nMode == 1 ? "their body" : "my body", v.x, v.y, v.z,
+	CoopTrack("online: %s 2 s later at %.1f %.1f %.1f, %s, %.2f m of water%s", s_nMode == 1 ? "their body" : "my body", v.x, v.y, v.z,
 		pPlayer->IsSwimming() ? "swims" : !bLiving ? "no physics" : sl.bFlying ? "in the air" : "stands", fWater > -1000.0f ? fWater - v.z : 0.0f,
-		(int)pPlayer->m_CurStance, bLiving && sl.pGroundCollider ? ", on something solid" : "");
+		bLiving && sl.pGroundCollider ? ", on something solid" : "");
 }
 
 static void NewPlace(int nSlot, IEntity *pEnt)
