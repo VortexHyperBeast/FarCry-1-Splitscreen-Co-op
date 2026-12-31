@@ -2,7 +2,10 @@
 
 ## v1.92 (next build, protocol 6), UNTESTED
 - FIX (online): whoever was still coming in when the host loaded a checkpoint or a new level landed on the online page with "The host ended the game" and stayed there. That is why joining a dead host failed: the host goes back to the checkpoint at that moment. They now keep trying for 90 s and come in by themselves; only then the text appears. Same protocol as v1.91.
-- FIX (online): the pause menu on a joined PC opened only after START was held for about 3 s (0.6 s now, by the real clock).
+- FIX (online): a level's opening scene ran on the joined PCs while everybody was still in the lobby, so they came out of it straight into the game. Scenes stand still on every PC during a wait, and all of them go on from the same place when it ends.
+- FIX (online): the level itself stands still on the host during a wait: its timers, and the events of its triggers (texts, sounds, objectives, story videos, scenes). They happen when the game goes on, for everybody. "N level event(s) held during the wait happen now" in the log.
+- FIX (online): A held in the lobby no longer skips the scene behind it; closing the pause menu during a wait no longer starts that scene.
+- FIX (online): START held for 0.6 s opens the pause menu on a slow window too (the time was counted in frame times, which are cut short there), and also in a lobby with an opening scene behind it.
 
 ## v1.91 (coop-run340, protocol 6), UNTESTED
 - NEW (online): the end of the campaign shows the credits on every PC. Before, joined players got "you were taken out of the game".

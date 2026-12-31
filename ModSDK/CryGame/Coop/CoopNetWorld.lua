@@ -188,10 +188,30 @@ function Coop_NW_Nearest(e)
 	return best;
 end
 
+-- While everybody waits (lobby, somebody loads) the level stands still: what it wants to
+-- do, such as the trigger player 1 starts in, comes when the game goes on and all see it.
+g_NWHeld = {};
+function Coop_NW_Hold(on)
+	if (on == 1) then g_NWHold = 1; return; end
+	g_NWHold = nil;
+	local l = g_NWHeld;
+	g_NWHeld = {};
+	if (on ~= 0) then return; end
+	if (getn(l) > 0) then Game:CoopTrack("online: "..getn(l).." level event(s) held during the wait happen now"); end
+	for i = 1, getn(l) do
+		local s = l[i][1];
+		if (type(s) == "table" and s.id and System:GetEntity(s.id) == s) then BroadcastEvent(s, l[i][2]); end
+	end
+end
+
 -- Level events: the host's only; what they say and play goes to the others too.
 function Coop_NW_Broadcast(sender, ev)
 	if (g_CoopNetRole == 2) then return; end
 	if (g_CoopNetRole ~= 1) then return Coop_NW_BroadcastOrig(sender, ev); end
+	if (g_NWHold) then
+		tinsert(g_NWHeld, { sender, ev });
+		return;
+	end
 	g_NWDepth = g_NWDepth + 1;
 	local r = Coop_NW_BroadcastOrig(sender, ev);
 	g_NWDepth = g_NWDepth - 1;
@@ -338,6 +358,7 @@ function Coop_NW_Reset()
 	g_NWWater = {};
 	g_NWObj = "";
 	g_NWDepth = 0;
+	g_NWHeld = {};
 end
 
 ---------------------------------------------------------------------------
