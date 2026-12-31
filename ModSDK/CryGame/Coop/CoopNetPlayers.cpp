@@ -160,8 +160,6 @@ void CoopNetKnowWeapon(CPlayer *pPlayer, int nWeapon)
 	CWeaponClass *pWC = pGame && pPlayer->GetEntity() ? pGame->GetWeaponSystemEx()->GetWeaponClassByID(nWeapon) : 0;
 	if (!pWC || !g_pCoop)
 		return;
-	if (pPlayer->m_mapPlayerWeapons.find(nWeapon) == pPlayer->m_mapPlayerWeapons.end())
-		pPlayer->m_mapPlayerWeapons[nWeapon] = WeaponInfo();
 	char sz[160];
 	_snprintf(sz, sizeof(sz), "if (Coop_NP_KnowWeapon) then Coop_NP_KnowWeapon(\"%s\", %d); end", pWC->GetName().c_str(), (int)pPlayer->GetEntity()->GetId());
 	sz[sizeof(sz) - 1] = 0;
