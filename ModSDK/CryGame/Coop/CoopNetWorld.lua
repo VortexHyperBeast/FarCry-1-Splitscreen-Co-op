@@ -108,6 +108,7 @@ function Coop_NW_PatchClass(name)
 		end
 	end
 	if (name == "Paraglider") then Coop_NW_PatchGlider(c); end
+	if (name == "AutomaticElevator") then Coop_NW_PatchLift(c); end
 	if (name == "BreakableObject" and type(c.Dead) == "table" and type(c.Dead.OnBeginState) == "function") then
 		-- (which way it was hit stays on the host)
 		local f = c.Dead.OnBeginState;
@@ -262,6 +263,39 @@ function Coop_NW_MuteStates(c, done)
 			end
 			for k, f in todo do t[k] = Coop_NW_Mute(f); end
 		end
+	end
+end
+
+-- A lift that has arrived: the game takes its speed away on the server only. On a joined PC
+-- it went on rising through the floor of the top stop, was put back every few seconds and
+-- carried the player off (Research, 381). It stops there now, exactly at its stop.
+function Coop_NW_PatchLift(c)
+	if (type(c.Client) ~= "table") then return; end
+	for state, dir in { Opening = 1, Closing = -1 } do
+		local t = c.Client[state];
+		if (type(t) == "table" and type(t.OnBeginState) == "function") then
+			local f = t.OnBeginState;
+			t.OnBeginState = function(self)
+				self.nwDir = %dir;
+				return %f(self);
+			end
+		end
+	end
+	local t = c.Client.Idle;
+	if (type(t) ~= "table" or type(t.OnBeginState) ~= "function") then return; end
+	local f = t.OnBeginState;
+	t.OnBeginState = function(self)
+		local r = %f(self);
+		local dir = self.nwDir;
+		self.nwDir = nil;
+		if (g_CoopNetRole == 2 and dir and self.base_pos and not self.DuringLoading) then
+			local p, b = self.Properties, self.base_pos;
+			if (dir > 0) then self.Distance = p.MovingDistance; self.InUpPos = 1; else self.Distance = 0; self.InUpPos = nil; end
+			local d = self.Distance * (self.MoveDir or 1);
+			self:SetPos({ x = b.x + p.Direction.X * d, y = b.y + p.Direction.Y * d, z = b.z + p.Direction.Z * d });
+			self:SetPhysicParams(PHYSICPARAM_VELOCITY, { v = { x = 0, y = 0, z = 0 } });
+		end
+		return r;
 	end
 end
 

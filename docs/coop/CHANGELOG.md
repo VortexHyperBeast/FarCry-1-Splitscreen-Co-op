@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
 ## After v1.98 (branch n3sze8), UNTESTED
+- FIX (online), found on 381 (Research, last step): on a joined PC a lift never stopped at the top. The game takes a lift's speed away on the server only, so there it rose on through its stop (up to 3.9 m), was put back every few seconds and carried the joined player along, who could not get off. It stops exactly at its stop now, in every level with a lift (`Coop_NW_PatchLift`).
+- FIX (splitscreen too), found on 381 (Training, step 6): binoculars or a flashlight that a player has already were left lying without their level event ("go to the camp" in Training). With everybody having them (own things kept from another level, a loaded checkpoint) nobody could set it off. They are taken now all the same.
 - Tests, five new online cases (`coop_selftest=online:nade,light,ladder,leaveladder,leavescene`): a real hand grenade of either player kills an enemy on both PCs; flashlight and heat goggles handed out, switched on and off by either player; either player climbs a ladder, jumps off, the joined player goes down on one; leaving on a ladder and in the middle of a cutscene, then coming back. The report of the joined PC (tests only) changed: both copies need the same build.
 
 ## v1.98 = coop-runNNN (protocol 9), UNTESTED

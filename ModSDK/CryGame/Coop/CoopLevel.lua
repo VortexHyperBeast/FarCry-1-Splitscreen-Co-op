@@ -112,6 +112,16 @@ function Coop_PickupAttempt(self, collider, entering)
 	local st = nil; if (self.GetState) then st = self:GetState(); end
 	local s = nil; if (type(collider) == "table") then s = Coop_Slot(collider); end
 	local r;
+	-- binoculars / flashlight somebody has already (kept from another level, or the team's): the
+	-- game leaves them lying without their level event (Training: "go to the camp"), and with
+	-- everybody having them nobody could set it off. They are taken all the same.
+	local again = nil;
+	if (s and g_CoopOn == 1 and collider.cnt and self.Pick and not collider.theVehicle and st == "Active") then
+		if (type(PickupBinoculars) == "table" and self.Pick == PickupBinoculars.Pick) then again = "B";
+		elseif (type(PickupFlashlight) == "table" and self.Pick == PickupFlashlight.Pick) then again = "F"; end
+		if (again and not Coop_HasGear(collider, again)) then again = nil; end
+		if (again == "B") then collider.cnt.has_binoculars = 0; elseif (again == "F") then collider.cnt.has_flashlight = 0; end
+	end
 	local had = nil;
 	if (s and g_CoopShareAmmo == 1 and g_CoopOn == 1 and (not g_CoopOwnDrop[self.id])) then had = Coop_AmmoOf(collider); end
 	local h0 = nil;
@@ -127,8 +137,9 @@ function Coop_PickupAttempt(self, collider, entering)
 		Coop_PickSlotFor = nil;
 		if (Coop_PickGear) then Coop_GiveGear(collider, Coop_PickGear); Coop_PickGear = nil; end
 	else
-		r = Coop_PickupOrig(self, collider, entering);
+		r = call(Coop_PickupOrig, {self, collider, entering; n = 3}, "x", Coop_PickError);
 	end
+	if (again) then Coop_GiveGear(collider, again); end
 	if (had) then call(Coop_ShareAmmo, { collider, s, had; n = 3 }, "x", Coop_PickError); end
 	if (h0 and collider.cnt.health > h0) then call(Coop_ShareHealth, { self, s; n = 2 }, "x", Coop_PickError); end
 	if (Game.CoopTrack and self.GetState and st ~= "Picked" and self:GetState() == "Picked" and type(collider) == "table") then
