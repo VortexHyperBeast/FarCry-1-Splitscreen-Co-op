@@ -34,6 +34,7 @@
 
 #include "CoopManager.h"
 #include "CoopOnline.h"
+#include "CoopNetSave.h"
 #include "CoopNetTest.h"
 #include "Game.h"
 #include "GameShared.h"
