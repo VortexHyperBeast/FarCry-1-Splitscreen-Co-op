@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.80, test build (online co-op, step 1), UNTESTED
+## v1.80 (coop-run288), test build (online co-op, step 1), UNTESTED
 - NEW, separate from splitscreen: a co-op game with `coop_online 1` can be joined from another PC (`coop_online_join IP`). The joining player is one of players 2-4. This step: both see each other move and shoot. Off by default; splitscreen is unchanged.
 - Test helpers: `coop_online_start LEVEL`, two copies of the game on one PC (`-DEVMODE`, `coop_window "x y"`, the second copy uses `coop_settings_2.cfg` and `coop_tracker_2.log`), "net host" / "net client" lines.
 

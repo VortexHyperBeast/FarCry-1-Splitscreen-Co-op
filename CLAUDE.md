@@ -49,6 +49,11 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - Per-player state lives in `SCoopPlayer` / per-slot fields; never assume `_localplayer` is the only player.
 - Engine gotchas: `IScriptSystem::GetGlobalValue(int/float)` is broken while Lua runs, use `CoopGetNumber`; `Now()` restarts per level; `IsCoopOn` is private, use `IsCoopSession`.
 
+## Online co-op (separate mode, branch claude/project-thread-jnxy03, from main v1.78)
+- Design, settings, steps: `docs/coop/ONLINE.md`. Code: `CoopOnline.cpp` + `CoopNet*` hooks. Push only to that branch; splitscreen must stay unchanged with `coop_online 0`.
+- v1.80 = coop-run288: step 1 (two PCs in one level, see each other move and shoot). Compiles, UNTESTED. Test: two copies on ROG-ALLY-2 only (never ROG-ALLY-1 until Vortex says so), `/mnt/project-files/coop-tests/v1.80-online-checklist.md`.
+- Known gaps: script events (doors, pickups, triggers), downed state, HUD objectives, cutscenes, vehicles on the client, menu page, readable refusal messages.
+
 ## Current state (2026-12-25)
 - v1.21 = coop-run152: released, Ally-tested on all 18 levels, no crashes b140-b152.
 - v1.22 = coop-run155 (work branch): binocular tags on every player's radar (`CCoopManager::ScanBinocTags`, `PruneBinocTags`, drawn in GameRadar.cpp), players screen shows controller count + Steam Input hint. Ally-tested with 4 players: tag per view, shared radar, red on alert, removed on death (even with no binoculars up), binoculars close when downed. Still untested: the controller count line with real pads.

@@ -218,6 +218,8 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,GetCDPath);
 #ifdef FC_LOCAL_COOP
 	REG_FUNC(CScriptObjectGame,CoopTrack);
+	REG_FUNC(CScriptObjectGame,CoopNetSend);
+	REG_FUNC(CScriptObjectGame,CoopNetMode);
 	REG_FUNC(CScriptObjectGame,CoopVideoOk);
 	REG_FUNC(CScriptObjectGame,CoopEndGame);
 	REG_FUNC(CScriptObjectGame,CoopAreaOf);
@@ -333,6 +335,24 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 
 //////////////////////////////////////////////////////////////////////
 #ifdef FC_LOCAL_COOP
+int CScriptObjectGame::CoopNetSend(IFunctionHandler *pH)
+{
+	int nTo = 0;
+	const char *szName = 0, *szText = 0;
+	if (pH->GetParamCount() < 3 || !pH->GetParam(1, nTo) || !pH->GetParam(2, szName) || !pH->GetParam(3, szText) || !szName || !szText)
+		return pH->EndFunctionNull();
+	if (::CoopNetSendText(nTo - 1, szName, szText))
+		return pH->EndFunction(1);
+	return pH->EndFunctionNull();
+}
+
+int CScriptObjectGame::CoopNetMode(IFunctionHandler *pH)
+{
+	if (!CoopNetOn())
+		return pH->EndFunctionNull();
+	return pH->EndFunction(CoopNetHosting() ? 1 : 2);
+}
+
 int CScriptObjectGame::CoopTrack(IFunctionHandler *pH)
 {
 	const char *szText = 0;

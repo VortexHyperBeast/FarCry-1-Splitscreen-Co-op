@@ -21,6 +21,41 @@ bool CoopNetClient();         // this game plays along in somebody else's
 inline bool CoopNetOn() { return CoopNetHosting() || CoopNetClient(); }
 int  CoopNetRemoteCount();    // host: players from other PCs who are connected now
 
+// For the menu.
+struct SCoopNetStatus
+{
+	int  nState;       // 0 idle, 1 hosting, 2 connecting, 3 joined (my body is there), 4 waiting for the host's level or reconnecting
+	int  nTries;
+	char szReason[64]; // why the last session ended, kept until the next join or host
+	int  nPlayers;     // host: players from other PCs who are connected
+};
+void CoopNetGetStatus(SCoopNetStatus &s);
+
+// Messages between the PCs (CoopNetMsg.cpp): reliable, in order, 900 bytes at most.
+// Players are co-op slots 0-3 here (0 = the host's player 1); a client talks to the host only.
+enum ENetChannel
+{
+	eNetText = 1,      // scripts: Game:CoopNetSend
+	eNetPlayers,       // CoopNetPlayers.cpp: enemies, damage, pickups, downed and revive
+	eNetWorld,         // vehicles, doors, objectives, cutscenes, levels
+	eNetWorld2,
+	eNetMenu,
+	eNetChannels = 16
+};
+typedef void (*CoopNetHandler)(int nFrom, CStream &stm);
+typedef void (*CoopNetJoined)(int nSlot);
+void CoopNetHandle(int nChannel, CoopNetHandler pHandler);     // who gets a channel's messages (host and client)
+bool CoopNetSend(int nTo, int nChannel, CStream &stm);         // host: to a slot, -1 = everybody; client: to the host
+bool CoopNetSendText(int nTo, const char *szName, const char *szText);
+void CoopNetOnJoined(CoopNetJoined pJoined);                   // host: this player's PC has the level and a body: send it everything
+void CoopNetTellJoined(int nSlot);
+bool CoopNetReceive(int nFrom, CStream &stm);
+void CoopNetMsgInit();
+CXServerSlot *CoopNetSlot(int nSlot);              // host: the connection of a player, 0 = none ready
+int  CoopNetFromSlot(CXServerSlot *pSlot);
+int  CoopNetMySlot();                              // client: which player I am (0-3), -1 = not known yet
+CXGame *CoopNetGame();
+
 void CoopNetInit(CXGame *pGame);
 void CoopNetFrame();                               // every frame, also in menus
 
