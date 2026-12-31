@@ -1154,6 +1154,7 @@ static void OnJoined(int nSlot)
 		if (s_rides[i].idVehicle)
 			SendRide(nSlot, i);
 	s_szLabel[nSlot] = "";
+	CoopNetDriveJoined(nSlot);
 	char sz[128];
 	_snprintf(sz, sizeof(sz), "if (Coop_NW_Joined) then Coop_NW_Joined(%d); end", nSlot + 1);
 	WorldScript(sz);

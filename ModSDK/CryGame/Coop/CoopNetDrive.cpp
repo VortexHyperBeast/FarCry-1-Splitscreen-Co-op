@@ -166,7 +166,7 @@ bool CoopNetDriveMsg(int nWhat, CStream &stm)
 			s_idGun[l] = (EntityId)id;
 			s_bGunSet[l] = true;
 			s_fGunAt[l] = 0;
-			CoopTrack(id ? "online: at a mounted gun (%d)" : "online: off the mounted gun", (int)id);
+			CoopTrack(id ? "online: at a mounted gun (%d)" : "online: at no mounted gun", (int)id);
 		}
 		return true;
 	}
@@ -438,6 +438,12 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 	sv.w = vectorf(pt.vRot);
 	pVeh->GetPhysics()->Action(&sv);
 	d.vMine = vNow;
+}
+
+// Whoever comes in is told of their gun once, also that there is none.
+void CoopNetDriveJoined(int nSlot)
+{
+	s_drive[nSlot].idGun = (EntityId)~0u;
 }
 
 // The driver's PC is gone: the vehicle comes to a stop by itself. (A boat has nothing

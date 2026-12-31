@@ -12,7 +12,8 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot);     //
 void CoopNetDriveHost();                                                      // host, ten times a second
 bool CoopNetDriveMsg(int nWhat, CStream &stm);                                // client: a message for this part
 void CoopNetDriveClient();                                                    // client, every frame
-void CoopNetDriveClear();                                                     // another level, a load, the end
+void CoopNetDriveClear();
+void CoopNetDriveJoined(int nSlot);                 // host: this player's PC has the level                                                     // another level, a load, the end
 
 // Messages on eNetWorld (after EWorldMsg's own).
 enum { eWGun = 20, eWHealth, eWPlace, eWWait, eWReady };

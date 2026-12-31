@@ -1522,9 +1522,11 @@ int CCoopManager::NetTestCase(int c, int ph)
 			}
 			if (ph == 2 || ph == 3)
 				return NetTestAway(ph == 2, "left at the mounted gun");
+			if (ph >= 5)
+				return NetTestWalk(ph - 5, "left at the mounted gun");
 			PASS_OR(LuaTestResult("online", n + 1, "Coop_TestGunFree();", false) == 0 && !pMe->m_pMountedWeapon, "back in the game, the gun is %s, they are %s",
 				LuaTestResult("online", n + 1, "Coop_TestGunFree();", false) == 0 ? "free" : "STILL taken", pMe && pMe->m_pMountedWeapon ? "STILL at a gun" : "on foot");
-			return 2;
+			return 1;
 		}
 		if (ph == 1)
 		{
@@ -1767,6 +1769,47 @@ int CCoopManager::NetTestAway(bool bGoing, const char *szWhat)
 	return 1;
 }
 
+// Back in the game: can they walk (steps 0 to 2)? By the bodies on both PCs.
+int CCoopManager::NetTestWalk(int nStep, const char *szWhat)
+{
+	int n = s_nt.n;
+	float fIn = CoopSeconds() - s_nt.fPhase;
+	CPlayer *pMe = m_players[n].bActive ? GetPlayer(m_players[n].id) : 0;
+	IEntity *pEnt = pMe ? pMe->GetEntity() : 0;
+	if (!pEnt)
+		FAILED("%s: gone again", szWhat);
+	SRepPlayer &rn = s_rep[n].players[n];
+	if (nStep == 0)
+	{
+		if (fIn < 4.0f)
+			return 0;                        // (put next to the team, weapon in hand)
+		if (m_players[n].bDowned || pMe->m_pVehicle)
+			SKIP("%s: walking not looked at, they are %s", szWhat, m_players[n].bDowned ? "down" : "in a vehicle");
+		float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
+		if (fOff > 5.0f)
+			FAILED("%s: their body stands %.0f m from where it is on the host's PC", szWhat, fOff);
+		if (!NetFreeWay(n, 4.0f, s_nt.fYaw))
+			SKIP("%s: walking not looked at, no free level ground around them", szWhat);
+		CoopNetTestLook(n, Vec3(0, 0, s_nt.fYaw));
+		return 1;
+	}
+	if (nStep == 1)
+	{
+		if (fIn < 0.6f)
+			return 0;
+		s_nt.v1 = pEnt->GetPos();
+		float st[4] = { 0, 1, 0, 0 };
+		TestPad(n, n, 0, 1.0f, st, false);
+		return 1;
+	}
+	if (fIn < 2.5f)
+		return 0;
+	float d = (pEnt->GetPos() - s_nt.v1).Length();
+	float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
+	NetResult(d > 1.5f && fOff < 0.7f ? 0 : 1, "%s, back in the game: stick forward for 1 s moves them %.1f m on the host's PC, %.2f m between the two PCs afterwards", szWhat, d, fOff);
+	return 2;
+}
+
 // A checkpoint here and now.
 void CCoopManager::NetTestSave()
 {
@@ -1954,9 +1997,10 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 	}
 	if (ph == 23)
 	{
-		int nR = NetTestAway(false, "left at the wheel");
-		return nR == 1 ? 2 : nR;
+		return NetTestAway(false, "left at the wheel");
 	}
+	if (ph >= 24 && ph <= 26)
+		return NetTestWalk(ph - 24, "left at the wheel");
 
 	// 30-39: a checkpoint is loaded.
 	if (ph == 30)

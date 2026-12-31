@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.94 (next build, protocol 6), UNTESTED
+- FIX (online): a joined player who left with LEAVE THE GAME while at a mounted gun, and came back, was held at that gun by their own PC: no stick, no teleport moved them. Leaving on purpose now clears the gun, seat, scene and story video of the old game, as a lost connection did, and the host tells every newcomer whether they stand at a gun.
+- Tests: `leavegun` and `leavedrive` end with the returned player walking: FAIL if the stick does not move them on both PCs.
+
 ## v1.93 = coop-run344 (player names and profiles, protocol 6), UNTESTED
 - NEW: players have names and their own profiles. NAMES / PROFILES on the players page (RT on a controller), or YOUR NAME on the ONLINE CO-OP page: every player of this PC has a box and picks, makes, renames or deletes a profile with their own controller (keyboard on the screen), the mouse or the real keyboard. Up to 24 profiles, names of up to 16 characters.
 - A profile keeps name, skin, buttons, controller picture, look speed, inverted look and rumble. It belongs to the person, not to the place: whoever plays as player 3 today finds their settings there. Changes made anywhere go into the profile by themselves (`coop_profiles.cfg` in the game folder).

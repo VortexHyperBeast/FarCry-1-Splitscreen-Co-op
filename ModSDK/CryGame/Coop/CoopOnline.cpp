@@ -1249,8 +1249,12 @@ static void ClientOff(const char *szWhy)
 {
 	if (s_nMode != 2)
 		return;
+	// (leaving on purpose comes here first: CoopNetDisconnected has nothing left to do then.
+	// The gun they had stood at held them again when they came back.)
+	CoopNetWorldGone();
 	s_nMode = 0;
 	s_cl.bWant = false;
+	s_cl.bTp = false;
 	s_cl.bIn = s_cl.bWasIn = false;
 	s_cl.fHostGone = 0;
 	s_cl.nSlot = -1;
