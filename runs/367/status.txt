@@ -1,0 +1,7 @@
+run=367
+sha=3ea7e088706f162e1e29bde53562168badd52405
+ref=claude/project-thread-n3sze8
+outcome=skipped
+error_lines=0
+release=skipped
+package=skipped
