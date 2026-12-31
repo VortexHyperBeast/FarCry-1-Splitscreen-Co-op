@@ -67,6 +67,10 @@ bool CoopNetSendText(int nTo, const char *szName, const char *szText);
 void CoopNetOnJoined(CoopNetJoined pJoined);                   // host: this player's PC has the level and a body: send it everything
 void CoopNetTellJoined(int nSlot);
 void CoopNetTextClear(int nSlot);
+struct IConsole;
+void CoopNetLinkInit(IConsole *pConsole);         // CoopNetLink.cpp: lost packets, the tester's bad connection
+void CoopNetLinkNew();
+void CoopNetLinkFrame();
 void CoopNetHeardFrom(int nSlot);
 bool CoopNetReceive(int nFrom, CStream &stm);
 void CoopNetMsgInit();
