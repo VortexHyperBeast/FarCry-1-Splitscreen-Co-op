@@ -360,6 +360,8 @@ int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, c
 
 bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy, bool bAlong)
 {
+	if (VehicleWrecked(pVehicle))
+		return false;
 	SCoopPlayer &p = m_players[nSlot];
 	if (nSlot < 0 || (nSlot == 0 && !CoopNetHosting()) || !pVehicle || pPlayer->m_pVehicle || p.idRide || p.bDowned || !pPlayer->IsAlive())
 		return false;

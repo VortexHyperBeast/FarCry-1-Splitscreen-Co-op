@@ -403,6 +403,8 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 			CoopTrack("online: %s starts %.1f m from where P%d's PC has it, P%d is told", pVeh->GetName(), (vNow - d.vPos).Length(), nSlot + 1, nSlot + 1);
 		}
 	}
+	if (pVeh->GetScriptObject() && stricmp(pVeh->GetEntityClassName(), "Paraglider") == 0)
+		pVeh->GetScriptObject()->SetValue("NWDrivenAt", CoopNetGame()->GetSystem()->GetITimer()->GetCurrTime());
 	d.idMine = d.id;
 	d.fMineAt = fNow;
 	d.vMine = vNow;
@@ -755,10 +757,20 @@ bool CCoopManager::NetBadSpot(int nSlot, IEntity *pMe, IEntity *pVeh, const char
 		szWhy = "below the ground";
 		return true;
 	}
-	// (a vehicle that has driven on meanwhile says nothing: hills lie between)
-	if ((vChest - vMid).Length() < 12.0f && pWorld->RayWorldIntersection(vectorf(vMid), vectorf(vChest - vMid), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+	// (a vehicle that has driven on meanwhile says nothing: hills lie between. A wall is in
+	// the way from its middle and from its top, a bump in the ground only from its middle:
+	// three false alarms in Training, run 351)
+	Vec3 vTop(vMid.x, vMid.y, vHi.z);
+	float fNear = 0.5f * max(vHi.x - vLo.x, vHi.y - vLo.y) + 3.5f;
+	Vec3 vHead = v + Vec3(0, 0, 1.6f);
+	if ((vChest - vMid).Length() < fNear
+		&& pWorld->RayWorldIntersection(vectorf(vMid), vectorf(vChest - vMid), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2)
+		&& pWorld->RayWorldIntersection(vectorf(vTop), vectorf(vHead - vTop), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
 	{
-		szWhy = "behind something solid";
+		static char s_szHit[96];
+		_snprintf(s_szHit, sizeof(s_szHit), "behind something solid (%s, %.1f of %.1f m on the way)", hit.bTerrain ? "the ground" : "scenery", hit.dist, (vHead - vTop).Length());
+		s_szHit[sizeof(s_szHit) - 1] = 0;
+		szWhy = s_szHit;
 		return true;
 	}
 	for (int k = 0; k < 8; k++)
@@ -823,8 +835,26 @@ void CCoopManager::NetCheckOut()
 		bool bFound = false;
 		bool bOnly = m_bSpotOnlyPreferred;
 		m_bSpotOnlyPreferred = true;
+		// (the first one with nothing between it and the vehicle, else the first one)
+		Vec3 vAny;
+		bool bAny = false;
 		for (int k = 0; k < 16 && !bFound; k++)
-			bFound = FindFreeSpot(pVeh, pEnt, kDeg[k & 7], min(fHalf, 5.0f) + (k < 8 ? 0.8f : 2.2f), vOut) >= 0;
+		{
+			if (FindFreeSpot(pVeh, pEnt, kDeg[k & 7], min(fHalf, 5.0f) + (k < 8 ? 0.8f : 2.2f), vOut) < 0)
+				continue;
+			if (!bAny)
+				vAny = vOut;
+			bAny = true;
+			const char *szNo = "";
+			pEnt->SetPos(vOut);
+			bFound = !NetBadSpot(i, pEnt, pVeh, szNo);
+		}
+		pEnt->SetPos(vWas);
+		if (!bFound && bAny)
+		{
+			vOut = vAny;
+			bFound = true;
+		}
 		m_bSpotOnlyPreferred = bOnly;
 		if (!bFound)
 			bFound = FindFloorNear((vLo + vHi) * 0.5f, i, vOut);

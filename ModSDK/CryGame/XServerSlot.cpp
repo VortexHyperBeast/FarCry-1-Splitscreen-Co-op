@@ -1183,6 +1183,14 @@ void CXServerSlot::OnClientMsgPlayerProcessingCmd(CStream &stm)
 		m_iLastCommandClientPhysTime = m_PlayerProcessingCmd.GetPhysicalTime();
 
 		float fCurTime=m_pTimer->GetAsyncCurTime(), fTimeDiff, fTimeThresh;
+#ifdef FC_LOCAL_COOP
+		// The joined PC's clock is told as "our physics clock + the difference". In a real
+		// multiplayer server that clock and the timer are one, here they are not (loads, the
+		// timer starts anew with a level): the joined PC's clock was thrown seconds ahead with
+		// every packet and pulled back, cars there did not pull, boats raced (run 351).
+		if (CoopNetHosting())
+			fCurTime = iSrvTime*timeGran;
+#endif
 		fTimeDiff = fabsf(timeGran*(m_iLastCommandClientPhysTime+iPing-m_iClientWorldPhysTimeDelta)-fCurTime);
 		fTimeThresh = max(fPing,m_pTimer->GetFrameTime())*1.4f;
 		if (fTimeDiff > fTimeThresh)

@@ -892,6 +892,29 @@ void CoopNetEndMyRide(EntityId idBody)
 		}
 }
 
+void CoopNetLeftSeat(EntityId idVehicle, EntityId idBody)
+{
+	IEntity *pEnt = WorldEntity(idBody), *pVeh = WorldEntity(idVehicle);
+	CPlayer *pPlayer = WorldPlayer(pEnt);
+	if (!pPlayer || !pVeh || !pPlayer->GetVehicle() || pPlayer->GetVehicle()->GetEntity() != pVeh)
+		return;                              // (the game did it)
+	char sz[96];
+	_snprintf(sz, sizeof(sz), "if (Coop_NW_LeftOut) then Coop_NW_LeftOut(%d, %d); end", (int)idVehicle, (int)idBody);
+	sz[sizeof(sz) - 1] = 0;
+	WorldScript(sz);
+	bool bByScript = !pPlayer->GetVehicle();
+	if (!bByScript)
+	{
+		pPlayer->LeaveVehicle();
+		pEnt->ActivatePhysics(true);
+		pPlayer->m_AnimationSystemEnabled = 1;
+		pEnt->ResetAnimations(0);
+		if (pEnt->GetScriptObject())
+			pEnt->GetScriptObject()->SetToNull("theVehicle");
+	}
+	CoopTrack("online: %s is out of %s, as on the host's PC%s", pEnt->GetName(), pVeh->GetName(), bByScript ? "" : " (by force)");
+}
+
 IEntity *CoopNetRideOf(EntityId idBody)
 {
 	if (CoopNetHosting() && g_pCoop && g_pCoop->GetSlot(0).idRide && g_pCoop->GetSlot(0).id == idBody)

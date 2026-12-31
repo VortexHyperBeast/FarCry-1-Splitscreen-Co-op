@@ -19,6 +19,7 @@
 #include <IAgent.h>
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopOnline.h"
 #endif
 
 //////////////////////////////////////////////////////////////////////
@@ -622,6 +623,10 @@ bool	bCanBreak = (velScale>=0);
 	int iCurTime = pWorld->GetiPhysicsTime();
 	float dt = (iCurTime - m_iPrevMoveTime)*pWorld->GetPhysVars()->timeGranularity;	
 	m_iPrevMoveTime = iCurTime;
+#ifdef FC_LOCAL_COOP
+	if (CoopNetClient() && (dt < -0.05f || dt > 0.1f))
+		dt = dt < 0 ? 0.0f : 0.1f;       // (the clock was set)
+#endif
 	if( dt>.1f )
 		dt = .1f;
 
@@ -753,6 +758,10 @@ void CVehicle::ProcessMovementParaglider(CXEntityProcessingCmd &cmd )
 	float dt = (iCurTime - m_iPrevMoveTime)*pWorld->GetPhysVars()->timeGranularity;	
 
 	m_iPrevMoveTime = iCurTime;
+#ifdef FC_LOCAL_COOP
+	if (CoopNetClient() && (dt < -0.05f || dt > 0.1f))
+		dt = dt < 0 ? 0.0f : 0.1f;       // (the clock was set)
+#endif
 	if( dt>.1f )
 		dt = .1f;
 	if(!m_pEntity->GetPhysics())
@@ -865,6 +874,10 @@ void CVehicle::ProcessMovement(CXEntityProcessingCmd &cmd)
 	int iCurTime = pWorld->GetiPhysicsTime();
 	float dt = (iCurTime - m_iPrevMoveTime)*pWorld->GetPhysVars()->timeGranularity;	
 	m_iPrevMoveTime = iCurTime;
+#ifdef FC_LOCAL_COOP
+	if (CoopNetClient() && (dt < -0.05f || dt > 0.1f))
+		dt = dt < 0 ? 0.0f : 0.1f;       // (the clock was set)
+#endif
 
 	if (m_bAcceleratedLastUpdate)
 		m_bAcceleratedLastUpdate = false;
