@@ -38,6 +38,7 @@ struct SCoopNetStatus
 	int  nTries;
 	char szReason[64]; // why the last session ended, kept until the next join or host
 	int  nPlayers;     // host: players from other PCs who are connected
+	char szHost[64];   // the address joined
 };
 void CoopNetGetStatus(SCoopNetStatus &s);
 

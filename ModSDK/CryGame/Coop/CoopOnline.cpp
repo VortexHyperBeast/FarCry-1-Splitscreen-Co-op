@@ -279,6 +279,7 @@ void CoopNetGetStatus(SCoopNetStatus &s)
 {
 	memset(&s, 0, sizeof(s));
 	strncpy(s.szReason, s_cl.szStop.c_str(), sizeof(s.szReason) - 1);
+	strncpy(s.szHost, s_cl.szIP.c_str(), sizeof(s.szHost) - 1);
 	s.nTries = s_cl.nTries;
 	s.nPlayers = CoopNetRemoteCount();
 	if (s_nMode == 1)

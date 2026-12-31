@@ -18,6 +18,7 @@
 #include "stdafx.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopOnline.h"
+#include "Coop/CoopWatchdog.h"
 void CoopTrack(const char *szFormat, ...);
 #endif
 #include "XClient.h"
@@ -470,7 +471,10 @@ void CXClient::OnXContextSetup(CStream &stm)
 	
 #ifdef FC_LOCAL_COOP
 	if (CoopNetClient())
+	{
 		CoopTrack("online: the host answered, loading %s", m_GameContext.strMapFolder.c_str());
+		CoopWatchdogLoading();
+	}
 #endif
 	if(!m_pISystem->LoadLevel(m_GameContext.strMapFolder.c_str(), m_GameContext.strMission.c_str(), false))
 	{

@@ -488,7 +488,7 @@ void CCoopManager::OnlineMenuDraw()
 	MenuText(420, 390, 340, 16, "Same network or a direct IP, UDP port 49001.", 11, 0.8f, 0.85f, 0.8f, 1, 1);
 
 	char szStatus[160];
-	StatusLine(st, s_on.szIP, szStatus, sizeof(szStatus));
+	StatusLine(st, st.szHost[0] ? string(st.szHost) : s_on.szIP, szStatus, sizeof(szStatus));
 	const char *szShow = s_on.szMessage.empty() ? szStatus : s_on.szMessage.c_str();
 	if (szShow[0])
 	{
