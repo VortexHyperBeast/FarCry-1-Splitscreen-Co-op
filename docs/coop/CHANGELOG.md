@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.90 (next build), UNTESTED
+- FIX: a host who had died alone stayed on the checkpoint menu after somebody joined: the game's rules had made them a new body behind the menu, so nothing sent everybody back to the checkpoint. That body is no longer made, and 2.5 s after the join everybody goes back to the last checkpoint.
+
 ## v1.89, test build (online co-op: smooth driving), UNTESTED
 - FIX: with the host riding along, the boat a joined player drives jumped on the host's screen (up to 8 m, 12 to 19 times in one ride). The host steered its own copy with the same keys and pulled it back. It now moves the vehicle along the driver's own path, a tenth of a second behind, and a late message or a slow frame fades out instead of a jump.
 - FIX: passengers and their camera are placed after the vehicle moved in the same frame.
