@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.98 = coop-runNNN (protocol 9), UNTESTED
+## v1.98 = coop-run381 (protocol 9), UNTESTED
 - FIX (online), found on 374: when the host went to the main menu, joined players read "You were taken out of the game.". They read "The host ended the game." now.
 - Tests: the run through the campaign (`coop_selftest=online:campaign`) stands still while the waiting screen is up, says how many players are on another PC in each level, and gives a FAIL when one did not come along.
 - FIX (online), found on 374 (Training crowe2 / Gunship3, Boat Gunship4 and patrol boats): people in a helicopter, and some crews of boats, were shown 1600 m off on a joined PC. A helicopter has no seats there (its tables are made on the host only), a boat's crew got the seat but not the place on it, and the repair of v1.97 took the world position for the place on the vehicle. The host now sends the place too (`eWBinds`, `SitRight`, `Coop_NW_Sit`). The message changed: needs a new protocol number.
