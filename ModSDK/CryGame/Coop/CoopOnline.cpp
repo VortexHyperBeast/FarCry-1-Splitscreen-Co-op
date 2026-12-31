@@ -166,6 +166,7 @@ struct SRemote
 	bool          bRegroup;       // was away while the others played on
 	Vec3          vLast;
 	float         fLastAt;        // when vLast was taken
+	float         fLate;          // the longest wait for a command since then: they catch up in one frame
 	float         fMaxDrift;
 	int           nPutRight;
 	bool          bQuiet;         // said: not answering
@@ -185,6 +186,7 @@ struct SRemote
 		nGot = 0;
 		nTpSeq = nTpAck = 0;
 		fLastAt = 0;
+		fLate = 0;
 		fMaxDrift = 0;
 		nPutRight = 0;
 		bQuiet = false;
@@ -1133,6 +1135,8 @@ static bool ReadPlayer(int n, CStream &stm, unsigned int nTeam, unsigned char nL
 	r.bPos = true;
 	r.bAim = bAim;
 	r.nTpAck = nAck;
+	if (r.fRecv > 0)
+		r.fLate = max(r.fLate, NetNow() - r.fRecv);
 	r.fRecv = NetNow();
 	r.nGot++;
 	CoopNetGuestState(n, nTeam, nLimp, bUse);
@@ -1230,7 +1234,9 @@ void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
 	Vec3 vNow = pEnt->GetPos();
 	// Moved by the host (beside a vehicle, out of the scenery: often only 1 to 2 m), not by
 	// walking or falling: told, or their next command puts them back (run 366, Humvee14).
-	float fStep = min(max(NetNow() - r.fLastAt, 0.0f), 1.0f);
+	// (after a hole in the connection they walk its whole length in one frame: that is no move by the host)
+	float fStep = min(max(max(NetNow() - r.fLastAt, 0.0f), r.fLate), 1.0f);
+	r.fLate = 0;
 	if (!r.bLast || (vNow - r.vLast).Length() > min(kJump, 0.8f + 25.0f * fStep))
 		NewPlace(nSlot, pEnt);
 	r.bLast = true;
