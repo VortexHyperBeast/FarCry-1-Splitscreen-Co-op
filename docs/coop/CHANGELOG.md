@@ -1,6 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.99 (in work), UNTESTED
+- Boat's boatpull (online), 381: after a joined player had driven it, its raft still hung on it on the host; under the host's hand it moved 1 m, tipped over and blew up. The chain now lets go on the host too when a joined player drives it (host alone: tied as in the original game).
+- Tests, 381: "P2 is STILL in the wreck" was the test: the boat had blown up before, and the test put P2 into the wreck, past the check every real way in has. It says "blew up by itself" now. The blast is tested at the wheel, at the gun and in a passenger's seat in turn. As a safety net nobody stays seated in a wreck for more than 1 s, on any PC (`LeaveWrecks`; log "still sits in the wreck", which should never show).
+- FIX (online): a boat that lies a little high in the water could be used or not by chance (boatpull "a_boat_out_of_the_water" in one run, fine in another). Online, up to 0.25 m now counts as in the water on every PC.
 - FIX (splitscreen too): the DOWN marker and the other teammate markers stay clear of the HUD in every view: radar, health, armor, ammo, weapon strip, and the view's own name and message top left. Checked offline with 800,000 random places in all splits and text sizes (`tools/coop_marks_test.cpp`).
 - FIX (splitscreen too): the results of the last level could be over before anybody saw them: their 12 s also ran during the opening scene, "waiting for others" and menus. Online, players of other PCs could be "Player 2" in them; names are taken at the end of the level now.
 - FIX: - and _ could not be typed for a name on a German keyboard, M not on a French one.

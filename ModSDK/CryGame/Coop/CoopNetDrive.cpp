@@ -470,6 +470,12 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 	if (d.idBegun != d.id)
 	{
 		d.idBegun = d.id;
+		// (its raft would hang on to it here as well: boatpull came back on a taut chain and
+		// tipped over under the host, run 381)
+		char szFree[80];
+		_snprintf(szFree, sizeof(szFree), "if (Coop_NW_FreeChains) then Coop_NW_FreeChains(%d); end", (int)d.id);
+		szFree[sizeof(szFree) - 1] = 0;
+		CoopNetGame()->GetSystem()->GetIScriptSystem()->ExecuteBuffer(szFree, strlen(szFree));
 		if (stricmp(pVeh->GetEntityClassName(), "Paraglider") == 0 && vNow.z - d.vPos.z > 1.5f)
 		{
 			TellPlace(d, nSlot, pVeh);

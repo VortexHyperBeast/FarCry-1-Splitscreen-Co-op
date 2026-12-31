@@ -1160,6 +1160,42 @@ void CoopNetLeftSeat(EntityId idVehicle, EntityId idBody)
 	CoopTrack("online: %s is out of %s, as on the host's PC%s", pEnt->GetName(), pVeh->GetName(), bByScript ? "" : " (by force)");
 }
 
+// Nobody stays in a wreck, whatever way they came or stayed there: the game puts everybody
+// out in the moment of the blast, once. Looked at on every PC, all seats.
+static void LeaveWrecks(float fNow)
+{
+	static float s_fIn[COOP_MAX_PLAYERS] = { 0 };
+	for (int i = 0; i < COOP_MAX_PLAYERS && g_pCoop; i++)
+	{
+		EntityId id = i == 0 ? CoopNetGame()->m_pClient->GetPlayerId() : g_pCoop->GetSlot(i).id;
+		IEntity *pEnt = WorldEntity(id);
+		CPlayer *pPlayer = WorldPlayer(pEnt);
+		IEntity *pVeh = pPlayer && pPlayer->GetVehicle() ? pPlayer->GetVehicle()->GetEntity() : 0;
+		int nWreck = 0;
+		if (!pVeh || !pVeh->GetScriptObject() || !pVeh->GetScriptObject()->GetValue("bExploded", nWreck) || !nWreck)
+		{
+			s_fIn[i] = 0;
+			continue;
+		}
+		if (s_fIn[i] <= 0 || fNow < s_fIn[i])
+			s_fIn[i] = max(fNow, 0.001f);
+		if (fNow - s_fIn[i] < 1.0f)
+			continue;
+		s_fIn[i] = 0;
+		CoopTrack("online: P%d still sits in the wreck of %s: put out", g_pCoop->NumOf(i), pVeh->GetName());
+		if (CoopNetHosting())
+		{
+			char sz[80];
+			_snprintf(sz, sizeof(sz), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)id);
+			sz[sizeof(sz) - 1] = 0;
+			WorldScript(sz);
+		}
+		else if (pEnt->IsBound())
+			pVeh->Unbind(id, 0, true);
+		CoopNetLeftSeat(pVeh->GetId(), id);  // (nothing left to do if that was enough)
+	}
+}
+
 IEntity *CoopNetRideOf(EntityId idBody)
 {
 	if (CoopNetHosting() && g_pCoop && g_pCoop->GetSlot(0).idRide && g_pCoop->GetSlot(0).id == idBody)
@@ -1640,6 +1676,7 @@ void CoopNetWorldFrame()
 			HostRides();
 			HostLabels();
 		}
+		LeaveWrecks(fNow);
 		static float s_fNextRest = 0;
 		if (fNow >= s_fNextRest || s_fNextRest - fNow > 2.0f)
 		{
@@ -1655,6 +1692,7 @@ void CoopNetWorldFrame()
 	ClientSequences();
 	ClientRides(false);
 	CoopNetDriveClient();
+	LeaveWrecks(fNow);
 	ClientLabel();
 	static float s_fNextSeen = 0;
 	if (fNow >= s_fNextSeen || s_fNextSeen - fNow > 1.0f)

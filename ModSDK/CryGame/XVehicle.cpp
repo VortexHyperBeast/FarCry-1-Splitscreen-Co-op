@@ -378,9 +378,9 @@ void CVehicle::UpdateBoat(float fTimeStep)
 	bool inwatersave = m_btInWater;
 	m_btInWater = (waterLevel>m_fWaterlevelLimit);
 #ifdef FC_LOCAL_COOP
-	// A boat that lies a little high on a joined PC: the host lets nobody into one that is
-	// out of the water, so with a driver in it, it floats (its engine did nothing).
-	if (CoopNetClient() && !m_btInWater && waterLevel > -0.25f && HasDriver())
+	// Online the limit for coming out of the water counts for going in as well: a boat that
+	// lies a little high was usable or not by chance, and not the same on every PC.
+	if ((CoopNetClient() || CoopNetHosting()) && !m_btInWater && waterLevel > -0.25f)
 		m_btInWater = true;
 #endif
 
