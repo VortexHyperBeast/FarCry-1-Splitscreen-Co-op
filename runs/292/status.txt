@@ -1,0 +1,7 @@
+run=292
+sha=a446d7ffbbfa1d1172ba1ef6bec2aadac8fa98e0
+ref=claude/project-thread-v600rw
+outcome=success
+error_lines=0
+release=success
+package=success
