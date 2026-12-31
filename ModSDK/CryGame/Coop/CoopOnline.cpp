@@ -28,6 +28,7 @@
 #include "CoopManager.h"
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
+#include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
 #include "CoopNetRoster.h"
 #include "Game.h"
@@ -48,6 +49,7 @@ void CoopTrack(const char *szFormat, ...);
 static const int   kProtocol     = 2;       // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
+static const float kHostAway = 600.0f;      // ... and how long a client waits for a host who quit
 static const float kComeBackLost = 45.0f;   // ... and after a lost connection
 static const float kSilent       = 20.0f;   // seconds without a word: the other PC is gone
 static const float kMaxDrift     = 0.15f;   // metres the host's body may be off
@@ -182,6 +184,7 @@ static struct SClientState
 	bool   bWant;
 	float  fNextTry;
 	int    nTries;
+	float  fWaitUntil;                       // the host is gone: tried for till then
 	unsigned int nSeq;
 	unsigned int nHist[3][2];
 	bool   bTp, bTpYaw;
@@ -257,6 +260,14 @@ bool CoopNetAway(int nSlot)
 		(!s_remote[nSlot].pSlot || !s_remote[nSlot].bCmd);
 }
 
+bool CoopNetMissing(int nSlot, string &szName)
+{
+	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed)
+		return false;
+	szName = s_remote[nSlot].szName;
+	return !CoopNetSlot(nSlot) || s_remote[nSlot].idSent == INVALID_WID;
+}
+
 CXServerSlot *CoopNetSlot(int nSlot)
 {
 	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed || !s_remote[nSlot].pSlot || !s_remote[nSlot].pSlot->IsContextReady())
@@ -320,7 +331,14 @@ void CoopNetServerGone()
 {
 	// (over a level change the new server comes at once: the mode stays)
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (s_remote[i].bUsed && s_remote[i].pSlot)
+		{
+			s_remote[i].fGoneAt = NetNow();
+			s_remote[i].fKeep = kComeBackLoad;
+		}
 		s_remote[i].pSlot = 0;
+	}
 }
 
 void CoopNetLevelChange()
@@ -336,6 +354,9 @@ void CoopNetLevelChange()
 		if (!r.bUsed)
 			continue;
 		CXServerSlot *pSlot = r.pSlot;
+		// (a load from the menu ended the server a moment ago)
+		if (pSlot || fNow - r.fGoneAt < 5.0f)
+			CoopNetWaitFor(i);
 		r.pSlot = 0;
 		r.fGoneAt = fNow;
 		r.fKeep = kComeBackLoad;
@@ -778,8 +799,15 @@ void CoopNetDisconnected(const char *szCause)
 	CoopNetWorldGone();
 	s_cl.bTp = false;
 	s_cl.bIn = false;
+	// The host quit, crashed or picks another save: we wait for them, till the player here
+	// has enough of it (LEAVE THE GAME on the online page).
+	if (s_cl.bWasIn && !strstr(szCause, "CoopLevel"))
+	{
+		s_cl.nTries = 0;
+		s_cl.fWaitUntil = NetNow() + kHostAway;
+	}
 	bool bEnd = strstr(szCause, "CoopVersion") || strstr(szCause, "CoopFull") || strstr(szCause, "CoopLeft") ||
-		strstr(szCause, "Kicked") || strstr(szCause, "ServerShutdown") || strstr(szCause, "VersionError");
+		strstr(szCause, "Kicked") || (strstr(szCause, "ServerShutdown") && !s_cl.bWasIn) || strstr(szCause, "VersionError");
 	if (bEnd)
 	{
 		ClientOff(szCause);
@@ -852,7 +880,7 @@ static void ClientFrame()
 	{
 		if (!s_cl.bWant || fNow < s_cl.fNextTry)
 			return;
-		if (s_cl.nTries >= 40)
+		if (s_cl.nTries >= 40 && fNow > s_cl.fWaitUntil)
 		{
 			ClientOff("no answer from the host");
 			return;
@@ -889,6 +917,7 @@ static void ClientFrame()
 	if (s_cl.bIn)
 	{
 		s_cl.nTries = 0;
+		s_cl.fWaitUntil = 0;
 		s_cl.bWasIn = true;
 		if (s_cl.bTp)
 		{
@@ -1016,6 +1045,7 @@ void CoopNetFrame()
 			s_nMode = 2;
 			s_cl.bWant = true;
 			s_cl.nTries = 0;
+			s_cl.fWaitUntil = 0;
 			s_cl.fNextTry = 0;
 			s_cl.bIn = s_cl.bWasIn = false;
 			s_cl.nSlot = -1;
@@ -1040,6 +1070,7 @@ void CoopNetFrame()
 		CoopTrack("online: the game ended, nobody can join any more");
 	}
 	CoopNetWorldFrame();
+	CoopNetWaitFrame();
 	CoopNetPlayersFrame();
 	if (s_nMode)
 		NetReport();

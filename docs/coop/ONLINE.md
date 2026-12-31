@@ -36,6 +36,17 @@ The game itself sends every level entity's script state (doors, lifts, destroyed
 - Pockets: `Coop_NP_Inv` 4 times a second when changed. Pickups: looked at twice a second, full list on joining.
 - `kProtocol` 2: both PCs need the same build.
 
+## Saves, loads, level changes (`CoopNetSave.cpp`)
+- The .sav is the splitscreen co-op's (all bodies in it). `NAME.coop` beside it = who the players on other PCs were (`CoopNetRosterSave` / `CoopNetRosterLoad`), written in `CXGame::Save`, read in `CXGame::Load`. A co-op save with that file opens the game online again (`coop_online 1`). Saving the same checkpoint in a splitscreen game removes the file.
+- After a load or level change the host's game waits for everybody who was in (`CoopNetWaitFor`, 60 s at most, START / ENTER goes on): no damage, no AI, sequences paused, player 1's keys off. It is no real pause: the engine's clock must run, or nobody can join.
+- A client whose host quits, crashes or picks another save keeps trying for 10 minutes ("Waiting for the host"), then gives up.
+- ONLINE CO-OP page: CONTINUE loads a co-op save and opens it.
+
+## Players are kept (`CoopNetRoster.cpp`)
+- Key = `coop_player.id` + a number made from the PC's name (`CoopNetHello`). `s_kept` = everybody who was ever in this game; `bWaits` = their things wait for them, given back once by `CheckPlayers` -> `CoopNetRosterGive` (not when the body from the save is their own, or after a level change, where `LoadCarried` does it).
+- Written down by `Leave` and by each save (`KeepPlayer`: looks only, puts nothing away). `CoopNetAway(slot)` = place kept, nobody plays it: no damage, no bleeding out.
+- A new game clears the list (`ClearCarried`), a load replaces it (`CoopNetRosterLoad`).
+
 ## Settings
 `coop_online 1` (host), `coop_online_join IP` / `leave`, `coop_online_start LEVEL` (tester). LAN or direct IP, UDP port 49001 (`sv_port`).
 

@@ -954,7 +954,7 @@ static void OnJoined(int nSlot)
 	for (size_t i = 0; i < s_ents.size(); i++)
 	{
 		const char *szClass = s_ents[i].szClass.c_str();
-		if (!s_ents[i].bLift && !strstr(szClass, "BasicEntity") && strcmp(szClass, "ChainSwing") != 0)
+		if (!s_ents[i].bLift && !strstr(szClass, "BasicEntity") && strcmp(szClass, "ChainSwing") != 0 && strcmp(szClass, "SoundSpot") != 0)
 			continue;
 		_snprintf(sz, sizeof(sz), "if (Coop_NW_JoinEntity) then Coop_NW_JoinEntity(%d, %d); end", (int)s_ents[i].id, nSlot + 1);
 		WorldScript(sz);

@@ -67,6 +67,7 @@ bool CoopNetWho(int nSlot, string *pKey, string *pName, string *pModel);   // ho
 bool CoopNetAway(int nSlot);                       // host: their place is kept, nobody plays it now
 int  CoopNetMySlot();                              // client: which player I am (0-3), -1 = not known yet
 CXGame *CoopNetGame();
+bool CoopNetMissing(int nSlot, string &szName);    // host: a player from another PC who has no body on their PC now
 
 void CoopNetInit(CXGame *pGame);
 void CoopNetFrame();                               // every frame, also in menus

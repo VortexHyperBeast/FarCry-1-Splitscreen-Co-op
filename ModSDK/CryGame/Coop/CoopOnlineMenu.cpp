@@ -33,6 +33,8 @@ enum
 	ON_KEY_DEL = ON_KEY_1 + 11,
 	ON_JOIN,                      // JOIN, or CANCEL / LEAVE while there is a connection
 	ON_BACK,
+	ON_CONTINUE,                  // a co-op save, open to others
+	ON_SAVE_NEXT,
 	ON_COUNT
 };
 
@@ -44,6 +46,7 @@ static const float s_rc[ON_COUNT][4] =
 	{ 420, 208, 110, 34 }, { 535, 208, 110, 34 }, { 650, 208, 110, 34 },
 	{ 420, 248, 110, 34 }, { 535, 248, 110, 34 }, { 650, 248, 110, 34 },
 	{ 420, 322, 340, 40 }, { 325, 540, 150, 36 },
+	{  40, 368, 304, 30 }, { 350, 368,  30, 30 },
 };
 static const char *s_keys[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "DEL" };
 static const char *s_difficulty[5] = { "EASY", "MEDIUM", "CHALLENGING", "VETERAN", "REALISTIC" };
@@ -57,11 +60,12 @@ static struct SOnlineMenu
 	int    nSel;
 	int    nDifficulty;
 	bool   bStick;
+	bool   bWaitShown;           // the screen came up by itself while we wait for the host
 	// the banner over the game
 	int    nLastState, nLastPlayers;
 	float  fBannerUntil;
 	string szBanner;
-	SOnlineMenu() : nSel(ON_HOST), nDifficulty(1), bStick(false), nLastState(0), nLastPlayers(0), fBannerUntil(0) {}
+	SOnlineMenu() : nSel(ON_HOST), nDifficulty(1), bStick(false), bWaitShown(false), nLastState(0), nLastPlayers(0), fBannerUntil(0) {}
 } s_on;
 
 static float UiNow(CXGame *pGame)
@@ -136,7 +140,7 @@ static void StatusLine(const SCoopNetStatus &st, const string &szIP, char *sz, i
 	else if (st.nState == NET_JOINED)
 		_snprintf(sz, nSize, "Connected to %s.", szIP.c_str());
 	else if (st.nState == NET_WAITING)
-		_snprintf(sz, nSize, "Waiting for the host ...");
+		_snprintf(sz, nSize, "Waiting for the host. You are back in the game by yourself when it goes on.");
 	else
 		_snprintf(sz, nSize, "%s", ReasonText(st.szReason));
 	sz[nSize - 1] = 0;
@@ -152,6 +156,7 @@ void CCoopManager::OnlineMenuOpen()
 	m_nDragPad = -1;
 	m_bCountListOpen = false;
 	ScanLevels();
+	ScanCoopSaves();
 	s_on.szMessage = "";
 	s_on.nDifficulty = CLAMP(coop_difficulty->GetIVal(), 0, 4);
 	ICVar *pIP = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_online_ip");
@@ -255,6 +260,26 @@ void CCoopManager::OnlineMenuPress(int nItem)
 				CoopTrack("online screen: join %s", s_on.szIP.c_str());
 				pJoin->Set(s_on.szIP.c_str());
 			}
+		}
+		break;
+	case ON_SAVE_NEXT:
+		if (!m_saves.empty())
+			m_nMenuSave = (m_nMenuSave + 1) % (int)m_saves.size();
+		break;
+	case ON_CONTINUE:
+		if (bGame || st.nState != NET_IDLE || m_saves.empty())
+		{
+			s_on.szMessage = m_saves.empty() ? "There is no co-op save yet." : st.nState == NET_HOSTING ? "You are hosting already." : "Go to the main menu first.";
+			break;
+		}
+		{
+			string szSave = m_saves[m_nMenuSave].szFile;
+			OnlineMenuClose();
+			ICVar *pOnline = pConsole->GetCVar("coop_online");
+			if (pOnline)
+				pOnline->Set(1);
+			CoopTrack("online screen: going on with the save %s", szSave.c_str());
+			LoadCheckpoint(szSave.c_str());
 		}
 		break;
 	case ON_BACK:
@@ -431,7 +456,7 @@ void CCoopManager::OnlineMenuDraw()
 		const float *rc = s_rc[i];
 		bool bSel = i == s_on.nSel;
 		bool bMain = i == ON_HOST || i == ON_JOIN;
-		bool bOff = (i <= ON_HOST && (bGame || st.nState != NET_IDLE)) || (i >= ON_KEY_1 && i <= ON_KEY_DEL && (bGame || bLinked));
+		bool bOff = (i <= ON_HOST && (bGame || st.nState != NET_IDLE)) || (i >= ON_CONTINUE && (bGame || st.nState != NET_IDLE || m_saves.empty())) || (i >= ON_KEY_1 && i <= ON_KEY_DEL && (bGame || bLinked));
 		float fBg = bMain ? 0.3f : 0.18f;
 		MenuRect(rc[0], rc[1], rc[2], rc[3], fBg, fBg * 0.9f, fBg * 0.6f, bSel ? 1.0f : 0.88f);
 		MenuOutline(rc[0], rc[1], rc[2], rc[3], bSel ? 3.0f : 1.0f, gold[0], gold[1], gold[2], bSel ? 1.0f : 0.55f);
@@ -446,6 +471,10 @@ void CCoopManager::OnlineMenuDraw()
 			_snprintf(szLabel, sizeof(szLabel), "DIFFICULTY: %s", s_difficulty[s_on.nDifficulty]);
 		else if (i == ON_HOST)
 			strcpy(szLabel, "HOST GAME");
+		else if (i == ON_CONTINUE)
+			_snprintf(szLabel, sizeof(szLabel), "CONTINUE: %s", m_saves.empty() ? "no save yet" : m_saves[m_nMenuSave].szLabel.c_str());
+		else if (i == ON_SAVE_NEXT)
+			strcpy(szLabel, ">");
 		else if (i == ON_JOIN)
 			strcpy(szLabel, st.nState == NET_CONNECTING ? "CANCEL" : (bLinked ? "LEAVE THE GAME" : "JOIN"));
 		else
@@ -455,8 +484,8 @@ void CCoopManager::OnlineMenuDraw()
 		MenuText(rc[0], rc[1], rc[2], rc[3], szLabel, bMain ? 16.0f : 13.0f, fText, fText, fText, 1, 1);
 	}
 
-	MenuText(40, 374, 340, 16, "Your address (tell it to who joins):", 11, 0.8f, 0.85f, 0.8f, 1, 1);
-	MenuText(40, 392, 340, 20, s_on.szAddresses.empty() ? "no network found" : s_on.szAddresses.c_str(), 15, 1, 1, 1, 1, 1);
+	MenuText(40, 406, 340, 14, "Your address (tell it to who joins):", 11, 0.8f, 0.85f, 0.8f, 1, 1);
+	MenuText(40, 422, 340, 20, s_on.szAddresses.empty() ? "no network found" : s_on.szAddresses.c_str(), 15, 1, 1, 1, 1, 1);
 	MenuText(420, 374, 340, 16, "Both PCs need the same version of the mod.", 11, 0.8f, 0.85f, 0.8f, 1, 1);
 	MenuText(420, 390, 340, 16, "Same network or a direct IP, UDP port 49001.", 11, 0.8f, 0.85f, 0.8f, 1, 1);
 
@@ -506,6 +535,15 @@ void CCoopManager::OnlineMenuFrame()
 	{
 		s_on.szBanner = st.nPlayers > s_on.nLastPlayers ? "A player joined from another PC" : "A player from another PC left";
 		s_on.fBannerUntil = fNow + 4.0f;
+	}
+	// Waiting for the host in the main menu: say so (once, it can be closed).
+	if (st.nState != NET_WAITING)
+		s_on.bWaitShown = false;
+	else if (!s_on.bWaitShown && !m_bMenuOpen && m_pGame->m_bMenuOverlay && !m_pGame->m_pServer && !m_pGame->m_pClient)
+	{
+		s_on.bWaitShown = true;
+		OnlineMenuOpen();
+		s_on.nSel = ON_JOIN;
 	}
 	s_on.nLastState = st.nState;
 	s_on.nLastPlayers = st.nState == NET_HOSTING ? st.nPlayers : 0;

@@ -55,6 +55,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - To do after co-op works by IP (Vortex, 2026-12-31): Steam invites (ISteamNetworking through Far Cry's own app id: unproven; needs two PCs with two Steam accounts, so ROG-ALLY-1 free). Joining by IP stays as backup. The PCs are on one network: no VPN for tests.
 - Synced data: `Coop/CoopNetMsg.cpp`, how-to in `docs/coop/ONLINE.md`. Parallel branches, merged here: vehicles/world/story `claude/project-thread-mr76v4` (CoopNetWorld), menu `claude/project-thread-v600rw` (CoopOnlineMenu).
 - v1.82 = coop-run295 (compiles) = join fix + menu (292) + world/story + step 2 (`CoopNetPlayers.cpp/.lua`: team, revive, hits, pickups, ammo, voices, tags). UNTESTED; checklist `/mnt/project-files/coop-tests/v1.82-online-checklist.md`. Offline check of the scripts: Lua 4 from CryScriptSystem/LUA builds with small stubs.
+- v1.83 = next build: players kept (`CoopNetRoster.cpp`), saves / CONTINUE / waiting for everybody (`CoopNetSave.cpp`). UNTESTED; checklists `online-saves-checklist.md`, `v1.83-online-checklist.md`.
 - Known gaps: vehicles driven by a client, couch + online mix, level stats on clients, flashbang per client.
 
 ## Current state (2026-12-25)

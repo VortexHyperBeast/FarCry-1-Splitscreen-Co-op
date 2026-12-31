@@ -394,6 +394,11 @@ function Coop_NW_JoinEntity(id, player)
 	if (type(e.Distance) == "number" and type(e.base_pos) == "table") then
 		Game:CoopNetSend(player, "Lift", id.." "..format("%.3f", e.Distance).." "..(e.InUpPos or 0).." "..(e.bActive or 1));
 	end
+	-- (a sound that a checkpoint started or switched off again)
+	if (type(e.PlaySound) == "function" and e.bEnabled ~= nil and not g_NWLog[id]) then
+		if (e.bEnabled == 0) then Game:CoopNetSend(player, "Event", id.." Disable"); end
+		if (e.started == 1 and type(e.Properties) == "table" and e.Properties.bLoop == 1) then Game:CoopNetSend(player, "Event", id.." Play"); end
+	end
 	if (e.bWasDetached == 1 and not g_NWLog[id]) then Game:CoopNetSend(player, "Event", id.." ChainBroken"); end
 end
 

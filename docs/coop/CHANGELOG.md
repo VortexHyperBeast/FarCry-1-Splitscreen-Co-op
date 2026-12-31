@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.83, test build (online co-op: players and saves are kept), UNTESTED
+- NEW, online only: whoever drops out, leaves or restarts the game comes back as the same player: same number, look, weapons, ammo in clip and pocket, health, armor, items. Also in a later level (then with full health), and from a save on another day. Leaving while down is no free revive (20 s wait, 60% health).
+- NEW: a player whose connection drops is not hurt and does not bleed out while their place is kept (45 s; over a level load too). Who leaves by hand is gone at once instead of standing there for 45 s. Messages with the player's name: joined, is back, lost the connection, left.
+- Each copy of the game has a fixed player key in `coop_player.id`.
+- Saves for the whole group: a checkpoint of an online game also keeps who the players on other PCs were. Loading it, also on another day, opens the game to them again.
+- After a load or a level change the host's game waits until everybody is back ("Waiting for P2 ..."; START or ENTER goes on, 60 s at most).
+- The joined PC comes back by itself when the host quits, restarts or loads another save (it tries for 10 minutes; LEAVE THE GAME stops it).
+- ONLINE CO-OP page: CONTINUE goes on from a co-op save.
+
 ## v1.82 (coop-run295), test build (online co-op, step 2 and the merged parts), UNTESTED
 - NEW, online only: the joined PCs know the team. Who is down, bleeding out, being revived or waiting to come back, with the same bars, markers, countdowns and player numbers as in splitscreen; a downed player's body goes limp on every PC and stands up again; reviving (hold USE) works from any PC; health of teammates on their markers; flashlights; the co-op messages.
 - NEW: hits as the host's game decided them: pain, blood on the screen and its direction, killed enemies fall the right way.

@@ -21,6 +21,7 @@
 #include <EngineStl.h>
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopNetSave.h"
 #endif
 #include "XNetwork.h"
 #include "XServer.h"
@@ -632,6 +633,8 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 #ifdef FC_LOCAL_COOP
 	int nCoopSaveHealth = g_pCoop ? g_pCoop->PrepareSave() : -1;
 	bool bCoopSaved = nCoopSaveHealth != -2 && SaveToStream(stm, pos, angles,sFileName);
+	if (bCoopSaved)
+		CoopNetSaveCollect(g_pCoop && g_pCoop->UseCoopSaves());
 	if (g_pCoop)
 		g_pCoop->FinishSave(nCoopSaveHealth);
 	if (bCoopSaved)
@@ -680,6 +683,9 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 				return;
 			};
 			m_sLastSavedCheckpointFilename = sFileName;
+#ifdef FC_LOCAL_COOP
+			CoopNetSaveWrite(sFileName.c_str());
+#endif
 
 			/*
 			// Make screenshot of current location, and save it to a .dds file.			
@@ -830,7 +836,12 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 
 	assert(pConsole);
 
-	if(stricmp(g_LevelName->GetString(),sLevelName.c_str()) != 0 || !m_pServer || (stricmp(m_pServer->m_GameContext.strMission.c_str(),sMissionName.c_str()) != 0))
+#ifdef FC_LOCAL_COOP
+	bool bNewServer = CoopNetReopen();   // (an online save, and the server that runs is not open to others)
+#else
+	bool bNewServer = false;
+#endif
+	if(bNewServer || stricmp(g_LevelName->GetString(),sLevelName.c_str()) != 0 || !m_pServer || (stricmp(m_pServer->m_GameContext.strMission.c_str(),sMissionName.c_str()) != 0))
 	{
 
 		m_pLog->LogToConsole("Loading %s / %s", sLevelName.c_str(), sMissionName.c_str());
@@ -1421,6 +1432,9 @@ bool CXGame::Load(string sFileName)
 	m_pSystem->GetISoundSystem()->LockResources();
 	//////////////////////////////////////////////////////////////////////////
 
+#ifdef FC_LOCAL_COOP
+	CoopNetSaveLoading(sFileName.c_str(), g_pCoop && g_pCoop->UseCoopSaves());
+#endif
 	bool ok = LoadFromStream(stm, false);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -1880,7 +1894,12 @@ bool CXGame::LoadFromStream_RELEASEVERSION(CStream &stm, bool isdemo, CScriptObj
 
 	assert(pConsole);
 
-	if(stricmp(g_LevelName->GetString(),sLevelName.c_str()) != 0 || !m_pServer || (stricmp(m_pServer->m_GameContext.strMission.c_str(),sMissionName.c_str()) != 0))
+#ifdef FC_LOCAL_COOP
+	bool bNewServer = CoopNetReopen();   // (an online save, and the server that runs is not open to others)
+#else
+	bool bNewServer = false;
+#endif
+	if(bNewServer || stricmp(g_LevelName->GetString(),sLevelName.c_str()) != 0 || !m_pServer || (stricmp(m_pServer->m_GameContext.strMission.c_str(),sMissionName.c_str()) != 0))
 	{
 
 		m_pLog->LogToConsole("Loading %s / %s", sLevelName.c_str(), sMissionName.c_str());
@@ -2425,7 +2444,12 @@ bool CXGame::LoadFromStream_PATCH_1(CStream &stm, bool isdemo, CScriptObjectStre
 
 	assert(pConsole);
 
-	if(stricmp(g_LevelName->GetString(),sLevelName.c_str()) != 0 || !m_pServer || (stricmp(m_pServer->m_GameContext.strMission.c_str(),sMissionName.c_str()) != 0))
+#ifdef FC_LOCAL_COOP
+	bool bNewServer = CoopNetReopen();   // (an online save, and the server that runs is not open to others)
+#else
+	bool bNewServer = false;
+#endif
+	if(bNewServer || stricmp(g_LevelName->GetString(),sLevelName.c_str()) != 0 || !m_pServer || (stricmp(m_pServer->m_GameContext.strMission.c_str(),sMissionName.c_str()) != 0))
 	{
 
 		m_pLog->LogToConsole("Loading %s / %s", sLevelName.c_str(), sMissionName.c_str());

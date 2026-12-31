@@ -36,6 +36,7 @@
 
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
+#include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
 #include "CoopNetRoster.h"
 
@@ -4463,7 +4464,7 @@ void CCoopManager::UpdateBeforeClient()
 	CoopNetHostFrame();
 
 	// (the host's menu does not stop an online game: the controller belongs to the menu)
-	if (m_pGame->m_bMenuOverlay || (m_bMenuOpen && CoopNetOn()))
+	if (m_pGame->m_bMenuOverlay || (m_bMenuOpen && CoopNetOn()) || CoopNetWaiting())
 		bInGame = false;
 
 	// START (Options / Menu button): a tap uses things (see BuildPadCmd), holding it
@@ -5590,7 +5591,7 @@ void CCoopManager::UpdateDamageHook()
 				CoopTrack("P%d can be hurt again", i + 1);
 			}
 			// (away: their PC lost the connection or still loads the level)
-			if (p.bDowned || m_bHiddenForCutscene || CoopNetAway(i))
+			if (p.bDowned || m_bHiddenForCutscene || CoopNetAway(i) || CoopNetWaiting())
 			{
 				// In a cutscene: no damage, nobody can do anything about it.
 				// Down: no more damage (the bleed-out time is the danger).
