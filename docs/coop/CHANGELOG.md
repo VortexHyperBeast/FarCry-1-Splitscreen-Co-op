@@ -1,14 +1,22 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.87, test build (skins change at once), UNTESTED
+## v1.87, test build (skins change at once), tested on 311
 - NEW: a skin picked during the game shows right away, for everybody, in splitscreen and online. Before, it waited for the next level or load. Only the model of the body is swapped: weapon, ammo, health, seat and stance stay.
 - Somebody who is down keeps the old look until they are up again; in a cutscene the change comes right after it. In a vehicle, at a mounted gun, scoped in, or several players at once: at once.
 - NEW: YOUR SKIN on the ONLINE CO-OP page (bottom left, the picture shows the character): a joined player can pick theirs before joining and during the game; it counts when the page is closed. The host keeps it with the player, also in saves.
 - A checkpoint from before the change brings back the players, not their old skins.
 - FIX: saving the SPLITSCREEN CO-OP screen while a player from another PC is in cannot change this PC's own saved skin for that place.
 - Code: `Coop/CoopSkin.cpp` (`UpdateSkins`, `CPlayer::CoopChangeModel`), network channel `eNetSkin`. Tester: `cvar.coop_selftest=skins`, `cvar.coop_event=skin:N[:K]` (on a joined PC `skin:1`), log lines "skin of Pn", "skin check Pn".
+- Somebody at a mounted gun takes the gunner's pose with the new look at once (it was blended in from the model's basic pose). The tester's check compares the hands before and after there and in seats.
 
-## Next (after v1.85), test build (online co-op: joined players drive), UNTESTED
+## Next (after v1.86), test build (online co-op: boats), UNTESTED
+- FIX: a joined player who got out of a boat stood on or in it instead of swimming beside it, on the host's screen: their PC took the new place while its own seat still held the body, and the host's copy was pulled back there.
+- FIX: a joined player who rides along could not look around (first person or F1): the seat turned the look straight ahead again in every frame. The outside view now goes all the way round.
+- Log, 2 s after somebody was put somewhere: "their body / my body 2 s later at ..., swims | stands | in the air".
+
+## v1.86, test build (online co-op: enemies move for joined players, joined players drive), UNTESTED
+- FIX: in levels with many people (Fort: 70) enemies stood still on a joined PC, without a weapon in hand. All bodies went out in one network packet, the engine drops what does not fit (1124 bytes), and it was always the same ones. Now up to 60 small packets a second, players in each one, then near, moving and shooting bodies first; the others come up as they wait. "net host: N snapshots in 2 s ..." line in the tracker log.
+- FIX: a body on a joined PC can hold a weapon that was not loaded there when the body was made.
 - NEW: a joined player drives cars, boats and gliders. Their own PC steers (no waiting for the host), the host's vehicle follows it softly, and everybody else sees the host's. Damage, seats and who gets in stay the host's; when the level itself moves the vehicle, the driver's PC is told.
 - NEW: mounted guns on the ground for joined players (their PC did not know they stood at one).
 - NEW: a driver or gunner whose PC is silent for 3 s rides along instead when somebody else is in the vehicle, so another player can take the seat; a ground gun is free again.

@@ -720,6 +720,20 @@ static void EndSeat(SWorldRide &r)
 		CoopNetGame()->SetViewMode(false);
 }
 
+// Client: the host puts me on my feet somewhere. That word can come before the one
+// that the ride is over: the seat must not take the body back, or it is left in the
+// boat, and the host's copy is pulled there.
+void CoopNetEndMyRide(EntityId idBody)
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (s_rides[i].idVehicle && s_rides[i].idBody == idBody)
+		{
+			EndSeat(s_rides[i]);
+			s_rides[i].idVehicle = 0;
+			CoopTrack("online: out of the vehicle, the host puts me beside it");
+		}
+}
+
 IEntity *CoopNetRideOf(EntityId idBody)
 {
 	if (!CoopNetClient() || !idBody)
@@ -870,14 +884,16 @@ static void ClientRides(bool bLate)
 		Vec3 ax, ay, az;
 		Axes(pVeh, ax, ay, az);
 		pEnt->SetPos(pVeh->GetPos() + ax * r.vLocal.x + ay * r.vLocal.y + az * r.vLocal.z);
-		pEnt->SetAngles(Vec3(0, 0, fYaw + 180.0f));
+		// (without a word to the player: that would turn my own look straight ahead again)
+		pEnt->SetAngles(Vec3(0, 0, fYaw + 180.0f), false, false);
 		if (bMe)
 		{
 			// The look turns with the vehicle, as far as a seated person can turn their head.
 			Vec3 &a = pClient->m_PlayerProcessingCmd.GetDeltaAngles();
 			a.z += CoopAngle180(fYaw - r.fYaw);
 			float fRel = CoopAngle180(a.z - (fYaw + 180.0f));
-			fRel = max(-110.0f, min(110.0f, fRel));
+			if (pPlayer->m_bFirstPerson)     // (the outside view goes all the way round)
+				fRel = max(-110.0f, min(110.0f, fRel));
 			a.z = fYaw + 180.0f + fRel;
 			a.x = max(-70.0f, min(70.0f, CoopAngle180(a.x)));
 			if (bLate)

@@ -50,6 +50,19 @@ int CPlayer::CoopWeaponOnBody()
 	return it->second.hBindInfo && pChar->IsBindingValid(it->second.hBindInfo) ? 1 : 0;
 }
 
+bool CPlayer::CoopHands(Vec3 *pHands)
+{
+	m_pEntity->ForceCharacterUpdate(PLAYER_MODEL_IDX);
+	ICryCharInstance *pChar = m_pEntity->GetCharInterface()->GetCharacter(PLAYER_MODEL_IDX);
+	ICryBone *pL = pChar ? pChar->GetBoneByName("Bip01 L Hand") : 0;
+	ICryBone *pR = pChar ? pChar->GetBoneByName("Bip01 R Hand") : 0;
+	if (!pL || !pR)
+		return false;
+	pHands[0] = pL->GetBonePosition();
+	pHands[1] = pR->GetBonePosition();
+	return true;
+}
+
 bool CPlayer::CoopChangeModel(const string &model)
 {
 	IEntityCharacter *pIChar = m_pEntity->GetCharInterface();
@@ -66,6 +79,11 @@ bool CPlayer::CoopChangeModel(const string &model)
 	int nFlags = pOld->GetFlags();
 	const char *szCur = pOld->GetCurAnimation();
 	string szAnim = szCur ? szCur : "";
+	// At a mounted gun the pose is an animation that has ended and holds its last frame:
+	// the engine names none then, the player remembers it.
+	bool bGun = m_pMountedWeapon && !m_pVehicle;
+	if (bGun && szAnim.empty())
+		szAnim = m_sPrevAniName.empty() ? string("mount_fwd") : m_sPrevAniName;
 	bool bHeld = CoopWeaponOnBody() == 1;
 	for (PlayerWeaponsItor it = m_mapPlayerWeapons.begin(); it != m_mapPlayerWeapons.end(); ++it)
 		it->second.DetachBindingHandles(pOld);
@@ -94,7 +112,13 @@ bool CPlayer::CoopChangeModel(const string &model)
 	m_sPrevAniNameLayer2.clear();
 	pNew->EnableStartAnimation(true);
 	if (!szAnim.empty())
-		m_pEntity->StartAnimation(PLAYER_MODEL_IDX, szAnim.c_str(), 0, 0.0f);
+	{
+		bool bStarted = m_pEntity->StartAnimation(PLAYER_MODEL_IDX, szAnim.c_str(), 0, 0.0f);
+		if (bGun && bStarted)
+			m_sPrevAniName = szAnim;      // (not blended in once more)
+		if (!bStarted)
+			CoopTrack("error: skin %s has no animation %s", model.c_str(), szAnim.c_str());
+	}
 
 	if (bHeld)
 	{
@@ -121,7 +145,9 @@ static struct SSkinSlot
 	string szWaits;      // why the change waits, as logged
 	string szCheck;      // the tester's look at the result
 	float  fCheckAt;
-	SSkinSlot() : fCheckAt(0) {}
+	bool   bHands;       // sat or stood at a gun at the change: where the hands were
+	Vec3   vHands[2];
+	SSkinSlot() : fCheckAt(0), bHands(false) {}
 } s_slot[COOP_MAX_PLAYERS];
 
 // Host: what the joined PCs were told. Guest: what the host said, by the host's slots.
@@ -164,6 +190,8 @@ void CCoopManager::ApplySkin(int nSlot, CPlayer *pPlayer, const char *szModel)
 	const CPlayer::PlayerStats &st = pPlayer->m_stats;
 	int nHealth = st.health, nArmor = st.armor, nClip = st.ammo_in_clip, nAmmo = st.ammo, nWeapon = pPlayer->GetSelectedWeaponId();
 	string szWas = pPlayer->CoopModel();
+	bool bPosed = pPlayer->m_pMountedWeapon || pPlayer->m_pVehicle || p.idRide;
+	s_slot[nSlot].bHands = bPosed && pPlayer->CoopHands(s_slot[nSlot].vHands);
 	DWORD nStart = GetTickCount();
 	if (!pPlayer->CoopChangeModel(szModel))
 	{
@@ -211,7 +239,17 @@ string CCoopManager::SkinProblem(int nSlot, const char *szModel)
 		return "no body";
 	if (stricmp(pPlayer->CoopModel().c_str(), szModel) != 0 || !pChar->IsModelFileEqual(szModel))
 		return "still looks like " + pPlayer->CoopModel();
-	if (!pChar->GetCurAnimation())
+	bool bPosed = pPlayer->m_pMountedWeapon || pPlayer->m_pVehicle || m_players[nSlot].idRide;
+	Vec3 vHands[2];
+	if (bPosed && s_slot[nSlot].bHands && pPlayer->CoopHands(vHands))
+	{
+		// (a held pose is no running animation: the hands tell whether it is still there)
+		float fL = (vHands[0] - s_slot[nSlot].vHands[0]).Length(), fR = (vHands[1] - s_slot[nSlot].vHands[1]).Length();
+		CoopTrack("skin check P%d: hands %.2f m and %.2f m from where the old look had them", NumOf(nSlot), fL, fR);
+		if (fL > 0.35f || fR > 0.35f)
+			return "the pose at the gun or in the seat is lost";
+	}
+	else if (!pChar->GetCurAnimation())
 		return "stands stiff, no animation";
 	if (!pPlayer->m_pVehicle && !pPlayer->m_pMountedWeapon && !m_players[nSlot].idRide && pPlayer->CoopWeaponOnBody() == 0)
 		return "the weapon is not in the body's hand";

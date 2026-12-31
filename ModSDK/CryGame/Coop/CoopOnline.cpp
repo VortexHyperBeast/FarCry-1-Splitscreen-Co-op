@@ -43,6 +43,7 @@
 #include <IEntitySystem.h>
 #include <IScriptSystem.h>
 #include <IPhysics.h>
+#include <I3DEngine.h>
 #include <windows.h>
 #include <time.h>
 
@@ -504,6 +505,24 @@ void CoopNetSetModel(int nSlot, const char *szModel)
 	CoopNetRosterJoined(nSlot);      // (kept with the player, also in the save)
 }
 
+// Two seconds after somebody was put somewhere, on both PCs: do they swim, stand or hang in the air?
+static float s_fWaterSaid[COOP_MAX_PLAYERS];
+
+static void WaterReport(int nSlot, CPlayer *pPlayer)
+{
+	if (!s_fWaterSaid[nSlot] || NetNow() < s_fWaterSaid[nSlot] || !pPlayer || !pPlayer->GetEntity())
+		return;
+	s_fWaterSaid[nSlot] = 0;
+	IEntity *pEnt = pPlayer->GetEntity();
+	Vec3 v = pEnt->GetPos();
+	pe_status_living sl;
+	bool bLiving = pEnt->GetPhysics() && pEnt->GetPhysics()->GetStatus(&sl);
+	float fWater = s_pGame->GetSystem()->GetI3DEngine()->GetWaterLevel(&v);
+	CoopTrack("online: %s 2 s later at %.1f %.1f %.1f, %s, %.2f m of water%s", s_nMode == 1 ? "their body" : "my body", v.x, v.y, v.z,
+		pPlayer->IsSwimming() ? "swims" : !bLiving ? "no physics" : sl.bFlying ? "in the air" : "stands", fWater > -1000.0f ? fWater - v.z : 0.0f,
+		bLiving && sl.pGroundCollider ? ", on something solid" : "");
+}
+
 static void NewPlace(int nSlot, IEntity *pEnt)
 {
 	SRemote &r = s_remote[nSlot];
@@ -516,6 +535,7 @@ static void NewPlace(int nSlot, IEntity *pEnt)
 	_snprintf(sz, sizeof(sz), "COOP TP %d %.3f %.3f %.3f %.1f", (int)r.nTpSeq, v.x, v.y, v.z, r.bFirstTp ? pEnt->GetAngles().z : -1000.0f);
 	r.bFirstTp = false;
 	r.pSlot->SendCommand(sz);
+	s_fWaterSaid[nSlot] = NetNow() + 2.0f;
 	CoopTrack("online: P%d is put at %.1f %.1f %.1f", nSlot + 1, v.x, v.y, v.z);
 }
 
@@ -749,6 +769,7 @@ void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
 		}
 	}
 	r.vLast = vNow;
+	WaterReport(nSlot, pPlayer);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -865,6 +886,8 @@ bool CoopNetCommand(const char *szCmd)
 		s_cl.vTp = Vec3(x, y, z);
 		s_cl.bTpYaw = yaw > -999.0f;
 		s_cl.fTpYaw = yaw;
+		if (s_pGame->m_pClient)
+			CoopNetEndMyRide(s_pGame->m_pClient->GetPlayerId());   // (now: a new ride may follow at once)
 	}
 	return true;
 }
@@ -949,11 +972,13 @@ static void ClientFrame()
 		{
 			s_cl.bTp = false;
 			pMe->SetPos(s_cl.vTp);
+			s_fWaterSaid[0] = NetNow() + 2.0f;
 			if (s_cl.bTpYaw)
 				s_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles() = Vec3(0, 0, s_cl.fTpYaw);
 			s_cl.nTpAck = s_cl.nTpSeq;
 			CoopTrack("online: the host puts me at %.1f %.1f %.1f", s_cl.vTp.x, s_cl.vTp.y, s_cl.vTp.z);
 		}
+		WaterReport(0, NetPlayer(pMe));
 	}
 }
 
