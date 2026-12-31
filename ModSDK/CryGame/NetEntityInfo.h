@@ -61,6 +61,11 @@ public:
 
 	//! \return in bits
 	uint32 CalcEstimatedSize();
+#ifdef FC_LOCAL_COOP
+	// Online co-op: how urgent this one is for the viewer (0 = nothing to send), and how long it waits.
+	float CoopUrgency(const Vec3 &vViewer, float &fWaited);
+	void CoopSent();
+#endif
 
 private: 
 
@@ -75,6 +80,10 @@ private:
 	uint32							m_nPriority;						//!< 0=no update at all, 1=lowest update priority ...
 	uint32							m_nUpdateNumber;				//!<
 	EntityCloneState		m_ecsClone;							//!<
+#ifdef FC_LOCAL_COOP
+	Vec3								m_vCoopPos, m_vCoopAng;	// as sent last
+	bool								m_bCoopSent;
+#endif
 
 	//! \return pointer is always valid
 	CXServerSlot *GetXServerSlot();

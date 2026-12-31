@@ -263,8 +263,9 @@ function Coop_Net_Difficulty(from, text)
 end
 
 -- (a weapon the host gave me: its clips and sounds, before it is taken in hand)
-function Coop_NP_KnowWeapon(name)
+function Coop_NP_KnowWeapon(name, id)
 	local p = _localplayer;
+	if (id) then p = System:GetEntity(id); end
 	if (type(p) ~= "table" or type(WeaponClassesEx) ~= "table" or type(WeaponClassesEx[name]) ~= "table") then return; end
 	if (type(p.Ammo) ~= "table") then p.Ammo = {}; end
 	if (type(p.WeaponState) ~= "table" or type(p.WeaponState[WeaponClassesEx[name].id]) ~= "table") then

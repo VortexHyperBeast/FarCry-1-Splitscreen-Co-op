@@ -7,6 +7,7 @@
 #ifdef FC_LOCAL_COOP
 
 struct IEntity;
+class CPlayer;
 
 void CoopNetPlayersInit();
 void CoopNetPlayersFrame();                       // every frame, before the game's own update
@@ -26,6 +27,7 @@ unsigned int CoopNetTeamSeq();
 bool CoopNetTagAlert(EntityId id);
 void CoopNetSendTag(EntityId id);
 void CoopNetAskTeleport();
+void CoopNetKnowWeapon(CPlayer *pPlayer, int nWeapon);
 
 int CoopVirtualSlot(void *pThunk);                // CoopManager.cpp: vtable slot of a virtual function
 

@@ -153,6 +153,21 @@ void CoopNetGuestState(int nSlot, unsigned int nSeq, BYTE nLimp, bool bUse)
 	s_bUseHeld[nSlot] = bUse;
 }
 
+// Client: a body gets a weapon that was not loaded yet when the body was made here.
+void CoopNetKnowWeapon(CPlayer *pPlayer, int nWeapon)
+{
+	CXGame *pGame = CoopNetGame();
+	CWeaponClass *pWC = pGame && pPlayer->GetEntity() ? pGame->GetWeaponSystemEx()->GetWeaponClassByID(nWeapon) : 0;
+	if (!pWC || !g_pCoop)
+		return;
+	if (pPlayer->m_mapPlayerWeapons.find(nWeapon) == pPlayer->m_mapPlayerWeapons.end())
+		pPlayer->m_mapPlayerWeapons[nWeapon] = WeaponInfo();
+	char sz[160];
+	_snprintf(sz, sizeof(sz), "if (Coop_NP_KnowWeapon) then Coop_NP_KnowWeapon(\"%s\", %d); end", pWC->GetName().c_str(), (int)pPlayer->GetEntity()->GetId());
+	sz[sizeof(sz) - 1] = 0;
+	PlayersScript(sz);
+}
+
 void CoopNetGuestForget(int nSlot)
 {
 	CoopNetGuestState(nSlot, 0, 0, false);

@@ -4283,6 +4283,10 @@ bool CPlayer::Read( CStream &stream )
 #endif
 	if (weapon!=stats.weapon)
 	{
+#ifdef FC_LOCAL_COOP
+		if (CoopNetClient() && !bLocalHostEntity)
+			CoopNetKnowWeapon(this, weapon);
+#endif
 		SelectWeapon(weapon, false);
 		stats.weapon = weapon;
 		stats.firing = false;

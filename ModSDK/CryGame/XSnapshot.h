@@ -56,6 +56,9 @@ public:
 	void SetClientBitsPerSecond(unsigned int rate);
 
 	void BuildAndSendSnapshot();
+#ifdef FC_LOCAL_COOP
+	void CoopSendBodies(const Vec3 &vViewer, int nBits);
+#endif
 	void Cleanup()
 	{
 		m_lstNetEntities.clear();

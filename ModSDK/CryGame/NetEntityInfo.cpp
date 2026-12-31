@@ -33,6 +33,10 @@ CNetEntityInfo::CNetEntityInfo()
 	m_nScore=0;
 	m_cState=0;
 	m_dwBitSizeEstimate=40;		// initial guessed value
+#ifdef FC_LOCAL_COOP
+	m_vCoopPos = m_vCoopAng = Vec3(0, 0, 0);
+	m_bCoopSent = false;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -46,6 +50,11 @@ CNetEntityInfo::CNetEntityInfo(const CNetEntityInfo& nei)
 	m_cState=nei.m_cState;
 	m_ecsClone=nei.m_ecsClone;
 	m_dwBitSizeEstimate=nei.m_dwBitSizeEstimate;
+#ifdef FC_LOCAL_COOP
+	m_vCoopPos = nei.m_vCoopPos;
+	m_vCoopAng = nei.m_vCoopAng;
+	m_bCoopSent = nei.m_bCoopSent;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -59,6 +68,10 @@ CNetEntityInfo::CNetEntityInfo(CXServerSlot *pServerSlot,ITimer *pTimer,IEntity*
 	m_ecsClone.m_v3Angles.Set(1E10f,1E10f,1E10f);	
 	m_ecsClone.m_pServerSlot=pServerSlot;
 	m_dwBitSizeEstimate=40;		// iniital guessed value
+#ifdef FC_LOCAL_COOP
+	m_vCoopPos = m_vCoopAng = Vec3(0, 0, 0);
+	m_bCoopSent = false;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -254,6 +267,45 @@ float CNetEntityInfo::GetTimeAffectedPriority()
 
 	return (float)m_nPriority*fDeltaTime;
 }
+
+#ifdef FC_LOCAL_COOP
+//////////////////////////////////////////////////////////////////////////
+void CNetEntityInfo::CoopSent()
+{
+	m_vCoopPos = m_pEntity->GetPos();
+	m_vCoopAng = m_pEntity->GetAngles();
+	m_bCoopSent = true;
+}
+
+//////////////////////////////////////////////////////////////////////////
+float CNetEntityInfo::CoopUrgency(const Vec3 &vViewer, float &fWaited)
+{
+	fWaited = m_pTimer->GetCurrTime() - m_fLastUpdate;
+	if (fWaited < 0)
+	{
+		m_fLastUpdate = m_pTimer->GetCurrTime();      // timer was reset
+		fWaited = 0;
+	}
+	if (!m_bCoopSent || fWaited > 5.0f)
+		fWaited = 5.0f;
+	CPlayer *pPlayer = 0;
+	IEntityContainer *pC = m_pEntity->GetContainer();
+	if (pC)
+		pC->QueryContainerInterface(CIT_IPLAYER, (void **)&pPlayer);
+	if (pPlayer && !pPlayer->IsAI())
+		return 1000.0f + fWaited;                     // the players: every time
+	Vec3 vPos = m_pEntity->GetPos();
+	float f = (vPos - vViewer).Length();
+	f = f < 30.0f ? 4.0f : f < 80.0f ? 2.0f : f < 200.0f ? 1.0f : 0.3f;
+	if (!pPlayer)
+		f *= 2.0f;                                    // vehicles are faster
+	else if (pPlayer->m_stats.firing)
+		f *= 2.0f;
+	else if (m_bCoopSent && (vPos - m_vCoopPos).len2() < 0.0001f && (m_pEntity->GetAngles() - m_vCoopAng).len2() < 1.0f)
+		f *= 0.1f;                                    // stands still, as it was told last
+	return f * (fWaited + 0.001f);
+}
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 float CNetEntityInfo::GetDistanceTo( const Vec3d &vPos )

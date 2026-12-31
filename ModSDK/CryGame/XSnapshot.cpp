@@ -20,6 +20,10 @@
 #include "XSnapshot.h"
 #include "Stream.h"
 #include "XSystemBase.h"
+#ifdef FC_LOCAL_COOP
+#include <algorithm>
+#include <vector>
+#endif
 
 //////////////////////////////////////////////////////////////////////
 CXSnapshot::CXSnapshot()
@@ -132,6 +136,10 @@ bool CXSnapshot::RemoveEntity(IEntity *pEntity)
 //////////////////////////////////////////////////////////////////////
 int CXSnapshot::GetSendPerSecond() 
 { 
+#ifdef FC_LOCAL_COOP
+	if (CoopNetHosting())
+		return 60;     // small ones, but often (CoopSendBodies)
+#endif
 	int iActualSendPerSec=m_nSendPerSecond;
 	int iServerMax=m_pServer->GetMaxUpdateRate();			// limited by server setting
 
@@ -207,6 +215,21 @@ void CXSnapshot::BuildAndSendSnapshot()
 	if(!dwObjectSum)
 		return;							// nothing to do
 
+#ifdef FC_LOCAL_COOP
+	// What does not fit into one network packet (1124 bytes in this engine) is lost
+	// without a word, always the same bodies: a campaign level has far more of them.
+	int nCoopBits = 0;
+	if (CoopNetHosting())
+	{
+		nCoopBits = min(7200, 8600 - (int)SSStats.m_nReliableBitCount);
+		if (nCoopBits < 1500)
+		{
+			m_pServerSlot->ResetBandwidthStats();
+			return;             // full of other news: the next one is 16 ms away
+		}
+	}
+#endif
+
 	// send the server timestamp for the physics
 
 	m_stmUnreliable.Reset();
@@ -214,6 +237,15 @@ void CXSnapshot::BuildAndSendSnapshot()
 	m_stmUnreliable.Write(m_pServerSlot->GetClientWorldPhysTime());
 	nSnapshotSize+=m_pServerSlot->SendUnreliableMsg(XSERVERMSG_TIMESTAMP,m_stmUnreliable);
 	m_stmUnreliable.Reset();
+
+#ifdef FC_LOCAL_COOP
+	if (CoopNetHosting())
+	{
+		CoopSendBodies(v3ViewerPos, nCoopBits);
+		m_pServerSlot->ResetBandwidthStats();
+		return;
+	}
+#endif
 
 	unsigned int maxRateBps;		// bits per second
 
@@ -223,10 +255,6 @@ void CXSnapshot::BuildAndSendSnapshot()
 		 else
 			maxRateBps=(unsigned int)m_pServer->sv_maxrate_lan->GetIVal();
 
-#ifdef FC_LOCAL_COOP
-		if (CoopNetHosting())
-			maxRateBps = 4000000;   // (a campaign level has far more bodies than a multiplayer map)
-#endif
 		maxRateBps=min(maxRateBps,m_clientMaxBitsPerSecond);
 	}
 
@@ -298,6 +326,59 @@ void CXSnapshot::BuildAndSendSnapshot()
 
 	m_pServerSlot->ResetBandwidthStats();
 }
+
+#ifdef FC_LOCAL_COOP
+//////////////////////////////////////////////////////////////////////
+// As many bodies as fit into nBits, the most urgent ones first; the others wait and
+// get more urgent with it.
+struct SCoopBody
+{
+	float           f;
+	CNetEntityInfo *p;
+	bool operator<(const SCoopBody &o) const { return f > o.f; }
+};
+
+void CXSnapshot::CoopSendBodies(const Vec3 &vViewer, int nBits)
+{
+	static std::vector<SCoopBody> s_list;
+	s_list.clear();
+	float fLongest = 0;
+	for (NetEntityListItor it = m_lstNetEntities.begin(); it != m_lstNetEntities.end(); ++it)
+	{
+		IEntity *pE = it->GetEntity();
+		if (!it->NeedUpdate() || !pE || !pE->GetNetPresence() || pE->IsGarbage() || m_pServerSlot->IsClientSideEntity(pE))
+			continue;
+		SCoopBody b;
+		float fWaited = 0;
+		b.p = &*it;
+		b.f = it->CoopUrgency(vViewer, fWaited);
+		fLongest = max(fLongest, fWaited);
+		s_list.push_back(b);
+	}
+	std::sort(s_list.begin(), s_list.end());
+	IBitStream *pBitStream = m_pServer->m_pGame->GetIBitStream();
+	int nUsed = 0, nSent = 0;
+	for (size_t i = 0; i < s_list.size(); i++)
+	{
+		CNetEntityInfo &n = *s_list[i].p;
+		int nGuess = max((int)n.CalcEstimatedSize() + 40, 500);
+		if (nSent && nUsed + nGuess > nBits)
+			break;
+		m_stmUnreliable.Reset();
+		pBitStream->WriteBitStream(m_stmUnreliable, n.GetEntity()->GetId(), eEntityId);
+		n.Write(m_pServer, m_stmUnreliable);
+		WRITE_COOKIE_NO(m_stmUnreliable, 28);
+		nUsed += (int)m_pServerSlot->SendUnreliableMsg(XSERVERMSG_UPDATEENTITY, m_stmUnreliable, n.GetEntity()->GetName());
+		n.Reset();
+		n.CoopSent();
+		nSent++;
+	}
+	m_nLastSnapshotBitSize = (unsigned int)nUsed;
+	m_nMaxSnapshotBitSize = max(m_nMaxSnapshotBitSize, m_nLastSnapshotBitSize);
+	Reset();
+	CoopNetSnapshotSent((int)s_list.size(), nSent, nUsed, fLongest);
+}
+#endif
 
 //////////////////////////////////////////////////////////////////////
 void CXSnapshot::SetClientBitsPerSecond(unsigned int rate)
