@@ -240,7 +240,12 @@ float CoopSeconds()
 	// (through memory: built with /arch:IA32 /fp:fast the value comes back in a register with
 	// more digits than a float holds, so that a time just kept could lie "after" now, and
 	// every "now - then < 0" was true once in a while: run 351, all vehicle tests after 17 minutes)
+	// Never less than what was said before, whatever the rounding does.
+	static volatile float s_fLast = 0;
 	volatile float f = 1000.0f + (float)(GetTickCount() - s_dwBase) * 0.001f;     // (over 1000: a time of 0 is long ago)
+	if (f < s_fLast && s_fLast - f < 1.0f)
+		return s_fLast;
+	s_fLast = f;
 	return f;
 }
 

@@ -120,7 +120,8 @@ static bool Drives(CPlayer *pPlayer)
 // (exact: CoopSeconds goes in steps of 16 ms, a third of a metre in a fast boat)
 static float DriveClock()
 {
-	return CoopNetGame()->GetSystem()->GetITimer()->GetAsyncCurTime();
+	volatile float f = CoopNetGame()->GetSystem()->GetITimer()->GetAsyncCurTime();     // (volatile: see CoopSeconds)
+	return f;
 }
 
 static bool Sane(const Vec3 &v, float fMax)

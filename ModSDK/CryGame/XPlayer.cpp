@@ -4627,8 +4627,8 @@ CWeaponClass *CPlayer::DeselectWeapon()
 			// Somebody leaves a vehicle's gun, or gives it up to the gunner who gets in: without
 			// this the rounds in its clip are lost and the next one has an empty gun. IsMyPlayer
 			// says no for enemies, and for player 1 while another player's USE is worked on
-			// (online co-op, run 351: the guns of all boats, whose 500 rounds are one clip).
-			bool bCoopGun = m_pVehicle && CoopNetHosting();
+			// (run 351: the guns of all boats, whose 500 rounds are one clip; splitscreen the same).
+			bool bCoopGun = m_pVehicle && !CoopNetClient() && (CoopNetHosting() || (g_pCoop && g_pCoop->IsCoopSession()));
 			if(IsMyPlayer() || m_pGame->IsMultiplayer() || bCoopGun)
 #else
 			if(IsMyPlayer() || m_pGame->IsMultiplayer())

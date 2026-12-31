@@ -74,7 +74,8 @@ bool g_bCoopNetFormat = false;
 
 static float NetNow()
 {
-	return s_pGame ? s_pGame->GetSystem()->GetITimer()->GetAsyncCurTime() : 0;
+	volatile float f = s_pGame ? s_pGame->GetSystem()->GetITimer()->GetAsyncCurTime() : 0;     // (volatile: see CoopSeconds)
+	return f;
 }
 
 static IEntity *NetEntity(EntityId id)
