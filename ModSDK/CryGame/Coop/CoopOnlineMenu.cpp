@@ -340,6 +340,10 @@ void CCoopManager::OnlineMenuUpdate()
 
 	if (m_nFrame == m_nMenuOpenFrame)
 		return;
+	// (ENTER and START only join: the same button on the page is LEAVE while connected)
+	SCoopNetStatus st;
+	CoopNetGetStatus(st);
+	bool bMayJoin = st.nState == NET_IDLE;
 
 	if (pInput && !pSystem->GetIConsole()->IsOpened())
 	{
@@ -388,7 +392,8 @@ void CCoopManager::OnlineMenuUpdate()
 			OnlineMenuPress(ON_KEY_DEL);
 		if (pInput->KeyPressed(XKEY_RETURN))
 		{
-			OnlineMenuPress(ON_JOIN);
+			if (bMayJoin)
+				OnlineMenuPress(ON_JOIN);
 			if (!m_bMenuOpen)
 				return;
 		}
@@ -429,7 +434,8 @@ void CCoopManager::OnlineMenuUpdate()
 			OnlineMenuPress(ON_KEY_DEL);
 		if (pad.Pressed(COOP_PAD_A) || pad.Pressed(COOP_PAD_START))
 		{
-			OnlineMenuPress(pad.Pressed(COOP_PAD_A) ? s_on.nSel : ON_JOIN);
+			if (pad.Pressed(COOP_PAD_A) || bMayJoin)
+				OnlineMenuPress(pad.Pressed(COOP_PAD_A) ? s_on.nSel : ON_JOIN);
 			if (!m_bMenuOpen)
 				return;
 		}
