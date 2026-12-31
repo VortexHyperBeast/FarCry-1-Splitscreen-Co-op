@@ -1,6 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
 ## Next (after v1.85), test build (online co-op: joined players drive), UNTESTED
+- FIX: a joined player who got out of a boat stood on or in it instead of swimming beside it, on the host's screen: their PC took the new place while its own seat still held the body, and the host's copy was pulled back there.
+- FIX: a joined player who rides along could not look around (first person or F1): the seat turned the look straight ahead again in every frame. The outside view now goes all the way round.
+- Log, 2 s after somebody was put somewhere: "their body / my body 2 s later at ..., swims | stands | in the air".
 - NEW: a joined player drives cars, boats and gliders. Their own PC steers (no waiting for the host), the host's vehicle follows it softly, and everybody else sees the host's. Damage, seats and who gets in stay the host's; when the level itself moves the vehicle, the driver's PC is told.
 - NEW: mounted guns on the ground for joined players (their PC did not know they stood at one).
 - NEW: a driver or gunner whose PC is silent for 3 s rides along instead when somebody else is in the vehicle, so another player can take the seat; a ground gun is free again.

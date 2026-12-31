@@ -11,6 +11,7 @@ void CoopNetWorldRole();                    // hosting, playing along or neither
 void CoopNetWorldFrame();                   // every frame, before the game's own update
 void CoopNetWorldLate();                    // every frame, after the game moved everybody
 void CoopNetTestView();                     // tester: F1
+void CoopNetEndMyRide(EntityId idBody);
 IEntity *CoopNetRideOf(EntityId idBody);    // client: the vehicle this player rides along in (0 = none)
 void CoopNetWorldNewLevel();                // host: start or load
 void CoopNetWorldGone();                    // client: the connection ended
