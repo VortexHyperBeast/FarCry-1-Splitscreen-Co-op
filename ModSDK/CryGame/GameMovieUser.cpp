@@ -32,6 +32,9 @@
 #include "ScriptObjectUI.h"
 #include <IMovieSystem.h>
 #include "CMovieUser.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopOnline.h"
+#endif
 #include "UISystem.h"
 
 //////////////////////////////////////////////////////////////////////////
@@ -58,7 +61,11 @@ void CMovieUser::ResetCutSceneParams()
 		pPanoramic->Set(0);
 	ICVar *pAIUpdate=pCon->GetCVar("ai_systemupdate");
 	if(pAIUpdate)
+#ifdef FC_LOCAL_COOP
+		pAIUpdate->Set(CoopNetClient() ? 0 : 1);   // (in somebody else's game the enemies think there)
+#else
 		pAIUpdate->Set(1);
+#endif
 	ICVar *pAIIgnorePlayer=pCon->GetCVar("ai_ignoreplayer");
 	if(pAIIgnorePlayer)
 		pAIIgnorePlayer->Set(0);
@@ -184,6 +191,10 @@ void CMovieUser::EndCutScene()
 //////////////////////////////////////////////////////////////////////////
 void CMovieUser::SendGlobalEvent(const char *pszEvent)
 {
+#ifdef FC_LOCAL_COOP
+	if (CoopNetClient())
+		return;   // the host's cutscene does this for everybody
+#endif
 	HSCRIPTFUNCTION pEventFunc=NULL;
 	IScriptSystem *pScriptSystem=m_pGame->GetSystem()->GetIScriptSystem();
 	if (!pScriptSystem)

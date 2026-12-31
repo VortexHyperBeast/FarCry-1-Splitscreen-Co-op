@@ -40,6 +40,7 @@
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
 #include "Coop/CoopOnline.h"
+#include "Coop/CoopNetWorld.h"
 #endif
 
 
@@ -162,6 +163,9 @@ bool CXSystemBase::LoadLevelEntities( SMissionInfo &missionInfo  )
 	bool bSpawn = true;
 
 	m_setLevelEntities.clear();
+#ifdef FC_LOCAL_COOP
+	CoopNetLevelClear();
+#endif
 	m_ChildParentMap.clear();
 	m_setPlayerEntities.clear();
 
@@ -845,6 +849,35 @@ void CXSystemBase::LoadXMLNode(XDOM::IXMLDOMNode *pInputNode, bool bSpawn)
 
 	// do not load entities when loading from a savegame,
 	// they will be deleted anyway	
+
+#ifdef FC_LOCAL_COOP
+	// The level's own entities in the file's order, for the players on other PCs. With a
+	// checkpoint they come from the save, with the same ids: the game forgot whose they are then.
+	if (bSpawn)
+	{
+		pNodes=pObjectsTag->getElementsByTagName("Entity");
+		if(pNodes)
+		{
+			XDOM::IXMLDOMNodePtr pNode;
+			pNodes->reset();
+			while(pNode=pNodes->nextNode())
+			{
+				XDOM::IXMLDOMNodePtr pId=pNode->getAttribute("EntityId");
+				XDOM::IXMLDOMNodePtr pClassName=pNode->getAttribute("EntityClass");
+				XDOM::IXMLDOMNodePtr pPos=pNode->getAttribute("Pos");
+				XDOM::IXMLDOMNodePtr pAngles=pNode->getAttribute("Angles");
+				if (pId==NULL || pClassName==NULL || pPos==NULL || !atoi(pId->getText()))
+					continue;
+				Vec3 vAngles(0,0,0);
+				if (pAngles!=NULL)
+					vAngles=StringToVector(pAngles->getText());
+				CoopNetLevelEntity((EntityId)atoi(pId->getText()),pClassName->getText(),StringToVector(pPos->getText()),vAngles);
+				if (m_pGame->m_bIsLoadingLevelFromFile && CoopNetOn())
+					m_setLevelEntities.insert((EntityId)atoi(pId->getText()));
+			}
+		}
+	}
+#endif
 
 	if (bSpawn && !m_pGame->m_bIsLoadingLevelFromFile)
 	{		

@@ -26,6 +26,7 @@
 
 #include "CoopManager.h"
 #include "CoopOnline.h"
+#include "CoopNetWorld.h"
 #include "Game.h"
 #include "GameShared.h"
 #include "XServer.h"
@@ -211,6 +212,7 @@ void CoopNetInit(CXGame *pGame)
 	coop_online       = pConsole->CreateVariable("coop_online", "0", 0, "1: players on other PCs can join the co-op game started here, until it ends (UDP port: sv_port, 49001)");
 	coop_online_join  = pConsole->CreateVariable("coop_online_join", "", 0, "IP address of a PC that plays an online co-op game: join it; \"leave\" ends it; cleared after");
 	CoopNetMsgInit();
+	CoopNetWorldInit();
 	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
 }
 
@@ -274,6 +276,7 @@ bool CoopNetServerStarting(bool bListen)
 		if (pStep)
 			pStep->ForceSet("0");
 		s_nMode = 1;
+		CoopNetWorldRole();      // (before the level's scripts load)
 		s_cl.szStop = "";
 		CoopTrack("online: this co-op game can be joined (port %s)", NetVar("sv_port") ? NetVar("sv_port")->GetString() : "?");
 		return true;
@@ -294,6 +297,7 @@ void CoopNetLevelChange()
 {
 	if (s_nMode != 1)
 		return;
+	CoopNetWorldNewLevel();
 	float fNow = NetNow();
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 	{
@@ -660,6 +664,7 @@ void CoopNetDisconnected(const char *szCause)
 	if (!szCause)
 		szCause = "";
 	CoopTrack("online: connection ended: %s", szCause);
+	CoopNetWorldGone();
 	s_cl.bTp = false;
 	s_cl.bIn = false;
 	bool bEnd = strstr(szCause, "CoopVersion") || strstr(szCause, "CoopFull") || strstr(szCause, "CoopLeft") ||
@@ -865,6 +870,7 @@ void CoopNetFrame()
 		HostOff();
 		CoopTrack("online: the game ended, nobody can join any more");
 	}
+	CoopNetWorldFrame();
 	if (s_nMode)
 		NetReport();
 }

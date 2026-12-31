@@ -241,6 +241,7 @@ public:
 	static bool      s_bViewportOverride;
 	static SCoopRect s_viewport;
 	static void GetScreenSize(IRenderer *pRenderer, int &w, int &h);   // the real screen size (not the view's)
+	const char *NetLabel(int nSlot);   // the use text for a player on another PC (CoopNetWorld.cpp)
 
 private:
 	void FindHudLabelOwner();          // who the HUD's use text ("Press USE ...") belongs to

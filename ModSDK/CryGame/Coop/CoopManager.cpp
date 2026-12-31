@@ -35,6 +35,7 @@
 #include <I3DEngine.h>
 
 #include "CoopOnline.h"
+#include "CoopNetWorld.h"
 
 CCoopManager *g_pCoop = 0;
 
@@ -4745,6 +4746,7 @@ static bool s_bAtUse[COOP_MAX_PLAYERS] = { false, false, false, false };
 
 void CCoopManager::UpdateAfterClient()
 {
+	CoopNetWorldLate();
 	LogModules();
 	if (!CanSpawnNow())
 		return;

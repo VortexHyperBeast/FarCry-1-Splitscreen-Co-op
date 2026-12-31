@@ -1,0 +1,521 @@
+-- Online co-op: the level's world and story on every PC (CoopNetWorld.cpp).
+-- Only used while an online game is hosted or joined (g_CoopNetRole 1 / 2);
+-- every wrapped function passes straight through otherwise.
+-- The host's level scripts decide. Entity states and who sits where come from the
+-- game's own network code; here: events that only change what is seen or heard,
+-- objectives, messages, sounds, videos, water.
+Coop_NW_Version = 1;
+g_CoopNetRole = 0;
+g_NWDepth = 0;        -- > 0: a level event is running
+g_NWLog = {};         -- entity id -> events that happened to it, in order (for a player who joins later)
+g_NWMis = {};
+g_NWSnd = {};
+g_NWWater = {};
+g_NWObj = "";
+g_NWDone = {};
+
+-- What the others only see or hear. Not here: what entity states carry (doors, lifts,
+-- blown up things), hiding and moving (sent by the C++ part), pickups, people, vehicles.
+Coop_NW_Events = {
+	AnimObject = { "StartAnimation", "StopAnimtion", "HideAttached", "ShowAttached" },
+	BasicEntity = { "ResetAnimation", "StartAnimation", "StopAnimtion", "SwitchToMaterialOriginal", "SwitchToMaterial1", "SwitchToMaterial2", "Remove" },
+	AIObject = { "Hide", "Show" },
+	PlaceableGeneric = { "Hide", "Show" },
+	SaveableBasicEntity = { "ResetAnimation", "StartAnimation", "StopAnimtion", "SwitchToMaterialOriginal", "SwitchToMaterial1", "SwitchToMaterial2" },
+	DestroyableObject = { "UnHide", "SwitchToMaterialOriginal", "SwitchToMaterial1", "SwitchToMaterial2" },
+	ShootTarget = { "StartAnimation", "StopAnimtion" },
+	SwingingObject = { "AddImpulse", "Activate" },
+	ChainSwing = { "ChainBroken" },
+	Rope = { "DoDrop" },
+	DynamicLight = { "Enable", "Disable", "Shake", "SwitchToMaterialOriginal", "SwitchToMaterial1", "SwitchToMaterial2" },
+	EnvColor = { "Enable", "Disable" },
+	Fog = { "Enable", "Disable" },
+	ViewDist = { "Enable", "Disable" },
+	MissionHint = { "Play", "Stop", "Enable", "Disable" },
+	MusicMoodSelector = { "SetMood", "SetDefaultMood", "ResetDefaultMood" },
+	MusicThemeSelector = { "SetTheme", "Reset" },
+	SoundSpot = { "Play", "Stop", "Enable", "Disable" },
+	ParticleEffect = { "Pulse" },
+	ParticleSpray = { "Enable", "Disable" },
+	Ladder = { "Unhide" },
+	AutomaticElevator = { "ResetAnimation", "StartAnimation" },
+};
+-- Over in a moment: not repeated for somebody who joins later.
+Coop_NW_Once = { Pulse = 1, AddImpulse = 1, Shake = 1 };
+
+-- These act on their own where they are: on the host only.
+Coop_NW_HostOnly = { "ProximityTrigger", "ProximityKeyTrigger", "AreaTrigger", "DelayTrigger", "MultipleTrigger", "AITrigger",
+	"ImpulseTrigger", "SmartProximityTrigger", "VisibilityTrigger", "BoatTrampolineTrigger", "DamageArea", "ProximityDamage", "GameEvent" };
+
+function Coop_NW_Say(name, text)
+	Game:CoopNetSend(0, name, text);
+end
+
+---------------------------------------------------------------------------
+-- Wrapping.
+---------------------------------------------------------------------------
+function Coop_NW_Mute(f)
+	return function(a, b, c, d)
+		if (g_CoopNetRole == 2) then return; end
+		return %f(a, b, c, d);
+	end
+end
+
+-- (music also changes where each player walks: that stays on every PC)
+Coop_NW_Own = { MusicMoodSelector = 1, MusicThemeSelector = 1, PlaceableGeneric = 1 };
+
+function Coop_NW_WrapEvent(f, k, own)
+	return function(self, a, b)
+		if (g_CoopNetRole == 2 and not g_NWReplay and not %own) then return; end
+		local r = %f(self, a, b);
+		if (g_CoopNetRole == 1) then Coop_NW_Note(self, %k); end
+		return r;
+	end
+end
+
+function Coop_NW_WrapBoom(f)
+	return function(self, a, b)
+		if (g_CoopNetRole == 2) then return; end
+		if (g_CoopNetRole == 1 and type(self) == "table" and self.id) then Coop_NW_Say("Boom", self.id); end
+		return %f(self, a, b);
+	end
+end
+
+function Coop_NW_PatchClass(name)
+	local c = getglobal(name);
+	if (type(c) ~= "table" or g_NWDone[name] == c) then return; end
+	g_NWDone[name] = c;
+	local evs = Coop_NW_Events[name];
+	if (evs) then
+		for i = 1, getn(evs) do
+			local k = "Event_"..evs[i];
+			if (type(c[k]) == "function") then c[k] = Coop_NW_WrapEvent(c[k], evs[i], Coop_NW_Own[name]); end
+		end
+	end
+	for i = 1, getn(Coop_NW_HostOnly) do
+		if (Coop_NW_HostOnly[i] == name) then Coop_NW_PatchHostOnly(c); end
+	end
+	if (type(c.Explode) == "function" and type(c.Event_Explode) == "function") then
+		c.Explode = Coop_NW_WrapBoom(c.Explode);
+	end
+	if (name == "Door" or name == "AutomaticDoor") then Coop_NW_PatchDoor(c, name); end
+	if (name == "RaisingWater" and type(c.OnTimer) == "function") then
+		local f = c.OnTimer;
+		c.OnTimer = function(self)
+			if (g_CoopNetRole == 2) then return; end
+			g_NWWater[self.id] = g_NWWater[self.id] or -1000;
+			return %f(self);
+		end
+	end
+	if (name == "BreakableObject" and type(c.Dead) == "table" and type(c.Dead.OnBeginState) == "function") then
+		-- (which way it was hit stays on the host)
+		local f = c.Dead.OnBeginState;
+		c.Dead.OnBeginState = function(self)
+			if (g_CoopNetRole == 2) then
+				if (not self.deathVector) then self.deathVector = {x=0,y=0,z=1}; end
+				if (self.DyingSound) then Sound:PlaySound(self.DyingSound); end
+			end
+			return %f(self);
+		end
+	end
+end
+
+function Coop_NW_PatchHostOnly(c)
+	local todo = {};
+	for k, f in c do
+		if (type(k) == "string" and type(f) == "function" and strsub(k, 1, 6) == "Event_") then todo[k] = f; end
+	end
+	for k, f in todo do c[k] = Coop_NW_Mute(f); end
+	local done = {};
+	Coop_NW_MuteStates(c, done);
+	if (type(c.Client) == "table") then Coop_NW_MuteStates(c.Client, done); end
+end
+
+function Coop_NW_MuteStates(c, done)
+	for s, t in c do
+		if (type(t) == "table" and not done[t]) then
+			done[t] = 1;
+			local todo = {};
+			for k, f in t do
+				if (type(k) == "string" and type(f) == "function" and strsub(k, 1, 2) == "On" and k ~= "OnInit" and k ~= "OnShutDown") then todo[k] = f; end
+			end
+			for k, f in todo do t[k] = Coop_NW_Mute(f); end
+		end
+	end
+end
+
+function Coop_NW_PatchDoor(c, name)
+	-- a door here never opens by itself because something stands in it: the host decides
+	if (type(c.IsCollisionFree) == "function") then
+		local f = c.IsCollisionFree;
+		c.IsCollisionFree = function(self)
+			if (g_CoopNetRole == 2) then return 1; end
+			return %f(self);
+		end
+	end
+	if (name ~= "Door") then return; end
+	if (type(c.Event_Open) == "function") then
+		local f = c.Event_Open;
+		c.Event_Open = function(self, sender)
+			if (g_CoopNetRole == 2 and not self.WhoOpens) then self.WhoOpens = Coop_NW_Nearest(self); end
+			return %f(self, sender);
+		end
+	end
+	if (type(c.Event_Opened) == "function") then
+		local f = c.Event_Opened;
+		c.Event_Opened = function(self, sender)
+			-- joined while it stands open: it was never seen opening
+			if (g_CoopNetRole == 2 and self.lastEvent ~= 1 and self.lastEvent ~= 3) then
+				self:OpenDoor(1);
+				if (self.Properties.bUsePortal == 1) then System:ActivatePortal(self:GetPos(), 1, self.id); end
+			end
+			return %f(self, sender);
+		end
+	end
+end
+
+function Coop_NW_Nearest(e)
+	local q = e:GetPos();
+	local x = q.x; local y = q.y; local z = q.z;
+	local best = nil; local bd = 100;
+	for i, p in System:GetEntities() do
+		if (type(p) == "table" and p.type == "Player" and p.GetPos) then
+			local m = p:GetPos();
+			local d = (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) + (m.z - z) * (m.z - z);
+			if (d < bd) then bd = d; best = p; end
+		end
+	end
+	return best;
+end
+
+-- Level events: the host's only; what they say and play goes to the others too.
+function Coop_NW_Broadcast(sender, ev)
+	if (g_CoopNetRole == 2) then return; end
+	if (g_CoopNetRole ~= 1) then return Coop_NW_BroadcastOrig(sender, ev); end
+	g_NWDepth = g_NWDepth + 1;
+	local r = Coop_NW_BroadcastOrig(sender, ev);
+	g_NWDepth = g_NWDepth - 1;
+	return r;
+end
+
+function Coop_NW_WrapMission(f)
+	return function(a, b, c, d)
+		if (g_CoopNetRole ~= 1) then return %f(a, b, c, d); end
+		g_NWDepth = g_NWDepth + 1;
+		local r = %f(a, b, c, d);
+		g_NWDepth = g_NWDepth - 1;
+		return r;
+	end
+end
+
+function Coop_NW_AddMessage(h, text, life, beep, kill)
+	if (g_CoopNetRole == 1 and g_NWDepth > 0 and type(text) == "string") then Coop_NW_Say("Msg", text); end
+	return Coop_NW_AddMessageOrig(h, text, life, beep, kill);
+end
+
+function Coop_NW_LoadSound(s, name, a, b, c, d, e)
+	local h = nil;
+	if (a == nil) then h = Coop_NW_LoadSoundOrig(s, name); else h = Coop_NW_LoadSoundOrig(s, name, a, b, c, d, e); end
+	if (g_CoopNetRole == 1 and g_NWDepth > 0 and h and type(name) == "string") then g_NWSnd[h] = name; end
+	return h;
+end
+
+function Coop_NW_PlaySound(s, h, v)
+	if (g_CoopNetRole == 1 and g_NWDepth > 0 and h and g_NWSnd[h]) then Coop_NW_Say("Sound", g_NWSnd[h]); end
+	if (v == nil) then return Coop_NW_PlaySoundOrig(s, h); end
+	return Coop_NW_PlaySoundOrig(s, h, v);
+end
+
+function Coop_NW_Video(ui, name, msg, page, back, skip)
+	if (g_CoopNetRole == 1 and type(name) == "string" and not page) then Coop_NW_Say("Video", name); end
+	return Coop_NW_VideoOrig(ui, name, msg, page, back, skip);
+end
+
+-- Again and again: scripts that load anew bring back the game's own functions.
+function Coop_NW_Patch()
+	if (g_CoopNetRole == 0) then return; end
+	if (type(BroadcastEvent) == "function") then
+		if (Coop_Broadcast and BroadcastEvent == Coop_Broadcast) then
+			if (Coop_BroadcastOrig ~= Coop_NW_Broadcast) then
+				Coop_NW_BroadcastOrig = Coop_BroadcastOrig;
+				Coop_BroadcastOrig = Coop_NW_Broadcast;
+			end
+		elseif (BroadcastEvent ~= Coop_NW_Broadcast) then
+			Coop_NW_BroadcastOrig = BroadcastEvent;
+			BroadcastEvent = Coop_NW_Broadcast;
+		end
+	end
+	if (type(Hud) == "table" and type(Hud.AddMessage) == "function" and Hud.AddMessage ~= Coop_NW_AddMessage) then
+		Coop_NW_AddMessageOrig = Hud.AddMessage;
+		Hud.AddMessage = Coop_NW_AddMessage;
+	end
+	if (Sound and type(Sound.LoadSound) == "function" and Sound.LoadSound ~= Coop_NW_LoadSound) then
+		Coop_NW_LoadSoundOrig = Sound.LoadSound;
+		Sound.LoadSound = Coop_NW_LoadSound;
+	end
+	if (Sound and type(Sound.PlaySound) == "function" and Sound.PlaySound ~= Coop_NW_PlaySound) then
+		Coop_NW_PlaySoundOrig = Sound.PlaySound;
+		Sound.PlaySound = Coop_NW_PlaySound;
+	end
+	-- (CoopLevel.lua puts its own function around the game's once: ours goes under it)
+	if (UI and Coop_PlayCutSceneOrig and Coop_PlayCutSceneOrig ~= Coop_NW_Video) then
+		Coop_NW_VideoOrig = Coop_PlayCutSceneOrig;
+		Coop_PlayCutSceneOrig = Coop_NW_Video;
+	end
+	if (g_CoopNetRole == 1 and type(Mission) == "table") then
+		local todo = {};
+		for k, f in Mission do
+			if (type(k) == "string" and type(f) == "function" and not g_NWMis[f]) then
+				-- (events: after CoopLevel.lua's own wrapper is on them)
+				if (strsub(k, 1, 6) ~= "Event_" or (g_CoopMissionWrapped and g_CoopMissionWrapped[f])) then todo[k] = f; end
+			end
+		end
+		for k, f in todo do
+			local w = Coop_NW_WrapMission(f);
+			g_NWMis[w] = 1;
+			if (g_CoopMissionWrapped) then g_CoopMissionWrapped[w] = 1; end
+			Mission[k] = w;
+		end
+	end
+end
+
+function Coop_NW_Start(role)
+	g_CoopNetRole = role;
+	g_NWDepth = 0;
+	if (role == 0) then return; end
+	for name, evs in Coop_NW_Events do Coop_NW_PatchClass(name); end
+	for i = 1, getn(Coop_NW_HostOnly) do Coop_NW_PatchClass(Coop_NW_HostOnly[i]); end
+	local more = { "Door", "AutomaticDoor", "RaisingWater", "BreakableObject", "PlaceableExplo", "PlaceableGeneric", "Radio", "ProximityMine", "AreaMine", "FrogMine" };
+	for i = 1, getn(more) do Coop_NW_PatchClass(more[i]); end
+	Coop_NW_Patch();
+end
+
+-- Another level or a checkpoint: everything there starts anew.
+function Coop_NW_Reset()
+	g_NWLog = {};
+	g_NWSnd = {};
+	g_NWWater = {};
+	g_NWObj = "";
+	g_NWDepth = 0;
+end
+
+---------------------------------------------------------------------------
+-- Host.
+---------------------------------------------------------------------------
+function Coop_NW_Note(e, k)
+	if (type(e) ~= "table" or not e.id) then return; end
+	Coop_NW_Say("Event", e.id.." "..k);
+	if (Coop_NW_Once[k]) then return; end
+	if ((k == "Play") and (type(e.Properties) ~= "table" or e.Properties.bLoop ~= 1)) then return; end
+	local old = g_NWLog[e.id];
+	local l = {};
+	if (old) then
+		for i = 1, getn(old) do
+			if (old[i] ~= k) then l[getn(l) + 1] = old[i]; end
+		end
+	end
+	l[getn(l) + 1] = k;
+	g_NWLog[e.id] = l;
+end
+
+function Coop_NW_Num(v)
+	return format("%.2f", tonumber(v) or 0);
+end
+
+function Coop_NW_Objectives()
+	if (type(Hud) ~= "table") then return ""; end
+	local s = "";
+	if (type(Hud.objectives) == "table") then
+		for i = 1, getn(Hud.objectives) do
+			local o = Hud.objectives[i];
+			if (type(o) == "table" and type(o.text) == "string") then
+				local p = o.pos;
+				if (type(p) ~= "table") then p = {x=0,y=0,z=0}; end
+				local done = 0; if (o.completed) then done = 1; end
+				s = s.."O|"..Coop_NW_Num(p.x).."|"..Coop_NW_Num(p.y).."|"..Coop_NW_Num(p.z).."|"..done.."|"..gsub(o.text, "\n", " ").."\n";
+			end
+		end
+	end
+	local r = Hud.radarObjective;
+	if (type(r) == "table") then s = s.."R|"..Coop_NW_Num(r.x).."|"..Coop_NW_Num(r.y).."|"..Coop_NW_Num(r.z).."|0|-\n"; end
+	return s;
+end
+
+function Coop_NW_Show()
+	local s = "";
+	if (type(Hud) == "table" and type(Hud.DisplayControl) == "table") then
+		for k, v in Hud.DisplayControl do
+			if (type(k) == "string" and strsub(k, 1, 5) == "bShow" and type(v) == "number") then s = s.."S|"..v.."|0|0|0|"..k.."\n"; end
+		end
+	end
+	return s;
+end
+
+-- Four times a second.
+function Coop_NW_Tick(force)
+	g_NWDepth = 0;
+	Coop_NW_Patch();
+	if (g_CoopNetRole ~= 1) then return; end
+	local s = Coop_NW_Objectives()..Coop_NW_Show();
+	if (s ~= g_NWObj or force) then
+		g_NWObj = s;
+		Coop_NW_Say("Goals", s);
+	end
+	for id, was in g_NWWater do
+		local e = System:GetEntity(id);
+		if (type(e) == "table" and e.currlevel and (e.currlevel ~= was or force)) then
+			g_NWWater[id] = e.currlevel;
+			Coop_NW_Say("Water", id.." "..format("%.4f", e.currlevel));
+		end
+	end
+end
+
+-- A player's PC has the level: what happened here so far. 
+function Coop_NW_Joined(player)
+	g_NWObj = "";
+	local s = Coop_NW_Objectives()..Coop_NW_Show();
+	Game:CoopNetSend(player, "Goals", s);
+	for id, l in g_NWLog do
+		if (System:GetEntity(id)) then
+			for i = 1, getn(l) do Game:CoopNetSend(player, "Event", id.." "..l[i]); end
+		end
+	end
+	for id, was in g_NWWater do
+		local e = System:GetEntity(id);
+		if (type(e) == "table" and e.currlevel) then Game:CoopNetSend(player, "Water", id.." "..format("%.4f", e.currlevel)); end
+	end
+end
+
+-- Called for each level entity when somebody joins.
+function Coop_NW_JoinEntity(id, player)
+	local e = System:GetEntity(id);
+	if (type(e) ~= "table") then return; end
+	if (e.animstarted == 1 and not g_NWLog[id]) then Game:CoopNetSend(player, "Event", id.." StartAnimation"); end
+	if (type(e.Distance) == "number" and type(e.base_pos) == "table") then
+		Game:CoopNetSend(player, "Lift", id.." "..format("%.3f", e.Distance).." "..(e.InUpPos or 0).." "..(e.bActive or 1));
+	end
+	if (e.bWasDetached == 1 and not g_NWLog[id]) then Game:CoopNetSend(player, "Event", id.." ChainBroken"); end
+end
+
+---------------------------------------------------------------------------
+-- The others: called by the host's messages (from = 1, the host).
+---------------------------------------------------------------------------
+function Coop_NW_Words(text)
+	local w = {};
+	gsub(text, "([^ ]+)", function(a) tinsert(%w, a); end);
+	return w;
+end
+
+function Coop_Net_Event(from, text)
+	if (g_CoopNetRole ~= 2) then return; end
+	local w = Coop_NW_Words(text);
+	local e = System:GetEntity(tonumber(w[1]) or 0);
+	if (type(e) ~= "table" or not w[2]) then return; end
+	if (w[2] == "ChainBroken") then Coop_NW_BreakChain(e); end
+	local f = e["Event_"..w[2]];
+	if (type(f) ~= "function") then return; end
+	g_NWReplay = 1;
+	call(f, {e, e}, "x", nil);
+	g_NWReplay = nil;
+end
+
+-- (as ChainSwing:OnDamage does)
+function Coop_NW_BreakChain(e)
+	if (e.bWasDetached == 1 or type(e.Properties) ~= "table") then return; end
+	local rp = { entity_id_1 = -1, entity_id_2 = -2 };
+	local up = e.Properties.AttachToUp;
+	if (up and up ~= "") then
+		local ent = System:GetEntityByName(up);
+		if (ent) then
+			rp.entity_id_1 = ent.id;
+			if (e.Properties.AttachToPartUp) then rp.entity_part_id_1 = e.Properties.AttachToPartUp; end
+		end
+	end
+	e:SetCharacterPhysicParams(0, e.Properties.rope_name, PHYSICPARAM_ROPE, rp);
+	e.bWasDetached = 1;
+end
+
+function Coop_Net_Boom(from, text)
+	if (g_CoopNetRole ~= 2) then return; end
+	local e = System:GetEntity(tonumber(text) or 0);
+	if (type(e) ~= "table") then return; end
+	local fx = nil; local size = 1;
+	local d = e.Properties;
+	if (type(e.explosion_effect) == "string") then fx = e.explosion_effect; if (type(d) == "table") then size = d.ExplosionScale or 1; end
+	elseif (type(d) == "table") then
+		if (type(d.ExplosionTable) == "string" and d.bExplosion == 1) then fx = d.ExplosionTable;
+		elseif (type(d.ExplosionEffect) == "string") then fx = d.ExplosionEffect; size = d.ExplosionScale or 1; end
+	end
+	local q = e:GetPos();
+	local pos = {x=q.x, y=q.y, z=q.z};
+	if (fx and fx ~= "") then Particle:SpawnEffect(pos, {x=0,y=0,z=1}, fx, size);
+	elseif (e.ExplosionParams and Materials and Materials.mat_default) then
+		ExecuteMaterial(pos, {x=0,y=0,z=-0.1}, Materials.mat_default.projectile_hit, 1);
+	else return; end
+	if (CreateEntityLight) then CreateEntityLight(e, 7, 1, 1, 0.7, 0.5, pos); end
+end
+
+function Coop_Net_Msg(from, text)
+	if (g_CoopNetRole == 2 and type(Hud) == "table" and Hud.AddMessage) then Hud:AddMessage(text); end
+end
+
+function Coop_Net_Sound(from, text)
+	if (g_CoopNetRole ~= 2) then return; end
+	g_NWLastSound = Sound:LoadSound(text);
+	if (g_NWLastSound) then Sound:PlaySound(g_NWLastSound); end
+end
+
+function Coop_Net_Video(from, name)
+	if (g_CoopNetRole ~= 2 or not UI or type(UI.PlayCutSceneEx) ~= "function") then return; end
+	if (Coop_VideoFile and not Coop_VideoFile(name)) then return; end
+	Game:CoopTrack("online: the host shows the video "..name);
+	g_NWVideo = 1;
+	UI:PlayCutSceneEx(name, nil, nil, nil, 1);
+end
+
+-- The connection ended while a story video plays: away with it.
+function Coop_NW_Gone()
+	if (g_NWVideo and UI and UI.StopCutScene) then UI:StopCutScene(); end
+	g_NWVideo = nil;
+end
+
+function Coop_Net_Goals(from, text)
+	if (g_CoopNetRole ~= 2 or type(Hud) ~= "table") then return; end
+	local list = {};
+	local radar = {};
+	gsub(text, "([^|\n]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^\n]*)\n", function(t, x, y, z, done, s)
+		if (t == "O") then
+			local o = { pos = {x=tonumber(x), y=tonumber(y), z=tonumber(z)}, text = s };
+			if (done == "1") then o.completed = 1; end
+			tinsert(%list, o);
+		elseif (t == "R") then
+			%radar.pos = {x=tonumber(x), y=tonumber(y), z=tonumber(z)};
+		elseif (t == "S" and type(Hud.DisplayControl) == "table") then
+			Hud.DisplayControl[s] = tonumber(x);
+		end
+	end);
+	Hud.objectives = list;
+	local p = radar.pos;
+	local was = Hud.radarObjective;
+	Hud.radarObjective = p;
+	if (p and (type(was) ~= "table" or abs(was.x - p.x) > 0.1 or abs(was.y - p.y) > 0.1)) then Hud.bBlinkObjective = 1; end
+end
+
+function Coop_Net_Water(from, text)
+	if (g_CoopNetRole ~= 2) then return; end
+	local w = Coop_NW_Words(text);
+	local e = System:GetEntity(tonumber(w[1]) or 0);
+	if (type(e) ~= "table" or type(e.Properties) ~= "table") then return; end
+	e.currlevel = tonumber(w[2]) or 0;
+	System:SetWaterVolumeOffset(e.Properties.WaterVolume, 0, 0, e.currlevel);
+end
+
+function Coop_Net_Lift(from, text)
+	if (g_CoopNetRole ~= 2) then return; end
+	local w = Coop_NW_Words(text);
+	local e = System:GetEntity(tonumber(w[1]) or 0);
+	if (type(e) ~= "table") then return; end
+	e.Distance = tonumber(w[2]) or 0;
+	if (w[3] == "1") then e.InUpPos = 1; else e.InUpPos = nil; end
+	e.bActive = tonumber(w[4]) or 1;
+end

@@ -15,6 +15,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopNetWorld.h"
 #include "Game.h"
 #include "XServer.h"
 #include "XPlayer.h"
@@ -57,6 +58,7 @@ void CCoopManager::OnEntityScriptLoaded(const char *szClass)
 	char szCode[128];
 	_snprintf(szCode, sizeof(szCode), "if (Coop_PatchClass) then Coop_PatchClass(\"%s\"); end", szClass);
 	RunScript(szCode);
+	CoopNetWorldClass(szClass);
 }
 
 // The game is about to drop this player's weapon (pad or key).

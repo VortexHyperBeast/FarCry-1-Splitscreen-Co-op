@@ -1,0 +1,1040 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry co-op: online play, the level's world and story.
+//
+// The host's game decides everything here. The game's own network code already
+// carries the script state of every level entity (doors, lifts, blown up things)
+// and who sits in a vehicle's own seats. This adds what it leaves out:
+//  - things of the level that moved, were hidden or removed (crates, wrecks, ...)
+//  - cutscenes and other sequences: start, end, and the skip of one
+//  - riders: players 2-4 sitting along in a vehicle (CoopRide.cpp)
+//  - the use text ("Press USE to ...") of a player on another PC
+//  - through the scripts (CoopNetWorld.lua): events that are only seen or heard,
+//    objectives, messages, sounds, videos, water levels
+// Bodies, health, weapons and pickups: CoopNetPlayers.cpp.
+//////////////////////////////////////////////////////////////////////
+#include "stdafx.h"
+
+#ifdef FC_LOCAL_COOP
+
+#include "CoopManager.h"
+#include "CoopInput.h"
+#include "CoopOnline.h"
+#include "CoopNetWorld.h"
+#include "Game.h"
+#include "XServer.h"
+#include "XClient.h"
+#include "XPlayer.h"
+#include "XVehicle.h"
+#include <vector>
+#include <IEntitySystem.h>
+#include <IScriptSystem.h>
+#include <IMovieSystem.h>
+#include <IPhysics.h>
+#include <ICryAnimation.h>
+
+#include "CoopNetWorldLua.inl"
+
+enum EWorldMsg
+{
+	eWFull = 1,    // what is hidden and gone, for somebody who joined
+	eWChange,      // one thing was hidden, shown or removed
+	eWMove,        // things that moved
+	eWSeq,         // a sequence starts or stops
+	eWRide,        // a player sits along in a vehicle, or not any more
+	eWLabel,       // the use text for your view
+	eWSkip         // client: skip the cutscene
+};
+enum { eSeqStop = 0, eSeqPlay, eSeqSync, eSeqSynced };
+
+static const float kMoveMin  = 0.03f;    // metres
+static const float kTurnMin  = 2.0f;     // degrees
+static const int   kPerMove  = 30;       // things in one message
+static const int   kPerFull  = 1600;
+
+struct SWorldEnt
+{
+	EntityId id;
+	string   szClass;
+	Vec3     vXmlPos, vXmlAng;
+	Vec3     vSent, aSent;     // host: what the others know; client: what the host said last
+	float    fSentAt;
+	bool     bLooked;          // the flags below are known
+	bool     bPickup;          // not ours
+	bool     bLift;            // moves by itself on every PC while it runs
+	bool     bDoor;            // moves by itself on every PC
+	bool     bGone, bHidden;
+};
+static std::vector<SWorldEnt> s_ents;
+static int   s_nNext = 0;             // the next one to look at
+static bool  s_bMatch = true;         // client: the same level file as the host's
+
+struct SWorldMove { int n; Vec3 vPos, vAng; };
+static std::vector<SWorldMove> s_moves;    // client: on their way
+
+struct SWorldSeq
+{
+	string szName;
+	float  fTime;              // host: when last seen; client: the same
+	bool   bCut;
+	bool   bSeen;
+	float  fStopAt;            // client: the host's has ended, ours should too by then (0 = still running there)
+	bool   bAsked;             // client: skip asked for
+};
+static std::vector<SWorldSeq> s_seqs;      // host: playing now; client: playing on the host
+static std::vector<string>    s_synced;    // client: while the list comes in
+
+struct SWorldRide
+{
+	EntityId idBody, idVehicle;
+	Vec3     vLocal;
+	string   szAnim;
+	float    fYaw;             // client: the vehicle's, for the own look
+	bool     bOn;              // client: held in the seat
+	bool     bAnim;
+	void Clear() { idBody = idVehicle = 0; vLocal = Vec3(0, 0, 0); szAnim = ""; fYaw = 0; bOn = bAnim = false; }
+};
+static SWorldRide s_rides[COOP_MAX_PLAYERS];
+static string s_szLabel[COOP_MAX_PLAYERS];     // host: sent; client: [0] = mine
+static int    s_nRole = 0;
+static float  s_fNextScript = 0, s_fNextSlow = 0;
+
+static IEntity *WorldEntity(EntityId id)
+{
+	IEntity *pEnt = id ? CoopNetGame()->GetSystem()->GetIEntitySystem()->GetEntity(id) : 0;
+	return pEnt && !pEnt->IsGarbage() ? pEnt : 0;
+}
+
+static CPlayer *WorldPlayer(IEntity *pEnt)
+{
+	CPlayer *pPlayer = 0;
+	if (!pEnt || !pEnt->GetContainer() || !pEnt->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pPlayer))
+		return 0;
+	return pPlayer;
+}
+
+static void WorldScript(const char *szCode)
+{
+	if (g_pCoop)
+		g_pCoop->RunScript(szCode);
+}
+
+static bool Differs(const Vec3 &vA, const Vec3 &aA, const Vec3 &vB, const Vec3 &aB)
+{
+	return (vA - vB).Length() > kMoveMin || fabsf(CoopAngle180(aA.x - aB.x)) > kTurnMin ||
+		fabsf(CoopAngle180(aA.y - aB.y)) > kTurnMin || fabsf(CoopAngle180(aA.z - aB.z)) > kTurnMin;
+}
+
+//////////////////////////////////////////////////////////////////////
+// The scripts.
+//////////////////////////////////////////////////////////////////////
+static void WorldLibrary()
+{
+	IScriptSystem *pSS = CoopNetGame()->GetSystem()->GetIScriptSystem();
+	int nVersion = 0;
+	if (CoopGetNumber(pSS, "Coop_NW_Version", nVersion) && nVersion == 1)
+		return;
+	string szAll;
+	for (int i = 0; i < sizeof(s_coopNetWorldLua) / sizeof(s_coopNetWorldLua[0]); i++)
+		szAll += s_coopNetWorldLua[i];
+	pSS->ExecuteBuffer(szAll.c_str(), szAll.size());
+	nVersion = 0;
+	CoopGetNumber(pSS, "Coop_NW_Version", nVersion);
+	CoopTrack("online: world scripts %s", nVersion == 1 ? "loaded" : "FAILED to load (error, see log.txt)");
+	s_nRole = 0;
+}
+
+void CoopNetWorldRole()
+{
+	int nRole = CoopNetHosting() ? 1 : CoopNetClient() ? 2 : 0;
+	if (!CoopNetGame() || (nRole == 0 && s_nRole == 0))
+		return;
+	WorldLibrary();       // (a script system that started anew has lost it: s_nRole is 0 then)
+	if (nRole == s_nRole)
+		return;
+	s_nRole = nRole;
+	char sz[64];
+	_snprintf(sz, sizeof(sz), "if (Coop_NW_Start) then Coop_NW_Start(%d); end", nRole);
+	WorldScript(sz);
+	CoopTrack("online: world of the level: %s", nRole == 1 ? "sent to the others" : nRole == 2 ? "the host's" : "our own again");
+}
+
+void CoopNetWorldClass(const char *szClass)
+{
+	if (s_nRole == 0 || !szClass)
+		return;
+	char sz[160];
+	_snprintf(sz, sizeof(sz), "if (Coop_NW_PatchClass) then Coop_NW_PatchClass(\"%s\"); end", szClass);
+	sz[sizeof(sz) - 1] = 0;
+	WorldScript(sz);
+}
+
+//////////////////////////////////////////////////////////////////////
+// The level's entities.
+//////////////////////////////////////////////////////////////////////
+void CoopNetLevelClear()
+{
+	s_ents.clear();
+	s_moves.clear();
+	s_seqs.clear();
+	s_synced.clear();
+	s_nNext = 0;
+	s_bMatch = true;
+	if (CoopNetClient())
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			s_rides[i].Clear();
+			s_szLabel[i] = "";
+		}
+}
+
+void CoopNetLevelEntity(EntityId id, const char *szClass, const Vec3 &vPos, const Vec3 &vAng)
+{
+	SWorldEnt e;
+	e.id = id;
+	e.szClass = szClass ? szClass : "";
+	e.vXmlPos = e.vSent = vPos;
+	e.vXmlAng = e.aSent = vAng;
+	e.fSentAt = 0;
+	e.bLooked = e.bPickup = e.bLift = e.bDoor = e.bGone = e.bHidden = false;
+	if (s_ents.size() < 65000)
+		s_ents.push_back(e);
+}
+
+static void LookUp(SWorldEnt &e)
+{
+	if (e.bLooked)
+		return;
+	e.bLooked = true;
+	const char *sz = e.szClass.c_str();
+	e.bLift = strstr(sz, "Elevator") != 0;
+	e.bDoor = strstr(sz, "Door") != 0;
+	EntityClass *pClass = CoopNetGame()->GetClassRegistry()->GetByClass(sz, false);
+	if (pClass)
+	{
+		string szPath = pClass->strFullScriptFile.empty() ? pClass->strScriptFile : pClass->strFullScriptFile;
+		string szLow;
+		for (size_t i = 0; i < szPath.size(); i++)
+			szLow += (char)tolower((unsigned char)szPath.c_str()[i]);
+		e.bPickup = strstr(szLow.c_str(), "pickup") != 0;
+	}
+}
+
+// Its place is ours to send (people and vehicles have their own way).
+static bool Placed(SWorldEnt &e, IEntity *pEnt)
+{
+	if (e.bPickup || e.bDoor || pEnt->GetNetPresence() || pEnt->GetContainer() || pEnt->IsBound())
+		return false;
+	if (e.bLift)
+	{
+		const char *szState = pEnt->GetState();
+		if (szState && (strstr(szState, "Opening") || strstr(szState, "Closing")))
+			return false;
+	}
+	return true;
+}
+
+static bool InSequence(IEntity *pEnt, const std::vector<IEntity *> &list)
+{
+	for (size_t i = 0; i < list.size(); i++)
+		if (list[i] == pEnt)
+			return true;
+	return false;
+}
+
+// What the sequences that run now move by themselves (on every PC).
+static void SequenceEntities(std::vector<IEntity *> &list)
+{
+	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
+	for (size_t i = 0; pMovie && i < s_seqs.size(); i++)
+	{
+		IAnimSequence *pSeq = pMovie->FindSequence(s_seqs[i].szName.c_str());
+		for (int n = 0; pSeq && n < pSeq->GetNodeCount(); n++)
+		{
+			IAnimNode *pNode = pSeq->GetNode(n);
+			IEntity *pEnt = pNode ? pNode->GetEntity() : 0;
+			if (pEnt)
+				list.push_back(pEnt);
+		}
+	}
+}
+
+struct SMoveOut
+{
+	CStream stm;
+	int n;
+	int nTo;
+	SMoveOut(int nSlot) : n(0), nTo(nSlot) {}
+	void Add(int nEnt, const Vec3 &v, const Vec3 &a)
+	{
+		if (n == 0)
+			stm.Write((unsigned char)eWMove);
+		stm.Write(true);
+		stm.Write((unsigned short)nEnt);
+		stm.Write(v);
+		stm.Write(a);
+		if (++n >= kPerMove)
+			Flush();
+	}
+	void Flush()
+	{
+		if (n == 0)
+			return;
+		stm.Write(false);
+		CoopNetSend(nTo, eNetWorld, stm);
+		stm.Reset();
+		n = 0;
+	}
+};
+
+static void HostEntities()
+{
+	int nAll = (int)s_ents.size();
+	if (nAll == 0)
+		return;
+	std::vector<IEntity *> seqEnts;
+	SequenceEntities(seqEnts);
+	float fNow = CoopSeconds();
+	SMoveOut out(-1);
+	int nLook = nAll / 6 + 1;
+	for (int k = 0; k < nLook; k++)
+	{
+		if (s_nNext >= nAll)
+			s_nNext = 0;
+		int i = s_nNext++;
+		SWorldEnt &e = s_ents[i];
+		LookUp(e);
+		if (e.bPickup)
+			continue;
+		IEntity *pEnt = WorldEntity(e.id);
+		bool bGone = pEnt == 0;
+		bool bHidden = pEnt && !WorldPlayer(pEnt) && pEnt->IsHidden();
+		if (bGone != e.bGone || bHidden != e.bHidden)
+		{
+			e.bGone = bGone;
+			e.bHidden = bHidden;
+			CStream stm;
+			stm.Write((unsigned char)eWChange);
+			stm.Write((unsigned short)i);
+			stm.Write(bGone);
+			stm.Write(bHidden);
+			CoopNetSend(-1, eNetWorld, stm);
+		}
+		if (!pEnt || !Placed(e, pEnt) || (fNow - e.fSentAt < 0.15f && fNow >= e.fSentAt))
+			continue;
+		Vec3 v = pEnt->GetPos(), a = pEnt->GetAngles();
+		if (!Differs(v, a, e.vSent, e.aSent) || InSequence(pEnt, seqEnts))
+			continue;
+		e.vSent = v;
+		e.aSent = a;
+		e.fSentAt = fNow;
+		out.Add(i, v, a);
+	}
+	out.Flush();
+}
+
+// Somebody has the level now: how it looks here.
+static void SendWorld(int nSlot)
+{
+	int nAll = (int)s_ents.size(), nMoved = 0, nGone = 0;
+	for (int nAt = 0; nAt < nAll || nAt == 0; nAt += kPerFull)
+	{
+		int n = min(kPerFull, nAll - nAt);
+		CStream stm;
+		stm.Write((unsigned char)eWFull);
+		stm.Write((unsigned short)nAll);
+		stm.Write((unsigned short)nAt);
+		stm.Write((unsigned short)n);
+		for (int i = nAt; i < nAt + n; i++)
+		{
+			SWorldEnt &e = s_ents[i];
+			LookUp(e);
+			IEntity *pEnt = WorldEntity(e.id);
+			bool bGone = pEnt == 0 && !e.bPickup;
+			stm.Write(bGone);
+			stm.Write((bool)(pEnt && !e.bPickup && !WorldPlayer(pEnt) && pEnt->IsHidden()));
+			if (bGone)
+				nGone++;
+		}
+		CoopNetSend(nSlot, eNetWorld, stm);
+	}
+	SMoveOut out(nSlot);
+	for (int i = 0; i < nAll; i++)
+	{
+		SWorldEnt &e = s_ents[i];
+		IEntity *pEnt = WorldEntity(e.id);
+		if (!pEnt || !Placed(e, pEnt))
+			continue;
+		Vec3 v = pEnt->GetPos(), a = pEnt->GetAngles();
+		if (Differs(v, a, e.vXmlPos, e.vXmlAng))
+		{
+			out.Add(i, v, a);
+			nMoved++;
+		}
+	}
+	out.Flush();
+	CoopTrack("online: P%d gets the level: %d things, %d gone, %d somewhere else", nSlot + 1, nAll, nGone, nMoved);
+}
+
+static void ApplyFlags(int i, bool bGone, bool bHidden)
+{
+	SWorldEnt &e = s_ents[i];
+	IEntity *pEnt = WorldEntity(e.id);
+	if (!pEnt)
+		return;
+	if (bGone)
+	{
+		if (pEnt->GetId() != CoopNetGame()->m_pClient->GetPlayerId())
+			CoopNetGame()->GetSystem()->GetIEntitySystem()->RemoveEntity(e.id);
+		return;
+	}
+	LookUp(e);
+	if (!e.bPickup && !WorldPlayer(pEnt) && pEnt->IsHidden() != bHidden)
+		pEnt->Hide(bHidden);
+}
+
+static void SetMove(int i, const Vec3 &v, const Vec3 &a)
+{
+	SWorldEnt &e = s_ents[i];
+	e.vSent = v;
+	e.aSent = a;
+	e.fSentAt = CoopSeconds();
+	for (size_t k = 0; k < s_moves.size(); k++)
+		if (s_moves[k].n == i)
+		{
+			s_moves[k].vPos = v;
+			s_moves[k].vAng = a;
+			return;
+		}
+	SWorldMove m;
+	m.n = i;
+	m.vPos = v;
+	m.vAng = a;
+	s_moves.push_back(m);
+}
+
+static void ClientMoves(float fDt)
+{
+	float fPart = min(1.0f, fDt / 0.1f);
+	for (size_t k = 0; k < s_moves.size(); )
+	{
+		SWorldMove &m = s_moves[k];
+		IEntity *pEnt = WorldEntity(s_ents[m.n].id);
+		bool bDone = pEnt == 0;
+		if (pEnt)
+		{
+			Vec3 v = pEnt->GetPos(), a = pEnt->GetAngles();
+			Vec3 d = m.vPos - v;
+			Vec3 t(CoopAngle180(m.vAng.x - a.x), CoopAngle180(m.vAng.y - a.y), CoopAngle180(m.vAng.z - a.z));
+			float fOff = d.Length();
+			if (fOff > 3.0f || (fOff < 0.01f && t.Length() < 0.5f))
+			{
+				pEnt->SetPos(m.vPos);
+				pEnt->SetAngles(m.vAng);
+				bDone = true;
+			}
+			else
+			{
+				pEnt->SetPos(v + d * fPart);
+				pEnt->SetAngles(a + t * fPart);
+				// (a loose thing the physics hold elsewhere: not for ever)
+				bDone = CoopSeconds() - s_ents[m.n].fSentAt > 1.0f;
+			}
+		}
+		if (bDone)
+		{
+			s_moves[k] = s_moves.back();
+			s_moves.pop_back();
+		}
+		else
+			k++;
+	}
+	// Loose things that were pushed on this PC only go back to where they are for the host.
+	int nAll = (int)s_ents.size();
+	float fNow = CoopSeconds();
+	std::vector<IEntity *> seqEnts;
+	SequenceEntities(seqEnts);
+	for (int c = 0; c < nAll / 120 + 1 && nAll && s_bMatch; c++)
+	{
+		if (s_nNext >= nAll)
+			s_nNext = 0;
+		int i = s_nNext++;
+		SWorldEnt &e = s_ents[i];
+		LookUp(e);
+		IEntity *pEnt = WorldEntity(e.id);
+		if (!pEnt || !Placed(e, pEnt) || !pEnt->GetPhysics() || pEnt->GetPhysics()->GetType() != PE_RIGID)
+			continue;
+		if ((pEnt->GetPos() - e.vSent).Length() < 0.5f || InSequence(pEnt, seqEnts))
+			e.fSentAt = fNow;
+		else if (fNow - e.fSentAt > 3.0f)
+			SetMove(i, e.vSent, e.aSent);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Cutscenes and other sequences.
+//////////////////////////////////////////////////////////////////////
+static void SendSeq(int nTo, int nWhat, const char *szName, float fTime, bool bEarly)
+{
+	CStream stm;
+	stm.Write((unsigned char)eWSeq);
+	stm.Write((unsigned char)nWhat);
+	stm.Write(szName);
+	stm.Write(fTime);
+	stm.Write(bEarly);
+	CoopNetSend(nTo, eNetWorld, stm);
+}
+
+static int FindSeq(const char *szName)
+{
+	for (size_t i = 0; i < s_seqs.size(); i++)
+		if (stricmp(s_seqs[i].szName.c_str(), szName) == 0)
+			return (int)i;
+	return -1;
+}
+
+static bool SeqEarly(IMovieSystem *pMovie, const SWorldSeq &s)
+{
+	IAnimSequence *pSeq = pMovie->FindSequence(s.szName.c_str());
+	return pSeq && s.fTime < pSeq->GetTimeRange().end - 0.5f;
+}
+
+static void HostSequences()
+{
+	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
+	ISequenceIt *pIt = pMovie ? pMovie->GetSequences() : 0;
+	if (!pIt)
+		return;
+	for (size_t i = 0; i < s_seqs.size(); i++)
+		s_seqs[i].bSeen = false;
+	for (IAnimSequence *pSeq = pIt->first(); pSeq; pSeq = pIt->next())
+	{
+		if (!pMovie->IsPlaying(pSeq) || !pSeq->GetName())
+			continue;
+		float fTime = pMovie->GetPlayingTime(pSeq);
+		bool bCut = (pSeq->GetFlags() & IAnimSequence::CUT_SCENE) != 0;
+		int n = FindSeq(pSeq->GetName());
+		if (n < 0)
+		{
+			SWorldSeq s;
+			s.szName = pSeq->GetName();
+			s.fStopAt = 0;
+			s.bAsked = false;
+			s_seqs.push_back(s);
+			n = (int)s_seqs.size() - 1;
+			SendSeq(-1, eSeqPlay, s.szName.c_str(), fTime, false);
+			if (bCut)
+				CoopTrack("online: cutscene %s goes to the others", s.szName.c_str());
+		}
+		else if (fTime < s_seqs[n].fTime - 0.5f && !(pSeq->GetFlags() & IAnimSequence::ORT_LOOP))
+			SendSeq(-1, eSeqPlay, pSeq->GetName(), fTime, false);     // from the start again
+		s_seqs[n].bSeen = true;
+		s_seqs[n].fTime = fTime;
+		s_seqs[n].bCut = bCut;
+	}
+	pIt->Release();
+	for (size_t i = 0; i < s_seqs.size(); )
+	{
+		if (s_seqs[i].bSeen)
+		{
+			i++;
+			continue;
+		}
+		SendSeq(-1, eSeqStop, s_seqs[i].szName.c_str(), s_seqs[i].fTime, SeqEarly(pMovie, s_seqs[i]));
+		s_seqs.erase(s_seqs.begin() + i);
+	}
+}
+
+static void ClientSeq(int nWhat, const char *szName, float fTime, bool bEarly)
+{
+	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
+	if (!pMovie)
+		return;
+	if (nWhat == eSeqSynced)
+	{
+		// (what the level starts by itself, but is over for the host)
+		std::vector<IAnimSequence *> stop;
+		ISequenceIt *pIt = pMovie->GetSequences();
+		for (IAnimSequence *p = pIt ? pIt->first() : 0; p; p = pIt->next())
+		{
+			if (!pMovie->IsPlaying(p) || !p->GetName())
+				continue;
+			bool bThere = false;
+			for (size_t i = 0; i < s_synced.size(); i++)
+				bThere = bThere || stricmp(s_synced[i].c_str(), p->GetName()) == 0;
+			if (!bThere)
+				stop.push_back(p);
+		}
+		if (pIt)
+			pIt->Release();
+		for (size_t i = 0; i < stop.size(); i++)
+			pMovie->StopSequence(stop[i]);
+		s_synced.clear();
+		return;
+	}
+	IAnimSequence *pSeq = pMovie->FindSequence(szName);
+	if (!pSeq)
+	{
+		CoopTrack("error: online: no sequence %s here", szName);
+		return;
+	}
+	bool bCut = (pSeq->GetFlags() & IAnimSequence::CUT_SCENE) != 0;
+	int n = FindSeq(szName);
+	if (nWhat == eSeqStop)
+	{
+		if (n >= 0 && bEarly)
+			s_seqs.erase(s_seqs.begin() + n);
+		else if (n >= 0)
+			s_seqs[n].fStopAt = CoopSeconds() + 1.5f;
+		if (bEarly && pMovie->IsPlaying(pSeq))
+			pMovie->StopSequence(pSeq);
+		return;
+	}
+	if (nWhat == eSeqSync)
+		s_synced.push_back(szName);
+	bool bWas = pMovie->IsPlaying(pSeq);
+	if (!bWas)
+		pMovie->PlaySequence(pSeq, bCut);
+	if (fabsf(pMovie->GetPlayingTime(pSeq) - fTime) > 0.7f)
+		pMovie->SetPlayingTime(pSeq, fTime);
+	if (n < 0)
+	{
+		SWorldSeq s;
+		s.szName = szName;
+		s_seqs.push_back(s);
+		n = (int)s_seqs.size() - 1;
+	}
+	s_seqs[n].bCut = bCut;
+	s_seqs[n].bSeen = true;
+	s_seqs[n].bAsked = false;
+	s_seqs[n].fStopAt = 0;
+	s_seqs[n].fTime = fTime;
+	if (bCut)
+		CoopTrack("online: cutscene %s from %.1f s", szName, fTime);
+}
+
+static void ClientSequences()
+{
+	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
+	for (size_t i = 0; pMovie && i < s_seqs.size(); )
+	{
+		SWorldSeq &s = s_seqs[i];
+		IAnimSequence *pSeq = pMovie->FindSequence(s.szName.c_str());
+		bool bPlays = pSeq && pMovie->IsPlaying(pSeq);
+		if (bPlays)
+			s.fTime = pMovie->GetPlayingTime(pSeq);
+		else if (s.bCut && !s.bAsked && s.fStopAt == 0 && SeqEarly(pMovie, s))
+		{
+			// Skipped here: it ends for everybody, as in the splitscreen game.
+			s.bAsked = true;
+			CStream stm;
+			stm.Write((unsigned char)eWSkip);
+			CoopNetSend(0, eNetWorld, stm);
+			CoopTrack("online: skipping the cutscene %s", s.szName.c_str());
+		}
+		if (s.fStopAt > 0 && (!bPlays || CoopSeconds() > s.fStopAt))
+		{
+			if (bPlays)
+				pMovie->StopSequence(pSeq);
+			s_seqs.erase(s_seqs.begin() + i);
+		}
+		else
+			i++;
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Riders (CoopRide.cpp) and use texts.
+//////////////////////////////////////////////////////////////////////
+static void Axes(IEntity *pVehicle, Vec3 &ax, Vec3 &ay, Vec3 &az)
+{
+	Matrix44 mat = Matrix44::CreateRotationZYX(-pVehicle->GetAngles() * gf_DEGTORAD);
+	ax = mat.TransformPointOLD(Vec3(1, 0, 0));
+	ay = mat.TransformPointOLD(Vec3(0, 1, 0));
+	az = mat.TransformPointOLD(Vec3(0, 0, 1));
+}
+
+static void SendRide(int nTo, int nSlot)
+{
+	SWorldRide &r = s_rides[nSlot];
+	CStream stm;
+	stm.Write((unsigned char)eWRide);
+	stm.Write((unsigned char)nSlot);
+	stm.Write((unsigned int)r.idBody);
+	stm.Write((unsigned int)r.idVehicle);
+	stm.Write(r.vLocal);
+	stm.Write(r.szAnim.c_str());
+	CoopNetSend(nTo, eNetWorld, stm);
+}
+
+static void HostRides()
+{
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = g_pCoop->GetSlot(i);
+		SWorldRide &r = s_rides[i];
+		IEntity *pBody = p.bActive ? WorldEntity(p.id) : 0;
+		IEntity *pVeh = pBody && p.idRide ? WorldEntity(p.idRide) : 0;
+		if (!pVeh)
+		{
+			if (r.idVehicle)
+			{
+				r.idVehicle = 0;
+				SendRide(-1, i);
+			}
+			continue;
+		}
+		Vec3 ax, ay, az;
+		Axes(pVeh, ax, ay, az);
+		Vec3 d = pBody->GetPos() - pVeh->GetPos();
+		Vec3 vLocal(d.Dot(ax), d.Dot(ay), d.Dot(az));
+		if (r.idVehicle == p.idRide && r.idBody == p.id && r.szAnim == p.szRideAnim && (r.vLocal - vLocal).Length() < 0.05f)
+			continue;
+		r.idBody = p.id;
+		r.idVehicle = p.idRide;
+		r.vLocal = vLocal;
+		r.szAnim = p.szRideAnim;
+		SendRide(-1, i);
+	}
+}
+
+static void EndSeat(SWorldRide &r)
+{
+	if (!r.bOn)
+		return;
+	r.bOn = r.bAnim = false;
+	IEntity *pEnt = WorldEntity(r.idBody);
+	CPlayer *pPlayer = WorldPlayer(pEnt);
+	if (!pPlayer)
+		return;
+	pEnt->ActivatePhysics(true);
+	pPlayer->m_AnimationSystemEnabled = 1;
+	pEnt->ResetAnimations(0);
+	pPlayer->CoopForceStand();
+}
+
+// Client: held in their seats, as the host holds them (UpdateRide).
+static void ClientRides(bool bLate)
+{
+	CXClient *pClient = CoopNetGame()->m_pClient;
+	if (!pClient)
+		return;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SWorldRide &r = s_rides[i];
+		if (!r.idVehicle)
+			continue;
+		IEntity *pEnt = WorldEntity(r.idBody), *pVeh = WorldEntity(r.idVehicle);
+		CPlayer *pPlayer = WorldPlayer(pEnt);
+		if (!pPlayer || !pVeh || pPlayer->m_pVehicle)
+		{
+			EndSeat(r);
+			continue;
+		}
+		bool bMe = pClient->GetPlayerId() == r.idBody;
+		float fYaw = pVeh->GetAngles().z;
+		if (!r.bOn)
+		{
+			r.bOn = true;
+			r.bAnim = false;
+			r.fYaw = fYaw;
+			pEnt->ActivatePhysics(false);
+			pEnt->ResetAnimations(0);
+			if (bMe)
+				pClient->m_PlayerProcessingCmd.GetDeltaAngles() = Vec3(0, 0, fYaw + 180.0f);
+		}
+		pPlayer->m_AnimationSystemEnabled = 0;
+		ICryCharInstance *pChar = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
+		if (pChar && !r.szAnim.empty() && !bLate)
+		{
+			const char *szCur = pChar->GetCurAnimation();
+			if (!r.bAnim || !szCur || stricmp(szCur, r.szAnim.c_str()) != 0)
+			{
+				pChar->EnableStartAnimation(true);
+				pEnt->StartAnimation(0, r.szAnim.c_str(), 0, 0.15f);
+				r.bAnim = true;
+			}
+		}
+		Vec3 ax, ay, az;
+		Axes(pVeh, ax, ay, az);
+		pEnt->SetPos(pVeh->GetPos() + ax * r.vLocal.x + ay * r.vLocal.y + az * r.vLocal.z);
+		pEnt->SetAngles(Vec3(0, 0, fYaw + 180.0f));
+		if (bMe)
+		{
+			// The look turns with the vehicle, as far as a seated person can turn their head.
+			Vec3 &a = pClient->m_PlayerProcessingCmd.GetDeltaAngles();
+			a.z += CoopAngle180(fYaw - r.fYaw);
+			float fRel = CoopAngle180(a.z - (fYaw + 180.0f));
+			fRel = max(-110.0f, min(110.0f, fRel));
+			a.z = fYaw + 180.0f + fRel;
+			a.x = max(-70.0f, min(70.0f, CoopAngle180(a.x)));
+		}
+		r.fYaw = fYaw;
+	}
+}
+
+// The use text a player on another PC should read now (as Render picks it for a view).
+const char *CCoopManager::NetLabel(int nSlot)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	if (m_bHudLabel && m_idHudLabelOwner != INVALID_WID && m_idHudLabelOwner == p.id)
+		return m_szHudLabel.c_str();
+	if (!p.szSwapLabel.empty() && Now() < p.fSwapLabelUntil)
+		return p.szSwapLabel.c_str();
+	if (!p.szNearLabel.empty())
+		return p.szNearLabel.c_str();
+	if (!p.szSwapHint.empty() && Now() < p.fSwapHintUntil && !p.bDowned)
+		return p.szSwapHint.c_str();
+	return "";
+}
+
+static void HostLabels()
+{
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (!g_pCoop->GetSlot(i).bRemote || !CoopNetSlot(i))
+			continue;
+		const char *sz = g_pCoop->NetLabel(i);
+		char szText[240];
+		_snprintf(szText, sizeof(szText), "%s", sz);
+		szText[sizeof(szText) - 1] = 0;
+		if (s_szLabel[i] == szText)
+			continue;
+		s_szLabel[i] = szText;
+		CStream stm;
+		stm.Write((unsigned char)eWLabel);
+		stm.Write(s_szLabel[i].c_str());
+		CoopNetSend(i, eNetWorld, stm);
+	}
+}
+
+static void ClientLabel()
+{
+	if (s_szLabel[0].empty())
+		return;
+	IScriptSystem *pSS = CoopNetGame()->GetSystem()->GetIScriptSystem();
+	_SmartScriptObject soHud(pSS, true);
+	const char *sz = 0;
+	if (pSS->GetGlobalValue("Hud", soHud) && (!soHud->GetValue("label", sz) || !sz || !sz[0]))
+		soHud->SetValue("label", s_szLabel[0].c_str());
+}
+
+//////////////////////////////////////////////////////////////////////
+// Messages.
+//////////////////////////////////////////////////////////////////////
+static void OnWorld(int nFrom, CStream &stm)
+{
+	unsigned char nType = 0;
+	if (!stm.Read(nType))
+		return;
+	if (CoopNetHosting())
+	{
+		IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
+		if (nType == eWSkip && pMovie)
+		{
+			CoopTrack("online: P%d skips the cutscene", nFrom + 1);
+			pMovie->StopAllCutScenes();
+		}
+		return;
+	}
+	if (!CoopNetClient() || !CoopNetGame()->m_pClient)
+		return;
+	int nAll = (int)s_ents.size();
+	switch (nType)
+	{
+	case eWFull:
+	{
+		unsigned short nTotal = 0, nAt = 0, n = 0;
+		if (!stm.Read(nTotal) || !stm.Read(nAt) || !stm.Read(n))
+			return;
+		if (nTotal != nAll)
+		{
+			if (s_bMatch)
+				CoopTrack("error: online: the host's level has %d things, this one %d: they are not kept the same", (int)nTotal, nAll);
+			s_bMatch = false;
+			return;
+		}
+		s_bMatch = true;
+		int nGone = 0;
+		for (int i = nAt; i < nAt + n && i < nAll; i++)
+		{
+			bool bGone = false, bHidden = false;
+			if (!stm.Read(bGone) || !stm.Read(bHidden))
+				return;
+			nGone += bGone ? 1 : 0;
+			ApplyFlags(i, bGone, bHidden);
+		}
+		CoopTrack("online: the host's level: things %d to %d of %d, %d gone", (int)nAt, nAt + n, nAll, nGone);
+		return;
+	}
+	case eWChange:
+	{
+		unsigned short i = 0;
+		bool bGone = false, bHidden = false;
+		if (stm.Read(i) && stm.Read(bGone) && stm.Read(bHidden) && s_bMatch && i < nAll)
+			ApplyFlags(i, bGone, bHidden);
+		return;
+	}
+	case eWMove:
+	{
+		bool bMore = false;
+		while (stm.Read(bMore) && bMore)
+		{
+			unsigned short i = 0;
+			Vec3 v, a;
+			if (!stm.Read(i) || !stm.Read(v) || !stm.Read(a))
+				return;
+			if (s_bMatch && i < nAll)
+				SetMove(i, v, a);
+		}
+		return;
+	}
+	case eWSeq:
+	{
+		unsigned char nWhat = 0;
+		string szName;
+		float fTime = 0;
+		bool bEarly = false;
+		if (stm.Read(nWhat) && stm.Read(szName) && stm.Read(fTime) && stm.Read(bEarly))
+			ClientSeq(nWhat, szName.c_str(), fTime, bEarly);
+		return;
+	}
+	case eWRide:
+	{
+		unsigned char nSlot = 0;
+		unsigned int idBody = 0, idVehicle = 0;
+		Vec3 vLocal;
+		string szAnim;
+		if (!stm.Read(nSlot) || !stm.Read(idBody) || !stm.Read(idVehicle) || !stm.Read(vLocal) || !stm.Read(szAnim) || nSlot >= COOP_MAX_PLAYERS)
+			return;
+		SWorldRide &r = s_rides[nSlot];
+		if (!idVehicle || r.idBody != idBody || r.idVehicle != idVehicle)
+		{
+			EndSeat(r);
+			CoopTrack("online: P%d %s", nSlot + 1, idVehicle ? "sits along in a vehicle" : "is out of the vehicle");
+		}
+		if (r.szAnim != szAnim)
+			r.bAnim = false;
+		r.idBody = (EntityId)idBody;
+		r.idVehicle = (EntityId)idVehicle;
+		r.vLocal = vLocal;
+		r.szAnim = szAnim;
+		return;
+	}
+	case eWLabel:
+		stm.Read(s_szLabel[0]);
+		return;
+	}
+}
+
+static void OnJoined(int nSlot)
+{
+	if (!CoopNetHosting() || nSlot <= 0 || nSlot >= COOP_MAX_PLAYERS)
+		return;
+	CoopNetWorldRole();
+	SendWorld(nSlot);
+	HostSequences();
+	for (size_t i = 0; i < s_seqs.size(); i++)
+		SendSeq(nSlot, eSeqSync, s_seqs[i].szName.c_str(), s_seqs[i].fTime, false);
+	SendSeq(nSlot, eSeqSynced, "", 0, false);
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (s_rides[i].idVehicle)
+			SendRide(nSlot, i);
+	s_szLabel[nSlot] = "";
+	char sz[128];
+	_snprintf(sz, sizeof(sz), "if (Coop_NW_Joined) then Coop_NW_Joined(%d); end", nSlot + 1);
+	WorldScript(sz);
+	// (what a checkpoint started again without an event, and the lifts)
+	for (size_t i = 0; i < s_ents.size(); i++)
+	{
+		const char *szClass = s_ents[i].szClass.c_str();
+		if (!s_ents[i].bLift && !strstr(szClass, "BasicEntity") && strcmp(szClass, "ChainSwing") != 0)
+			continue;
+		_snprintf(sz, sizeof(sz), "if (Coop_NW_JoinEntity) then Coop_NW_JoinEntity(%d, %d); end", (int)s_ents[i].id, nSlot + 1);
+		WorldScript(sz);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Every frame.
+//////////////////////////////////////////////////////////////////////
+void CoopNetWorldInit()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		s_rides[i].Clear();
+	CoopNetHandle(eNetWorld, OnWorld);
+	CoopNetOnJoined(OnJoined);
+}
+
+void CoopNetWorldNewLevel()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		s_rides[i].Clear();
+		s_szLabel[i] = "";
+	}
+	s_seqs.clear();
+	if (s_nRole)
+		WorldScript("if (Coop_NW_Reset) then Coop_NW_Reset(); end");
+}
+
+void CoopNetWorldGone()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		s_rides[i].Clear();
+		s_szLabel[i] = "";
+	}
+	s_moves.clear();
+	s_seqs.clear();
+	s_synced.clear();
+	if (s_nRole)
+		WorldScript("if (Coop_NW_Gone) then Coop_NW_Gone(); end");
+}
+
+void CoopNetWorldFrame()
+{
+	CXGame *pGame = CoopNetGame();
+	if (!pGame || !g_pCoop || (!CoopNetOn() && !s_nRole))
+		return;
+	float fNow = CoopSeconds();
+	bool bScript = fNow >= s_fNextScript || s_fNextScript - fNow > 1.0f;
+	if (bScript || (CoopNetHosting() ? 1 : CoopNetClient() ? 2 : 0) != s_nRole)
+	{
+		s_fNextScript = fNow + 0.25f;
+		CoopNetWorldRole();
+		if (s_nRole)
+			WorldScript("if (Coop_NW_Tick) then Coop_NW_Tick(); end");
+	}
+	if (!CoopNetOn() || !pGame->m_pClient)
+		return;
+	if (CoopNetHosting())
+	{
+		if (!pGame->m_pServer || pGame->IsLoadingLevelFromFile() || CoopNetRemoteCount() == 0)
+			return;
+		HostSequences();
+		HostEntities();
+		if (fNow >= s_fNextSlow || s_fNextSlow - fNow > 1.0f)
+		{
+			s_fNextSlow = fNow + 0.1f;
+			HostRides();
+			HostLabels();
+		}
+		return;
+	}
+	if (!pGame->m_pClient->IsConnected() || !WorldEntity(pGame->m_pClient->GetPlayerId()))
+		return;
+	ClientMoves(pGame->GetSystem()->GetITimer()->GetFrameTime());
+	ClientSequences();
+	ClientRides(false);
+	ClientLabel();
+}
+
+void CoopNetWorldLate()
+{
+	if (!CoopNetClient() || !CoopNetGame() || !CoopNetGame()->m_pClient)
+		return;
+	ClientRides(true);
+	ClientLabel();
+}
+
+#endif // FC_LOCAL_COOP
