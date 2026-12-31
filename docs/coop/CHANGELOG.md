@@ -1,6 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.99 (in work), UNTESTED
+- FIX (online), found on 381 (Fort): the crews of the two gunships stayed where they had climbed in on the joined PC, 240 m away, and the helicopters fired with nobody aboard. The engine leaves people asleep whom that PC has never drawn. Whoever sits in a vehicle is awake now, and is put to their seat if they still do not move along (log "did not move along with").
+- FIX (online), found on 381 (Fort, Research): a lift that had arrived went on rising on a joined PC, up to 6 m, was put back and rose again, for the rest of the level. It stands now (log "still moved here").
+- Online: helicopters are shown where they are, not 2 to 3 m behind, so a joined player's shots at one count where they see it.
 - Boat's boatpull (online), 381: after a joined player had driven it, its raft still hung on it on the host; under the host's hand it moved 1 m, tipped over and blew up. The chain now lets go on the host too when a joined player drives it (host alone: tied as in the original game).
 - Tests, 381: "P2 is STILL in the wreck" was the test: the boat had blown up before, and the test put P2 into the wreck, past the check every real way in has. It says "blew up by itself" now. The blast is tested at the wheel, at the gun and in a passenger's seat in turn. As a safety net nobody stays seated in a wreck for more than 1 s, on any PC (`LeaveWrecks`; log "still sits in the wreck", which should never show).
 - FIX (online): a boat that lies a little high in the water could be used or not by chance (boatpull "a_boat_out_of_the_water" in one run, fine in another). Online, up to 0.25 m now counts as in the water on every PC.
