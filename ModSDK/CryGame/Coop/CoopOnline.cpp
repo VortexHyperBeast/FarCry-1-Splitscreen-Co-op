@@ -449,10 +449,44 @@ void CoopNetGetStatus(SCoopNetStatus &s)
 	}
 }
 
+// The player's own multiplayer settings: how they were before hosting, and 3 s after it
+// whether they are so again (in the log; a password only by its length).
+static string s_szBack;                      // as they should be again
+static float  s_fBackAt = 0;                 // looked at then (0 = no)
+
+static string OwnSettings(const char *szPass, int nMax, const char *szType, int nPort, const char *szStep)
+{
+	char sz[160];
+	_snprintf(sz, sizeof(sz), "password of %d letters, %d players, type %s, port %d, step %s", (int)strlen(szPass), nMax, szType[0] ? szType : "none", nPort, szStep);
+	sz[sizeof(sz) - 1] = 0;
+	return sz;
+}
+
+static string OwnSettingsNow()
+{
+	ICVar *pPass = NetVar("sv_password"), *pMax = NetVar("sv_maxplayers"), *pType = NetVar("sv_ServerType"), *pPort = NetVar("sv_port"), *pStep = NetVar("g_MP_fixed_timestep");
+	return OwnSettings(pPass && pPass->GetString() ? pPass->GetString() : "", pMax ? pMax->GetIVal() : 0,
+		pType && pType->GetString() ? pType->GetString() : "", pPort ? pPort->GetIVal() : 0, pStep && pStep->GetString() ? pStep->GetString() : "");
+}
+
+static void CheckBack()
+{
+	if (s_fBackAt <= 0 || NetNow() < s_fBackAt)
+		return;
+	s_fBackAt = 0;
+	if (s_nMode == 1)
+		return;     // (hosting again already)
+	string szNow = OwnSettingsNow();
+	CoopTrack("SELFTEST online settings: %s - after hosting: %s (before: %s)", szNow == s_szBack ? "PASS" : "FAIL", szNow.c_str(), s_szBack.c_str());
+}
+
 // The hosted game is over: later co-op games are not open to others by themselves.
 static void HostOff()
 {
 	s_nMode = 0;
+	CoopTrack("online: settings while hosting: %s", OwnSettingsNow().c_str());
+	s_szBack = OwnSettings(s_szPassword.c_str(), s_nMaxPlayers, s_szServerType.c_str(), s_nPort, s_szFixedStep.c_str());
+	s_fBackAt = NetNow() + 3.0f;
 	ICVar *pStep = NetVar("g_MP_fixed_timestep");
 	if (pStep && !s_szFixedStep.empty())
 		pStep->ForceSet(s_szFixedStep.c_str());
@@ -522,6 +556,7 @@ bool CoopNetServerStarting(bool bListen)
 			s_nPort = pPort ? pPort->GetIVal() : 0;
 			s_nMaxPlayers = pMax ? pMax->GetIVal() : 0;
 			s_szServerType = pType && pType->GetString() ? pType->GetString() : "";
+			CoopTrack("online: settings before hosting: %s", OwnSettings(s_szPassword.c_str(), s_nMaxPlayers, s_szServerType.c_str(), s_nPort, s_szFixedStep.c_str()).c_str());
 		}
 		else if (pPort && s_nPort)
 			pPort->Set(s_nPort);
@@ -1689,6 +1724,7 @@ void CoopNetFrame()
 		return;
 	NetTitle();
 	NetStall();
+	CheckBack();
 	static int s_nMenuFrames = 0;
 	s_nMenuFrames = InMainMenu() ? s_nMenuFrames + 1 : 0;
 

@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.98 (in work), UNTESTED
+- Tests: `coop_event=mainmenu` (host) ends the game the way the pause menu's MAIN MENU does, without a controller. The log has the player's own multiplayer settings (password only by its length, players, server type, port) before and while hosting, and 3 s after the end "SELFTEST online settings: PASS|FAIL".
+
 ## v1.97 = coop-run374 (protocol 8), UNTESTED
 - FIX (splitscreen too), found on 366 (Pier, drivetopier): when a level gave a car to its crew (GoChase, GoPath, ...) while a player drove it, the player was thrown out at full speed. The player keeps the wheel now. The game's own scripts have this check, commented out. Log: "the level wants ... for its crew", and "seat:" lines name the reason "the level or the vehicle's crew puts everybody out".
 - FIX (online), found on 366 (Pier, Humvee14): a joined player whom the host moved by less than 3 m (beside a vehicle, out of the scenery) was put back by their own PC in the next moment. Their PC is now told of every move too long for a frame's walking or falling.

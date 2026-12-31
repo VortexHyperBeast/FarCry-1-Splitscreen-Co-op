@@ -541,6 +541,14 @@ void CCoopManager::UpdateWarp()
 			TestMenuOption(szEv + 7);
 		else if (!pSp && (stricmp(szEv, "load") == 0 || strnicmp(szEv, "load:", 5) == 0))
 			TestLoadSave(szEv[4] ? szEv + 5 : "");
+		else if (!pSp && stricmp(szEv, "mainmenu") == 0)
+		{
+			// Tester: what the pause menu's MAIN MENU does, with the menu up as it is then.
+			CoopTrack("event '%s': pause menu, then MAIN MENU", szEv);
+			if (!m_pGame->m_bMenuOverlay)
+				RunScript("Game:SendMessage(\"Switch\");");
+			m_nEndGameFrame = m_nFrame + 60;
+		}
 		else if (!pSp && strnicmp(szEv, "displaylost:", 12) == 0)
 			CoopDisplayTestLost(atoi(szEv + 12));
 		else if (!pSp && strnicmp(szEv, "gammahang:", 10) == 0)
