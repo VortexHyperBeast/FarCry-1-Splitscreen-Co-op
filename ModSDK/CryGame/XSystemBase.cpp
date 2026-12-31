@@ -1917,6 +1917,11 @@ void CXSystemBase::OnSpawnContainer( CEntityDesc &ed,IEntity *pEntity )
 		FIXME_ASSERT(pClass->strClassName.c_str());
 		//ent->SetClassName(pClass->strClassName);
 		ed.className = pClass->strClassName;
+#ifdef FC_LOCAL_COOP
+		// A joined PC has no brains for the enemies and friends, by which the game knows them.
+		if (CoopNetClient() && stricmp(pClass->strClassName.c_str(),"Player")!=0)
+			pPlayer->SetNetAI();
+#endif
 
 		// create the containers script object
 		CScriptObjectPlayer *pSPlayer = new CScriptObjectPlayer();

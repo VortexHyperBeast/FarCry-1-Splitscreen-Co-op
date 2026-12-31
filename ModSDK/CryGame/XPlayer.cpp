@@ -417,7 +417,11 @@ bool CPlayer::Init()
 			m_bIsAI = true;
 	}
 
+#ifdef FC_LOCAL_COOP
+	if (!m_bIsAI || CoopNetClient())
+#else
 	if (!m_bIsAI)
+#endif
 		m_pEntity->SetNeedUpdate(true);
 
 	// create the camera
@@ -651,7 +655,11 @@ void CPlayer::UpdateDead( SPlayerUpdateContext &ctx )
 {
 	FUNCTION_PROFILER( GetISystem(),PROFILE_GAME );
 
+#ifdef FC_LOCAL_COOP
+	if (m_bIsAI && m_fDeathTimer>=0.0f && !CoopNetClient())     // (the host takes bodies away)
+#else
 	if (m_bIsAI && m_fDeathTimer>=0.0f )
+#endif
 	{
 		m_fDeathTimer -= m_pTimer->GetFrameTime();
 		if(m_fDeathTimer <= 0.0f)
@@ -703,7 +711,7 @@ void CPlayer::Update()
 
 #ifdef FC_LOCAL_COOP
 	// Co-op difficulty: tougher enemies, more so with more players.
-	if (g_pCoop && m_bIsAI && m_stats.health > 0)
+	if (g_pCoop && m_bIsAI && m_stats.health > 0 && !CoopNetClient())
 	{
 		float fScale = g_pCoop->GetEnemyHealthScale();
 		if (fScale != m_fCoopHealthScale)
@@ -1241,7 +1249,7 @@ void CPlayer::ProcessAngles(CXEntityProcessingCmd &ProcessingCmd)
 		Angles.z = ClampAngle(	Snap_s360(m_AngleLimitBase.z + m_MinHAngle),
 										Snap_s360(m_AngleLimitBase.z + m_MaxHAngle),
 										Snap_s360(Angles.z),bClamped);
-		if (m_bIsAI && bClamped)
+		if (m_bIsAI && bClamped && m_pEntity->GetAI())
 			m_pEntity->GetAI()->SetSignal(1,"RETURN_TO_NORMAL");
 
 		Angles.z = Snap_s180(Angles.z);
@@ -2594,7 +2602,11 @@ void CPlayer::SetWeapon(int iClsID)
 */
 void CPlayer::GetFirePosAngles(Vec3d& firePos, Vec3d& fireAngles)
 {
+#ifdef FC_LOCAL_COOP
+	if (!m_bIsAI || !m_pEntity->GetAI())     // (on a joined PC an enemy fires along the view the host sent)
+#else
 	if (!m_bIsAI)
+#endif
 	{
 		// [marco] we must always take leaning into account!
 		fireAngles = m_vEyeAngles+m_vShake;

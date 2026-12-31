@@ -244,7 +244,7 @@ void	CPlayer::UpdateLightBlinding()
 	{
 		IAIObject *pObject = m_pEntity->GetAI();
 		IPuppet *pPuppet=0;
-		if (pObject->CanBeConvertedTo(AIOBJECT_PUPPET,(void**)&pPuppet))
+		if (pObject && pObject->CanBeConvertedTo(AIOBJECT_PUPPET,(void**)&pPuppet))
 		{
 			if(m_stats.curBlindingValue > 1.6f)
 			{

@@ -436,6 +436,9 @@ public:
 
 	void	InitWeapons();
 	bool	IsAI() const { return m_bIsAI; }
+#ifdef FC_LOCAL_COOP
+	void	SetNetAI() { m_bIsAI = true; }     // online co-op: an enemy or friend whose brain is on the host's PC
+#endif
 	bool	IsMyPlayer() const;
 	bool	IsFirstPerson() const;
 	void	UpdateSwimState(bool bAlive);
