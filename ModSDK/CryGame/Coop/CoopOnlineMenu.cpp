@@ -17,6 +17,7 @@
 
 #include "CoopManager.h"
 #include "CoopOnline.h"
+#include "CoopSteam.h"
 #include "Game.h"
 #include <IRenderer.h>
 #include <IInput.h>
@@ -226,9 +227,14 @@ void CCoopManager::OnlineMenuPress(int nItem)
 			s_on.nDifficulty = (s_on.nDifficulty + 1) % 5;
 		break;
 	case ON_HOST:
+		if (st.nState == NET_HOSTING)
+		{
+			CoopSteamInvite();       // (the button reads INVITE then)
+			break;
+		}
 		if (bGame || st.nState != NET_IDLE || m_levels.empty())
 		{
-			s_on.szMessage = st.nState == NET_HOSTING ? "You are hosting already." : "Go to the main menu first.";
+			s_on.szMessage = "Go to the main menu first.";
 			break;
 		}
 		{
@@ -494,7 +500,7 @@ void CCoopManager::OnlineMenuDraw()
 		const float *rc = s_rc[i];
 		bool bSel = i == s_on.nSel;
 		bool bMain = i == ON_HOST || i == ON_JOIN;
-		bool bOff = (i <= ON_HOST && (bGame || st.nState != NET_IDLE)) || ((i == ON_CONTINUE || i == ON_SAVE_NEXT) && (bGame || st.nState != NET_IDLE || m_saves.empty())) || (i >= ON_KEY_1 && i <= ON_KEY_DEL && (bGame || bLinked));
+		bool bOff = (i <= ON_HOST && !(i == ON_HOST && st.nState == NET_HOSTING) && (bGame || st.nState != NET_IDLE)) || ((i == ON_CONTINUE || i == ON_SAVE_NEXT) && (bGame || st.nState != NET_IDLE || m_saves.empty())) || (i >= ON_KEY_1 && i <= ON_KEY_DEL && (bGame || bLinked));
 		float fBg = bMain ? 0.3f : 0.18f;
 		MenuRect(rc[0], rc[1], rc[2], rc[3], fBg, fBg * 0.9f, fBg * 0.6f, bSel ? 1.0f : 0.88f);
 		MenuOutline(rc[0], rc[1], rc[2], rc[3], bSel ? 3.0f : 1.0f, gold[0], gold[1], gold[2], bSel ? 1.0f : 0.55f);
@@ -508,7 +514,7 @@ void CCoopManager::OnlineMenuDraw()
 		else if (i == ON_DIFFICULTY)
 			_snprintf(szLabel, sizeof(szLabel), "DIFFICULTY: %s", s_difficulty[s_on.nDifficulty]);
 		else if (i == ON_HOST)
-			strcpy(szLabel, "HOST GAME");
+			strcpy(szLabel, st.nState == NET_HOSTING ? "INVITE A FRIEND (STEAM)" : "HOST GAME");
 		else if (i == ON_CONTINUE)
 			_snprintf(szLabel, sizeof(szLabel), "CONTINUE: %s", m_saves.empty() ? "no save yet" : m_saves[m_nMenuSave].szLabel.c_str());
 		else if (i == ON_SKIN)
@@ -529,9 +535,14 @@ void CCoopManager::OnlineMenuDraw()
 	MenuText(420, 374, 340, 16, "Both PCs need the same version of the mod.", 11, 0.8f, 0.85f, 0.8f, 1, 1);
 	MenuText(420, 390, 340, 16, "Same network or a direct IP, UDP port 49001.", 11, 0.8f, 0.85f, 0.8f, 1, 1);
 
+	// Steam (CoopSteam.cpp): the friend's name in place of the address, and what Steam said last.
+	MenuText(420, 406, 340, 16, "Steam: accept your friend's invitation, no address needed.", 11, 0.8f, 0.85f, 0.8f, 1, 1);
+	const char *szFriend = CoopSteamHost(st.szHost);
+	const char *szSteam = bLinked ? "" : CoopSteamText();
+
 	char szStatus[160];
-	StatusLine(st, st.szHost[0] ? string(st.szHost) : s_on.szIP, szStatus, sizeof(szStatus));
-	const char *szShow = s_on.szMessage.empty() ? szStatus : s_on.szMessage.c_str();
+	StatusLine(st, szFriend ? string(szFriend) : (st.szHost[0] ? string(st.szHost) : s_on.szIP), szStatus, sizeof(szStatus));
+	const char *szShow = !s_on.szMessage.empty() ? s_on.szMessage.c_str() : (szSteam[0] ? szSteam : szStatus);
 	if (szShow[0])
 	{
 		bool bBad = !s_on.szMessage.empty() || st.nState == NET_IDLE;
@@ -607,6 +618,7 @@ void CCoopManager::OnlineBanner()
 {
 	SCoopNetStatus st;
 	CoopNetGetStatus(st);
+	const char *szInvite = CoopSteamBanner();
 	if (m_bMenuOpen || (m_pGame->m_bMenuOverlay && !st.bNoBody))   // (the ONLINE page says it itself)
 		return;
 	const char *sz = 0;
@@ -616,12 +628,14 @@ void CCoopManager::OnlineBanner()
 		sz = "Waiting for the host ...";
 	else if (UiNow(m_pGame) < s_on.fBannerUntil)
 		sz = s_on.szBanner.c_str();
+	else
+		sz = szInvite;
 	if (!sz)
 		return;
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
 	pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
-	float w = st.bNoBody ? 620.0f : 320.0f, x = 400.0f - w * 0.5f;
+	float w = st.bNoBody || sz == szInvite ? 620.0f : 320.0f, x = 400.0f - w * 0.5f;
 	MenuRect(x, 40, w, 30, 0.02f, 0.10f, 0.07f, 0.75f);
 	MenuText(x, 40, w, 30, sz, 14, 1, 1, 1, 1, 1);
 	pRenderer->Set2DMode(0, 0, 0);

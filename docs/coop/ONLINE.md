@@ -56,7 +56,7 @@ The game itself sends every level entity's script state (doors, lifts, destroyed
 2. Enemies, damage, pickups, downed and revive. **Built (v1.82), untested.**
 3. Vehicles, objectives, HUD messages, cutscenes, checkpoints, level changes. **Built (v1.82), untested.**
 4. Up to 4 players, couch + online mix; menu page built (292).
-5. Steam invites.
+5. Steam invites. **Built, tried only with a stand-in for Steam.**
 
 ## Menu (CoopOnlineMenu.cpp)
 ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, difficulty, this PC's addresses), join (IP by keyboard, mouse or controller; X deletes, START joins, B back), status and failure messages, CANCEL / LEAVE. A lost or refused connection brings the screen up in the main menu with the reason. Tester: `cvar.coop_online_menu=1` opens it; the address is kept in `coop_online_ip`.
@@ -80,3 +80,11 @@ ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, d
 ## Skins (CoopSkin.cpp)
 - A joined PC sends its skin as one number on `eNetSkin` (when it changes); the host puts it into `s_remote` and the roster (`CoopNetSetModel`) and swaps the model of that body.
 - The host sends how its four players look (4 numbers, 255 = nobody or a custom model) at a change and when somebody joins; each joined PC swaps the models of its copies. Down or in a cutscene: later, each PC by itself.
+
+## Steam invites (CoopSteam.cpp, CoopSteamApi.cpp, CoopSteamBridge.cpp)
+- Nothing in the network core knows about Steam. The bridge (own thread) is a UDP relay on this PC: a joiner connects to `127.0.0.2:port` (`coop_online_join`, not .1: the engine takes that for its own server), the host's engine sees one local client per connection. Header 5 bytes: kind, connection number. A new source port of the joiner's engine = new number = new socket on the host.
+- Steam: lobby (friends only, 4 places; data `coop_host`, `coop_protocol`), Steam's invite window, packets by ISteamNetworkingMessages (unreliable, no delay once connected, 1129 bytes at most; relayed by Steam, no addresses shown).
+- Friend accepts: callback in a running game, or `+connect_lobby N` on the command line. Joins from the main menu; in the middle of a game a banner says so, for 10 minutes.
+- Let in: who is in the lobby, and Steam friends of the host (so somebody waiting for a host who restarted comes back without a new invitation).
+- Needs `steam_api.dll` (32 bit, 1.58 or newer) in Bin32 and a game started by Steam (`SteamAppId` 13520 from Steam itself; never set by us, no steam_appid.txt). Else the button says why, joining by IP is untouched. Valve's SDK is not in this repo and not needed to build; the declarations are ours, from the public documentation.
+- `coop_steam 0` = off. Tester: `coop_steam_test` = status, lobby, invite, leave, fakehost, fakejoin (the last two: two copies on one PC, plain UDP in place of Steam). Log lines "steam: ...", every 2 s packets, bytes per second and dropped.

@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## Steam invites (branch claude/project-thread-1zuw1v), UNTESTED with real Steam
+- NEW: while hosting, HOST GAME on the ONLINE CO-OP page is INVITE A FRIEND (STEAM): Steam's invite window opens, the friend accepts and joins. No address, port forwarding or VPN. Joining by IP is as before.
+- Needs steam_api.dll in Bin32 and Far Cry started from Steam on both PCs; without them the button says so.
+
 ## v1.90 (next build), UNTESTED
 - FIX (online): whoever is put out of a vehicle (on its roof, wrecked) in a rock, below the ground or inside another player is moved to a free place beside it, and their own PC is told.
 - Log: a vehicle that puts everybody out says why (on its roof for N s, under water, destroyed, engine health).

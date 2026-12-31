@@ -208,6 +208,7 @@ static struct SClientState
 	int    nMsgs, nBad, nLastMsg;
 } s_cl;
 
+int CoopNetProtocol() { return kProtocol; }
 bool CoopNetHosting() { return s_nMode == 1; }
 bool CoopNetClient()  { return s_nMode == 2; }
 

@@ -35,6 +35,7 @@
 #include <I3DEngine.h>
 
 #include "CoopOnline.h"
+#include "CoopSteam.h"
 #include "CoopNetCouch.h"
 #include "CoopNetWorld.h"
 #include "CoopNetSave.h"
@@ -490,6 +491,7 @@ CCoopManager::~CCoopManager()
 {
 	if (g_pCoop == this)
 		g_pCoop = 0;
+	CoopSteamStop();
 	CoopGammaStop();
 	CoopWatchdogStop();
 }
@@ -592,6 +594,7 @@ void CCoopManager::Init()
 	}
 	pConsole->CreateVariable("coop_window", "", 0, "Test: \"x y\": with r_Fullscreen 0 a normal window with its corner there (two copies of the game on one screen)");
 	CoopNetInit(m_pGame);
+	CoopSteamInit();
 	coop_difficulty  = pConsole->CreateVariable("coop_difficulty", "1", VF_DUMPTODISK, "Co-op games' difficulty, as the campaign: 0 easy, 1 medium, 2 challenging, 3 veteran, 4 realistic");
 	coop_autobalance = pConsole->CreateVariable("coop_autobalance", "0", VF_DUMPTODISK, "Co-op games' AI auto-balance (ai_autobalance), 0/1");
 	LoadCoopSettings();

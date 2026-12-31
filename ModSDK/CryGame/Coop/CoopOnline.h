@@ -17,6 +17,7 @@ class CStream;
 const char *CoopInstanceTag();
 const char *CoopFileName(const char *szBase, const char *szExt);   // coop_settings + .cfg, second copy: coop_settings_2.cfg
 
+int  CoopNetProtocol();       // both PCs need the same number
 bool CoopNetHosting();        // this game can be joined (a co-op game with online on)
 bool CoopNetClient();         // this game plays along in somebody else's
 inline bool CoopNetOn() { return CoopNetHosting() || CoopNetClient(); }

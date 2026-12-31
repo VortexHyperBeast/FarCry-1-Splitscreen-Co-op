@@ -24,6 +24,7 @@
 
 #include "CoopManager.h"
 #include "CoopOnline.h"
+#include "CoopSteam.h"
 #include "CoopWatchdog.h"
 #include "Game.h"
 #include "UISystem.h"
@@ -199,6 +200,7 @@ void CCoopManager::PreUpdate()
 	}
 	CheckClock();
 	CoopNetFrame();
+	CoopSteamFrame();
 	OnlineMenuFrame();
 	UpdateRumble();
 	m_nFrame++;
