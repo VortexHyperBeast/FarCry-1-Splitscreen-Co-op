@@ -364,6 +364,9 @@ int CScriptObjectGame::CoopTrack(IFunctionHandler *pH)
 int CScriptObjectGame::CoopVideoOk(IFunctionHandler *pH)
 {
 	const char *szFile = 0;
+	ICVar *pNone = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_no_video");
+	if (pNone && pNone->GetIVal())
+		return pH->EndFunctionNull();
 	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szFile) && szFile && CoopBinkCanPlay(szFile))
 		return pH->EndFunction(1);
 	return pH->EndFunctionNull();

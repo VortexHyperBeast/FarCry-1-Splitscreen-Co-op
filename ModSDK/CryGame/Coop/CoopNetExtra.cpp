@@ -168,6 +168,7 @@ void CoopNetExtraFrame()
 void CoopNetExtraInit()
 {
 	CoopNetHandle(eNetExtra, OnExtra);
+	CoopNetGame()->GetSystem()->GetIConsole()->CreateVariable("coop_no_video", "0", 0, "Test: 1 = this PC cannot play story videos (as if the files were missing)");
 }
 
 #endif // FC_LOCAL_COOP
