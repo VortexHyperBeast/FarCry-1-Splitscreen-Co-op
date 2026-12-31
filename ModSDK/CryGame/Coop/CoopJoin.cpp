@@ -175,7 +175,7 @@ void CCoopManager::UpdateJoins()
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 		if (m_input.GetPad(k).connected)
 			s_bPadSeen[k] = true;
-	if (!IsCoopOn())
+	if (!IsCoopOn() || m_bGuest)
 	{
 		for (int k = 0; k < COOP_MAX_PADS; k++)
 		{

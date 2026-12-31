@@ -16,6 +16,7 @@
 
 #include "CoopManager.h"
 #include "CoopNetWorld.h"
+#include "CoopNetPlayers.h"
 #include "Game.h"
 #include "XServer.h"
 #include "XPlayer.h"
@@ -59,11 +60,14 @@ void CCoopManager::OnEntityScriptLoaded(const char *szClass)
 	_snprintf(szCode, sizeof(szCode), "if (Coop_PatchClass) then Coop_PatchClass(\"%s\"); end", szClass);
 	RunScript(szCode);
 	CoopNetWorldClass(szClass);
+	CoopNetPlayersClass(szClass);
 }
 
 // The game is about to drop this player's weapon (pad or key).
 void CCoopManager::OnWeaponDropping(EntityId id, const char *szWeapon)
 {
+	if (m_bGuest)
+		return;
 	int nSlot = (id == GetP1Id()) ? 0 : GetSlotOfEntity(id);
 	if (!IsCoopOn() || nSlot < 0 || !szWeapon)
 		return;
@@ -76,6 +80,8 @@ void CCoopManager::OnWeaponDropping(EntityId id, const char *szWeapon)
 
 void CCoopManager::UpdateLevelScripts()
 {
+	if (m_bGuest)
+		return;
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	if (!pSS)
 		return;

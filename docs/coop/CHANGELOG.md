@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.82, test build (online co-op, step 2 and the merged parts), UNTESTED
+- NEW, online only: the joined PCs know the team. Who is down, bleeding out, being revived or waiting to come back, with the same bars, markers, countdowns and player numbers as in splitscreen; a downed player's body goes limp on every PC and stands up again; reviving (hold USE) works from any PC; health of teammates on their markers; flashlights; the co-op messages.
+- NEW: hits as the host's game decided them: pain, blood on the screen and its direction, killed enemies fall the right way.
+- NEW: enemies' special animations and voices (talk, shouts, radio), pickups (taken, hidden, moved, left out by the difficulty), each player's own ammo, clips, key cards, explosives, binoculars, flashlight and heat goggles.
+- NEW: binoculars (4x / 8x) and heat goggles on a joined PC, tags on everybody's radar with the red alert; T or BACK twice goes to player 1.
+- Contains the online menu (build 292) and the world and story part below.
+
 ## Online world and story (branch claude/project-thread-mr76v4, on top of v1.81), UNTESTED
 - NEW, online only: the joined PCs show the host's level. Crates and other loose things (place, hidden, removed), doors, lifts, blown up things, water levels, the effects of level events (animations, lights, sounds, music, particles), objectives and the radar goal, level messages and sounds, cutscenes and story videos (a skip by anybody ends a cutscene for everybody), riding along in vehicles, "Press USE" texts. Somebody who joins later, after a checkpoint or in the next level gets it all as it stands.
 - Triggers and level scripts run on the host only.

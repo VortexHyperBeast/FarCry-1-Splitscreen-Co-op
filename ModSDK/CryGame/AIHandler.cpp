@@ -18,6 +18,9 @@
 #include <ISound.h>
 #include <IAISystem.h>
 #include <ILipSync.h>
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopNetPlayers.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 CAIHandler::CAIHandler(void):
@@ -843,6 +846,9 @@ void	CAIHandler::DoReadibilityPack( const char* text )
 							GameWarning("CLipSync::LoadDialog failed !");
 							return;
 						}
+#ifdef FC_LOCAL_COOP
+						CoopNetSpeech(m_pEntity, sndName, (int)volume, (float)min, (float)max);
+#endif
 					}
 
 					if (pMostLikelyTable->GetValue( "radiosoundFile", snd2DName ))
@@ -852,6 +858,9 @@ void	CAIHandler::DoReadibilityPack( const char* text )
 							pSound=pSoundSystem->LoadSound(snd2DName,FLAG_SOUND_2D|FLAG_SOUND_STEREO);
 							pSound->SetVolume(snd2Dvolume);
 							pSound->Play();
+#ifdef FC_LOCAL_COOP
+							CoopNetRadio(snd2DName, (int)snd2Dvolume);
+#endif
 						}
 					}
 				}

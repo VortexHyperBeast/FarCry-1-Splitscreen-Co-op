@@ -27,14 +27,24 @@ The game itself sends every level entity's script state (doors, lifts, destroyed
 - Scripts, only patched while `g_CoopNetRole` is 1 (host) or 2 (client): classes in `Coop_NW_HostOnly` do nothing on a client; events in `Coop_NW_Events` run on the host and are repeated on the clients (`Coop_NW_Note` keeps them for late joiners); messages and sounds from inside a level event, objectives, water, explosions, videos. After editing the .lua run `python3 tools/coop_lua_to_inl.py`.
 - Log lines: "online: P2 gets the level", "the host's level: things", "cutscene", "sits along".
 
+## Players, enemies, pickups (`CoopNetPlayers.cpp`, `CoopNetPlayers.lua`)
+- **Guest**: on a client `CCoopManager::m_bGuest` is on while its body is there. Its own player is `m_players[0]`, teammates fill 1-3 (`NetSlot` = host's number <-> local, `NumOf` = the number shown). A guest only draws and asks; everything that decides (spawns, revive, damage hook, level scripts) returns early.
+- Team message (`MSG_TEAM`): at once on a change, else 2 a second, 5 while someone is down, 10 while reviving. Carries the host's bleed-out and respawn times.
+- Limp bodies are left out of the snapshots (other physics) and come back in once every client reported the body standing (`CoopNetGuestState`, part of each command packet; 3 s at most).
+- Damage: `Coop_OnDamage` -> `Coop_NP_Hit` tells what a hit took; the client's own `Client_OnDamage` calls are muted and only the host's shown.
+- Animations: hook on `IEntity::StartAnimation`, not while `CPlayer::Update` runs. Voices: AIHandler.cpp and `BasicAI:Say`.
+- Pockets: `Coop_NP_Inv` 4 times a second when changed. Pickups: looked at twice a second, full list on joining.
+- `kProtocol` 2: both PCs need the same build.
+
 ## Settings
 `coop_online 1` (host), `coop_online_join IP` / `leave`, `coop_online_start LEVEL` (tester). LAN or direct IP, UDP port 49001 (`sv_port`).
 
 ## Steps
 1. Two PCs in one level, see each other move and shoot. **Built, untested.**
-2. Enemies, damage, pickups, downed and revive.
-3. Vehicles, objectives, HUD messages, cutscenes, checkpoints, level changes.
-4. Up to 4 players, couch + online mix, menu page.
+2. Enemies, damage, pickups, downed and revive. **Built (v1.82), untested.**
+3. Vehicles, objectives, HUD messages, cutscenes, checkpoints, level changes. **Built (v1.82), untested.**
+4. Up to 4 players, couch + online mix; menu page built (292).
+5. Steam invites.
 
 ## Menu (CoopOnlineMenu.cpp)
 ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, difficulty, this PC's addresses), join (IP by keyboard, mouse or controller; X deletes, START joins, B back), status and failure messages, CANCEL / LEAVE. A lost or refused connection brings the screen up in the main menu with the reason. Tester: `cvar.coop_online_menu=1` opens it; the address is kept in `coop_online_ip`.

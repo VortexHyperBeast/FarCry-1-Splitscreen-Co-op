@@ -412,7 +412,7 @@ void CCoopManager::PreUpdate()
 	if (pInput && !pConsole->IsOpened() && pInput->KeyPressed(XKEY_F7) && IsGameRunning())
 		TrackerSnapshot("F7 pressed");
 	// F6 in a co-op game: test cheats (god mode, infinite ammo, 10x damage) on/off
-	if (pInput && !pConsole->IsOpened() && pInput->KeyPressed(XKEY_F6) && coop_test_cheats && IsGameRunning())
+	if (pInput && !pConsole->IsOpened() && pInput->KeyPressed(XKEY_F6) && coop_test_cheats && IsGameRunning() && !m_bGuest)
 	{
 		int nOn = coop_test_cheats->GetIVal() ? 0 : 1;
 		coop_test_cheats->Set(nOn);

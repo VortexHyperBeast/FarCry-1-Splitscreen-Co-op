@@ -36,6 +36,7 @@
 
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
+#include "CoopNetPlayers.h"
 
 CCoopManager *g_pCoop = 0;
 
@@ -124,6 +125,8 @@ static int GetVirtualSlot(void *pThunk)
 	}
 	return -1;
 }
+
+int CoopVirtualSlot(void *pThunk) { return GetVirtualSlot(pThunk); }
 
 //////////////////////////////////////////////////////////////////////
 // Dynamic lights in every view. Entities add their lights once a frame
@@ -353,6 +356,8 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		m_nRumblePad[r] = -1;
 		m_bPadSeen[r] = false;
 	}
+	m_bGuest = m_bGuestTeam = false;
+	m_fNetBleed = m_fNetRespawn = 60.0f;
 	m_fLastClock = 0;
 	m_nMenuRespawn = m_nMenuText = 0;
 	m_nMenuMarkers = 1;
@@ -1065,7 +1070,7 @@ EntityId CCoopManager::GetP1Id() const
 
 bool CCoopManager::IsLocalPlayer(EntityId id) const
 {
-	if (id == INVALID_WID)
+	if (id == INVALID_WID || m_bGuest)      // (a guest's teammates are not played here)
 		return false;
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		if (m_players[i].bActive && m_players[i].id == id)
@@ -1156,6 +1161,8 @@ int CCoopManager::GetSlotOfPad(int nPad, bool bActiveOnly) const
 
 void CCoopManager::Join(int nSlot, int nPad)
 {
+	if (m_bGuest)
+		return;
 	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS)
 		return;
 	SCoopPlayer &p = m_players[nSlot];
@@ -1187,6 +1194,8 @@ void CCoopManager::Join(int nSlot, int nPad)
 
 void CCoopManager::Leave(int nSlot)
 {
+	if (m_bGuest)
+		return;
 	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !m_players[nSlot].bActive)
 		return;
 	SCoopPlayer &p = m_players[nSlot];
@@ -1496,6 +1505,8 @@ static bool CoopNowhere(IEntity *pE)
 // Spawns missing players, respawns dead ones and follows P1's entity.
 void CCoopManager::CheckPlayers()
 {
+	if (m_bGuest)
+		return;
 	DropVehicleGuns();
 	EntityId idP1 = GetP1Id();
 	if (idP1 != m_players[0].id)
@@ -4749,9 +4760,15 @@ static bool s_bAtUse[COOP_MAX_PLAYERS] = { false, false, false, false };
 void CCoopManager::UpdateAfterClient()
 {
 	CoopNetWorldLate();
+	CoopNetPlayersLate();
 	LogModules();
 	if (!CanSpawnNow())
 		return;
+	if (m_bGuest)
+	{
+		UpdateNetClient();
+		return;
+	}
 	UpdateDamageHook();
 	UpdateLevelScripts();
 	UpdateStory();
@@ -5048,7 +5065,11 @@ void CCoopManager::UpdateAfterClient()
 	}
 
 	UpdateRevive(fFrameTime);
+	RumbleWhenHurt();
+}
 
+void CCoopManager::RumbleWhenHurt()
+{
 	// Rumble when hurt (UpdateRumble ends it).
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
@@ -5076,7 +5097,7 @@ void CCoopManager::UpdateAfterClient()
 //////////////////////////////////////////////////////////////////////
 bool CCoopManager::OnLocalPlayerDamaged(CPlayer *pPlayer, int &nNewHealth)
 {
-	if (!IsCoopOn() || !coop_revive->GetIVal() || GetPlayerCount() < 2)
+	if (m_bGuest || !IsCoopOn() || !coop_revive->GetIVal() || GetPlayerCount() < 2)
 		return false;
 	int nSlot = GetSlotOfEntity(pPlayer->GetEntity()->GetId());
 	if (nSlot < 0)
@@ -5243,6 +5264,42 @@ void CCoopManager::LeaveLadder(int nSlot, CPlayer *pPlayer, const char *szWhy)
 	CoopTrack("P%d off the ladder (%s)%s, weapon %d", nSlot + 1, szWhy, bStill ? " (the ladder did not know them)" : "", pPlayer->GetSelectedWeaponId());
 }
 
+// A limp body stands up at this place, with the living physics, stance sizes and animations of a new player.
+void CCoopManager::MakeLiving(IEntity *pEnt, const Vec3 &vPos)
+{
+	Vec3 vAng = pEnt->GetAngles();
+	pEnt->SetPos(vPos);
+	pEnt->SetAngles(Vec3(0, 0, vAng.z));
+	char szBody[1024];
+	_snprintf(szBody, sizeof(szBody),
+		"local e = System:GetEntity(%d);"
+		"if (e and e.PhysParams) then "
+		" local m = Game:GetMaterialIDByName(\"mat_flesh\");"
+		" e:CreateLivingEntity(e.PhysParams, m);"
+		" if (e.BulletImpactParams) then "
+		"  e:PhysicalizeCharacter(e.PhysParams.mass, m, e.BulletImpactParams.stiffness_scale, 0);"
+		"  e:SetCharacterPhysicParams(0, \"\", PHYSICPARAM_SIMULATION, e.BulletImpactParams);"
+		" end;"
+		" if (e.PlayerDimNormal) then e.cnt:SetDimNormal(e.PlayerDimNormal); end;"
+		" if (e.PlayerDimCrouch) then e.cnt:SetDimCrouch(e.PlayerDimCrouch); end;"
+		" if (e.PlayerDimProne) then e.cnt:SetDimProne(e.PlayerDimProne); end;"
+		" if (e.DynProp) then e.cnt:SetDynamicsProperties(e.DynProp); end;"
+		" e.isPhysicalized = 1;"
+		" e:EnablePhysics(1); e:DrawCharacter(0, 1);"
+		"end;", (int)pEnt->GetId());
+	RunScript(szBody);
+	// The limp body (KillCharacter) blocks new animations and holds the
+	// closed-eyes face for good, with every face morph frozen: undo that,
+	// so the face, eyes and animations are a living player's again.
+	ICryCharInstance *pChar = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
+	if (pChar)
+	{
+		pChar->EnableStartAnimation(true);
+		pChar->StopAllMorphs();
+	}
+	pEnt->ResetAnimations(0);
+}
+
 // Back up: everything a living player has, as before going down.
 void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 {
@@ -5273,37 +5330,7 @@ void CCoopManager::ReviveSlot(int nSlot, CPlayer *pPlayer, const char *szHow)
 		float fSurface = 0;
 		if (OverWater(vPos, pEnt, fSurface) && vPos.z < fSurface - 1.3f)
 			vPos.z = fSurface - 1.3f;
-		Vec3 vAng = pEnt->GetAngles();
-		pEnt->SetPos(vPos);
-		pEnt->SetAngles(Vec3(0, 0, vAng.z));
-		char szBody[1024];
-		_snprintf(szBody, sizeof(szBody),
-			"local e = System:GetEntity(%d);"
-			"if (e and e.PhysParams) then "
-			" local m = Game:GetMaterialIDByName(\"mat_flesh\");"
-			" e:CreateLivingEntity(e.PhysParams, m);"
-			" if (e.BulletImpactParams) then "
-			"  e:PhysicalizeCharacter(e.PhysParams.mass, m, e.BulletImpactParams.stiffness_scale, 0);"
-			"  e:SetCharacterPhysicParams(0, \"\", PHYSICPARAM_SIMULATION, e.BulletImpactParams);"
-			" end;"
-			" if (e.PlayerDimNormal) then e.cnt:SetDimNormal(e.PlayerDimNormal); end;"
-			" if (e.PlayerDimCrouch) then e.cnt:SetDimCrouch(e.PlayerDimCrouch); end;"
-			" if (e.PlayerDimProne) then e.cnt:SetDimProne(e.PlayerDimProne); end;"
-			" if (e.DynProp) then e.cnt:SetDynamicsProperties(e.DynProp); end;"
-			" e.isPhysicalized = 1;"
-			" e:EnablePhysics(1); e:DrawCharacter(0, 1);"
-			"end;", (int)pEnt->GetId());
-		RunScript(szBody);
-		// The limp body (KillCharacter) blocks new animations and holds the
-		// closed-eyes face for good, with every face morph frozen: undo that,
-		// so the face, eyes and animations are a living player's again.
-		ICryCharInstance *pChar = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
-		if (pChar)
-		{
-			pChar->EnableStartAnimation(true);
-			pChar->StopAllMorphs();
-		}
-		pEnt->ResetAnimations(0);
+		MakeLiving(pEnt, vPos);
 	}
 	char szCode[1024];
 	_snprintf(szCode, sizeof(szCode),
@@ -5448,7 +5475,12 @@ static const char *s_szDamageHook =
 	// the game's damage rules turned into nothing for players 2-4 (no health or
 	// armor taken) still hurts them, as it would player 1 (coop_hit_fix).
 	"if (not Coop_OnDamage) then "
+	// (online: the hit is told to the players on other PCs, CoopNetPlayers.lua)
 	"function Coop_OnDamage(self, hit)"
+	" if (g_CoopNetRole == 1 and Coop_NP_Hit) then return Coop_NP_Hit(self, hit); end;"
+	" return Coop_OnDamageIn(self, hit);"
+	"end;"
+	"function Coop_OnDamageIn(self, hit)"
 	" local t = nil; if (hit) then t = hit.target; end;"
 	" local slot = nil;"
 	" if (t and t.id and g_CoopSlots) then slot = g_CoopSlots[t.id]; end;"
@@ -5529,6 +5561,8 @@ static const char *s_szDamageHook =
 
 void CCoopManager::UpdateDamageHook()
 {
+	if (m_bGuest)
+		return;
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	if (!pSS)
 		return;
@@ -6032,6 +6066,15 @@ int CCoopManager::PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut)
 // Player 1 (T key): next to the closest teammate who is up, when stuck.
 bool CCoopManager::TeleportP1ToTeammate()
 {
+	if (m_bGuest)
+	{
+		// The host puts us next to its player 1 (or says why not).
+		if (Now() < m_players[0].fNextTeleport)
+			return false;
+		m_players[0].fNextTeleport = Now() + 1.0f;
+		CoopNetAskTeleport();
+		return true;
+	}
 	SCoopPlayer &p = m_players[0];
 	CPlayer *pMe = GetPlayer(GetP1Id());
 	const char *szWhy = 0;
@@ -6231,7 +6274,7 @@ void CCoopManager::HintLeftBehind(CPlayer *pP1, float fFrameTime)
 		s_fQuiet[i] = max(0.0f, s_fQuiet[i] - fFrameTime);
 		CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0;
 		bool bApart = false;
-		if (bP1Ok && p.nPad >= 0 && pMe && pMe->GetEntity() && pMe->IsAlive() && !p.bDowned && !p.idRide && !pMe->m_pVehicle)
+		if (bP1Ok && (p.nPad >= 0 || p.bRemote) && pMe && pMe->GetEntity() && pMe->IsAlive() && !p.bDowned && !p.idRide && !pMe->m_pVehicle)
 		{
 			Vec3 d = pMe->GetEntity()->GetPos() - pP1->GetEntity()->GetPos();
 			bApart = d.len2() > 100.0f * 100.0f || (fabsf(d.z) > 12.0f && d.x * d.x + d.y * d.y < 40.0f * 40.0f);
@@ -6240,7 +6283,10 @@ void CCoopManager::HintLeftBehind(CPlayer *pP1, float fFrameTime)
 		if (s_fApart[i] < 30.0f || s_fQuiet[i] > 0)
 			continue;
 		s_fQuiet[i] = 300.0f;
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Left behind? Tap %s: to player 1", CoopButtonName(COOP_PAD_BACK, PadTypeOf(i)));
+		if (p.bRemote)
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Left behind? T (controller: BACK twice): to player 1");
+		else
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Left behind? Tap %s: to player 1", CoopButtonName(COOP_PAD_BACK, PadTypeOf(i)));
 		m_szNotice[sizeof(m_szNotice) - 1] = 0;
 		m_fNoticeTime = Now(); m_nNoticeSlot = i;
 		CoopTrack("P%d apart from player 1 for 30 s: told about the BACK button", i + 1);
@@ -6841,6 +6887,8 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 				if (rp.connected && rp.Held(PadBind(j, COOP_ACT_USE)))
 					bUse = true;
 			}
+			if (r.bRemote && CoopNetUseHeld(j))
+				bUse = true;
 			if (j == 0)
 			{
 				IInput *pIn = m_pGame->GetSystem()->GetIInput();
@@ -6892,7 +6940,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 
 float CCoopManager::GetEnemyHealthScale() const
 {
-	if (!IsCoopOn())
+	if (!IsCoopOn() || m_bGuest)
 		return 1.0f;
 	int nPlayers = GetPlayerCount();
 	if (nPlayers < 2)
@@ -7669,9 +7717,9 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 
 		// Bleed-out ring in the downed player's view: full red when they go down,
 		// emptying with the time left (coop_bleedout_time, paused while revived).
-		if (me.bDowned && !me.bBledOut && coop_bleedout_time->GetFVal() > 0)
+		if (me.bDowned && !me.bBledOut && BleedTime() > 0)
 		{
-			float fLeft = 1.0f - (Now() - me.fDownedTime) / coop_bleedout_time->GetFVal();
+			float fLeft = 1.0f - (Now() - me.fDownedTime) / BleedTime();
 			fLeft = fLeft < 0 ? 0 : (fLeft > 1 ? 1 : fLeft);
 			float sx2 = 800.0f / W, sy2 = 600.0f / H;
 			float cx = (rc.x + rc.w * 0.5f) * sx2, cy = (rc.y + rc.h * 0.28f) * sy2;
@@ -7707,22 +7755,22 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 				szKey += " / F";
 		}
 		if (me.bDowned && me.bBledOut && me.bWaitsBack && m_fRestartAt <= 0)
-			_snprintf(szText, sizeof(szText), "You bled out - back with the team in %d s", max(1, (int)(coop_respawn_time->GetFVal() - (Now() - me.fDownedTime) + 1.0f)));
+			_snprintf(szText, sizeof(szText), "You bled out - back with the team in %d s", max(1, (int)(RespawnTime() - (Now() - me.fDownedTime) + 1.0f)));
 		else if (me.bDowned && me.bBledOut)
 			_snprintf(szText, sizeof(szText), "You bled out - back to the last checkpoint");
 		else if (me.bDowned)
 		{
 			if (bActive)
-				_snprintf(szText, sizeof(szText), "Player %d is reviving you", nOther + 1);
+				_snprintf(szText, sizeof(szText), "Player %d is reviving you", NumOf(nOther));
 			else if (nOther >= 0)
-				_snprintf(szText, sizeof(szText), "Player %d can revive you", nOther + 1);
+				_snprintf(szText, sizeof(szText), "Player %d can revive you", NumOf(nOther));
 			else
 				_snprintf(szText, sizeof(szText), "Wait for a teammate to revive you");
 		}
 		else if (bActive)
-			_snprintf(szText, sizeof(szText), "Reviving player %d", nOther + 1);
+			_snprintf(szText, sizeof(szText), "Reviving player %d", NumOf(nOther));
 		else
-			_snprintf(szText, sizeof(szText), "Hold %s to revive player %d", szKey.c_str(), nOther + 1);
+			_snprintf(szText, sizeof(szText), "Hold %s to revive player %d", szKey.c_str(), NumOf(nOther));
 
 		// Bar in the middle of the view, a little below the centre (800x600 units).
 		float sx = 800.0f / W, sy = 600.0f / H;
@@ -7786,7 +7834,7 @@ void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
 			p.bBinoc = true;
 		if (szWhy)
 		{
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: binoculars - %s", nSlot + 1, szWhy);
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: binoculars - %s", NumOf(nSlot), szWhy);
 			m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 			CoopTrack("P%d binoculars refused: %s", nSlot + 1, szWhy);
 		}
@@ -7813,7 +7861,7 @@ void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
 	p.bHeat = nOk != 0;
 	if (!p.bHeat)
 	{
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: no heat goggles or not enough energy", nSlot + 1);
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: no heat goggles or not enough energy", NumOf(nSlot));
 		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 	}
 	CoopTrack("P%d heat goggles %s", nSlot + 1, p.bHeat ? "on" : "refused (none or no energy)");
@@ -7900,6 +7948,17 @@ const char *CCoopManager::TagRejectReason(IEntity *pE)
 	pE->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pP);
 	if (!pP || !pP->IsAlive())
 		return "";
+	if (m_bGuest)
+	{
+		// (nobody thinks here: by what the level says about them)
+		if (!pP->IsAI())
+			return "";
+		_SmartScriptObject soProps(m_pGame->GetSystem()->GetIScriptSystem(), true);
+		int nSpecial = 0;
+		if (pE->GetScriptObject() && pE->GetScriptObject()->GetValue("Properties", soProps) && soProps->GetValue("special", nSpecial) && nSpecial)
+			return "special character (friend or story)";
+		return 0;
+	}
 	IAIObject *pAI = pE->GetAI();
 	if (!pAI || pAI->GetType() != AIOBJECT_PUPPET)
 		return "";
@@ -7950,6 +8009,8 @@ void CCoopManager::NoteGameRadarEntity(EntityId id)
 
 bool CCoopManager::IsBinocTagAlert(EntityId id)
 {
+	if (m_bGuest)
+		return CoopNetTagAlert(id);
 	IEntity *pE = m_pGame->GetSystem()->GetIEntitySystem()->GetEntity(id);
 	IAIObject *pAI = pE ? pE->GetAI() : 0;
 	IPipeUser *pPipe = 0;
@@ -8129,12 +8190,14 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 			continue;
 		}
 		m_binocTags.push_back(pE->GetId());
+		if (m_bGuest)
+			CoopNetSendTag(pE->GetId());
 		s_tagBy[pE->GetId()] = nSlot;
 		s_lastTagId[nSlot] = pE->GetId();
 		nNew++;
 		if (bSolo)
 			soloNew.push_back(pE->GetId());
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: enemy tagged", nSlot + 1);
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: enemy tagged", NumOf(nSlot));
 		m_fNoticeTime = Now(); m_nNoticeSlot = nSlot;
 		CoopTrack("P%d binoculars tagged %s (id %d) at %.0f m: on every player's radar (%d tagged)",
 			nSlot + 1, pE->GetName(), (int)pE->GetId(), fDist, (int)m_binocTags.size());
@@ -8157,7 +8220,7 @@ void CCoopManager::ScanBinocTags(int nSlot, EntityId idSelf)
 		if (fNow >= s_fAlreadyAt[nSlot] || s_fAlreadyAt[nSlot] - fNow > 5.0f)
 		{
 			s_fAlreadyAt[nSlot] = fNow + 2.0f;
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: enemy already tagged", nSlot + 1);
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d: enemy already tagged", NumOf(nSlot));
 			m_fNoticeTime = fNow; m_nNoticeSlot = nSlot;
 			CoopTrack("P%d binoculars: %s is already tagged", nSlot + 1, szAlready);
 		}
@@ -8392,7 +8455,7 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		if (x > 776) x = 776;
 		if (y < 24) y = 24;
 		if (y > 560) y = 560;
-		const float *c = CoopPlayerColor(j);
+		const float *c = CoopPlayerColor(NumOf(j) - 1);
 		float r = bDown ? 1.0f : c[0], g = bDown ? 0.2f : c[1], b = bDown ? 0.15f : c[2];
 		float a = bDown ? (0.65f + 0.35f * cry_sinf(Now() * 6.0f)) : (fDist < 10.0f ? 0.35f + 0.08f * (fDist - 5.0f) : 0.75f);
 		// a small diamond-ish block over the head, the text above it
@@ -8400,7 +8463,7 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 		// Hurt, or down: a small bar under it with their health, or the time left
 		// to reach them (it grows back while they are revived).
 		{
-			float fPart = 1.0f, fBleed = coop_bleedout_time->GetFVal();
+			float fPart = 1.0f, fBleed = BleedTime();
 			int nMax = pMate->m_stats.maxHealth > 0 ? pMate->m_stats.maxHealth : 255;
 			if (bOut)
 				fPart = 1.0f;
@@ -8422,17 +8485,17 @@ void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 			}
 		}
 		char sz[48];
-		int nLeft = (int)(coop_bleedout_time->GetFVal() - (Now() - m.fDownedTime) + 0.99f);
-		if (bDown && !m.bBledOut && m.nReviver < 0 && coop_bleedout_time->GetFVal() > 0 && nLeft > 0)
-			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm  %d s", j + 1, fDist, nLeft);
+		int nLeft = (int)(BleedTime() - (Now() - m.fDownedTime) + 0.99f);
+		if (bDown && !m.bBledOut && m.nReviver < 0 && BleedTime() > 0 && nLeft > 0)
+			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm  %d s", NumOf(j), fDist, nLeft);
 		else if (bDown)
-			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm", j + 1, fDist);
+			_snprintf(sz, sizeof(sz), "P%d DOWN %.0fm", NumOf(j), fDist);
 		else if (bOut)
-			_snprintf(sz, sizeof(sz), "P%d BACK IN %d s", j + 1, max(1, (int)(coop_respawn_time->GetFVal() - (Now() - m.fDownedTime) + 0.99f)));
+			_snprintf(sz, sizeof(sz), "P%d BACK IN %d s", NumOf(j), max(1, (int)(RespawnTime() - (Now() - m.fDownedTime) + 0.99f)));
 		else if (fDist >= 10.0f)
-			_snprintf(sz, sizeof(sz), "P%d %.0fm", j + 1, fDist);
+			_snprintf(sz, sizeof(sz), "P%d %.0fm", NumOf(j), fDist);
 		else
-			_snprintf(sz, sizeof(sz), "P%d", j + 1);
+			_snprintf(sz, sizeof(sz), "P%d", NumOf(j));
 		sz[sizeof(sz) - 1] = 0;
 		// Its place, in the view's 800x600 units (the font's are the whole
 		// screen's). The countdowns are larger and on a dark plate: b257's

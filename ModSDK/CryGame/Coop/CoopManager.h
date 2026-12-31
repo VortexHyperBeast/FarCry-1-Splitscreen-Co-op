@@ -251,6 +251,18 @@ public:
 	static bool      s_bViewportOverride;
 	static SCoopRect s_viewport;
 	static void GetScreenSize(IRenderer *pRenderer, int &w, int &h);   // the real screen size (not the view's)
+	// A player in somebody else's game (CoopNetPlayers.cpp): this PC's player is m_players[0]
+	// whatever their number; the host's game decides, here is only their own share.
+	bool IsGuest() const { return m_bGuest; }
+	void GuestBegin();
+	void GuestEnd();
+	void NetHostPlayers();
+	void NetTeamDirty();
+	bool NetBodyMaySend(IEntity *pEnt, CPlayer *pPlayer);
+	BYTE NetLimpMask() const;
+	bool NetUseHeld();
+	void NetPlayersMessage(int nFrom, class CStream &stm);
+	int  NumOf(int nSlot) const;       // the number (1-4) everybody knows a player by
 	const char *NetLabel(int nSlot);   // the use text for a player on another PC (CoopNetWorld.cpp)
 
 private:
@@ -296,6 +308,17 @@ private:
 	bool SettleFallen(int nSlot, CPlayer *pPlayer, const Vec3 &vMin, const Vec3 &vMax, float fSpeed);
 	Vec3 TestSpotBeside(int nSlot, IEntity *pEnt);   // self-tests: level ground next to a downed player
 	void MakeLimp(IEntity *pEnt, bool bAnew);
+	void MakeLiving(IEntity *pEnt, const Vec3 &vPos);
+	void RumbleWhenHurt();
+	void UpdateNetClient();
+	void NetHostBodies();
+	void NetWriteTeam(CStream &stm);
+	void NetReadTeam(CStream &stm);
+	int  NetSlot(int nHost) const;     // guest: the host's slot number <-> the one here
+	float BleedTime() const;           // (the host's settings count)
+	float RespawnTime() const;
+	bool  m_bGuest, m_bGuestTeam;
+	float m_fNetBleed, m_fNetRespawn;
 	void UpdateLimpBody(int nSlot, CPlayer *pPlayer);
 	void CheckRevivedWeapons();                  // nobody stays empty-handed after a revive
 	float HeadOverGround(CPlayer *pPlayer);

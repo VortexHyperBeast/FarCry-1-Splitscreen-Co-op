@@ -36,3 +36,4 @@ def convert(name, var):
 
 convert("CoopLevel", "s_coopLevelLua")
 convert("CoopNetWorld", "s_coopNetWorldLua")
+convert("CoopNetPlayers", "s_coopNetPlayersLua")

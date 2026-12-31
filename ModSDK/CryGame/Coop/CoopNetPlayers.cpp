@@ -1,0 +1,1077 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry co-op: online play, the people. What the game's own network code does
+// not send about players, enemies and pickups in a campaign level.
+//
+// Host to clients (channel eNetPlayers, scripts in CoopNetPlayers.lua):
+// - the team: who plays, who is down, bleeding out, being revived, their health;
+// - messages of the co-op mode ("Player 2 is back up"), binocular tags;
+// - animations and voices the enemies' brains start (their moves are in the snapshots);
+// - pickups that were hidden, moved or are gone; a player's pockets; hits.
+// A client is a "guest" of the co-op mode: its own player is player 1 of the local
+// lists (m_players[0]), whatever number the host gave them; the teammates fill the
+// others. NumOf() gives the number everybody knows a player by.
+//
+// Limp bodies: a downed player's body is limp in every game. Its state cannot be in
+// a snapshot meanwhile (another kind of physics), and after a revive only once every
+// client has stood it up again: clients say so with their commands (CoopNetGuestState).
+//////////////////////////////////////////////////////////////////////
+#include "stdafx.h"
+
+#ifdef FC_LOCAL_COOP
+
+#include "CoopManager.h"
+#include "CoopOnline.h"
+#include "CoopNetPlayers.h"
+#include "Game.h"
+#include "XServer.h"
+#include "XServerSlot.h"
+#include "XClient.h"
+#include "XPlayer.h"
+#include "XVehicle.h"
+#include <IEntitySystem.h>
+#include <IScriptSystem.h>
+#include <ICryAnimation.h>
+#include <ILipSync.h>
+#include <IInput.h>
+#include <IConsole.h>
+#include <ITimer.h>
+#include <map>
+#include <algorithm>
+#include <windows.h>
+#include "CoopNetPlayersLua.inl"
+
+void CoopTrack(const char *szFormat, ...);
+float CoopSeconds();
+bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);
+
+enum { MSG_TEAM = 1, MSG_NOTICE, MSG_TAGS, MSG_TAGREQ, MSG_TELEPORT, MSG_ANIM, MSG_PICKS };
+
+int g_nCoopInPlayerUpdate = 0;       // > 0: CPlayer::Update runs (its animations follow from the snapshot)
+
+static int s_nScriptRole = 0;
+
+static void PlayersScript(const char *szCode)
+{
+	CoopNetGame()->GetSystem()->GetIScriptSystem()->ExecuteBuffer(szCode, strlen(szCode));
+}
+
+static void WriteText(CStream &stm, const char *sz, int nMax)
+{
+	int n = min((int)strlen(sz), nMax);
+	stm.Write((unsigned char)n);
+	if (n)
+		stm.WriteBits((BYTE *)sz, n * 8);
+}
+
+static bool ReadText(CStream &stm, char *sz, int nMax)      // sz: nMax + 1 bytes
+{
+	unsigned char n = 0;
+	sz[0] = 0;
+	if (!stm.Read(n) || n > nMax)
+		return false;
+	if (n && !stm.ReadBits((BYTE *)sz, n * 8))
+		return false;
+	sz[n] = 0;
+	return true;
+}
+
+static CPlayer *PlayerOf(IEntity *pEnt)
+{
+	CPlayer *pPlayer = 0;
+	if (pEnt && !pEnt->IsGarbage() && pEnt->GetContainer())
+		pEnt->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pPlayer);
+	return pPlayer;
+}
+
+static IEntity *EntityOf(EntityId id)
+{
+	return CoopNetGame()->GetSystem()->GetIEntitySystem()->GetEntity(id);
+}
+
+//////////////////////////////////////////////////////////////////////
+// The scripts' part.
+//////////////////////////////////////////////////////////////////////
+static void PlayersRole()
+{
+	int nRole = CoopNetHosting() ? 1 : CoopNetClient() ? 2 : 0;
+	if (nRole == 0 && s_nScriptRole == 0)
+		return;
+	IScriptSystem *pSS = CoopNetGame()->GetSystem()->GetIScriptSystem();
+	int nVersion = 0;
+	if (!CoopGetNumber(pSS, "Coop_NP_Version", nVersion) || nVersion != 1)
+	{
+		string szAll;
+		for (int i = 0; i < sizeof(s_coopNetPlayersLua) / sizeof(s_coopNetPlayersLua[0]); i++)
+			szAll += s_coopNetPlayersLua[i];
+		pSS->ExecuteBuffer(szAll.c_str(), szAll.size());
+		nVersion = 0;
+		CoopGetNumber(pSS, "Coop_NP_Version", nVersion);
+		CoopTrack("online: player scripts %s", nVersion == 1 ? "loaded" : "FAILED to load (error, see log.txt)");
+		s_nScriptRole = 0;
+	}
+	if (nRole != s_nScriptRole)
+	{
+		s_nScriptRole = nRole;
+		PlayersScript("if (Coop_NP_Start) then Coop_NP_Start(); end");
+	}
+}
+
+void CoopNetPlayersClass(const char *szClass)
+{
+	if (s_nScriptRole == 0 || !szClass)
+		return;
+	char sz[160];
+	_snprintf(sz, sizeof(sz), "if (Coop_NP_PatchClass) then Coop_NP_PatchClass(\"%s\"); end", szClass);
+	sz[sizeof(sz) - 1] = 0;
+	PlayersScript(sz);
+}
+
+//////////////////////////////////////////////////////////////////////
+// Host: limp bodies and snapshots.
+//////////////////////////////////////////////////////////////////////
+struct SNetBody
+{
+	bool         bOff;          // left out of the snapshots
+	bool         bUp;           // stands again here
+	unsigned int nUpSeq;        // the team message that says so
+	float        fUpAt;
+};
+static SNetBody s_body[COOP_MAX_PLAYERS];
+static unsigned int s_nTeamSeq = 0;                 // host: last one sent; client: last one read
+static unsigned int s_nAck[COOP_MAX_PLAYERS];       // host, by player: the last one their PC has read
+static BYTE s_nAckLimp[COOP_MAX_PLAYERS];           // ... and the bodies that are still limp there
+static bool s_bUseHeld[COOP_MAX_PLAYERS];
+
+void CoopNetGuestState(int nSlot, unsigned int nSeq, BYTE nLimp, bool bUse)
+{
+	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS)
+		return;
+	s_nAck[nSlot] = nSeq;
+	s_nAckLimp[nSlot] = nLimp;
+	s_bUseHeld[nSlot] = bUse;
+}
+
+void CoopNetGuestForget(int nSlot)
+{
+	CoopNetGuestState(nSlot, 0, 0, false);
+}
+
+bool CoopNetUseHeld(int nSlot)
+{
+	return nSlot > 0 && nSlot < COOP_MAX_PLAYERS && CoopNetSlot(nSlot) && s_bUseHeld[nSlot];
+}
+
+// Host: may this body be in the snapshots? (asked for people who are not in them)
+bool CCoopManager::NetBodyMaySend(IEntity *pEnt, CPlayer *pPlayer)
+{
+	if (!pPlayer->IsAlive())
+		return false;            // (the game takes the dead out itself)
+	int n = GetSlotOfEntity(pEnt->GetId());
+	return n < 0 || !s_body[n].bOff;
+}
+
+void CCoopManager::NetHostBodies()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		SNetBody &b = s_body[i];
+		IEntity *pEnt = p.bActive ? GetEntity(i == 0 ? GetP1Id() : p.id) : 0;
+		if (!pEnt)
+		{
+			b.bOff = false;
+			continue;
+		}
+		if (p.bDowned && p.bRagdoll)
+		{
+			if (!b.bOff || pEnt->GetNetPresence())
+				pEnt->SetNetPresence(false);
+			b.bOff = true;
+			b.bUp = false;
+			continue;
+		}
+		if (!b.bOff)
+			continue;
+		if (!b.bUp)
+		{
+			b.bUp = true;
+			b.nUpSeq = s_nTeamSeq + 1;          // (the change is sent below)
+			b.fUpAt = CoopSeconds();
+			continue;
+		}
+		bool bAll = true;
+		for (int j = 1; j < COOP_MAX_PLAYERS; j++)
+			if (CoopNetSlot(j) && (s_nAck[j] < b.nUpSeq || (s_nAckLimp[j] & (1 << i))))
+				bAll = false;
+		if (!bAll && CoopSeconds() - b.fUpAt < 3.0f)
+			continue;
+		if (!bAll)
+			CoopTrack("net players: P%d stands again, but not every PC said so within 3 s", i + 1);
+		b.bOff = false;
+		pEnt->SetNetPresence(true);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// The team.
+//////////////////////////////////////////////////////////////////////
+static const BYTE TF_DOWN = 1, TF_OUT = 2, TF_BACK = 4, TF_LIMP = 8, TF_LIGHT = 16;
+
+void CCoopManager::NetWriteTeam(CStream &stm)
+{
+	stm.Write((unsigned char)MSG_TEAM);
+	stm.Write(s_nTeamSeq);
+	stm.Write(coop_bleedout_time->GetFVal());
+	stm.Write(coop_respawn_time->GetFVal());
+	stm.Write((bool)(m_fRestartAt > 0));
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		EntityId id = i == 0 ? GetP1Id() : p.id;
+		CPlayer *pPlayer = p.bActive ? GetPlayer(id) : 0;
+		stm.Write((bool)(pPlayer != 0));
+		if (!pPlayer)
+			continue;
+		stm.Write((unsigned short)id);
+		stm.Write((unsigned char)((p.bDowned ? TF_DOWN : 0) | (p.bBledOut ? TF_OUT : 0) | (p.bWaitsBack ? TF_BACK : 0) |
+			(p.bDowned && p.bRagdoll ? TF_LIMP : 0) | (pPlayer->m_bLightOn ? TF_LIGHT : 0)));
+		stm.Write((short)pPlayer->m_stats.health);
+		stm.Write((short)pPlayer->m_stats.armor);
+		stm.Write((unsigned short)(p.idRide ? p.idRide : 0));
+		stm.Write(Vec3(pPlayer->GetEntity()->GetPos()));
+		if (p.bDowned)
+		{
+			stm.Write(Now() - p.fDownedTime);
+			stm.Write(p.fReviveProgress);
+			stm.Write(p.vDownPos);
+			stm.Write((unsigned char)(p.nReviver + 1));
+			stm.Write((unsigned char)(p.nHelperNear + 1));
+		}
+		stm.Write((unsigned char)(m_nReviveTarget[i] + 1));
+	}
+}
+
+int CCoopManager::NetSlot(int nHost) const
+{
+	if (!m_bGuest || nHost < 0)
+		return nHost;
+	int nMe = CoopNetMySlot();
+	if (nMe < 0)
+		return nHost;
+	return nHost == nMe ? 0 : (nHost == 0 ? nMe : nHost);     // (the way back is the same)
+}
+
+int CCoopManager::NumOf(int nSlot) const
+{
+	return NetSlot(nSlot) + 1;
+}
+
+float CCoopManager::BleedTime() const   { return m_bGuest ? m_fNetBleed : coop_bleedout_time->GetFVal(); }
+float CCoopManager::RespawnTime() const { return m_bGuest ? m_fNetRespawn : coop_respawn_time->GetFVal(); }
+
+void CCoopManager::NetReadTeam(CStream &stm)
+{
+	unsigned int nSeq = 0;
+	bool bRestart = false;
+	stm.Read(nSeq);
+	stm.Read(m_fNetBleed);
+	stm.Read(m_fNetRespawn);
+	if (!stm.Read(bRestart) || !m_bGuest || CoopNetMySlot() < 0)
+		return;
+	m_fRestartAt = bRestart ? 1e9f : 0;
+	for (int h = 0; h < COOP_MAX_PLAYERS; h++)
+	{
+		int l = NetSlot(h);
+		SCoopPlayer &p = m_players[l];
+		bool bIn = false;
+		if (!stm.Read(bIn))
+			return;
+		if (!bIn)
+		{
+			if (l > 0)
+			{
+				if (p.bActive)
+					CoopTrack("net players: P%d is not in the game any more", h + 1);
+				p.bActive = p.bDowned = p.bBledOut = p.bRagdoll = false;
+				p.id = INVALID_WID;
+				p.idRide = 0;
+			}
+			continue;
+		}
+		unsigned short id = 0, idRide = 0;
+		unsigned char f = 0, nBy = 0, nNear = 0, nTarget = 0;
+		short nHealth = 0, nArmor = 0;
+		Vec3 vPos, vDown(0, 0, 0);
+		float fDown = 0, fProgress = 0;
+		stm.Read(id);
+		stm.Read(f);
+		stm.Read(nHealth);
+		stm.Read(nArmor);
+		stm.Read(idRide);
+		stm.Read(vPos);
+		if (f & TF_DOWN)
+		{
+			stm.Read(fDown);
+			stm.Read(fProgress);
+			stm.Read(vDown);
+			stm.Read(nBy);
+			stm.Read(nNear);
+		}
+		if (!stm.Read(nTarget))
+			return;
+		bool bWasDown = p.bDowned;
+		if (l > 0)
+		{
+			if (!p.bActive || p.id != id)
+				CoopTrack("net players: P%d is entity %d", h + 1, (int)id);
+			p.id = id;
+			p.nPad = -1;
+			p.bRemote = true;
+			p.idRide = idRide;
+		}
+		p.bActive = true;
+		p.bDowned = (f & TF_DOWN) != 0;
+		p.bBledOut = (f & TF_OUT) != 0;
+		p.bWaitsBack = (f & TF_BACK) != 0;
+		p.bRagdoll = (f & TF_LIMP) != 0;
+		p.fReviveProgress = fProgress;
+		p.nReviver = NetSlot((int)nBy - 1);
+		p.nHelperNear = NetSlot((int)nNear - 1);
+		m_nReviveTarget[l] = NetSlot((int)nTarget - 1);
+		p.vDownPos = p.bDowned ? vDown : vPos;
+		if (p.bDowned)
+			p.fDownedTime = Now() - fDown;
+		if (p.bDowned && !bWasDown)
+		{
+			CoopTrack("net players: P%d is down", h + 1);
+			p.bAiming = p.bSprint = p.bBinoc = p.bHeat = false;
+			p.fZoom = 1.0f;
+		}
+		else if (!p.bDowned && bWasDown)
+			CoopTrack("net players: P%d is up again, health %d", h + 1, (int)nHealth);
+		CPlayer *pPlayer = GetPlayer(l == 0 ? GetP1Id() : (EntityId)id);
+		if (pPlayer && pPlayer->IsAlive() && nHealth > 0 && (l > 0 || p.bDowned || bWasDown))
+		{
+			pPlayer->m_stats.health = nHealth;
+			pPlayer->m_stats.armor = nArmor;
+		}
+		if (pPlayer && l > 0 && pPlayer->m_bLightOn != ((f & TF_LIGHT) != 0))
+			pPlayer->SwitchFlashLight((f & TF_LIGHT) != 0);
+	}
+	s_nTeamSeq = nSeq;
+	m_bGuestTeam = true;
+}
+
+//////////////////////////////////////////////////////////////////////
+// Host: every frame, after everybody moved.
+//////////////////////////////////////////////////////////////////////
+struct SPickState { bool bHidden; Vec3 vPos, vLast; };
+typedef std::map<EntityId, SPickState> TPicks;
+static TPicks s_picks;
+static bool s_bPicksNew = true;                  // first look in this level: nothing to tell, a joiner gets all
+static std::map<string, bool> s_pickClass;
+static std::vector<EntityId> s_sentTags;
+static string s_szSentAlert;
+static char s_szSentNotice[128] = "";
+static float s_fSentNotice = 0;
+
+static void ResetHost()
+{
+	s_picks.clear();
+	s_bPicksNew = true;
+	s_sentTags.clear();
+	s_szSentAlert = "";
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		s_body[i].bOff = s_body[i].bUp = false;
+		CoopNetGuestForget(i);
+	}
+}
+
+static bool IsPickup(IEntity *pE)
+{
+	const char *szClass = pE->GetEntityClassName();
+	if (!szClass || !szClass[0])
+		return false;
+	std::map<string, bool>::iterator it = s_pickClass.find(szClass);
+	if (it != s_pickClass.end())
+		return it->second;
+	char sz[160];
+	_snprintf(sz, sizeof(sz), "g_NPIs = 0; if (Coop_NP_IsPick) then Coop_NP_IsPick(\"%s\"); end", szClass);
+	sz[sizeof(sz) - 1] = 0;
+	PlayersScript(sz);
+	int n = 0;
+	CoopGetNumber(CoopNetGame()->GetSystem()->GetIScriptSystem(), "g_NPIs", n);
+	s_pickClass[szClass] = n != 0;
+	return n != 0;
+}
+
+struct SPickOut { EntityId id; bool bHidden; Vec3 vPos; string szState; };
+
+static void SendPicks(int nTo, const std::vector<SPickOut> &list, bool bAll)
+{
+	// (bAll: everything there is; what a client has beyond that is gone)
+	size_t n = 0;
+	bool bFirst = true;
+	do
+	{
+		size_t nPart = min(list.size() - n, (size_t)30);
+		CStream stm;
+		stm.Write((unsigned char)MSG_PICKS);
+		stm.Write((bool)(bAll && bFirst));
+		stm.Write((bool)(bAll && n + nPart >= list.size()));
+		stm.Write((unsigned char)nPart);
+		for (size_t k = 0; k < nPart; k++, n++)
+		{
+			stm.Write((unsigned short)list[n].id);
+			stm.Write(list[n].bHidden);
+			stm.Write(list[n].vPos);
+			WriteText(stm, list[n].szState.c_str(), 12);
+		}
+		CoopNetSend(nTo, eNetPlayers, stm);
+		bFirst = false;
+	}
+	while (n < list.size());
+}
+
+static void HostPicks(int nJoined)      // -1: what changed goes to everybody; else all to one player
+{
+	std::vector<SPickOut> out;
+	IEntityItPtr pIt = CoopNetGame()->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage() || !IsPickup(pE))
+			continue;
+		SPickOut o;
+		o.id = pE->GetId();
+		o.bHidden = pE->IsHidden();
+		o.vPos = pE->GetPos();
+		const char *szState = pE->GetState();
+		o.szState = szState && szState[0] ? szState : "-";
+		if (nJoined >= 0)
+		{
+			out.push_back(o);
+			continue;
+		}
+		TPicks::iterator it = s_picks.find(o.id);
+		if (it == s_picks.end())
+		{
+			SPickState s;
+			s.bHidden = o.bHidden;
+			s.vPos = s.vLast = o.vPos;
+			s_picks[o.id] = s;
+			if (!s_bPicksNew && o.bHidden)
+				out.push_back(o);
+			continue;
+		}
+		SPickState &s = it->second;
+		bool bStill = (o.vPos - s.vLast).Length() < 0.02f;
+		s.vLast = o.vPos;
+		if (o.bHidden != s.bHidden || (bStill && (o.vPos - s.vPos).Length() > 0.15f))
+		{
+			s.bHidden = o.bHidden;
+			s.vPos = o.vPos;
+			out.push_back(o);
+		}
+	}
+	if (nJoined < 0)
+		s_bPicksNew = false;
+	if (nJoined >= 0 || !out.empty())
+		SendPicks(nJoined, out, nJoined >= 0);
+}
+
+static void OnJoined(int nSlot)
+{
+	if (!g_pCoop)
+		return;
+	CoopNetGuestForget(nSlot);
+	PlayersRole();
+	char sz[96];
+	_snprintf(sz, sizeof(sz), "if (Coop_NP_Joined) then Coop_NP_Joined(%d); end", nSlot + 1);
+	PlayersScript(sz);
+	HostPicks(nSlot);
+	g_pCoop->NetTeamDirty();
+	s_sentTags.clear();
+	s_szSentAlert = "none";
+}
+
+static float s_fNextTeam = 0, s_fNextTags = 0, s_fNextPicks = 0, s_fNextInv = 0;
+static string s_szTeamKey;
+
+void CCoopManager::NetTeamDirty()
+{
+	s_szTeamKey = "";
+}
+
+static bool Due(float &fNext, float fNow, float fEvery)
+{
+	if (fNow < fNext && fNext - fNow < fEvery * 4.0f)
+		return false;
+	fNext = fNow + fEvery;
+	return true;
+}
+
+void CCoopManager::NetHostPlayers()
+{
+	float fNow = CoopSeconds();
+	NetHostBodies();
+	// The team: at once when somebody goes down, stands up, comes or goes.
+	string szKey;
+	bool bDown = false, bReviving = false;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
+		char sz[96];
+		_snprintf(sz, sizeof(sz), "%d %d %d%d%d%d %d %d %d %d %d|", pPlayer != 0, pPlayer ? (int)pPlayer->GetEntity()->GetId() : 0, p.bDowned, p.bBledOut, p.bWaitsBack, p.bRagdoll,
+			p.nReviver, p.nHelperNear, m_nReviveTarget[i], (int)p.idRide, pPlayer ? (int)pPlayer->m_bLightOn : 0);
+		sz[sizeof(sz) - 1] = 0;
+		szKey += sz;
+		bDown = bDown || (pPlayer && p.bDowned);
+		bReviving = bReviving || (pPlayer && p.bDowned && (p.nReviver >= 0 || p.fReviveProgress > 0));
+	}
+	szKey += m_fRestartAt > 0 ? "R" : "-";
+	if (szKey != s_szTeamKey)
+		s_fNextTeam = 0;
+	if (Due(s_fNextTeam, fNow, bReviving ? 0.1f : bDown ? 0.2f : 0.5f))
+	{
+		s_szTeamKey = szKey;
+		s_nTeamSeq++;
+		CStream stm;
+		NetWriteTeam(stm);
+		CoopNetSend(-1, eNetPlayers, stm);
+	}
+	// What the co-op mode says to a player on another PC, or to everybody.
+	if (m_szNotice[0] && (m_fNoticeTime != s_fSentNotice || strcmp(m_szNotice, s_szSentNotice) != 0))
+	{
+		s_fSentNotice = m_fNoticeTime;
+		strncpy(s_szSentNotice, m_szNotice, sizeof(s_szSentNotice) - 1);
+		int nTo = m_nNoticeSlot;
+		if (nTo != 0 && (nTo < 0 || m_players[nTo].bRemote))
+		{
+			CStream stm;
+			stm.Write((unsigned char)MSG_NOTICE);
+			WriteText(stm, m_szNotice, 200);
+			CoopNetSend(nTo < 0 ? -1 : nTo, eNetPlayers, stm);
+		}
+	}
+	if (Due(s_fNextTags, fNow, 0.25f))
+	{
+		PruneBinocTags();
+		string szAlert;
+		int n = min((int)m_binocTags.size(), 200);
+		for (int t = 0; t < n; t++)
+			szAlert += IsBinocTagAlert(m_binocTags[t]) ? '1' : '0';
+		if (m_binocTags != s_sentTags || szAlert != s_szSentAlert)
+		{
+			s_sentTags = m_binocTags;
+			s_szSentAlert = szAlert;
+			CStream stm;
+			stm.Write((unsigned char)MSG_TAGS);
+			stm.Write((unsigned char)n);
+			for (int t = 0; t < n; t++)
+			{
+				stm.Write((unsigned short)m_binocTags[t]);
+				stm.Write((bool)(szAlert[t] == '1'));
+			}
+			CoopNetSend(-1, eNetPlayers, stm);
+		}
+	}
+	if (Due(s_fNextInv, fNow, 0.25f))
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (m_players[i].bActive && m_players[i].bRemote && CoopNetSlot(i) && GetPlayer(m_players[i].id))
+			{
+				char sz[96];
+				_snprintf(sz, sizeof(sz), "if (Coop_NP_Inv) then Coop_NP_Inv(%d, %d); end", i + 1, (int)m_players[i].id);
+				RunScript(sz);
+			}
+	if (Due(s_fNextPicks, fNow, 0.5f))
+		HostPicks(-1);
+}
+
+//////////////////////////////////////////////////////////////////////
+// Animations the enemies' brains and scripts start on the host.
+//////////////////////////////////////////////////////////////////////
+typedef bool (__fastcall *PFN_StartAnimation)(IEntity *pThis, void *pEdx, int pos, const char *szName, int nLayer, float fBlend, bool bPhase);
+static PFN_StartAnimation s_pfnStartAnimation = 0;
+
+static bool __fastcall Hook_StartAnimation(IEntity *pThis, void *pEdx, int pos, const char *szName, int nLayer, float fBlend, bool bPhase)
+{
+	bool bOk = s_pfnStartAnimation(pThis, pEdx, pos, szName, nLayer, fBlend, bPhase);
+	if (!bOk || g_nCoopInPlayerUpdate > 0 || pos != 0 || !szName || !szName[0] || szName[0] == '#' || !CoopNetHosting() || CoopNetRemoteCount() == 0)
+		return bOk;
+	if (strncmp(szName, "pain_", 5) == 0 || strlen(szName) > 60)
+		return bOk;
+	CPlayer *pPlayer = PlayerOf(pThis);
+	if (!pPlayer || !pPlayer->IsAI() || !pPlayer->IsAlive())
+		return bOk;
+	// (the same one asked for again and again: once in a while is enough)
+	static EntityId s_idLast = 0;
+	static string s_szLast;
+	static float s_fLast = 0;
+	float fNow = CoopSeconds();
+	if (s_idLast == pThis->GetId() && s_szLast == szName && fNow - s_fLast < 0.1f)
+		return bOk;
+	s_idLast = pThis->GetId();
+	s_szLast = szName;
+	s_fLast = fNow;
+	CStream stm;
+	stm.Write((unsigned char)MSG_ANIM);
+	stm.Write((unsigned short)pThis->GetId());
+	stm.Write((unsigned char)nLayer);
+	stm.Write(fBlend);
+	stm.Write(bPhase);
+	WriteText(stm, szName, 60);
+	CoopNetSend(-1, eNetPlayers, stm);
+	return bOk;
+}
+
+static void HookAnimations(IEntity *pAny)
+{
+	static bool s_bTried = false;
+	if (s_bTried || !pAny)
+		return;
+	s_bTried = true;
+	bool (IEntity::*pmf)(int, const char *, int, float, bool) = &IEntity::StartAnimation;
+	int nSlot = CoopVirtualSlot(*(void **)&pmf);
+	void **pVTable = *(void ***)pAny;
+	DWORD dwOld;
+	if (nSlot < 0 || nSlot > 400 || !VirtualProtect(&pVTable[nSlot], sizeof(void *), PAGE_READWRITE, &dwOld))
+	{
+		CoopTrack("error: net players: IEntity::StartAnimation not found, the enemies' special animations are not sent");
+		return;
+	}
+	s_pfnStartAnimation = (PFN_StartAnimation)pVTable[nSlot];
+	pVTable[nSlot] = (void *)&Hook_StartAnimation;
+	VirtualProtect(&pVTable[nSlot], sizeof(void *), dwOld, &dwOld);
+	CoopTrack("net players: animation hook installed (slot %d)", nSlot);
+}
+
+// Voices the AI's sound packs start (AIHandler.cpp); the scripts' own go through BasicAI:Say.
+void CoopNetSpeech(IEntity *pEnt, const char *szFile, int nVolume, float fMin, float fMax)
+{
+	if (!pEnt || !szFile || !CoopNetHosting() || CoopNetRemoteCount() == 0)
+		return;
+	char sz[320];
+	_snprintf(sz, sizeof(sz), "%d %d %.2f %.2f 30 %s", (int)pEnt->GetId(), nVolume, fMin, fMax, szFile);
+	sz[sizeof(sz) - 1] = 0;
+	CoopNetSendText(-1, "Say", sz);
+}
+
+void CoopNetRadio(const char *szFile, int nVolume)
+{
+	if (!szFile || !CoopNetHosting() || CoopNetRemoteCount() == 0)
+		return;
+	char sz[320];
+	_snprintf(sz, sizeof(sz), "%d %s", nVolume, szFile);
+	sz[sizeof(sz) - 1] = 0;
+	CoopNetSendText(-1, "Radio", sz);
+}
+
+//////////////////////////////////////////////////////////////////////
+// Client.
+//////////////////////////////////////////////////////////////////////
+// A voice was loaded: on the host the AI's handler starts it, here nobody would.
+struct SSpeakSink : public IDialogLoadSink
+{
+	virtual void OnDialogLoaded(struct ILipSync *pLipSync) { if (pLipSync) pLipSync->PlayDialog(); }
+	virtual void OnDialogFailed(struct ILipSync *pLipSync) {}
+};
+static SSpeakSink s_speak;
+
+static std::map<EntityId, bool> s_alert;         // tagged enemies: after somebody?
+static struct SGuestBody { EntityId id; bool bLimp; float fAt; int nTry; } s_guest[COOP_MAX_PLAYERS];   // local slots
+static std::vector<EntityId> s_pickAll;          // the host's full list, while it comes in
+
+bool CoopNetTagAlert(EntityId id)
+{
+	std::map<EntityId, bool>::iterator it = s_alert.find(id);
+	return it != s_alert.end() && it->second;
+}
+
+void CoopNetSendTag(EntityId id)
+{
+	CStream stm;
+	stm.Write((unsigned char)MSG_TAGREQ);
+	stm.Write((unsigned short)id);
+	CoopNetSend(0, eNetPlayers, stm);
+}
+
+void CoopNetAskTeleport()
+{
+	CStream stm;
+	stm.Write((unsigned char)MSG_TELEPORT);
+	CoopNetSend(0, eNetPlayers, stm);
+}
+
+unsigned int CoopNetTeamSeq() { return s_nTeamSeq; }
+
+// The bodies that are limp here, by the host's numbers.
+BYTE CCoopManager::NetLimpMask() const
+{
+	BYTE n = 0;
+	for (int l = 0; l < COOP_MAX_PLAYERS; l++)
+		if (s_guest[l].bLimp)
+			n |= 1 << NetSlot(l);
+	return n;
+}
+
+bool CCoopManager::NetUseHeld()
+{
+	const SCoopPlayer &p = m_players[0];
+	if (m_pGame->m_bMenuOverlay || m_bMenuOpen)
+		return false;
+	if (p.nPad >= 0 && m_input.GetPad(p.nPad).connected && m_input.GetPad(p.nPad).Held(PadBind(0, COOP_ACT_USE)))
+		return true;
+	IInput *pIn = m_pGame->GetSystem()->GetIInput();
+	return pIn && pIn->KeyDown(XKEY_F);
+}
+
+void CCoopManager::GuestBegin()
+{
+	m_bGuest = true;
+	m_bGuestTeam = false;
+	m_bCoopSession = true;
+	m_nPendingSession = -1;
+	m_fNetBleed = coop_bleedout_time->GetFVal();
+	m_fNetRespawn = coop_respawn_time->GetFVal();
+	s_nTeamSeq = 0;
+	m_binocTags.clear();
+	s_alert.clear();
+	ResetTimers();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		p.bActive = i == 0;
+		p.bRemote = i > 0;
+		p.bDowned = p.bBledOut = p.bWaitsBack = p.bRagdoll = p.bJoinWaits = false;
+		p.bBinoc = p.bHeat = p.bAiming = p.bSprint = false;
+		p.fZoom = 1.0f;
+		p.fReviveProgress = 0;
+		p.nReviver = p.nHelperNear = -1;
+		p.idRide = 0;
+		p.id = INVALID_WID;
+		m_nReviveTarget[i] = -1;
+		s_guest[i].id = 0;
+		s_guest[i].bLimp = false;
+	}
+	CoopTrack("net players: playing along as player %d", CoopNetMySlot() + 1);
+}
+
+void CCoopManager::GuestEnd()
+{
+	m_bGuest = m_bGuestTeam = false;
+	m_bCoopSession = false;
+	m_fRestartAt = 0;
+	m_binocTags.clear();
+	s_alert.clear();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		SCoopPlayer &p = m_players[i];
+		p.bActive = i == 0;
+		p.bRemote = false;
+		p.bDowned = p.bBledOut = p.bWaitsBack = p.bRagdoll = false;
+		p.bBinoc = p.bHeat = p.bAiming = false;
+		p.fZoom = 1.0f;
+		p.nReviver = p.nHelperNear = -1;
+		p.idRide = 0;
+		p.id = INVALID_WID;
+		m_nReviveTarget[i] = -1;
+		s_guest[i].bLimp = false;
+	}
+	LoadPadAssignment();
+	CoopTrack("net players: not playing along any more");
+}
+
+// A client's own share of what the co-op mode does every frame (the host does the rest).
+void CCoopManager::UpdateNetClient()
+{
+	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
+	m_players[0].id = GetP1Id();
+	// Limp and standing bodies as the host says.
+	for (int l = 0; l < COOP_MAX_PLAYERS; l++)
+	{
+		SCoopPlayer &p = m_players[l];
+		SGuestBody &g = s_guest[l];
+		IEntity *pEnt = p.bActive ? GetEntity(p.id) : 0;
+		CPlayer *pPlayer = pEnt ? GetPlayer(p.id) : 0;
+		if (!pPlayer)
+		{
+			g.id = 0;
+			g.bLimp = false;
+			continue;
+		}
+		if (g.id != p.id)
+		{
+			g.id = p.id;
+			g.bLimp = false;
+		}
+		if (p.bRagdoll && !g.bLimp)
+		{
+			g.bLimp = true;
+			g.fAt = p.fBodyAt = Now();
+			g.nTry = 0;
+			if ((pEnt->GetPos() - p.vDownPos).Length() > 3.0f)
+				pEnt->SetPos(p.vDownPos);      // (joined while they lie there)
+			MakeLimp(pEnt, false);
+		}
+		else if (p.bRagdoll)
+		{
+			Vec3 vMin, vMax;
+			if (g.nTry < 4 && Now() - g.fAt > 0.3f + 0.7f * g.nTry && !CoopBodyBox(pEnt, vMin, vMax))
+			{
+				g.nTry++;
+				CoopTrack("net players: P%d's body is not limp here: made limp again (try %d)", NumOf(l), g.nTry);
+				MakeLimp(pEnt, true);
+			}
+		}
+		else if (g.bLimp)
+		{
+			g.bLimp = false;
+			MakeLiving(pEnt, p.vDownPos);
+			char sz[160];
+			_snprintf(sz, sizeof(sz), "local e = System:GetEntity(%d); if (e) then e.isDedbody = nil; if (e.DoRandomExpressions) then e:DoRandomExpressions(\"Scripts/Expressions/DefaultRandomExpressions.lua\", 0); end; end;", (int)pEnt->GetId());
+			sz[sizeof(sz) - 1] = 0;
+			RunScript(sz);
+			pPlayer->CoopForceStand();
+		}
+	}
+	SCoopPlayer &p = m_players[0];
+	CPlayer *pMe = GetPlayer(p.id);
+	if (!pMe)
+		return;
+	if (p.bDowned && m_pGame->m_pClient)
+	{
+		// (the look only turns the camera then: in range)
+		Vec3 &a = m_pGame->m_pClient->m_PlayerProcessingCmd.GetDeltaAngles();
+		a.x = CoopAngle180(a.x);
+		a.x = a.x > 80.0f ? 80.0f : (a.x < -80.0f ? -80.0f : a.x);
+	}
+	IInput *pIn = m_pGame->GetSystem()->GetIInput();
+	IConsole *pCon = m_pGame->GetSystem()->GetIConsole();
+	if (pIn && GetPlayerCount() > 1 && !m_bMenuOpen && !m_pGame->m_bMenuOverlay && !(pCon && pCon->IsOpened()) && pIn->KeyPressed(XKEY_T))
+		TeleportP1ToTeammate();
+	int nReq = 0;
+	if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopGadgetReq", nReq) && nReq > 0)
+	{
+		RunScript("g_CoopGadgetReq = 0;");
+		ToggleGadget(0, pMe, nReq % 10);
+	}
+	UpdateGadgets(0, pMe, fFrameTime);
+	float fTarget = p.bBinoc ? (p.bAiming ? 8.0f : 4.0f) : 1.0f;
+	float fStep = fFrameTime * 8.0f;
+	p.fZoom += (fTarget - p.fZoom) * (fStep > 1.0f ? 1.0f : fStep);
+	if (fabsf(p.fZoom - fTarget) < 0.01f)
+		p.fZoom = fTarget;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pi = m_players[i].bActive ? GetPlayer(m_players[i].id) : 0;
+		if (pi)
+			UpdatePlayerFixes(i, pi);
+	}
+	RumbleWhenHurt();
+	RunScript("if (Coop_NP_Frame) then Coop_NP_Frame(); end");
+}
+
+//////////////////////////////////////////////////////////////////////
+// Messages.
+//////////////////////////////////////////////////////////////////////
+static void ClientPicks(CStream &stm)
+{
+	bool bFirst = false, bLast = false;
+	unsigned char n = 0;
+	stm.Read(bFirst);
+	stm.Read(bLast);
+	if (!stm.Read(n))
+		return;
+	IEntitySystem *pES = CoopNetGame()->GetSystem()->GetIEntitySystem();
+	if (bFirst)
+		s_pickAll.clear();
+	int nHere = 0;
+	for (int k = 0; k < n; k++)
+	{
+		unsigned short id = 0;
+		bool bHidden = false;
+		Vec3 v;
+		char szState[16];
+		stm.Read(id);
+		stm.Read(bHidden);
+		stm.Read(v);
+		if (!ReadText(stm, szState, 12))
+			return;
+		s_pickAll.push_back(id);
+		IEntity *pE = pES->GetEntity(id);
+		if (!pE || pE->IsGarbage() || !IsPickup(pE))
+			continue;
+		nHere++;
+		if ((pE->GetPos() - v).Length() > 0.25f)
+			pE->SetPos(v);
+		if (pE->IsHidden() != bHidden)
+			pE->Hide(bHidden);
+		bool bPlain = true;
+		for (const char *c = szState; *c; c++)
+			bPlain = bPlain && (isalpha((unsigned char)*c) || *c == '-');
+		if (bPlain && szState[0])
+		{
+			char sz[128];
+			_snprintf(sz, sizeof(sz), "if (Coop_NP_SetPick) then Coop_NP_SetPick(%d, \"%s\"); end", (int)id, szState);
+			PlayersScript(sz);
+		}
+	}
+	if (!bLast)
+		return;
+	// Picked up on the host before this level was loaded here (they are not in its save any more).
+	int nGone = 0;
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage() || pE->IsHidden() || !IsPickup(pE) || std::find(s_pickAll.begin(), s_pickAll.end(), pE->GetId()) != s_pickAll.end())
+			continue;
+		pE->Hide(true);
+		nGone++;
+	}
+	CoopTrack("net players: the host has %d pickups, %d not there any more taken away here", (int)s_pickAll.size(), nGone);
+	s_pickAll.clear();
+}
+
+void CCoopManager::NetPlayersMessage(int nFrom, CStream &stm)
+{
+	unsigned char nMsg = 0;
+	if (!stm.Read(nMsg))
+		return;
+	if (CoopNetHosting())
+	{
+		if (nFrom < 1 || nFrom >= COOP_MAX_PLAYERS || !m_players[nFrom].bActive)
+			return;
+		if (nMsg == MSG_TAGREQ)
+		{
+			unsigned short id = 0;
+			if (!stm.Read(id) || !IsTaggableEnemy(EntityOf(id)) || std::find(m_binocTags.begin(), m_binocTags.end(), (EntityId)id) != m_binocTags.end())
+				return;
+			m_binocTags.push_back(id);
+			CoopTrack("net players: P%d tagged %s", nFrom + 1, EntityOf(id)->GetName());
+		}
+		else if (nMsg == MSG_TELEPORT)
+			TeleportToP1(nFrom);
+		return;
+	}
+	if (nMsg == MSG_TEAM)
+		NetReadTeam(stm);
+	else if (nMsg == MSG_NOTICE)
+	{
+		char sz[201];
+		if (!ReadText(stm, sz, 200) || !m_bGuest)
+			return;
+		strncpy(m_szNotice, sz, sizeof(m_szNotice) - 1);
+		m_szNotice[sizeof(m_szNotice) - 1] = 0;
+		m_fNoticeTime = Now();
+		m_nNoticeSlot = -1;
+	}
+	else if (nMsg == MSG_TAGS)
+	{
+		unsigned char n = 0;
+		if (!stm.Read(n))
+			return;
+		m_binocTags.clear();
+		s_alert.clear();
+		for (int t = 0; t < n; t++)
+		{
+			unsigned short id = 0;
+			bool bAlert = false;
+			stm.Read(id);
+			if (!stm.Read(bAlert))
+				return;
+			m_binocTags.push_back(id);
+			s_alert[id] = bAlert;
+		}
+	}
+	else if (nMsg == MSG_ANIM)
+	{
+		unsigned short id = 0;
+		unsigned char nLayer = 0;
+		float fBlend = 0;
+		bool bPhase = false;
+		char szName[61];
+		stm.Read(id);
+		stm.Read(nLayer);
+		stm.Read(fBlend);
+		stm.Read(bPhase);
+		if (!ReadText(stm, szName, 60))
+			return;
+		IEntity *pE = EntityOf(id);
+		CPlayer *pPlayer = PlayerOf(pE);
+		if (pPlayer && pPlayer->IsAI() && pPlayer->IsAlive())
+			pE->StartAnimation(0, szName, nLayer, fBlend, bPhase);
+	}
+	else if (nMsg == MSG_PICKS)
+		ClientPicks(stm);
+}
+
+static void OnPlayers(int nFrom, CStream &stm)
+{
+	if (g_pCoop)
+		g_pCoop->NetPlayersMessage(nFrom, stm);
+}
+
+//////////////////////////////////////////////////////////////////////
+void CoopNetPlayersInit()
+{
+	CoopNetHandle(eNetPlayers, OnPlayers);
+	CoopNetOnJoined(OnJoined);
+	ResetHost();
+}
+
+void CoopNetPlayersNewLevel()
+{
+	ResetHost();
+}
+
+// Every frame, before the game's own update.
+void CoopNetPlayersFrame()
+{
+	CXGame *pGame = CoopNetGame();
+	if (!pGame || !g_pCoop)
+		return;
+	static float s_fNextRole = 0;
+	if (Due(s_fNextRole, CoopSeconds(), 0.25f))
+	{
+		PlayersRole();
+		if (CoopNetClient() && pGame->m_pClient)
+		{
+			IEntityItPtr pIt = pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+			IEntity *pE;
+			while ((pE = pIt->Next()) != 0)
+			{
+				CPlayer *pPlayer = PlayerOf(pE);
+				if (!pPlayer || !pPlayer->IsAI() || !pE->GetCharInterface() || !pE->GetCharInterface()->GetCharacter(0))
+					continue;
+				ILipSync *pLip = pE->GetCharInterface()->GetLipSyncInterface();
+				if (pLip)
+					pLip->SetCallbackSink(&s_speak);
+			}
+		}
+	}
+	SCoopNetStatus st;
+	CoopNetGetStatus(st);
+	bool bGuest = CoopNetClient() && st.nState == 3 && CoopNetMySlot() >= 0;
+	if (bGuest && !g_pCoop->IsGuest())
+		g_pCoop->GuestBegin();
+	else if (!bGuest && g_pCoop->IsGuest())
+		g_pCoop->GuestEnd();
+}
+
+// Every frame, after everybody moved.
+void CoopNetPlayersLate()
+{
+	CXGame *pGame = CoopNetGame();
+	if (!pGame || !g_pCoop || !CoopNetHosting() || !pGame->m_pServer || !pGame->m_pClient || pGame->IsLoadingLevelFromFile())
+		return;
+	if (CoopNetRemoteCount() == 0)
+		return;
+	HookAnimations(EntityOf(pGame->m_pClient->GetPlayerId()));
+	g_pCoop->NetHostPlayers();
+}
+
+#endif // FC_LOCAL_COOP

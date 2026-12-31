@@ -405,6 +405,8 @@ static bool CoopHasText(const char *sz, const char *szFind)
 
 void CCoopManager::UpdateWarp()
 {
+	if (m_bGuest)
+		return;
 	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
 	if (!pES || !IsCoopOn())
 		return;
@@ -817,6 +819,8 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 // in every frame, everything within 80 m of them twice a second.
 void CCoopManager::KeepPartnersAwake()
 {
+	if (m_bGuest)
+		return;
 	if (!IsCoopOn() || GetPlayerCount() < 2)
 		return;
 	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
@@ -926,6 +930,8 @@ void CCoopManager::KeepPartnersAwake()
 // vehicle is put beside it.
 void CCoopManager::CheckVehicleExits()
 {
+	if (m_bGuest)
+		return;
 	float fNow = Now();
 	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
 	for (int i = 0; i < COOP_MAX_PLAYERS && IsCoopOn(); i++)
@@ -977,6 +983,8 @@ void CCoopManager::CheckVehicleExits()
 
 void CCoopManager::CheckSpawnPlaces()
 {
+	if (m_bGuest)
+		return;
 	if (m_bHiddenForCutscene)
 		return;
 	float fNow = Now();
@@ -1195,6 +1203,8 @@ void CCoopManager::UpdateCutscene()
 		if (pEnt)
 			pEnt->Hide(bCut);
 	}
+	if (m_bGuest)
+		return;                 // (the host brings the team together)
 	OnCutscene(bCut);
 	CryLogAlways("[Coop] cutscene %s: players 2-4 %s", bCut ? "started" : "ended", bCut ? "hidden" : "shown");
 	// A cutscene can leave an NPC or a vehicle where a player is (Swamp: Val

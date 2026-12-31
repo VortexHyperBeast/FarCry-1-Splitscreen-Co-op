@@ -27,6 +27,7 @@
 #include "CoopManager.h"
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
+#include "CoopNetPlayers.h"
 #include "Game.h"
 #include "GameShared.h"
 #include "XServer.h"
@@ -41,7 +42,7 @@
 
 void CoopTrack(const char *szFormat, ...);
 
-static const int   kProtocol     = 1;       // both PCs need the same
+static const int   kProtocol     = 2;       // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
 static const float kComeBackLost = 45.0f;   // ... and after a lost connection
@@ -218,6 +219,7 @@ void CoopNetInit(CXGame *pGame)
 	coop_online_join  = pConsole->CreateVariable("coop_online_join", "", 0, "IP address of a PC that plays an online co-op game: join it; \"leave\" ends it; cleared after");
 	CoopNetMsgInit();
 	CoopNetWorldInit();
+	CoopNetPlayersInit();
 	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
 }
 
@@ -303,6 +305,7 @@ void CoopNetLevelChange()
 	if (s_nMode != 1)
 		return;
 	CoopNetWorldNewLevel();
+	CoopNetPlayersNewLevel();
 	float fNow = NetNow();
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 	{
@@ -478,7 +481,8 @@ void CoopNetHostFrame()
 		if (pE->IsGarbage() || pE->GetNetPresence() || !pE->GetContainer())
 			continue;
 		CVehicle *pVeh = 0;
-		if (NetPlayer(pE) || (pE->GetContainer()->QueryContainerInterface(CIT_IVEHICLE, (void **)&pVeh) && pVeh))
+		CPlayer *pPlayer = NetPlayer(pE);
+		if (pPlayer ? g_pCoop->NetBodyMaySend(pE, pPlayer) : (pE->GetContainer()->QueryContainerInterface(CIT_IVEHICLE, (void **)&pVeh) && pVeh))
 			pE->SetNetPresence(true);
 	}
 }
@@ -533,6 +537,9 @@ void CoopNetWriteCmd(CStream &stm, CXEntityProcessingCmd &cmd, CPlayer *pPlayer)
 	stm.Write(vVel);
 	stm.Write((unsigned char)s_cl.nTpAck);
 	stm.Write((bool)(pPlayer->m_stats.aiming != 0));
+	stm.Write((bool)(g_pCoop && g_pCoop->NetUseHeld()));
+	stm.Write(CoopNetTeamSeq());
+	stm.Write((unsigned char)(g_pCoop ? g_pCoop->NetLimpMask() : 0));
 }
 
 void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
@@ -558,7 +565,13 @@ void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
 	stm.Read(vPos);
 	stm.Read(vVel);
 	stm.Read(nAck);
-	if (!stm.Read(bAim))
+	stm.Read(bAim);
+	bool bUse = false;
+	unsigned int nTeam = 0;
+	unsigned char nLimp = 0;
+	stm.Read(bUse);
+	stm.Read(nTeam);
+	if (!stm.Read(nLimp))
 		return;
 	SRemote &r = s_remote[n];
 	if (r.bCmd && nSeq <= r.nSeq)
@@ -582,6 +595,7 @@ void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
 	r.nTpAck = nAck;
 	r.fRecv = NetNow();
 	r.nGot++;
+	CoopNetGuestState(n, nTeam, nLimp, bUse);
 }
 
 bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming)
@@ -945,6 +959,7 @@ void CoopNetFrame()
 		CoopTrack("online: the game ended, nobody can join any more");
 	}
 	CoopNetWorldFrame();
+	CoopNetPlayersFrame();
 	if (s_nMode)
 		NetReport();
 }

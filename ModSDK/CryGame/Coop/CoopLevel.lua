@@ -49,9 +49,30 @@ Coop_PickSlotStub = {
 		return "";
 	end,
 };
+Coop_PickSlotProxy = {
+	SendCommand = function(self, cmd)
+		Coop_PickSlotStub:SendCommand(cmd);
+		return Coop_PickSlotReal:SendCommand(cmd);
+	end,
+	SendText = function(self, msg, lifetime)
+		if (not msg) then return; end
+		if (lifetime) then return Coop_PickSlotReal:SendText(msg, lifetime); end
+		return Coop_PickSlotReal:SendText(msg);
+	end,
+	GetId = function(self) return Coop_PickSlotReal:GetId(); end,
+	GetPlayerId = function(self) return Coop_PickSlotFor or 0; end,
+	SetPlayerId = function(self, id) end,
+	SetGameState = function(self, state, time) end,
+	GetName = function(self) return Coop_PickSlotReal:GetName(); end,
+};
 function Coop_PickSlot(srv, id)
 	local r = Coop_PickSlotOrig(srv, id);
 	if (r == nil and Coop_PickSlotFor == id) then return Coop_PickSlotStub; end
+	if (r and Coop_PickSlotFor == id) then
+		-- (a player on another PC has a slot: what it says goes there too)
+		Coop_PickSlotReal = r;
+		return Coop_PickSlotProxy;
+	end
 	return r;
 end
 function Coop_PickError(msg)
@@ -1629,6 +1650,11 @@ end
 -- full-screen layer, so the request goes to CCoopManager (per view).
 function Coop_MakeItemSwitch(f, item)
 	return function(self)
+		-- (playing along on another PC's game: our own player there)
+		if (g_CoopNetRole == 2 and self == _localplayer) then
+			g_CoopGadgetReq = 10 + %item;
+			return;
+		end
 		if (g_CoopOn == 1) then
 			local s = Coop_Slot(self);
 			if (s) then

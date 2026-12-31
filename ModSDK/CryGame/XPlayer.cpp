@@ -21,6 +21,7 @@
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
 #include "Coop/CoopOnline.h"
+#include "Coop/CoopNetPlayers.h"
 #endif
 #include "XVehicle.h"
 #include "WeaponSystemEx.h"
@@ -694,6 +695,9 @@ void CPlayer::Update()
 {
 	FUNCTION_PROFILER( GetISystem(),PROFILE_GAME );
 
+#ifdef FC_LOCAL_COOP
+	SCoopInPlayerUpdate coopInUpdate;      // (the animations it starts follow from the snapshot)
+#endif
 	bool bMyPlayer = IsMyPlayer();
 	bool bPlayerVisible = bMyPlayer || IsVisible();
 

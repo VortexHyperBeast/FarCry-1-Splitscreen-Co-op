@@ -1129,6 +1129,8 @@ bool CCoopManager::BodyRests(int nSlot) const
 // far from there (down a cliff).
 Vec3 CCoopManager::DownedPlace(int nSlot, IEntity *pEnt)
 {
+	if (m_bGuest)
+		return m_players[nSlot].vDownPos;
 	const SCoopPlayer &p = m_players[nSlot];
 	Vec3 vMin, vMax;
 	if (!CoopBodyBox(pEnt, vMin, vMax))

@@ -55,7 +55,7 @@ bool CCoopManager::IsRiding(EntityId id) const
 {
 	if (!IsCoopOn() || id == INVALID_WID)
 		return false;
-	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	for (int i = m_bGuest ? 0 : 1; i < COOP_MAX_PLAYERS; i++)
 		if (m_players[i].bActive && m_players[i].idRide && m_players[i].id == id)
 			return true;
 	return false;
@@ -654,6 +654,8 @@ void CCoopManager::TrackPlayers()
 
 void CCoopManager::ShotNearChain(IEntity *pShooter, const Vec3 &vFrom, const Vec3 &vDir, float fDist)
 {
+	if (m_bGuest)
+		return;
 	if (!pShooter || !IsCoopOn() || GetSlotOfEntity(pShooter->GetId()) < 0)
 		return;
 	char szCode[256];
@@ -665,6 +667,8 @@ void CCoopManager::ShotNearChain(IEntity *pShooter, const Vec3 &vFrom, const Vec
 
 void CCoopManager::BlastNearChain(IEntity *pShooter, const Vec3 &vPos, float fRadius)
 {
+	if (m_bGuest)
+		return;
 	if (!pShooter || !IsCoopOn() || GetSlotOfEntity(pShooter->GetId()) < 0)
 		return;
 	char szCode[192];
