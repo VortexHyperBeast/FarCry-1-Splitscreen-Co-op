@@ -1,0 +1,7 @@
+run=386
+sha=28f1caad5cc3d17c500581d8f24a662678e31f48
+ref=claude/project-thread-mr76v4
+outcome=success
+error_lines=0
+release=success
+package=success
