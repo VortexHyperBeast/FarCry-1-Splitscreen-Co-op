@@ -3543,7 +3543,28 @@ end
 -- Friendly fire: blasts beside player n, made like those of the game's rockets and
 -- grenades (only the shooter's id), and bullets, from every other player. Off: no
 -- damage; on: damage. An enemy's blast and the player's own hurt either way.
+-- A vehicle that one of the test's blasts sets off is not counted: its own blast hurts
+-- everybody whoever hit it, friendly fire off or not (360: a Zodiac beside the players).
 function Coop_FFHit(p, q, how, by, all)
+	g_CoopFFTook = 0; g_CoopFFWho = p.id;
+	local orig = Coop_OnDamageIn;
+	if (type(orig) ~= "function") then return Coop_FFHitDo(p, q, how, by, all); end
+	Coop_OnDamageIn = function(self, hit)
+		local t = hit.target;
+		if (type(t) ~= "table" or t.id ~= g_CoopFFWho or not t.cnt) then return %orig(self, hit); end
+		local h = t.cnt.health;
+		local r = %orig(self, hit);
+		local s, w = hit.shooter, hit.weapon;
+		if (not (type(s) == "table" and s.driverT) and not (type(w) == "table" and w.driverT)) then
+			g_CoopFFTook = g_CoopFFTook + h - t.cnt.health;
+		end
+		return r;
+	end
+	Coop_FFHitDo(p, q, how, by, all);
+	Coop_OnDamageIn = orig;
+	return g_CoopFFTook;
+end
+function Coop_FFHitDo(p, q, how, by, all)
 	-- (a blast reaches everybody close by: all of them whole again before each one,
 	-- or the first player's round puts the others down and theirs are skipped)
 	for id, w in all do

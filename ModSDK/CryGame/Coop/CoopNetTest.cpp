@@ -33,6 +33,7 @@
 #include "XNetwork.h"
 #include "XPlayer.h"
 #include "XVehicle.h"
+#include "XVehicleSystem.h"
 #include "WeaponSystemEx.h"
 #include "WeaponClass.h"
 #include <IEntitySystem.h>
@@ -1324,6 +1325,87 @@ void CCoopManager::NetPut(int nSlot, const Vec3 &v)
 		CoopNetTellPlace(nSlot);
 }
 
+// Dry level ground for the splitscreen self-tests, the nearest to "vFrom": free to all sides (an enemy is put 12 m in
+// front of them, a pickup 4 m), no vehicle that a test blast could set off, no pickup lying about. vMate = 6 m beside
+// it: next to each other they took each other's dropped weapon (build 360: the beach of Training, weapons and use
+// hints had nothing to judge there).
+static bool TestMeadow(const Vec3 &vFrom, Vec3 &vOut, Vec3 &vMate)
+{
+	ISystem *pSys = TGame()->GetSystem();
+	I3DEngine *p3D = pSys->GetI3DEngine();
+	IPhysicalWorld *pW = pSys->GetIPhysicalWorld();
+	if (!p3D || !pW || p3D->GetVisAreaFromPos(vFrom + Vec3(0, 0, 1.0f)))
+		return false;                                      // (indoors: they stay where they are)
+	std::vector<Vec3> cars, picks;
+	IEntityItPtr pIt = pSys->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage() || pE->IsHidden())
+			continue;
+		const char *szClass = pE->GetEntityClassName();
+		if (TGame()->GetVehicleSystem()->IsVehicleClass(pE->GetClassId()))
+			cars.push_back(pE->GetPos());
+		else if (szClass && strstr(szClass, "ickup"))
+			picks.push_back(pE->GetPos());
+	}
+	const int nTypes = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+	float fMax = (float)p3D->GetTerrainSize() - 20.0f;
+	for (int nR = 0; nR <= 20; nR++)
+		for (int nA = 0; nA < (nR ? 16 : 1); nA++)
+		{
+			float fA = DEG2RAD(nA * 22.5f), fR = nR * 8.0f;
+			Vec3 v(vFrom.x + sinf(fA) * fR, vFrom.y - cosf(fA) * fR, 0);
+			if (v.x < 20.0f || v.y < 20.0f || v.x > fMax || v.y > fMax)
+				continue;
+			v.z = p3D->GetTerrainElevation(v.x, v.y);
+			if (fabsf(v.z - vFrom.z) > 40.0f || p3D->GetWaterLevel(&v) > v.z - 0.7f)
+				continue;
+			bool bOk = true;
+			size_t i;
+			for (i = 0; i < cars.size() && bOk; i++)
+				bOk = (cars[i] - v).Length() > 25.0f;
+			for (i = 0; i < picks.size() && bOk; i++)
+				bOk = (picks[i] - v).Length() > 9.0f;
+			ray_hit hit;
+			// (the ground itself, not a roof or a rock over it)
+			if (!bOk || !pW->RayWorldIntersection(vectorf(v + Vec3(0, 0, 4.0f)), vectorf(Vec3(0, 0, -5.0f)), nTypes, rwi_stop_at_pierceable, &hit, 1) || fabsf(hit.pt.z - v.z) > 0.25f)
+				continue;
+			int nFar = 0, nMate = -1;
+			for (int k = 0; k < 8 && bOk; k++)
+			{
+				Vec3 vDir(sinf(DEG2RAD(k * 45.0f)), -cosf(DEG2RAD(k * 45.0f)), 0);
+				bool bFar = true;
+				static const float s_fAt[] = { 2.0f, 4.0f, 6.0f, 9.0f, 12.0f };
+				for (int j = 0; j < 5 && bFar; j++)
+				{
+					Vec3 q = v + vDir * s_fAt[j];
+					q.z = p3D->GetTerrainElevation(q.x, q.y);
+					bFar = fabsf(q.z - v.z) < 0.25f + 0.03f * s_fAt[j] && p3D->GetWaterLevel(&q) < q.z - 0.4f;
+					if (!bFar && j < 2)
+						bOk = false;
+				}
+				if (!bOk)
+					break;
+				if (pW->RayWorldIntersection(vectorf(v + Vec3(0, 0, 0.5f)), vectorf(vDir * 4.5f), nTypes, rwi_stop_at_pierceable, &hit, 1) ||
+					pW->RayWorldIntersection(vectorf(v + Vec3(0, 0, 1.2f)), vectorf(vDir * 4.5f), nTypes, rwi_stop_at_pierceable, &hit, 1))
+					bOk = false;
+				else if (bFar && !pW->RayWorldIntersection(vectorf(v + Vec3(0, 0, 0.9f)), vectorf(vDir * 13.0f), nTypes, rwi_stop_at_pierceable, &hit, 1))
+				{
+					nFar++;
+					nMate = k;
+				}
+			}
+			if (!bOk || nFar < 3)
+				continue;
+			vOut = v;
+			vMate = v + Vec3(sinf(DEG2RAD(nMate * 45.0f)), -cosf(DEG2RAD(nMate * 45.0f)), 0) * 6.0f;
+			vMate.z = p3D->GetTerrainElevation(vMate.x, vMate.y);
+			return true;
+		}
+	return false;
+}
+
 // A direction with some free level ground.
 bool CCoopManager::NetFreeWay(int nSlot, float fDist, float &fYaw)
 {
@@ -1486,9 +1568,18 @@ int CCoopManager::NetTestCase(int c, int ph)
 		if (ph == 0)
 		{
 			// Every one of them from the same place: both players had ended up in the sea (build 351).
-			if (fIn < 1.0f)
+			if (fIn < 2.0f)
 			{
-				bool bFirst = s_nt.nHomeLevel != m_nLevelCounter;
+				bool bFirst = s_nt.nHomeLevel != m_nLevelCounter, bMeadow = false;
+				Vec3 vDry(0, 0, 0), vMate(0, 0, 0);
+				if (bFirst && pP1Ent)
+				{
+					bMeadow = TestMeadow(pP1Ent->GetPos(), vDry, vMate);
+					if (bMeadow)
+						CoopTrack("SELFTEST online: these cases on dry level ground at %.1f %.1f %.1f, %.0f m away", vDry.x, vDry.y, vDry.z, (vDry - pP1Ent->GetPos()).Length());
+					else
+						CoopTrack("SELFTEST online: no dry level ground within 160 m, these cases begin where the players are");
+				}
 				for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 				{
 					CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
@@ -1496,8 +1587,10 @@ int CCoopManager::NetTestCase(int c, int ph)
 						continue;
 					Vec3 vAt = pi->GetEntity()->GetPos();
 					if (bFirst)
-						s_nt.vHome[i] = vAt;
-					else if (pi->IsSwimming() || (vAt - s_nt.vHome[i]).Length() > 15.0f)
+						s_nt.vHome[i] = !bMeadow ? vAt : (i == 0 ? vDry : vMate + Vec3(0.8f * (i - 1), 0, 0));
+					if (fIn > 1.0f)
+						continue;                              // (time to land)
+					if (pi->IsSwimming() || (vAt - s_nt.vHome[i]).Length() > 2.5f)
 					{
 						CoopTrack("SELFTEST online: P%d back to where the first of these cases began%s", i + 1, pi->IsSwimming() ? " (swimming)" : "");
 						NetPut(i, s_nt.vHome[i] + Vec3(0, 0, 0.1f));

@@ -3056,7 +3056,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 			SelfAddStep(3, n, 1, 0, 0.3f);                                // an enemy in front of them
 			SelfAddStep(12, n, 0, 0, 0.6f);
 			SelfAddStep(7, n, CHK_WPN_PRE, 0, 0.1f);
-			SelfAddStep(7, n, CHK_RESPAWN | (9 << 16), 0, 0.05f);
+			SelfAddStep(7, n, CHK_RESPAWN | (9 << 16), 0, 0.5f);   // (another PC hears of the filled clip)
 			SelfAddStep(6, n, COOP_ACT_FIRE, 0.6f, 1.2f);
 			SelfAddStep(7, n, CHK_RESPAWN | (8 << 16), 0, 0.1f);          // fired, the enemy was hurt
 			SelfAddStepStick(n, 0, 1.0f, 0.9f, 1.1f);

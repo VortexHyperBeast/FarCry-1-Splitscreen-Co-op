@@ -290,6 +290,73 @@ int CCoopManager::NumOf(int nSlot) const
 float CCoopManager::BleedTime() const   { return m_bGuest ? m_fNetBleed : coop_bleedout_time->GetFVal(); }
 float CCoopManager::RespawnTime() const { return m_bGuest ? m_fNetRespawn : coop_respawn_time->GetFVal(); }
 
+// On a joined PC a teammate's body is moved to the host's place with every news and then pushed out of whatever it
+// touches here. Beside a car that stands a hand's breadth elsewhere, that is a place 1.3 m off, for as long as they stand
+// there (build 360, "leaveride"). Once they stand still on the host and are off here, their body goes without collisions
+// to where they really are, until they move again.
+struct SMateBody
+{
+	EntityId id;
+	Vec3 vHost;
+	float fSince;
+	bool bOff;
+	int nLevel;
+	SMateBody() : id(0), vHost(0, 0, 0), fSince(0), bOff(false), nLevel(-1) {}
+};
+static SMateBody s_mateBody[COOP_MAX_PLAYERS];
+
+static void MateCollides(IEntity *pEnt, bool bOn)
+{
+	IPhysicalEntity *pPhys = pEnt->GetPhysics();
+	if (!pPhys || pPhys->GetType() != PE_LIVING)
+		return;
+	pe_player_dynamics pd;
+	pd.bActive = bOn ? 1 : 0;
+	pPhys->SetParams(&pd);
+}
+
+static void PlaceMate(int l, int nNum, EntityId id, const Vec3 &vHost, bool bFree)
+{
+	SMateBody &m = s_mateBody[l];
+	IEntity *pEnt = CoopNetGame()->GetSystem()->GetIEntitySystem()->GetEntity(id);
+	int nLevel = g_pCoop->GetLevelCounter();
+	if (m.id != id || m.nLevel != nLevel)
+	{
+		m = SMateBody();
+		m.id = id;
+		m.nLevel = nLevel;
+		m.vHost = vHost;
+		m.fSince = CoopSeconds();
+	}
+	if (!pEnt || pEnt->IsGarbage() || !bFree || !pEnt->GetPhysics() || pEnt->GetPhysics()->GetType() != PE_LIVING)
+	{
+		// (a seat and a limp body have their own ways, and give the body its collisions back)
+		m.bOff = false;
+		m.fSince = CoopSeconds();
+		return;
+	}
+	if ((vHost - m.vHost).Length() > 0.15f)
+	{
+		m.vHost = vHost;
+		m.fSince = CoopSeconds();
+		if (m.bOff)
+		{
+			m.bOff = false;
+			MateCollides(pEnt, true);
+		}
+		return;
+	}
+	float fOff = (pEnt->GetPos() - vHost).Length();
+	if (!m.bOff && fOff > 0.5f && CoopSeconds() - m.fSince > 0.7f)
+	{
+		m.bOff = true;
+		CoopTrack("net players: P%d stands %.1f m from where they are on the host (%.1f %.1f %.1f), put there", nNum, fOff, vHost.x, vHost.y, vHost.z);
+		MateCollides(pEnt, false);
+	}
+	if (m.bOff && fOff > 0.05f)
+		pEnt->SetPos(vHost);
+}
+
 void CCoopManager::NetReadTeam(CStream &stm)
 {
 	unsigned int nSeq = 0;
@@ -379,6 +446,8 @@ void CCoopManager::NetReadTeam(CStream &stm)
 			pPlayer->m_stats.health = nHealth;
 			pPlayer->m_stats.armor = nArmor;
 		}
+		if (pPlayer && l > 0 && p.bRemote && !CoopNetCouchOf(l))
+			PlaceMate(l, h + 1, id, vPos, !p.bDowned && !idRide && !pPlayer->GetVehicle() && pPlayer->IsAlive() && !pPlayer->GetEntity()->IsBound() && !pPlayer->GetEntity()->IsHidden());
 		if (pPlayer && l > 0 && pPlayer->m_bLightOn != ((f & TF_LIGHT) != 0))
 			pPlayer->SwitchFlashLight((f & TF_LIGHT) != 0);
 	}

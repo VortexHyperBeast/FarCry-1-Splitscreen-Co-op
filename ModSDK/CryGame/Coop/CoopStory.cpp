@@ -1609,6 +1609,8 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 	case 9:
 		s_vWas = pMe->GetEntity()->GetPos();
 		s_nWpn = pMe->GetSelectedWeaponId();
+		if (pMe->m_stats.ammo_in_clip < 5)
+			pMe->m_stats.ammo_in_clip = 5;   // (a gun got for the test may be empty, b360)
 		s_nClip = (int)pMe->m_stats.ammo_in_clip;
 		s_fShot = s_nWpn >= 0 ? pMe->GetWeaponInfo().fireLastShot : 0;
 		return -1;
