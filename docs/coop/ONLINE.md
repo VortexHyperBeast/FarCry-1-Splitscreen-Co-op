@@ -59,3 +59,10 @@ The game itself sends every level entity's script state (doors, lifts, destroyed
 
 ## Menu (CoopOnlineMenu.cpp)
 ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, difficulty, this PC's addresses), join (IP by keyboard, mouse or controller; X deletes, START joins, B back), status and failure messages, CANCEL / LEAVE. A lost or refused connection brings the screen up in the main menu with the reason. Tester: `cvar.coop_online_menu=1` opens it; the address is kept in `coop_online_ip`.
+
+## A joined player drives (CoopNetDrive.cpp)
+- The driver's PC runs the vehicle's physics and appends its place, turn and speeds to every command (`CoopNetDriveWrite`). The host accepts it only for the vehicle that player drives in its own game, keeps the same vehicle rolling with the same keys and pulls it to that place (`CoopNetDriveApply`: over 4 m off = at once).
+- That vehicle is left out of the driver's snapshots (`CXServerSlot::CoopDrives`); its health comes as `eWHealth`, a move by the level as `eWPlace`. A ground gun: `eWGun`, the gun is left out as well (`CoopGun`).
+- Seat changes are the host's: the key goes with the command, the engine's bind messages bring the result.
+- Silent for 3 s: `CCoopManager::NetDriverGone`.
+- Log: "online: Pn stopped driving: at most N m off here, put right at once N times".

@@ -62,6 +62,10 @@ CXServerSlot::CXServerSlot(CXServer *pParent, IServerSlot *pSlot)
 	m_ClassId=0;
 	m_idClientVehicle = 0;
 	m_fClientVehicleSimTime = -1.0f;
+#ifdef FC_LOCAL_COOP
+	m_idCoopGun = 0;
+	m_idCoopCar = 0;
+#endif
 
 	memset(m_vGlobalID, 0, 64);
 	m_bGlobalIDSize = 0;
@@ -1357,6 +1361,10 @@ void CXServerSlot::OnClientMsgPlayerProcessingCmd(CStream &stm)
 //////////////////////////////////////////////////////////////////////
 bool CXServerSlot::IsClientSideEntity(IEntity *pEnt) 
 { 
+#ifdef FC_LOCAL_COOP
+	if (pEnt->GetId() && (pEnt->GetId() == m_idCoopGun || pEnt->GetId() == m_idCoopCar))
+		return true;
+#endif
 	IEntityContainer *pIContainer=pEnt->GetContainer();
 
 	if(!pIContainer)

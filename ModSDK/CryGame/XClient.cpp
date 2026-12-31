@@ -1039,7 +1039,12 @@ void CXClient::SendInputToServer( const bool bTimeToSend )
 
 			epc.Write(stm,pBitStream,true);
 		
+#ifdef FC_LOCAL_COOP
+			// (co-op: the vehicle's place goes with our own part below, its damage is the host's)
+			if(pVehicle && pPlayer->m_stats.inVehicleState==CPlayer::PVS_DRIVER && !m_pGame->IsServer() && !CoopNetClient())
+#else
 			if(pVehicle && pPlayer->m_stats.inVehicleState==CPlayer::PVS_DRIVER && !m_pGame->IsServer())
+#endif
 			{
 				stm.Write(true);
 				pBitStream->WriteBitStream(stm,pVehicle->GetEntity()->GetId(),eEntityId);

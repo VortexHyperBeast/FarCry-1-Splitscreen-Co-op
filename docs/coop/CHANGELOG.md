@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## Next (after v1.85), test build (online co-op: joined players drive), UNTESTED
+- NEW: a joined player drives cars, boats and gliders. Their own PC steers (no waiting for the host), the host's vehicle follows it softly, and everybody else sees the host's. Damage, seats and who gets in stay the host's; when the level itself moves the vehicle, the driver's PC is told.
+- NEW: mounted guns on the ground for joined players (their PC did not know they stood at one).
+- NEW: a driver or gunner whose PC is silent for 3 s rides along instead when somebody else is in the vehicle, so another player can take the seat; a ground gun is free again.
+- FIX: when another player took the wheel, a joined player's keys switched to the vehicle's.
+- Both PCs need this build (protocol 3).
+
 ## v1.85, test build (online co-op: enemies, F1 in vehicles), UNTESTED
 - FIX: the host crashed while loading a checkpoint when the joined PC was already back before the load was done (the game took it for an error that somebody else is connected). The save's player 1 now always goes to the host's own connection, and a joined player gets the world only when the save is completely loaded.
 - FIX: a joined PC took every enemy and friend for a player ("net client: ... 0 enemies/friends"), in every level. Their special animations and voices from the host were dropped, they moved and swam by a player's rules, and each one set this player's run and walk speed. Now they are known by their class; only the host takes dead bodies away.

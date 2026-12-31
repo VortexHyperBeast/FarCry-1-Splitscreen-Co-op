@@ -28,11 +28,17 @@
 #include "Game.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
+#include "Coop/CoopOnline.h"
 #endif
 
 //////////////////////////////////////////////////////////////////////
 void CPlayer::ProcessVehicleMovements(CXEntityProcessingCmd &ProcessingCmd)
 {
+#ifdef FC_LOCAL_COOP
+	if (CoopNetClient())
+		;	// (the host changes seats and tells us)
+	else
+#endif
 	if ( ProcessingCmd.CheckAction(ACTION_RUNSPRINT) )	// we are in the vehicle - let's cycle to next position if run pressed
 		m_pEntity->SendScriptEvent(ScriptEvent_CycleVehiclePos,0);
 	if (m_stats.inVehicleState == PVS_DRIVER)	// driver - DRIVE!
@@ -105,6 +111,10 @@ void CPlayer::EnterVehicle( CVehicle *pVehicle, eInVehiclestate state, const cha
 		else
 			// user is AI - enable AutoLights
 			m_pVehicle->m_bAIDriver = true;
+#ifdef FC_LOCAL_COOP
+		if (CoopNetClient())	// (nobody has a brain here)
+			m_pVehicle->m_bAIDriver = m_bIsAI;
+#endif
 	}
 
 	if( (m_pVehicle->GetWeaponName(m_stats.inVehicleState) == "none") ||

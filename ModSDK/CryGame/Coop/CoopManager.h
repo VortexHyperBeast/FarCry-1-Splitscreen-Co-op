@@ -274,6 +274,8 @@ public:
 	void NetPlayersMessage(int nFrom, class CStream &stm);
 	int  NumOf(int nSlot) const;       // the number (1-4) everybody knows a player by
 	void DrawNetWait();                // "Waiting for P2 ..." (CoopNetSave.cpp)
+	EntityId NetGunOf(int nSlot, bool bAny);   // online: the mounted gun a player uses, 0 = none (CoopNetDrive.cpp)
+	void NetDriverGone(int nSlot);
 	const char *NetLabel(int nSlot);   // the use text for a player on another PC (CoopNetWorld.cpp)
 
 private:

@@ -27,6 +27,7 @@
 
 #include "CoopManager.h"
 #include "CoopOnline.h"
+#include "CoopNetDrive.h"
 #include "CoopNetWorld.h"
 #include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
@@ -46,7 +47,7 @@
 
 void CoopTrack(const char *szFormat, ...);
 
-static const int   kProtocol     = 2;       // both PCs need the same
+static const int   kProtocol     = 3;       // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
 static const float kHostAway = 600.0f;      // ... and how long a client waits for a host who quit
@@ -266,6 +267,16 @@ bool CoopNetMissing(int nSlot, string &szName)
 		return false;
 	szName = s_remote[nSlot].szName;
 	return !CoopNetSlot(nSlot) || s_remote[nSlot].idSent == INVALID_WID;
+}
+
+float CoopNetSilence(int nSlot)
+{
+	string szName;
+	if (CoopNetMissing(nSlot, szName))
+		return 1000.0f;
+	const SRemote &r = s_remote[nSlot];
+	float f = r.fRecv > 0 ? NetNow() - r.fRecv : 0.0f;
+	return f > 0 ? f : 0.0f;
 }
 
 CXServerSlot *CoopNetSlot(int nSlot)
@@ -617,6 +628,7 @@ void CoopNetWriteCmd(CStream &stm, CXEntityProcessingCmd &cmd, CPlayer *pPlayer)
 	stm.Write((bool)(g_pCoop && g_pCoop->NetUseHeld()));
 	stm.Write(CoopNetTeamSeq());
 	stm.Write((unsigned char)(g_pCoop ? g_pCoop->NetLimpMask() : 0));
+	CoopNetDriveWrite(stm, pPlayer);
 }
 
 void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
@@ -673,6 +685,7 @@ void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
 	r.fRecv = NetNow();
 	r.nGot++;
 	CoopNetGuestState(n, nTeam, nLimp, bUse);
+	CoopNetDriveRead(n, stm, pSlot);
 }
 
 bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming)
@@ -704,6 +717,7 @@ void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
 	if (!bFree)
 	{
 		r.bLast = false;         // (they are told their place when they are free again)
+		CoopNetDriveApply(nSlot, pPlayer, r.pSlot);
 		return;
 	}
 	Vec3 vNow = pEnt->GetPos();

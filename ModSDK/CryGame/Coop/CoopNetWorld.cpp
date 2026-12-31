@@ -20,6 +20,7 @@
 #include "CoopInput.h"
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
+#include "CoopNetDrive.h"
 #include "Game.h"
 #include "XServer.h"
 #include "XClient.h"
@@ -1039,6 +1040,9 @@ static void OnWorld(int nFrom, CStream &stm)
 	case eWLabel:
 		stm.Read(s_szLabel[0]);
 		return;
+	default:
+		CoopNetDriveMsg(nType, stm);
+		return;
 	}
 }
 
@@ -1089,6 +1093,7 @@ void CoopNetWorldNewLevel()
 		s_szLabel[i] = "";
 	}
 	s_seqs.clear();
+	CoopNetDriveClear();
 	if (s_nRole)
 		WorldScript("if (Coop_NW_Reset) then Coop_NW_Reset(); end");
 }
@@ -1103,6 +1108,7 @@ void CoopNetWorldGone()
 	s_moves.clear();
 	s_seqs.clear();
 	s_synced.clear();
+	CoopNetDriveClear();
 	if (s_nRole)
 		WorldScript("if (Coop_NW_Gone) then Coop_NW_Gone(); end");
 }
@@ -1125,7 +1131,15 @@ void CoopNetWorldFrame()
 		return;
 	if (CoopNetHosting())
 	{
-		if (!pGame->m_pServer || pGame->IsLoadingLevelFromFile() || CoopNetRemoteCount() == 0)
+		if (!pGame->m_pServer || pGame->IsLoadingLevelFromFile())
+			return;
+		static float s_fNextDrive = 0;
+		if (fNow >= s_fNextDrive || s_fNextDrive - fNow > 1.0f)
+		{
+			s_fNextDrive = fNow + 0.1f;
+			CoopNetDriveHost();              // (also when the only one is gone)
+		}
+		if (CoopNetRemoteCount() == 0)
 			return;
 		HostSequences();
 		HostEntities();
@@ -1142,6 +1156,7 @@ void CoopNetWorldFrame()
 	ClientMoves(pGame->GetSystem()->GetITimer()->GetFrameTime());
 	ClientSequences();
 	ClientRides(false);
+	CoopNetDriveClient();
 	ClientLabel();
 }
 

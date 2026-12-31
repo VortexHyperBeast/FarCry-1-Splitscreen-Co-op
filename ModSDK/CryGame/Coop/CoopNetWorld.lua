@@ -355,6 +355,7 @@ end
 function Coop_NW_Tick(force)
 	g_NWDepth = 0;
 	Coop_NW_Patch();
+	if (g_CoopNetRole == 2) then Coop_NW_PatchSeats(); end
 	if (g_CoopNetRole ~= 1) then return; end
 	local s = Coop_NW_Objectives()..Coop_NW_Show();
 	if (s ~= g_NWObj or force) then
@@ -479,6 +480,55 @@ function Coop_Net_Video(from, name)
 end
 
 -- The connection ended while a story video plays: away with it.
+-- Client, vehicles: when somebody else takes the wheel or a gun, the game's script
+-- switched MY keys to the vehicle's too (it asks for multiplayer, which the scripts
+-- are not told).
+function Coop_NW_NoMap() end
+
+function Coop_NW_GunId(g)
+	if (type(g) == "table" and not g.weaponid and g.weapon and type(WeaponClassesEx) == "table") then
+		local w = WeaponClassesEx[g.weapon];
+		if (type(w) == "table") then g.weaponid = w.id; end
+	end
+end
+
+function Coop_NW_AddUser(self, tbl)
+	Coop_NW_GunId(self.mountedWeapon);
+	if (g_CoopNetRole ~= 2 or type(tbl) ~= "table" or tbl.entity == _localplayer) then return Coop_NW_AddUserOrig(self, tbl); end
+	local sam = Input.SetActionMap;
+	Input.SetActionMap = Coop_NW_NoMap;
+	local r = call(Coop_NW_AddUserOrig, { self, tbl; n = 2 }, "x");
+	Input.SetActionMap = sam;
+	return r;
+end
+
+function Coop_NW_PatchSeats()
+	if (type(VC) == "table" and type(VC.AddUserT) == "function" and VC.AddUserT ~= Coop_NW_AddUser) then
+		Coop_NW_AddUserOrig = VC.AddUserT;
+		VC.AddUserT = Coop_NW_AddUser;
+	end
+end
+
+-- Client: I stand at this mounted gun (0 = at none), as the host says.
+function Coop_NW_Gun(pid, gid)
+	local p = System:GetEntity(pid);
+	if (type(p) ~= "table" or not p.cnt) then return; end
+	local was = p.current_mounted_weapon;
+	if (type(was) == "table") then
+		if (was.id == gid) then return; end
+		if (type(was.AbortUse) == "function") then was:AbortUse(); end
+		p.current_mounted_weapon = nil;
+	end
+	if (gid == 0) then return; end
+	local g = System:GetEntity(gid);
+	if (type(g) ~= "table" or type(g.OnBind) ~= "function" or not p.cnt.health or p.cnt.health <= 0) then return; end
+	Coop_NW_GunId(g);
+	if (not g.weaponid) then return; end
+	if (g.weapon and Coop_NP_KnowWeapon) then Coop_NP_KnowWeapon(g.weapon); end
+	g.isBound = nil;
+	g:OnBind(p);
+end
+
 function Coop_NW_Gone()
 	if (g_NWVideo and UI and UI.StopCutScene) then UI:StopCutScene(); end
 	g_NWVideo = nil;

@@ -552,7 +552,7 @@ void CCoopManager::NetHostMe(int nSlot)
 	m.nGrenadeType = (short)st.grenadetype;
 	m.nMode = (short)st.firemode;
 	m.nReload = st.reloading ? 1 : 0;
-	m.nCar = pPlayer->m_pVehicle ? 1 : 0;
+	m.nCar = pPlayer->m_pVehicle || pPlayer->m_pMountedWeapon ? 1 : 0;
 	for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
 		m.nSlot[k] = (short)pPlayer->m_vWeaponSlots[k];
 	float fNow = CoopSeconds();
@@ -593,9 +593,9 @@ void CCoopManager::NetApplyMe()
 	st.armor = m.nArmor;
 	st.numofgrenades = m.nGrenades;
 	st.grenadetype = m.nGrenadeType;
-	if (m.nCar || pMe->m_pVehicle)
+	if (m.nCar || pMe->m_pVehicle || pMe->m_pMountedWeapon)
 	{
-		// (the vehicle's gun is the vehicle's matter)
+		// (the vehicle's or mounted gun comes with the seat or the gun)
 		if (m.nWeapon == pMe->GetSelectedWeaponId())
 		{
 			st.ammo_in_clip = m.nClip;
