@@ -167,7 +167,7 @@ void CXServerSlot::OnXServerSlotDisconnect(const char *szCause)
 	// no action should be taken
 #ifdef FC_LOCAL_COOP
 	if (CoopNetHosting() && !m_bLocalHost)
-		CoopNetSlotGone(this);   // (their body belongs to the co-op game)
+		CoopNetSlotGone(this, szCause);   // (their body belongs to the co-op game)
 	else
 #endif
 	if (m_bContextIsReady)

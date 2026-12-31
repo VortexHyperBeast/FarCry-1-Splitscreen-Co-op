@@ -1861,10 +1861,11 @@ int CScriptObjectPlayer::InitStaminaTable(IFunctionHandler *pH)
 
 //////////////////////////////////////////////////////////////////////////
 // (free functions: a co-op game saves and loads every local player, see CoopStory.cpp)
-void SavePlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem)
+void SavePlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem, bool bOnlyLook)
 {
+	// (bOnlyLook: they play on, nothing is put away)
 	// we don't want to save vehicle's weapons
-	if( pPlayer->m_pVehicle )
+	if( pPlayer->m_pVehicle && !bOnlyLook )
 		pPlayer->m_pVehicle->ReleaseWeaponUser( true );
 
 	//////////////////////////////////////////////////////////////////////////	
@@ -1890,7 +1891,8 @@ void SavePlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScrip
 		pData->m_nAmmoInClip = 0;
 	}
 
-	pPlayer->DeselectWeapon();
+	if (!bOnlyLook)
+		pPlayer->DeselectWeapon();
 
 	_SmartScriptObject weaponstate(pScriptSystem,true);
 
@@ -1998,7 +2000,7 @@ int CScriptObjectPlayer::SavePlayerElements(IFunctionHandler *pH)
 	if (g_pCoop && g_pCoop->SaveAllPlayers(pData))
 		return pH->EndFunction();
 #endif
-	SavePlayerElementsOf(m_pPlayer, pData, m_pScriptSystem);
+	SavePlayerElementsOf(m_pPlayer, pData, m_pScriptSystem, false);
 
 	return pH->EndFunction();	
 }

@@ -170,7 +170,7 @@ enum eInVehiclestate
 
 
 	friend class CScriptObjectPlayer;
-	friend void SavePlayerElementsOf(CPlayer *, struct tPlayerPersistentData *, IScriptSystem *);
+	friend void SavePlayerElementsOf(CPlayer *, struct tPlayerPersistentData *, IScriptSystem *, bool);
 	friend void LoadPlayerElementsOf(CPlayer *, struct tPlayerPersistentData *, IScriptSystem *);
 	friend class CXPuppetProxy;
 

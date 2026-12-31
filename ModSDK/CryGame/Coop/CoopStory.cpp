@@ -17,6 +17,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopNetRoster.h"
 #include "Game.h"
 #include "GameShared.h"
 #include "XServer.h"
@@ -31,7 +32,7 @@
 #include "UIScreen.h"
 
 // ScriptObjectPlayer.cpp: what the game saves and loads for its one player.
-void SavePlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem);
+void SavePlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem, bool bOnlyLook);
 void LoadPlayerElementsOf(CPlayer *pPlayer, tPlayerPersistentData *pData, IScriptSystem *pScriptSystem);
 
 struct SCarried
@@ -46,6 +47,104 @@ static SCarried s_carried[COOP_MAX_PLAYERS];   // players 2-4 (player 1's is the
 IEntity *CCoopManager::GetP1Entity() const
 {
 	return IsCoopOn() ? GetEntity(GetP1Id()) : 0;
+}
+
+// What was saved of a player, made fit for a new body.
+void CCoopManager::TidyKept(int nSlot, CPlayer *pPlayer, tPlayerPersistentData &d)
+{
+	const SCoopPlayer &p = m_players[nSlot];
+	// The gun of the vehicle they sit in stays with the vehicle.
+	for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
+		if (d.m_vWeaponSlots[k] && !IsHandWeapon(d.m_vWeaponSlots[k]))
+		{
+			d.m_mapWeapons.erase(d.m_vWeaponSlots[k]);
+			d.m_vWeaponSlots[k] = 0;
+		}
+	if (d.m_nSelectedWeaponID != -1 && !IsHandWeapon(d.m_nSelectedWeaponID))
+	{
+		d.m_mapWeapons.erase(d.m_nSelectedWeaponID);
+		d.m_nSelectedWeaponID = -1;
+	}
+	// Weapon put away (riding along, just revived): the one they had before.
+	if (d.m_nSelectedWeaponID == -1)
+	{
+		int nFirst = d.m_mapWeapons.empty() ? -1 : d.m_mapWeapons.begin()->first;
+		int nWant[4] = { p.idRide ? p.nRideWeapon : -1, p.nFootWeapon, p.nLastWeapon, nFirst };
+		for (int k = 0; k < 4 && d.m_nSelectedWeaponID == -1; k++)
+			if (nWant[k] > 0 && d.m_mapWeapons.find(nWant[k]) != d.m_mapWeapons.end())
+			{
+				d.m_nSelectedWeaponID = nWant[k];
+				d.m_nAmmo = d.m_nAmmoInClip = -1;   // (its ammo is in the tables)
+			}
+	}
+	// Never more than the 4 weapons the game allows: past that it takes no
+	// pickup and no swap. The one in hand stays, then in slot order.
+	if (nSlot > 0 && d.m_mapWeapons.size() > 4)
+	{
+		int nHad = (int)d.m_mapWeapons.size();
+		std::map<int, tWeaponPersistentData> mapKeep;
+		int vSlots[PLAYER_MAX_WEAPONS], nKept = 0;
+		memset(vSlots, 0, sizeof(vSlots));
+		for (int k = -1; k < PLAYER_MAX_WEAPONS && nKept < 4; k++)
+		{
+			int w = k < 0 ? d.m_nSelectedWeaponID : d.m_vWeaponSlots[k];
+			if (w <= 0 || d.m_mapWeapons.find(w) == d.m_mapWeapons.end() || mapKeep.find(w) != mapKeep.end())
+				continue;
+			mapKeep[w] = d.m_mapWeapons[w];
+			vSlots[nKept++] = w;
+		}
+		if (nKept > 0)
+		{
+			d.m_mapWeapons = mapKeep;
+			memcpy(d.m_vWeaponSlots, vSlots, sizeof(vSlots));
+			CoopTrack("P%d had %d weapons, the first 4 are kept", nSlot + 1, nHad);
+		}
+	}
+}
+
+bool CCoopManager::HasBody(int nSlot) const
+{
+	CPlayer *pPlayer = nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && m_players[nSlot].bActive ? GetPlayer(nSlot == 0 ? GetP1Id() : m_players[nSlot].id) : 0;
+	return pPlayer && pPlayer->GetEntity() && !pPlayer->GetEntity()->IsGarbage() && pPlayer->IsAlive();
+}
+
+// Online: written down when a player from another PC leaves and beside each save.
+bool CCoopManager::KeepPlayer(int nSlot, tPlayerPersistentData &d, int &nHealth, bool &bDown)
+{
+	if (!HasBody(nSlot))
+		return false;
+	CPlayer *pPlayer = GetPlayer(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	SavePlayerElementsOf(pPlayer, &d, m_pGame->GetSystem()->GetIScriptSystem(), true);
+	TidyKept(nSlot, pPlayer, d);
+	nHealth = pPlayer->m_stats.health;
+	bDown = m_players[nSlot].bDowned;
+	return true;
+}
+
+void CCoopManager::GiveKept(int nSlot, tPlayerPersistentData &d, int nHealth)
+{
+	if (!HasBody(nSlot))
+		return;
+	CPlayer *pNew = GetPlayer(m_players[nSlot].id);
+	LoadPlayerElementsOf(pNew, &d, m_pGame->GetSystem()->GetIScriptSystem());
+	if (pNew->GetSelectedWeaponId() < 0)
+		pNew->SelectFirstWeapon();
+	int nMax = pNew->m_stats.maxHealth > 0 ? pNew->m_stats.maxHealth : 255;
+	pNew->m_stats.health = nHealth == 0 ? nMax : nHealth < 0 ? max(1, (int)(nMax * kReviveHealthPart)) : min(nMax, nHealth);
+	CoopTrack("online: P%d has their own %d weapon(s) back, in hand %d, ammo %d + %d, health %d, armor %d", nSlot + 1, (int)d.m_mapWeapons.size(),
+		pNew->GetSelectedWeaponId(), pNew->m_stats.ammo_in_clip, pNew->m_stats.ammo, pNew->m_stats.health, pNew->m_stats.armor);
+}
+
+void CCoopManager::NetNotice(const char *szWhat, int nSlot, const char *szName)
+{
+	string szWho;
+	for (const char *q = szName ? szName : ""; *q && szWho.size() < 24; q++)
+		if ((unsigned char)*q >= 32 && *q != '$' && *q != '%')
+			szWho += *q;
+	_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d%s%s%s %s", nSlot + 1, szWho.empty() ? "" : " (", szWho.c_str(), szWho.empty() ? "" : ")", szWhat);
+	m_szNotice[sizeof(m_szNotice) - 1] = 0;
+	m_fNoticeTime = Now();
+	m_nNoticeSlot = -1;
 }
 
 bool CCoopManager::SaveAllPlayers(tPlayerPersistentData *pP1Data)
@@ -67,54 +166,8 @@ bool CCoopManager::SaveAllPlayers(tPlayerPersistentData *pP1Data)
 		// Nobody arrives in the next level the way they lay here.
 		if (p.bDowned && pPlayer->IsAlive())
 			ReviveSlot(i, pPlayer, "end of the level");
-		SavePlayerElementsOf(pPlayer, &d, pSS);
-		// The gun of the vehicle they sit in stays with the vehicle.
-		for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
-			if (d.m_vWeaponSlots[k] && !IsHandWeapon(d.m_vWeaponSlots[k]))
-			{
-				d.m_mapWeapons.erase(d.m_vWeaponSlots[k]);
-				d.m_vWeaponSlots[k] = 0;
-			}
-		if (d.m_nSelectedWeaponID != -1 && !IsHandWeapon(d.m_nSelectedWeaponID))
-		{
-			d.m_mapWeapons.erase(d.m_nSelectedWeaponID);
-			d.m_nSelectedWeaponID = -1;
-		}
-		// Weapon put away (riding along, just revived): the one they had before.
-		if (d.m_nSelectedWeaponID == -1)
-		{
-			int nFirst = d.m_mapWeapons.empty() ? -1 : d.m_mapWeapons.begin()->first;
-			int nWant[4] = { p.idRide ? p.nRideWeapon : -1, p.nFootWeapon, p.nLastWeapon, nFirst };
-			for (int k = 0; k < 4 && d.m_nSelectedWeaponID == -1; k++)
-				if (nWant[k] > 0 && d.m_mapWeapons.find(nWant[k]) != d.m_mapWeapons.end())
-				{
-					d.m_nSelectedWeaponID = nWant[k];
-					d.m_nAmmo = d.m_nAmmoInClip = -1;   // (its ammo is in the tables)
-				}
-		}
-		// Never more than the 4 weapons the game allows: past that it takes no
-		// pickup and no swap. The one in hand stays, then in slot order.
-		if (i > 0 && d.m_mapWeapons.size() > 4)
-		{
-			int nHad = (int)d.m_mapWeapons.size();
-			std::map<int, tWeaponPersistentData> mapKeep;
-			int vSlots[PLAYER_MAX_WEAPONS], nKept = 0;
-			memset(vSlots, 0, sizeof(vSlots));
-			for (int k = -1; k < PLAYER_MAX_WEAPONS && nKept < 4; k++)
-			{
-				int w = k < 0 ? d.m_nSelectedWeaponID : d.m_vWeaponSlots[k];
-				if (w <= 0 || d.m_mapWeapons.find(w) == d.m_mapWeapons.end() || mapKeep.find(w) != mapKeep.end())
-					continue;
-				mapKeep[w] = d.m_mapWeapons[w];
-				vSlots[nKept++] = w;
-			}
-			if (nKept > 0)
-			{
-				d.m_mapWeapons = mapKeep;
-				memcpy(d.m_vWeaponSlots, vSlots, sizeof(vSlots));
-				CoopTrack("end of the level: P%d had %d weapons, the first 4 go along", i + 1, nHad);
-			}
-		}
+		SavePlayerElementsOf(pPlayer, &d, pSS, false);
+		TidyKept(i, pPlayer, d);
 		if (i > 0)
 			s_carried[i].nLevel = m_nLevelCounter;
 		CoopTrack("end of the level: P%d takes %d weapon(s) along, in hand %d, armor %d", i + 1, (int)d.m_mapWeapons.size(), d.m_nSelectedWeaponID, d.m_nArmor);
@@ -185,6 +238,7 @@ void CCoopManager::ClearCarried()
 {
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		s_carried[i].data.m_bDataSaved = false;
+	CoopNetRosterClear();
 }
 
 bool CCoopManager::LoadCarried(int nSlot, CPlayer *pNew)

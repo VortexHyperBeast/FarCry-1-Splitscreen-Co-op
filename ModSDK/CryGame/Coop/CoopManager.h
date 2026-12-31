@@ -228,7 +228,13 @@ public:
 	// Console commands.
 	void Join(int nSlot, int nPad = -1);   // nPad -1 = the slot's saved controller
 	void Leave(int nSlot);
-	int  JoinRemote();              // a player from another PC: their slot, -1 = full
+	int  JoinRemote(int nWant);     // a player from another PC: their slot (nWant if free), -1 = full
+	void NetNotice(const char *szWhat, int nSlot, const char *szName);   // "NAME left" on every screen
+	bool HasBody(int nSlot) const;  // in the level and not dead
+	int  GetLevelCounter() const { return m_nLevelCounter; }
+	bool KeepPlayer(int nSlot, struct tPlayerPersistentData &d, int &nHealth, bool &bDown);   // what they carry, nothing about them changes
+	void GiveKept(int nSlot, struct tPlayerPersistentData &d, int nHealth);   // ... back (health 0 = full, -1 = as after a revive)
+	void TidyKept(int nSlot, class CPlayer *pPlayer, struct tPlayerPersistentData &d);
 	void StartOnlineLevel(const char *szLevel);
 	void HandleConsoleCommands();   // coop_join / coop_leave / coop_status
 	void SaveCoopSettings();   // coop_settings.cfg: the co-op screen's choices

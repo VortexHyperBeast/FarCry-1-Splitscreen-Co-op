@@ -15,7 +15,8 @@
 //   cutscene, out of a vehicle) it sends "COOP TP" and ignores the client's place
 //   until the client says it is there.
 // - A level change or checkpoint load sends the clients off; they connect again
-//   by themselves and get their player back (known by a key of that game's run).
+//   by themselves and get their player back (known by the key of their copy of
+//   the game, CoopNetHello; what they had: CoopNetRoster.cpp).
 //
 // Settings: coop_online 1 = others can join my co-op games; coop_online_join IP =
 // join; coop_online_start LEVEL = tester: start a co-op game from the main menu.
@@ -28,6 +29,7 @@
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
 #include "CoopNetPlayers.h"
+#include "CoopNetRoster.h"
 #include "Game.h"
 #include "GameShared.h"
 #include "XServer.h"
@@ -39,6 +41,7 @@
 #include <IScriptSystem.h>
 #include <IPhysics.h>
 #include <windows.h>
+#include <time.h>
 
 void CoopTrack(const char *szFormat, ...);
 
@@ -235,6 +238,25 @@ CXGame *CoopNetGame() { return s_pGame; }
 int CoopNetFromSlot(CXServerSlot *pSlot) { return RemoteOf(pSlot); }
 int CoopNetMySlot() { return s_nMode == 2 ? s_cl.nSlot : (s_nMode == 1 ? 0 : -1); }
 
+bool CoopNetWho(int nSlot, string *pKey, string *pName, string *pModel)
+{
+	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed)
+		return false;
+	if (pKey)
+		*pKey = s_remote[nSlot].szKey;
+	if (pName)
+		*pName = s_remote[nSlot].szName;
+	if (pModel)
+		*pModel = s_remote[nSlot].szModel;
+	return true;
+}
+
+bool CoopNetAway(int nSlot)
+{
+	return s_nMode == 1 && nSlot >= 1 && nSlot < COOP_MAX_PLAYERS && s_remote[nSlot].bUsed &&
+		(!s_remote[nSlot].pSlot || !s_remote[nSlot].bCmd);
+}
+
 CXServerSlot *CoopNetSlot(int nSlot)
 {
 	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed || !s_remote[nSlot].pSlot || !s_remote[nSlot].pSlot->IsContextReady())
@@ -263,6 +285,7 @@ static void HostOff()
 		pStep->ForceSet(s_szFixedStep.c_str());
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		s_remote[i].Clear();
+	CoopNetRosterClear();
 	coop_online->Set("0");
 }
 
@@ -352,11 +375,24 @@ bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szMo
 	}
 	int n = -1;
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
-		if (s_remote[i].bUsed && s_remote[i].szKey == szKey)
-			n = i;
+	{
+		if (!s_remote[i].bUsed || s_remote[i].szKey != szKey)
+			continue;
+		// (somebody who plays at this moment has the same key: a copied game folder)
+		if (s_remote[i].pSlot && s_remote[i].pSlot != pSlot && s_remote[i].fRecv > 0 && NetNow() - s_remote[i].fRecv < 1.5f)
+		{
+			CoopTrack("online: %s has the same key as P%d, who is playing", pSlot->GetName(), i + 1);
+			szKey += "+";
+			i = 0;
+			continue;
+		}
+		n = i;
+		break;
+	}
 	bool bBack = n >= 0;
+	bool bKnown = CoopNetRosterSlot(szKey.c_str()) >= 0;
 	if (!bBack)
-		n = g_pCoop->JoinRemote();
+		n = g_pCoop->JoinRemote(CoopNetRosterSlot(szKey.c_str()));
 	if (n < 1)
 	{
 		CoopTrack("online: %s refused, four players are in", pSlot->GetName());
@@ -364,23 +400,28 @@ bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szMo
 		return true;
 	}
 	SRemote &r = s_remote[n];
+	bool bLost = bBack && r.fKeep == kComeBackLost;
 	if (!bBack)
 		r.Clear();
+	r.fKeep = 0;
 	r.NewLink();
 	r.bUsed = true;
 	r.pSlot = pSlot;
 	r.szKey = szKey;
 	r.fReady = NetNow();
-	r.szModel = szModel ? szModel : "";
+	r.szModel = szModel && szModel[0] ? szModel : CoopNetRosterModel(szKey.c_str());
 	r.szName = pSlot->GetName() ? pSlot->GetName() : "";
+	CoopNetRosterJoined(n);
 	pSlot->SetGameState(CGS_INPROGRESS);
 	pSlot->m_Snapshot.SetSendPerSecond(30);
 	pSlot->m_Snapshot.SetClientBitsPerSecond(8000000);
-	CoopTrack("online: P%d (%s) %s, ping %d", n + 1, r.szName.c_str(), bBack ? "is back" : "joined from another PC", (int)pSlot->GetPing());
+	CoopTrack("online: P%d (%s) %s, ping %d", n + 1, r.szName.c_str(), bBack ? "is back" : bKnown ? "is back, known from before" : "joined from another PC", (int)pSlot->GetPing());
+	if (!bBack || bLost)
+		g_pCoop->NetNotice(bKnown ? "is back" : "joined", n, r.szName.c_str());
 	return true;
 }
 
-void CoopNetSlotGone(CXServerSlot *pSlot)
+void CoopNetSlotGone(CXServerSlot *pSlot, const char *szCause)
 {
 	int n = RemoteOf(pSlot);
 	if (n < 0)
@@ -390,7 +431,17 @@ void CoopNetSlotGone(CXServerSlot *pSlot)
 	r.fGoneAt = NetNow();
 	r.fKeep = kComeBackLost;
 	r.NewLink();
-	CoopTrack("online: P%d (%s) lost the connection, their place is kept for %.0f s", n + 1, r.szName.c_str(), r.fKeep);
+	// They ended it themselves: their body goes at once (HostFrame, not in the
+	// middle of a network call). Else it stands there, unhurt, until they are back.
+	if (szCause && (strstr(szCause, "UserDisconnected") || strstr(szCause, "ClientHasQuit")))
+	{
+		r.fKeep = -1.0f;
+		CoopTrack("online: P%d (%s) leaves (%s)", n + 1, r.szName.c_str(), szCause);
+		return;
+	}
+	CoopTrack("online: P%d (%s) lost the connection (%s), their place is kept for %.0f s", n + 1, r.szName.c_str(), szCause ? szCause : "", r.fKeep);
+	if (g_pCoop)
+		g_pCoop->NetNotice("lost the connection", n, r.szName.c_str());
 }
 
 void CoopNetForget(int nSlot)
@@ -440,8 +491,11 @@ void CoopNetHostFrame()
 		{
 			if (fNow - r.fGoneAt > r.fKeep)
 			{
-				CoopTrack("online: P%d (%s) did not come back", i + 1, r.szName.c_str());
+				if (r.fKeep > 0)
+					CoopTrack("online: P%d (%s) did not come back", i + 1, r.szName.c_str());
+				string szName = r.szName;
 				g_pCoop->Leave(i);
+				g_pCoop->NetNotice("left", i, szName.c_str());
 			}
 			continue;
 		}
@@ -452,7 +506,7 @@ void CoopNetHostFrame()
 			CoopTrack("online: nothing from P%d for %.0f s", i + 1, fSilent);
 			r.pSlot->Disconnect("@ClientTimeout");
 			if (r.pSlot)
-				CoopNetSlotGone(r.pSlot);
+				CoopNetSlotGone(r.pSlot, "silent");
 			continue;
 		}
 		EntityId id = g_pCoop->GetSlot(i).id;
@@ -653,14 +707,41 @@ void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
 //////////////////////////////////////////////////////////////////////
 // Client.
 //////////////////////////////////////////////////////////////////////
+// Who this copy of the game is, the same every time (coop_player.id): the host
+// gives them their player back. A folder copied to another PC is somebody else,
+// so the PC's name is mixed in (only a number made from it is sent).
 const char *CoopNetHello()
 {
 	static char s_sz[64];
 	if (!s_sz[0])
 	{
-		LARGE_INTEGER li;
-		QueryPerformanceCounter(&li);
-		_snprintf(s_sz, sizeof(s_sz), "FCCOOP|%d|%08x%08x%04x", kProtocol, (unsigned)li.LowPart, (unsigned)(GetTickCount() * 2654435761u), (unsigned)(GetCurrentProcessId() & 0xffff));
+		unsigned a = 0, b = 0;
+		FILE *f = fopen(CoopFileName("coop_player", ".id"), "rt");
+		bool bRead = f && fscanf(f, "%8x%8x", &a, &b) == 2;
+		if (f)
+			fclose(f);
+		if (!bRead)
+		{
+			LARGE_INTEGER li;
+			QueryPerformanceCounter(&li);
+			a = (unsigned)li.LowPart ^ (unsigned)time(0) * 2654435761u;
+			b = (unsigned)GetTickCount() * 2654435761u ^ (unsigned)GetCurrentProcessId() * 40503u;
+			f = fopen(CoopFileName("coop_player", ".id"), "wt");
+			if (f)
+			{
+				fprintf(f, "%08x%08x\n", a, b);
+				fclose(f);
+			}
+			else
+				CoopTrack("error: online: coop_player.id cannot be written, the host will not know this player next time");
+		}
+		char szPC[64] = "";
+		DWORD nLen = sizeof(szPC);
+		GetComputerNameA(szPC, &nLen);
+		unsigned h = 2166136261u;
+		for (const char *p = szPC; *p; p++)
+			h = (h ^ (unsigned char)*p) * 16777619u;
+		_snprintf(s_sz, sizeof(s_sz), "FCCOOP|%d|%08x%08x%08x", kProtocol, a, b, h);
 		s_sz[sizeof(s_sz) - 1] = 0;
 	}
 	return s_sz;
@@ -967,10 +1048,14 @@ void CoopNetFrame()
 //////////////////////////////////////////////////////////////////////
 // Players from other PCs in the co-op game.
 //////////////////////////////////////////////////////////////////////
-int CCoopManager::JoinRemote()
+int CCoopManager::JoinRemote(int nWant)
 {
-	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	// (somebody who was in before: the same number again when it is free)
+	for (int k = 0; k < COOP_MAX_PLAYERS; k++)
 	{
+		int i = k == 0 ? nWant : k;
+		if (i < 1 || i >= COOP_MAX_PLAYERS)
+			continue;
 		SCoopPlayer &p = m_players[i];
 		if (p.bActive || p.bJoinWaits)
 			continue;

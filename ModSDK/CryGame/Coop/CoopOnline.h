@@ -63,6 +63,8 @@ bool CoopNetReceive(int nFrom, CStream &stm);
 void CoopNetMsgInit();
 CXServerSlot *CoopNetSlot(int nSlot);              // host: the connection of a player, 0 = none ready
 int  CoopNetFromSlot(CXServerSlot *pSlot);
+bool CoopNetWho(int nSlot, string *pKey, string *pName, string *pModel);   // host: a player from another PC, also while they are away
+bool CoopNetAway(int nSlot);                       // host: their place is kept, nobody plays it now
 int  CoopNetMySlot();                              // client: which player I am (0-3), -1 = not known yet
 CXGame *CoopNetGame();
 
@@ -74,13 +76,17 @@ bool CoopNetServerStarting(bool bListen);          // a server is being made: do
 void CoopNetServerGone();
 void CoopNetLevelChange();                         // start or load: clients are sent off and come back
 bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szModel);   // a client has the level
-void CoopNetSlotGone(CXServerSlot *pSlot);
+void CoopNetSlotGone(CXServerSlot *pSlot, const char *szCause);
 void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm);
 const char *CoopNetModel(int nSlot);               // skin of a player from another PC, 0 = a local player
 void CoopNetHostFrame();                           // players' bodies to their connections
 bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming);
 void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree);
 void CoopNetForget(int nSlot);                     // they left the co-op game
+
+// Beside each save (CoopNetSave.cpp calls these, CoopNetRoster.cpp): who the players are and what they carry.
+void CoopNetRosterSave(string &szOut);             // between PrepareSave and FinishSave
+void CoopNetRosterLoad(const char *szText);        // after OnStartOrLoad, before the level loads; 0 = nothing known
 
 // Client.
 void CoopNetWriteCmd(CStream &stm, CXEntityProcessingCmd &cmd, CPlayer *pPlayer);

@@ -37,6 +37,7 @@
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
 #include "CoopNetPlayers.h"
+#include "CoopNetRoster.h"
 
 CCoopManager *g_pCoop = 0;
 
@@ -1209,6 +1210,8 @@ void CCoopManager::Leave(int nSlot)
 			fWait = CLAMP(coop_respawn_time->GetFVal() - (Now() - p.fDownedTime), 1.0f, 300.0f);
 		m_fJoinFrom[p.nPad] = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime() + fWait;
 	}
+	if (p.bRemote)
+		CoopNetRosterLeft(nSlot);
 	// Off the gun and out of the seat first, so both are free for the others.
 	if (pMe && pMe->GetEntity() && !pMe->GetEntity()->IsGarbage())
 	{
@@ -1665,6 +1668,8 @@ void CCoopManager::CheckPlayers()
 		if (pPlayer)
 			continue;
 
+		if (p.bRemote && !CoopNetRosterMaySpawn(i))
+			continue;
 		// Find a living teammate to spawn next to (P1 first).
 		IEntity *pNear = 0;
 		CPlayer *pNearPlayer = 0;
@@ -1733,7 +1738,10 @@ void CCoopManager::CheckPlayers()
 			pNew->m_bFirstPerson = true;
 			// A body brought back by a checkpoint has its own saved weapons and ammo.
 			// In a new level: their own weapons from the one before.
-			if (!bBroughtBack && LoadCarried(i, pNew))
+			bool bCarried = !bBroughtBack && LoadCarried(i, pNew);
+			if (p.bRemote && CoopNetRosterGive(i, bBroughtBack, bCarried))
+				;   // (from another PC, back again: what they had)
+			else if (bCarried)
 				;
 			else if (!bBroughtBack || (pNew->GetSelectedWeaponId() < 0 && pNew->m_vWeaponSlots[0] == 0))
 				CopyLoadout(pNearPlayer, pNew);
@@ -5581,7 +5589,8 @@ void CCoopManager::UpdateDamageHook()
 				p.fProtectUntil = 0;
 				CoopTrack("P%d can be hurt again", i + 1);
 			}
-			if (p.bDowned || m_bHiddenForCutscene)
+			// (away: their PC lost the connection or still loads the level)
+			if (p.bDowned || m_bHiddenForCutscene || CoopNetAway(i))
 			{
 				// In a cutscene: no damage, nobody can do anything about it.
 				// Down: no more damage (the bleed-out time is the danger).
@@ -6536,7 +6545,7 @@ void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 			RestartAfterDeath(nSlot);
 		return;
 	}
-	if (p.nReviver >= 0)
+	if (p.nReviver >= 0 || CoopNetAway(nSlot))
 		p.fDownedTime += fFrameTime;
 	else if (coop_bleedout_time->GetFVal() > 0 && Now() - p.fDownedTime > coop_bleedout_time->GetFVal())
 	{
