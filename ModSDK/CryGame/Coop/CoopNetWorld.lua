@@ -232,7 +232,7 @@ end
 -- do, such as the trigger player 1 starts in, comes when the game goes on and all see it.
 g_NWHeld = {};
 function Coop_NW_Hold(on)
-	if (on == 1) then g_NWHold = 1; return; end
+	if (on == 1) then g_NWHold = 1; Coop_NW_PatchClocks(); return; end
 	g_NWHold = nil;
 	local l = g_NWHeld;
 	g_NWHeld = {};
@@ -457,6 +457,7 @@ end
 function Coop_NW_Tick(force)
 	g_NWDepth = 0;
 	Coop_NW_Patch();
+	if (g_CoopNetRole ~= 0) then Coop_NW_PatchClocks(); end
 	if (g_CoopNetRole == 2) then Coop_NW_PatchSeats(); end
 	if (g_CoopNetRole ~= 1) then return; end
 	local s = Coop_NW_Objectives()..Coop_NW_Show();
@@ -636,6 +637,39 @@ end
 function Coop_NW_SetMap(a, b)
 	if (g_CoopCouch == 1) then return; end
 	return Coop_NW_SetMapOrig(a, b);
+end
+
+-- A vehicle held still during a wait must not count that time: on its side for 3 s it
+-- throws everybody out, for 5 s (or 15 s in water) it blows up (run 351, leaveride).
+function Coop_NW_FlipOver(self, dt)
+	if (not g_NWHold) then return Coop_NW_FlipOverOrig(self, dt); end
+	self.flipTime = 0;
+	if (self.fAbandonedTime) then self.fAbandonedTime = self.fAbandonedTime + dt; end
+end
+
+function Coop_NW_FallDamage(self, dt)
+	if (not g_NWHold) then return Coop_NW_FallDamageOrig(self, dt); end
+end
+
+function Coop_NW_UnderWater(self, dt)
+	if (dt and g_NWHold) then dt = 0; end
+	return Coop_NW_UnderWaterOrig(self, dt);
+end
+
+function Coop_NW_PatchClocks()
+	if (type(VC) ~= "table") then return; end
+	if (type(VC.UpdateFlipOver) == "function" and VC.UpdateFlipOver ~= Coop_NW_FlipOver) then
+		Coop_NW_FlipOverOrig = VC.UpdateFlipOver;
+		VC.UpdateFlipOver = Coop_NW_FlipOver;
+	end
+	if (type(VC.UpdateFallDamage) == "function" and VC.UpdateFallDamage ~= Coop_NW_FallDamage) then
+		Coop_NW_FallDamageOrig = VC.UpdateFallDamage;
+		VC.UpdateFallDamage = Coop_NW_FallDamage;
+	end
+	if (type(VC.IsUnderWater) == "function" and VC.IsUnderWater ~= Coop_NW_UnderWater) then
+		Coop_NW_UnderWaterOrig = VC.IsUnderWater;
+		VC.IsUnderWater = Coop_NW_UnderWater;
+	end
 end
 
 function Coop_NW_PatchSeats()
