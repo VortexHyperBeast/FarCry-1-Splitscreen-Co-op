@@ -1,0 +1,7 @@
+run=287
+sha=b2b408b238a3ed23e807f71960b7e0d54268a83c
+ref=claude/project-thread-jnxy03
+outcome=failure
+error_lines=5
+release=skipped
+package=skipped
