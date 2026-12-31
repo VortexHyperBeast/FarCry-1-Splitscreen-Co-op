@@ -18,7 +18,6 @@
 #include "CoopManager.h"
 #include "CoopOnline.h"
 #include "Game.h"
-#include "XClient.h"
 #include <IRenderer.h>
 #include <IInput.h>
 #include <windows.h>
@@ -292,15 +291,6 @@ void CCoopManager::OnlineMenuUpdate()
 	ISystem *pSystem = m_pGame->GetSystem();
 	IInput *pInput = pSystem->GetIInput();
 
-	// The game we joined is there: out of the way.
-	SCoopNetStatus st;
-	CoopNetGetStatus(st);
-	if (s_on.nLastState != NET_JOINED && (st.nState == NET_JOINED ||
-		((st.nState == NET_CONNECTING || st.nState == NET_WAITING) && m_pGame->m_pClient && m_pGame->m_pClient->IsConnected())))
-	{
-		OnlineMenuClose();
-		return;
-	}
 	if (m_nFrame == m_nMenuOpenFrame)
 		return;
 
@@ -505,6 +495,9 @@ void CCoopManager::OnlineMenuFrame()
 	float fNow = UiNow(m_pGame);
 	if (st.nState != s_on.nLastState)
 	{
+		// The game we joined is there: out of the way.
+		if (st.nState == NET_JOINED && m_bMenuOpen && m_nMenuPage == PAGE_ONLINE)
+			OnlineMenuClose();
 		if (st.nState == NET_JOINED)
 			s_on.szBanner = "Connected to the host", s_on.fBannerUntil = fNow + 4.0f;
 		CoopTrack("online screen: state %d -> %d %s", s_on.nLastState, st.nState, st.szReason);
