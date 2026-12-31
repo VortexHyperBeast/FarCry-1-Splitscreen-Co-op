@@ -45,6 +45,7 @@ struct SCarried
 	SCarried() : nLevel(-1) { data.m_bDataSaved = false; }
 };
 static int s_nStatsLevel = -1;   // the level the results are from
+static string s_szStatsWho[COOP_MAX_PLAYERS];   // and what everybody was called at its end
 static SCarried s_carried[COOP_MAX_PLAYERS];   // players 2-4 (player 1's is the game's own)
 
 IEntity *CCoopManager::GetP1Entity() const
@@ -181,6 +182,9 @@ bool CCoopManager::SaveAllPlayers(tPlayerPersistentData *pP1Data)
 	RunScript("if (Coop_StatsEnd) then Coop_StatsEnd(); end");
 	m_bStatsWait = GetPlayerCount() > 1;
 	s_nStatsLevel = m_nLevelCounter;
+	// (in the next level players of other PCs come in one after the other: no names yet)
+	for (int k = 0; k < COOP_MAX_PLAYERS; k++)
+		s_szStatsWho[k] = m_players[k].bActive ? NameOf(k) : string("");
 	return true;
 }
 
@@ -211,24 +215,34 @@ void CCoopManager::TakeStats()
 			{
 				// ("Player 2:  3 kills ...", by their name if they have one)
 				const char *pRest = strchr(sz, ':');
-				string szWho = pRest ? NameOf(i) : string("");
+				string szWho = pRest ? s_szStatsWho[i] : string("");
 				_snprintf(m_szStats[i], sizeof(m_szStats[i]), "%s%s", szWho.c_str(), szWho.empty() ? sz : pRest);
 			}
 			m_szStats[i][sizeof(m_szStats[i]) - 1] = 0;
 			bAny = bAny || m_szStats[i][0];
 		}
 		m_fStatsUntil = bAny && coop_stats->GetIVal() ? fReal + 12.0f : 0;
+		m_fStatsShown = 0;
 	}
 }
 
 void CCoopManager::DrawStats(int nViews, const int *slots)
 {
-	if (IsCutscene())
-		return;
+	static float s_fLast = 0;
 	float fReal = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
-	TakeStats();
-	if (fReal > m_fStatsUntil)
+	bool bHidden = IsCutscene() || CoopNetWaiting();
+	if (!bHidden)
+		TakeStats();
+	// The opening scene, "waiting for others" and a menu do not use up their time.
+	float fStep = fReal - s_fLast;
+	if (m_fStatsUntil > 0 && s_fLast > 0 && s_fLast <= m_fStatsUntil && fStep > 0 && (bHidden || fStep > 0.5f))
+		m_fStatsUntil += fStep;
+	s_fLast = fReal;
+	if (bHidden || fReal > m_fStatsUntil)
 		return;
+	if (m_fStatsShown <= 0)
+		CoopTrack("results of the last level on the screen: '%s' '%s' '%s' '%s'", m_szStats[0], m_szStats[1], m_szStats[2], m_szStats[3]);
+	m_fStatsShown += CLAMP(fStep, 0.001f, 0.1f);
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	float fSize = nViews > 2 ? 11.0f : 14.0f;
 	for (int v = 0; v < nViews; v++)

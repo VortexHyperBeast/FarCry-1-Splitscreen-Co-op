@@ -922,12 +922,26 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 				return 2;
 			}
 		}
+		{
+			// (381, boatpull: it had tipped over and blown up by itself, the test put P2 into the wreck)
+			int nWreck = 0;
+			if (pV->GetScriptObject() && pV->GetScriptObject()->GetValue("bExploded", nWreck) && nWreck)
+			{
+				NetResult(1, "it blew up by itself during the test (on its side?)");
+				return 2;
+			}
+		}
 		CarBack(pV);
 		// (a boat on its back turns over again by itself)
 		s_cars.bBoom = c.bBoat || s_cars.bCars;
 		if (!c.bBoat)
 			s_cars.bCars = !s_cars.bCars;
-		if (SEATS_TR(pEnt, 1) != 0)
+		// (blown up: at the wheel, at the gun and in a passenger's seat in turn)
+		static int s_nBoomSeat = 0;
+		int nBoomSeat = s_cars.bBoom ? 1 + s_nBoomSeat++ % 3 : 1;
+		if (nBoomSeat > 1 && SEATS_TR(pEnt, nBoomSeat) == 0)
+			CoopTrack("SELFTEST online %s: P%d sits in seat %d for the blast", c.szName.c_str(), n + 1, nBoomSeat);
+		else if (SEATS_TR(pEnt, 1) != 0)
 		{
 			NetResult(1, "P%d does not get back to the wheel", n + 1);
 			return 2;

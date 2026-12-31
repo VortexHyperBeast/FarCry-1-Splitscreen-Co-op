@@ -219,6 +219,7 @@ function Coop_NW_FreeChains(vid)
 				rp.entity_id_1 = e.id;
 				c.bWasReset = 0;
 				c.bWasDetached = 1;
+				c.NWFreed = 1;
 				ropes = pr.num_ropes or 1;
 			end
 			for k = 1, ropes do
@@ -618,7 +619,7 @@ function Coop_NW_JoinEntity(id, player)
 		if (e.bEnabled == 0) then Game:CoopNetSend(player, "Event", id.." Disable"); end
 		if (e.started == 1 and type(e.Properties) == "table" and e.Properties.bLoop == 1) then Game:CoopNetSend(player, "Event", id.." Play"); end
 	end
-	if (e.bWasDetached == 1 and not g_NWLog[id]) then Game:CoopNetSend(player, "Event", id.." ChainBroken"); end
+	if (e.bWasDetached == 1 and not e.NWFreed and not g_NWLog[id]) then Game:CoopNetSend(player, "Event", id.." ChainBroken"); end
 end
 
 ---------------------------------------------------------------------------

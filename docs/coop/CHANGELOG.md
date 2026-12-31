@@ -1,11 +1,18 @@
 # Far Cry splitscreen co-op: changelog
 
-## After v1.98 (branch n3sze8), UNTESTED
+## v1.99 (in work), UNTESTED
+- Boat's boatpull (online), 381: after a joined player had driven it, its raft still hung on it on the host; under the host's hand it moved 1 m, tipped over and blew up. The chain now lets go on the host too when a joined player drives it (host alone: tied as in the original game).
+- Tests, 381: "P2 is STILL in the wreck" was the test: the boat had blown up before, and the test put P2 into the wreck, past the check every real way in has. It says "blew up by itself" now. The blast is tested at the wheel, at the gun and in a passenger's seat in turn. As a safety net nobody stays seated in a wreck for more than 1 s, on any PC (`LeaveWrecks`; log "still sits in the wreck", which should never show).
+- FIX (online): a boat that lies a little high in the water could be used or not by chance (boatpull "a_boat_out_of_the_water" in one run, fine in another). Online, up to 0.25 m now counts as in the water on every PC.
+- FIX (splitscreen too): the DOWN marker and the other teammate markers stay clear of the HUD in every view: radar, health, armor, ammo, weapon strip, and the view's own name and message top left. Checked offline with 800,000 random places in all splits and text sizes (`tools/coop_marks_test.cpp`).
+- FIX (splitscreen too): the results of the last level could be over before anybody saw them: their 12 s also ran during the opening scene, "waiting for others" and menus. Online, players of other PCs could be "Player 2" in them; names are taken at the end of the level now.
+- FIX: - and _ could not be typed for a name on a German keyboard, M not on a French one.
+- Tests: `coop_selftest=results` (level with 2+ players: ends it, checks names and time of the results in the next one); `coop_selftest=profiles` also types a name with the keyboard.
 - FIX (online), found on 381 (Research, last step): on a joined PC a lift never stopped at the top. The game takes a lift's speed away on the server only, so there it rose on through its stop (up to 3.9 m), was put back every few seconds and carried the joined player along, who could not get off. It stops exactly at its stop now, in every level with a lift (`Coop_NW_PatchLift`).
 - FIX (splitscreen too), found on 381 (Training, step 6): binoculars or a flashlight that a player has already were left lying without their level event ("go to the camp" in Training). With everybody having them (own things kept from another level, a loaded checkpoint) nobody could set it off. They are taken now all the same.
 - Tests, five new online cases (`coop_selftest=online:nade,light,ladder,leaveladder,leavescene`): a real hand grenade of either player kills an enemy on both PCs; flashlight and heat goggles handed out, switched on and off by either player; either player climbs a ladder, jumps off, the joined player goes down on one; leaving on a ladder and in the middle of a cutscene, then coming back. The report of the joined PC (tests only) changed: both copies need the same build.
 
-## v1.98 = coop-runNNN (protocol 9), UNTESTED
+## v1.98 = coop-run381 (protocol 9), UNTESTED
 - FIX (online), found on 374: when the host went to the main menu, joined players read "You were taken out of the game.". They read "The host ended the game." now.
 - Tests: the run through the campaign (`coop_selftest=online:campaign`) stands still while the waiting screen is up, says how many players are on another PC in each level, and gives a FAIL when one did not come along.
 - FIX (online), found on 374 (Training crowe2 / Gunship3, Boat Gunship4 and patrol boats): people in a helicopter, and some crews of boats, were shown 1600 m off on a joined PC. A helicopter has no seats there (its tables are made on the host only), a boat's crew got the seat but not the place on it, and the repair of v1.97 took the world position for the place on the vehicle. The host now sends the place too (`eWBinds`, `SitRight`, `Coop_NW_Sit`). The message changed: needs a new protocol number.

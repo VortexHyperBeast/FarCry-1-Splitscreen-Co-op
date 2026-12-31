@@ -295,7 +295,7 @@ public:
 	void NameTable(string *pOut) const;
 	void UpdateNames();                // online: the names go around
 	void UpdateProfiles();             // every frame: settings of a player with a profile go into it
-	void ProfileTestStart();           // coop_selftest=profiles
+	void ProfileTestStart(bool bResults = false);           // coop_selftest=profiles
 	void DrawNetWait();                // "Waiting for P2 ..." (CoopNetSave.cpp)
 	EntityId NetGunOf(int nSlot, bool bAny);   // online: the mounted gun a player uses, 0 = none (CoopNetDrive.cpp)
 	void NetDriverGone(int nSlot);
@@ -588,6 +588,7 @@ private:
 	struct SCoopProfile ProfileNow(int nSlot) const;
 	string ProfileOf(int nSlot) const;            // by settings of this PC (0-3), "" = none
 	void ProfileTestTick();
+	bool ResultsTestTick();
 	int  m_nProfFrom;                             // the page PROFILES was opened from
 	void MenuOutline(float x, float y, float w, float h, float t, float r, float g, float b, float a);
 	void MenuRect(float x, float y, float w, float h, float r, float g, float b, float a);
@@ -631,6 +632,7 @@ private:
 	int          m_nMenuHealth;                    // co-op game page: health packs for the whole team
 	int          m_nMenuAmmo;                      // co-op game page: ammo pickups for the whole team
 	bool         m_bStatsWait;                     // the level's results are in Lua (g_CoopStatLineN)
+	float        m_fStatsShown;                    // seconds they were really on the screen
 	float        m_fStatsUntil;                    // shown until then (real time)
 	char         m_szStats[COOP_MAX_PLAYERS][96];
 	int          m_nFrame;

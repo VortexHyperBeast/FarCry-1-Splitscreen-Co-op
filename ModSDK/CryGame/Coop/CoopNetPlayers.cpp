@@ -1363,6 +1363,7 @@ void CCoopManager::NetPlayersMessage(int nFrom, CStream &stm)
 			m_szStats[k][sizeof(m_szStats[k]) - 1] = 0;
 		}
 		m_bStatsWait = false;
+		m_fStatsShown = 0;
 		m_fStatsUntil = coop_stats->GetIVal() ? m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime() + 12.0f : 0;
 	}
 }

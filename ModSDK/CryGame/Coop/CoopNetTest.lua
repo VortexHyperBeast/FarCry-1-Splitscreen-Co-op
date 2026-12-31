@@ -78,6 +78,7 @@ function Coop_NT_Seat(id, pid, k)
 	local v, p = System:GetEntity(id), System:GetEntity(pid);
 	local t = Coop_NT_SeatOf(v, k);
 	if (type(t) ~= "table" or type(p) ~= "table") then Coop_TR(2, "no seat "..k); return; end
+	if (v.bExploded == 1) then Coop_TR(2, "it is a wreck"); return; end
 	if (t.entity == p) then Coop_TR(0, "sits there already"); return; end
 	if (t.entity) then Coop_TR(2, "seat "..k.." is taken"); return; end
 	if (type(p.theVehicle) == "table") then Coop_LeaveVehicle(pid); end
