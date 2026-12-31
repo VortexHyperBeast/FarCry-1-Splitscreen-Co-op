@@ -1,0 +1,7 @@
+run=348
+sha=3adec933cae1061e21698610af2329007acfe559
+ref=claude/project-thread-n3sze8
+outcome=success
+error_lines=0
+release=success
+package=success
