@@ -4503,7 +4503,12 @@ void CCoopManager::UpdateBeforeClient()
 	// opens the pause menu, on player 1's controller only. (Also in the online lobby.)
 	if (bInGame || (CoopNetWaiting() && InGameNow() && !m_pGame->m_bMenuOverlay && !m_bMenuOpen))
 	{
-		static float s_fStartHeld[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+		// (by the real clock: on a joined PC START had to be held for 3 s, 340 on the Ally)
+		static float s_fStartHeld[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 }, s_fStartClock = 0;
+		float fClock = CoopSeconds(), fPassed = fClock - s_fStartClock;
+		s_fStartClock = fClock;
+		if (fPassed < 0 || fPassed > 0.3f)
+			fPassed = fFrameTime;
 		for (int i = 0; i < 1; i++)
 		{
 			SCoopPlayer &p = m_players[i];
@@ -4515,7 +4520,7 @@ void CCoopManager::UpdateBeforeClient()
 				continue;
 			}
 			float fBefore = s_fStartHeld[i];
-			s_fStartHeld[i] += fFrameTime;
+			s_fStartHeld[i] += fPassed;
 			if (fBefore < kPauseHoldTime && s_fStartHeld[i] >= kPauseHoldTime)
 			{
 				m_pGame->SendMessage("Switch");   // open the menu, same as ESC
