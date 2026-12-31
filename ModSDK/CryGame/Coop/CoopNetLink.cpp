@@ -105,6 +105,7 @@ static std::deque<std::vector<BYTE> > s_hold;   // client: said before the host 
 static SendToFunc s_pSendTo = 0;
 static RecvFromFunc s_pRecvFrom = 0;
 static SetOptFunc s_pSetOpt = 0;
+static ICVar *coop_net_outside = 0;
 static ICVar *coop_net_link = 0, *coop_net_lag = 0, *coop_net_jitter = 0, *coop_net_loss = 0;
 static bool s_bTried = false, s_bHooked = false;
 static double s_fReport = 0;
@@ -496,13 +497,63 @@ static void ReadAddr(SAddr &a, const void *p, int n)
 	memcpy(a.b, p, min(n, 16));
 }
 
+// The engine's server throws out everybody whose address is not one of a home network
+// (127, 10, 172.16-31, 192.168: "@LanIPOnly"), and its other kinds of server ask for an
+// Ubi.com login. VPNs use others (Radmin 26.x, Hamachi 25.x, Tailscale 100.x), and so
+// does the internet. The host's engine gets 10.254.253.N for them; here and at Windows
+// it is always the real one.
+static DWORD s_nOutside[250];
+static int s_nOutsideNext = 0;
+
+static bool HomeAddress(const BYTE *ip)
+{
+	if (coop_net_outside && coop_net_outside->GetIVal())
+		return false;
+	return ip[0] == 127 || ip[0] == 10 || (ip[0] == 192 && ip[1] == 168) || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31);
+}
+
+static void ToEngine(SAddr &a)
+{
+	BYTE *ip = a.b + 4;
+	if (!CoopNetHosting() || HomeAddress(ip))
+		return;
+	DWORD nIP;
+	memcpy(&nIP, ip, 4);
+	int k = 0;
+	while (k < 250 && s_nOutside[k] != nIP)
+		k++;
+	if (k == 250)
+	{
+		k = s_nOutsideNext;
+		s_nOutsideNext = (k + 1) % 250;
+		s_nOutside[k] = nIP;
+		CoopTrack("link: somebody asks from outside the home network (VPN or internet, .%d), let in as number %d", (int)ip[3], k + 1);
+	}
+	// (tester, coop_net_outside 2: an address the engine refuses, to see that it does)
+	ip[0] = coop_net_outside && coop_net_outside->GetIVal() == 2 ? 26 : 10;
+	ip[1] = 254;
+	ip[2] = 253;
+	ip[3] = (BYTE)(k + 1);
+}
+
+// (also after the game was ended: a last word to them)
+static void FromEngine(SAddr &a)
+{
+	BYTE *ip = a.b + 4;
+	if ((ip[0] == 10 || ip[0] == 26) && ip[1] == 254 && ip[2] == 253 && ip[3] >= 1 && ip[3] <= 250 && s_nOutside[ip[3] - 1])
+		memcpy(ip, &s_nOutside[ip[3] - 1], 4);
+}
+
 static int WINAPI CoopSendTo(NETSOCK s, const char *pBuf, int nLen, int nFlags, const void *pTo, int nToLen)
 {
-	if (!CoopNetOn() || !s_peers || !pTo || nToLen < 8 || nLen <= 0 || nLen > kMaxPacket - kHead)
+	if (!pTo || nToLen < 8)
 		return s_pSendTo(s, pBuf, nLen, nFlags, pTo, nToLen);
 	const BYTE *p = (const BYTE *)pBuf;
 	SAddr to;
 	ReadAddr(to, pTo, nToLen);
+	FromEngine(to);
+	if (!CoopNetOn() || !s_peers || nLen <= 0 || nLen > kMaxPacket - kHead)
+		return s_pSendTo(s, pBuf, nLen, nFlags, to.b, min(nToLen, 16));
 	Tick();
 	SPeer *pPeer = FindPeer(s, to);
 	// (0x7f and 0xff: questions about running games, not a connection)
@@ -546,7 +597,9 @@ static int HandOn(NETSOCK s, char *pBuf, int nLen, void *pFrom, int *pFromLen, b
 		memcpy(pBuf, k->data, k->nLen);
 		if (pFrom && pFromLen)
 		{
-			memcpy(pFrom, p.addr.b, min(*pFromLen, 16));
+			SAddr a = p.addr;
+			ToEngine(a);
+			memcpy(pFrom, a.b, min(*pFromLen, 16));
 			*pFromLen = 16;
 		}
 		return k->nLen;
@@ -598,6 +651,7 @@ static int WINAPI CoopRecvFrom(NETSOCK s, char *pBuf, int nLen, int nFlags, void
 		memcpy(pBuf, s_buf, n);
 		if (pFrom && pFromLen)
 		{
+			ToEngine(from);
 			memcpy(pFrom, from.b, min(*pFromLen, 16));
 			*pFromLen = 16;
 		}
@@ -640,6 +694,8 @@ static int Replace(HMODULE hMod, FARPROC *pOld, int nOld, DWORD_PTR nNew, DWORD_
 
 static void Hook()
 {
+	if (s_bTried)
+		return;
 	s_bTried = true;
 	HMODULE hNet = GetModuleHandleA("CryNetwork.dll"), h2 = GetModuleHandleA("ws2_32.dll"), h1 = GetModuleHandleA("wsock32.dll");
 	if (!hNet || !h2)
@@ -671,8 +727,11 @@ static void Hook()
 	CoopTrack("link: %s (sendto %d, recvfrom %d places in CryNetwork.dll)", s_bHooked ? "ready" : "NOT possible, off", nSend, nRecv);
 }
 
+void CoopNetLinkHook() { Hook(); }
+
 void CoopNetLinkInit(IConsole *pConsole)
 {
+	coop_net_outside = pConsole->CreateVariable("coop_net_outside", "0", 0, "Test (host): 1 = everybody who joins counts as coming from a VPN or the internet, 2 = and the engine is told so (it refuses them)");
 	coop_net_link   = pConsole->CreateVariable("coop_net_link", "1", 0, "Online co-op: lost packets are sent again at once (0 = the engine's own way, 0.6 s later)");
 	coop_net_lag    = pConsole->CreateVariable("coop_net_lag", "0", 0, "Test: what this PC sends arrives this many ms later (online co-op)");
 	coop_net_jitter = pConsole->CreateVariable("coop_net_jitter", "0", 0, "Test: ... and up to this many ms more, changing from packet to packet");
@@ -697,8 +756,7 @@ void CoopNetLinkFrame()
 			CoopNetLinkNew();
 		return;
 	}
-	if (!s_bTried)
-		Hook();
+	Hook();
 	if (!s_bHooked)
 		return;
 	Tick();

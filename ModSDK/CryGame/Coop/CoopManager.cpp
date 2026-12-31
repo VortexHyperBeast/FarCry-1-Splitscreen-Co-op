@@ -982,6 +982,7 @@ void CCoopManager::LoadCoopSettings()
 	if (!s_bSimLine) s_szLastSim = "";
 	if (!s_bCtlLine) s_szLastCtl = "";
 	if (!s_bLookLine) s_szLastLook = "";
+	CoopNetHostVars();
 	CryLogAlways("[Coop] %d co-op settings read from %s", nRead, s_szSettingsFile);
 	UpgradeCoopSettings();
 	CoopTrack("%d co-op settings read from %s (seat edge %s, height %s, back %s)", nRead, s_szSettingsFile,

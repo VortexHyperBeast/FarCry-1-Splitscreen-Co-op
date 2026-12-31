@@ -74,6 +74,8 @@ void CoopNetTextClear(int nSlot);
 struct IConsole;
 void CoopNetLinkInit(IConsole *pConsole);         // CoopNetLink.cpp: lost packets, the tester's bad connection
 void CoopNetLinkNew();
+void CoopNetLinkHook();
+void CoopNetHostVars();                           // multiplayer settings that would keep joiners out
 void CoopNetLinkFrame();
 void CoopNetHeardFrom(int nSlot);
 bool CoopNetReceive(int nFrom, CStream &stm);

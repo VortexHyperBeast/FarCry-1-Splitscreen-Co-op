@@ -63,7 +63,7 @@ static const float kSilent       = 45.0f;   // seconds without a word: the other
 static const float kQuiet        = 3.0f;    // ... they are away: nothing hurts them
 static const float kStall        = 2.0f;    // a frame of this length: this game stood still, nobody else was silent
 static const float kNoStart      = 25.0f;   // seconds from "connecting" to the host's "load this level" (the engine waits for ever)
-static const float kHalfIn       = 240.0f;  // seconds a connection may take to load the level
+static const float kHalfIn       = 180.0f;  // seconds a connection may take to load the level
 static const float kMaxDrift     = 0.15f;   // metres the host's body may be off
 static const float kJump         = 3.0f;    // metres in a frame: somebody moved them
 
@@ -201,6 +201,8 @@ static DWORD s_nOldLink[COOP_MAX_PLAYERS];    // host: a connection nobody uses 
 static bool  s_bOldLink[COOP_MAX_PLAYERS];
 static string s_szFixedStep;                 // g_MP_fixed_timestep before hosting
 static string s_szPassword;                  // sv_password before hosting
+static string s_szServerType;                // sv_ServerType before hosting
+static int    s_nMaxPlayers = 0;             // sv_maxplayers before hosting
 static int    s_nPort = 0;                   // sv_port before hosting (the game takes the next one when it is busy, and stays there)
 
 static struct SClientState
@@ -451,6 +453,10 @@ static void HostOff()
 		pStep->ForceSet(s_szFixedStep.c_str());
 	if (NetVar("sv_password"))
 		NetVar("sv_password")->ForceSet(s_szPassword.c_str());
+	if (NetVar("sv_ServerType") && !s_szServerType.empty())
+		NetVar("sv_ServerType")->ForceSet(s_szServerType.c_str());
+	if (NetVar("sv_maxplayers") && s_nMaxPlayers > 0)
+		NetVar("sv_maxplayers")->Set(s_nMaxPlayers);
 	if (NetVar("sv_port") && s_nPort)
 		NetVar("sv_port")->Set(s_nPort);
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
@@ -462,6 +468,38 @@ static void HostOff()
 //////////////////////////////////////////////////////////////////////
 // Host: the server and its connections.
 //////////////////////////////////////////////////////////////////////
+// Left over from the game's own multiplayer: a password nobody is asked for here, a
+// number of players that has no room for four and their old connections, a server that
+// asks for an Ubi.com login. Checked all the time: coop_settings.cfg is read again after
+// a level start and whenever it is saved, and set them again (344: nobody got in).
+void CoopNetHostVars()
+{
+	if (s_nMode != 1)
+		return;
+	ICVar *pPass = NetVar("sv_password"), *pMax = NetVar("sv_maxplayers"), *pType = NetVar("sv_ServerType");
+	bool bSet = false;
+	if (pPass && pPass->GetString() && pPass->GetString()[0])
+	{
+		s_szPassword = pPass->GetString();
+		pPass->ForceSet("");
+		bSet = true;
+	}
+	if (pMax && pMax->GetIVal() < 8)
+	{
+		s_nMaxPlayers = pMax->GetIVal();
+		pMax->ForceSet("8");
+		bSet = true;
+	}
+	if (pType && pType->GetString() && stricmp(pType->GetString(), "LAN") != 0)
+	{
+		s_szServerType = pType->GetString();
+		pType->ForceSet("LAN");
+		bSet = true;
+	}
+	if (bSet)
+		CoopTrack("online: multiplayer settings that keep others out are off while this game can be joined");
+}
+
 bool CoopNetServerStarting(bool bListen)
 {
 	if (s_nMode == 2)
@@ -472,26 +510,24 @@ bool CoopNetServerStarting(bool bListen)
 	{
 		if (s_nMode != 1 && pStep)
 			s_szFixedStep = pStep->GetString();
-		// Left over from the game's own multiplayer: a password nobody is asked for here,
-		// and a number of players that has no room for four and their old connections.
-		ICVar *pPass = NetVar("sv_password"), *pMax = NetVar("sv_maxplayers"), *pPort = NetVar("sv_port");
+		ICVar *pPass = NetVar("sv_password"), *pMax = NetVar("sv_maxplayers"), *pPort = NetVar("sv_port"), *pType = NetVar("sv_ServerType");
 		if (s_nMode != 1)
 		{
 			s_szPassword = pPass && pPass->GetString() ? pPass->GetString() : "";
 			s_nPort = pPort ? pPort->GetIVal() : 0;
+			s_nMaxPlayers = pMax ? pMax->GetIVal() : 0;
+			s_szServerType = pType && pType->GetString() ? pType->GetString() : "";
 		}
 		else if (pPort && s_nPort)
 			pPort->Set(s_nPort);
-		if (pPass)
-			pPass->ForceSet("");
-		if (pMax && pMax->GetIVal() < 8)
-			pMax->ForceSet("8");
 		// (the whole team runs on the host's clock: no scheduled physics steps)
 		if (pStep)
 			pStep->ForceSet("0");
 		if (s_nMode != 1)
 			CoopNetLobby();
 		s_nMode = 1;
+		CoopNetHostVars();
+		CoopNetLinkHook();       // (before the first packet)
 		CoopNetWorldRole();      // (before the level's scripts load)
 		s_cl.szStop = "";
 		CoopTrack("online: this co-op game can be joined (port %s)", NetVar("sv_port") ? NetVar("sv_port")->GetString() : "?");
@@ -813,6 +849,7 @@ void CoopNetHostFrame()
 {
 	if (s_nMode != 1 || !s_pGame->m_pServer || !g_pCoop)
 		return;
+	CoopNetHostVars();
 	float fNow = NetNow();
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 	{
@@ -845,16 +882,23 @@ void CoopNetHostFrame()
 			int id = p->GetID();
 			bHalf[id] = true;
 			if (s_fHalf[id] <= 0 || s_fHalf[id] > fNow)
+			{
 				s_fHalf[id] = max(fNow, 0.001f);
+				CoopTrack("online: connection %d is there and loads the level", id);
+			}
 			else if (fNow - s_fHalf[id] > kHalfIn)
 				pStale = p;
 		}
 		for (int k = 0; k < 256; k++)
 			if (!bHalf[k])
+			{
+				if (s_fHalf[k] > 0)
+					CoopTrack("online: connection %d is in the game or gone, after %.0f s", k, fNow - s_fHalf[k]);
 				s_fHalf[k] = 0;
+			}
 		if (pStale)
 		{
-			CoopTrack("online: a connection that never got into the game is closed");
+			CoopTrack("online: connection %d never got into the game in %.0f s: closed", (int)pStale->GetID(), kHalfIn);
 			pStale->Disconnect("@ClientTimeout");
 		}
 	}
