@@ -61,6 +61,7 @@ static const float kThingsEvery = 0.4f;
 static const int   kThings      = 40;        // of the level's things in one report
 static const int   kPeople      = 48;
 static const float kPeopleRange = 45.0f;
+static const int   kFarPeople   = 12;           // of those farther away, as many with each report, in turn
 
 #pragma pack(push, 1)
 struct SRepHead
@@ -315,6 +316,28 @@ void CCoopManager::NetTestReport()
 		if (people.size() > (size_t)kPeople)
 			people.pop_back();
 	}
+	// (farther ones: a few at a time)
+	{
+		static int s_nFarId = 0;
+		std::map<int, IEntity *> all;
+		pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+		while (pMe && (pE = pIt->Next()) != 0)
+			if (!pE->IsGarbage() && TPlayer(pE) && GetSlotOfEntity(pE->GetId()) < 0 && pE->GetId() != GetP1Id() && !((pE->GetPos() - vMe).Length() <= kPeopleRange))
+				all[(int)pE->GetId()] = pE;
+		std::map<int, IEntity *>::iterator it = all.upper_bound(s_nFarId);
+		for (int k = 0; k < min(kFarPeople, (int)all.size()); k++, ++it)
+		{
+			if (it == all.end())
+				it = all.begin();
+			s_nFarId = it->first;
+			SRepPerson r;
+			r.id = (unsigned short)it->first;
+			r.nFlags = (TPlayer(it->second)->IsAlive() ? RP_ALIVE : 0) | (it->second->IsHidden() ? RP_HIDDEN : 0);
+			Vec3 v = it->second->GetPos();
+			r.v[0] = TPack(v.x); r.v[1] = TPack(v.y); r.v[2] = TPack(v.z);
+			people.push_back(std::pair<float, SRepPerson>(kPeopleRange, r));
+		}
+	}
 	h.nPlayers = (unsigned char)players.size();
 	h.nPeople = (unsigned char)people.size();
 	out.Put(&h, sizeof(h));
@@ -524,7 +547,7 @@ static std::vector<unsigned short> s_again[COOP_MAX_PLAYERS];   // things to loo
 static float   s_fAgainAt[COOP_MAX_PLAYERS];
 static float   s_fQuiet = 0;                    // nothing is compared before this
 static int     s_nSyncLevel = -1;
-static int     s_nCount[CAT_COUNT], s_nReports = 0, s_nThingsSeen = 0, s_nLowFps = 255;
+static int     s_nCount[CAT_COUNT], s_nReports = 0, s_nThingsSeen = 0, s_nFarSeen = 0, s_nLowFps = 255;
 static float   s_fWorst[CAT_COUNT];
 static std::map<string, bool> s_stateSaid;
 static string  s_szSumLevel;
@@ -619,11 +642,11 @@ void CoopNetTestSum(const char *szWhat)
 		sz[sizeof(sz) - 1] = 0;
 		szBad += sz;
 	}
-	CoopTrack("SYNC %s %s: %s - %d reports, %d looks at things of the level, lowest %d frames/s there%s%s", s_szSumLevel.c_str(), szWhat, nHard ? "FAIL" : "PASS", s_nReports,
-		s_nThingsSeen, s_nLowFps, szBad.empty() ? ", no differences" : ", differences: ", szBad.c_str());
+	CoopTrack("SYNC %s %s: %s - %d reports, %d looks at things of the level, %d at people farther than 45 m, lowest %d frames/s there%s%s", s_szSumLevel.c_str(), szWhat, nHard ? "FAIL" : "PASS", s_nReports,
+		s_nThingsSeen, s_nFarSeen, s_nLowFps, szBad.empty() ? ", no differences" : ", differences: ", szBad.c_str());
 	memset(s_nCount, 0, sizeof(s_nCount));
 	memset(s_fWorst, 0, sizeof(s_fWorst));
-	s_nReports = s_nThingsSeen = 0;
+	s_nReports = s_nThingsSeen = s_nFarSeen = 0;
 	s_nLowFps = 255;
 }
 
@@ -744,15 +767,27 @@ void CCoopManager::NetTestCompare(int nPC)
 			continue;
 		Vec3 v = pE->GetPos();
 		float fOff = (v - w).Length();
+		// (somebody nobody has seen yet sleeps: the entity stands, only its body moves, and the
+		// body's place is what the others get; 7.2 m for inhouse1 in Training)
+		pe_status_pos sp;
+		if (!pE->IsBound() && !pi->GetVehicle() && pE->GetPhysics() && pE->GetPhysics()->GetType() == PE_LIVING && pE->GetPhysics()->GetStatus(&sp))
+			fOff = min(fOff, ((Vec3)sp.pos - w).Length());
+		bool bFar = pThem && (w - vThem).Length() > kPeopleRange;
+		if (bFar)
+			s_nFarSeen++;
 		_snprintf(szKey, sizeof(szKey), "e%d pos", q.id);
 		if (q.v[0] == 65535 && q.v[1] == 65535)
 		{
 			DiffNote(nPC, CAT_PEOPLE, szKey, true, 3.0f, "%s has no real place there (not a number)", pE->GetName());
 			continue;
 		}
-		DiffNote(nPC, CAT_PEOPLE, szKey, fOff > 4.0f, 3.0f, "%s is %.1f m away from where they are here", pE->GetName(), fOff);
+		DiffNote(nPC, CAT_PEOPLE, szKey, fOff > (bFar ? 8.0f : 4.0f), bFar ? 7.0f : 3.0f, "%s is %.1f m away from where they are here (%.1f %.1f %.1f, here %.1f %.1f %.1f%s)", pE->GetName(), fOff,
+			w.x, w.y, w.z, v.x, v.y, v.z, pE->IsBound() ? ", in a seat" : "");
 	}
-	if (r.people.size() < (size_t)kPeople && pThem)
+	int nNear = 0;
+	for (size_t k = 0; k < r.people.size() && pThem; k++)
+		nNear += (Vec3(TUnpack(r.people[k].v[0]), TUnpack(r.people[k].v[1]), TUnpack(r.people[k].v[2])) - vThem).Length() < kPeopleRange + 3.0f;
+	if (nNear < kPeople && pThem)
 	{
 		IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
 		IEntity *pE;
@@ -842,7 +877,7 @@ static void OnTest(int nFrom, CStream &stm)
 	{
 		SRepIn &r = s_rep[nFrom];
 		SRepHead h;
-		if (!in.Get(&h, sizeof(h)) || h.nPlayers > COOP_MAX_PLAYERS || h.nPeople > kPeople)
+		if (!in.Get(&h, sizeof(h)) || h.nPlayers > COOP_MAX_PLAYERS || h.nPeople > kPeople + kFarPeople)
 			return;
 		h.szLevel[sizeof(h.szLevel) - 1] = 0;
 		if (r.fAt <= 0)

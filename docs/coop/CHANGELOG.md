@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.97 (in work), UNTESTED
+From the Training run on 360:
+- FIX (online): enemies that only a joined player saw never woke up on the host. The engine lets everybody sleep till they are drawn once, and the host draws nothing for the others: such an enemy turned and walked on the spot on the host while the joined PC saw them walk (inhouse1, 7.2 m apart). Each joined PC now says whom it draws, the host wakes them.
+- FIX (online): an enemy who already sat in a vehicle when somebody joined or a checkpoint was loaded could stand at their start place on the joined PC while the vehicle left without them (crowe2 of Gunship3), once with a place that was no real one. The host now says who sits where when somebody joins, at every change and every 4 s, and the joined PC puts it right ("sits in ... on the host's PC" in the log).
+- Tests: the comparison of the two PCs also looks at people farther than 45 m, 12 with each report, in turn. FAIL lines name both places. The summary says how many looks there were.
+
 ## v1.96 = coop-run366 (vehicles online, protocol 7), UNTESTED
 - FIX (online and splitscreen), found on 351 (vehicle sweep): a player who took the gun of a boat while player 1 was at the wheel sat at an empty gun. The driver's gun had taken the vehicle's 500 rounds into its clip, and they were lost when the gunner got in (a Humvee has 700, so 200 were left there). The rounds go back to the vehicle now. The same goes for rounds in the gun of an enemy crew. (In splitscreen found by reading.)
 - FIX: the mod's own clock (`CoopSeconds`) gave times that could lie a hair before a time just kept, from about 17 minutes after the start on. In the vehicle sweep the host then took the joined PC for gone (51 FAIL lines and the stop in Swamp on 351; it had never left). By reading, in a game it could cut the lobby's countdown short, drop the host's "start without them?" question, and let the vehicle of a joined driver lose its path for a frame. Revive, bleed-out and respawn times and the connection timeouts use other clocks or do not mind.
