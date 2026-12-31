@@ -29,6 +29,7 @@
 #include "XPlayer.h"
 #include "XVehicle.h"
 #include <vector>
+#include <map>
 #include <IEntitySystem.h>
 #include <IScriptSystem.h>
 #include <IMovieSystem.h>
@@ -738,6 +739,96 @@ static void SendRide(int nTo, int nSlot)
 	CoopNetSend(nTo, eNetWorld, stm);
 }
 
+//////////////////////////////////////////////////////////////////////
+// People whose walking physics is off on the host (too far from everybody, asleep). The game
+// sends nothing about their place then, and a joined PC lets them walk on at the speed it
+// heard last.
+//////////////////////////////////////////////////////////////////////
+struct SWorldRest { Vec3 v; float fAt; };
+static std::map<EntityId, SWorldRest> s_rest;
+
+static void HostRest()
+{
+	float fNow = CoopSeconds();
+	Vec3 vAt[COOP_MAX_PLAYERS];
+	int nAt = 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		IEntity *pBody = g_pCoop->GetSlot(i).bActive && g_pCoop->GetSlot(i).bRemote ? WorldEntity(g_pCoop->GetSlot(i).id) : 0;
+		if (pBody)
+			vAt[nAt++] = pBody->GetPos();
+	}
+	CStream stm;
+	stm.Write((unsigned char)eWRest);
+	int n = 0;
+	IEntityItPtr pIt = CoopNetGame()->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while (nAt && n < 50 && (pE = pIt->Next()) != 0)
+	{
+		CPlayer *pPlayer = pE->IsGarbage() ? 0 : WorldPlayer(pE);
+		if (!pPlayer || !pPlayer->IsAI())
+			continue;
+		IPhysicalEntity *pPhys = pE->GetPhysics();
+		pe_player_dynamics pd;
+		pd.bActive = 1;
+		bool bRest = pPlayer->IsAlive() && !pE->IsHidden() && !pE->IsBound() && !pPlayer->GetVehicle() && pPhys && pPhys->GetType() == PE_LIVING &&
+			pPhys->GetParams(&pd) && !pd.bActive;
+		std::map<EntityId, SWorldRest>::iterator it = s_rest.find(pE->GetId());
+		if (!bRest)
+		{
+			if (it != s_rest.end())
+				s_rest.erase(it);
+			continue;
+		}
+		Vec3 v = pE->GetPos();
+		bool bNear = false;
+		for (int k = 0; k < nAt; k++)
+			bNear = bNear || (v - vAt[k]).Length() < 250.0f;
+		if (!bNear || (it != s_rest.end() && (v - it->second.v).Length() < 0.3f && fNow - it->second.fAt < 4.0f))
+			continue;
+		SWorldRest &r = s_rest[pE->GetId()];
+		r.v = v;
+		r.fAt = fNow;
+		stm.Write(true);
+		stm.Write((unsigned int)pE->GetId());
+		stm.Write(v);
+		n++;
+	}
+	stm.Write(false);
+	if (n)
+		CoopNetSend(-1, eNetWorld, stm);
+}
+
+static void ClientRest(CStream &stm)
+{
+	bool bMore = false;
+	while (stm.Read(bMore) && bMore)
+	{
+		unsigned int id = 0;
+		Vec3 v;
+		if (!stm.Read(id) || !stm.Read(v))
+			return;
+		IEntity *pE = WorldEntity(id);
+		CPlayer *pPlayer = WorldPlayer(pE);
+		IPhysicalEntity *pPhys = pE ? pE->GetPhysics() : 0;
+		if (!pPlayer || !pPlayer->IsAI() || !pPlayer->IsAlive() || pPlayer->GetVehicle() || pE->IsBound() || !pPhys || pPhys->GetType() != PE_LIVING)
+			continue;
+		float fOff = (pE->GetPos() - v).Length();
+		pe_status_dynamics sd;
+		bool bMoves = pPhys->GetStatus(&sd) && !(sd.v.Length() < 0.1f);
+		if (fOff < 0.5f && !bMoves)
+			continue;
+		pe_action_reset ar;             // (stands: speed and wanted speed 0)
+		pPhys->Action(&ar);
+		if (fOff < 0.5f)
+			continue;
+		pE->SetPos(v);
+		static int s_nSaid = 0;
+		if (fOff > 3.0f && s_nSaid++ < 40)
+			CoopTrack("online: %s rests on the host's PC %.1f m from here, put there", pE->GetName(), fOff);
+	}
+}
+
 static void HostRides()
 {
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -1151,6 +1242,9 @@ static void OnWorld(int nFrom, CStream &stm)
 	case eWLabel:
 		stm.Read(s_szLabel[CoopNetForLocal()]);
 		return;
+	case eWRest:
+		ClientRest(stm);
+		return;
 	case eWWait:
 		CoopNetWaitMsg(stm);
 		return;
@@ -1213,6 +1307,7 @@ void CoopNetWorldNewLevel()
 		s_szLabel[i] = "";
 	}
 	s_seqs.clear();
+	s_rest.clear();
 	CoopNetDriveClear();
 	if (s_nRole)
 		WorldScript("if (Coop_NW_Reset) then Coop_NW_Reset(); end");
@@ -1268,6 +1363,12 @@ void CoopNetWorldFrame()
 			s_fNextSlow = fNow + 0.1f;
 			HostRides();
 			HostLabels();
+		}
+		static float s_fNextRest = 0;
+		if (fNow >= s_fNextRest || s_fNextRest - fNow > 2.0f)
+		{
+			s_fNextRest = fNow + 0.5f;
+			HostRest();
 		}
 		return;
 	}

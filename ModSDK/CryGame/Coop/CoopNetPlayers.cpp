@@ -1339,8 +1339,8 @@ static void CheckPlace(IEntity *pE, CPlayer *pPlayer)
 	Vec3 vTo = it != s_goodPlace.end() ? it->second : Vec3(0, 0, 0);
 	pe_status_dynamics dyn;
 	bool bDyn = pE->GetPhysics() && pE->GetPhysics()->GetStatus(&dyn);
-	CoopTrack("online: %s has no real place here (%.1f %.1f %.1f, turned %.1f %.1f %.1f, speed %.1f %.1f %.1f, %s%s%s): made anew at %.1f %.1f %.1f",
-		pE->GetName(), v.x, v.y, v.z, a.x, a.y, a.z, bDyn ? dyn.v.x : 0.0f, bDyn ? dyn.v.y : 0.0f, bDyn ? dyn.v.z : 0.0f,
+	CoopTrack("online: %s has no real place here (%.1f %.1f %.1f, turned %.1f %.1f %.1f, speed %.1f %.1f %.1f, legs %.1f, %s%s%s): made anew at %.1f %.1f %.1f",
+		pE->GetName(), v.x, v.y, v.z, a.x, a.y, a.z, bDyn ? dyn.v.x : 0.0f, bDyn ? dyn.v.y : 0.0f, bDyn ? dyn.v.z : 0.0f, pPlayer->m_LegAngle,
 		pPlayer->IsAlive() ? "alive" : "dead", pE->IsHidden() ? ", hidden" : "", pPlayer->GetVehicle() ? ", in a vehicle" : "", vTo.x, vTo.y, vTo.z);
 	if (!bTurn)
 		pE->SetAngles(Vec3(0, 0, 0));
@@ -1366,6 +1366,14 @@ static void CheckPlace(IEntity *pE, CPlayer *pPlayer)
 	szCode[sizeof(szCode) - 1] = 0;
 	g_pCoop->RunScript(szCode);
 	pE->SetPos(vTo);
+	// (the engine never sets the place its smoothing starts from: what the memory held before,
+	// here the lost body's, unless a state was read once)
+	if (pE->GetPhysics() && pE->GetPhysics()->GetType() == PE_LIVING)
+	{
+		CStream stm;
+		if (pE->GetPhysics()->GetStateSnapshot(stm))
+			pE->GetPhysics()->SetStateFromSnapshot(stm);
+	}
 }
 
 void CoopNetPlayersFrame()

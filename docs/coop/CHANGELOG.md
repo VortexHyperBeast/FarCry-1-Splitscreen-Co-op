@@ -1,6 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.95 (next build, protocol 6), UNTESTED
+- FIX (online): where the lost enemies came from. The engine works out a body's speed as way / time, and on a joined PC that time could be 0. The result, no number, stayed in the angle of the legs and went from there into the physics and the place. Such a speed is now replaced ("speed is no number" in the log), and an angle that is none is straightened. The repair from v1.94 stays as a second net.
+- FIX (online): an enemy the host's game puts to rest in the middle of a walk (nobody near) walked on for metres on the joined PCs, because the game sends no place for a resting body. The host now says where they stand.
+- Tests: the walking check after `leavedrive` / `leavegun` looks for level ground up to 27 m away before it gives up.
 - FIX (online): joining over a VPN with its own kind of address (Radmin 26.x, Hamachi 25.x, Tailscale 100.x) or over the internet: by the engine's source, its server throws out everybody whose address is not one of a home network ("@LanIPOnly"). The host's engine is now given a home address for them; found by reading, never seen in a test because all tests ran on one PC.
 - FIX (online): leftover multiplayer settings (sv_password, sv_maxplayers, sv_ServerType) keep nobody out any more: before, they came back when coop_settings.cfg was read again after the level start. The player's own values are put back when the game ends, the number of players too.
 - A connection that never gets into the game is closed after 3 minutes (was 4); the log says when one begins to load, and when it is in or gone.

@@ -1901,8 +1901,35 @@ int CCoopManager::NetTestWalk(int nStep, const char *szWhat)
 		float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
 		if (fOff > 5.0f)
 			FAILED("%s: their body stands %.0f m from where it is on the host's PC", szWhat, fOff);
+		static bool s_bMoved = false;
 		if (!NetFreeWay(n, 4.0f, s_nt.fYaw))
-			SKIP("%s: walking not looked at, no free level ground around them", szWhat);
+		{
+			// To some level ground near: what is looked at is whether the stick moves them.
+			Vec3 v0 = pEnt->GetPos();
+			bool bAgain = s_bMoved;             // (moved already, and still none)
+			s_bMoved = false;
+			for (int k = 0; k < 48 && !s_bMoved && !bAgain; k++)
+			{
+				float a = DEG2RAD(30.0f * (k % 12)), f = 6.0f + 7.0f * (k / 12), z = 0;
+				Vec3 v = v0 + Vec3(sinf(a) * f, cosf(a) * f, 0);
+				if (!FloorUnder(v + Vec3(0, 0, 4.0f), 12.0f, pEnt, z, true))
+					continue;
+				v.z = z + 0.1f;
+				pEnt->SetPos(v);
+				if (m_pGame->GetSystem()->GetI3DEngine()->GetWaterLevel(pEnt) > z + 0.3f || !NetFreeWay(n, 4.0f, s_nt.fYaw))
+					continue;
+				NetPut(n, v);
+				s_bMoved = true;
+			}
+			if (s_bMoved)
+			{
+				s_nt.fPhase = CoopSeconds() - 1.0f;
+				return 0;
+			}
+			NetPut(n, v0);
+			SKIP("%s: walking not looked at, no free level ground within 27 m", szWhat);
+		}
+		s_bMoved = false;
 		CoopNetTestLook(n, Vec3(0, 0, s_nt.fYaw));
 		return 1;
 	}

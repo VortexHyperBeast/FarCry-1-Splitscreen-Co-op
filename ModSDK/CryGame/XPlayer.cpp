@@ -56,6 +56,32 @@ bool CheckIfNAN( const Vec3d& vPos )
 	return false;
 }
 
+#ifdef FC_LOCAL_COOP
+// The engine works out a body's speed as way / time over its last steps. On a joined PC, where every
+// news from the host takes steps back, that time can be nothing: 0 / 0 is no number, and it stayed
+// for good in the angle of the legs, from there in the physics' turn, and so in the place.
+static bool CoopFinite(const Vec3 &v)
+{
+	return _finite(v.x) && _finite(v.y) && _finite(v.z);
+}
+
+static void CoopRealSpeed(pe_status_living &s, IEntity *pEntity)
+{
+	Vec3 v = (Vec3)s.vel, g = (Vec3)s.velGround, u = (Vec3)s.velUnconstrained;
+	if (CoopFinite(v) && CoopFinite(g) && CoopFinite(u))
+		return;
+	static int s_nSaid = 0;
+	if (s_nSaid++ < 20)
+		CoopTrack("%s: speed is no number (%.1f %.1f %.1f, ground %.1f %.1f %.1f): taken as %s", pEntity->GetName(), v.x, v.y, v.z, g.x, g.y, g.z, CoopFinite(u) ? "the body's own" : "none");
+	if (!CoopFinite(u))
+		s.velUnconstrained.Set(0, 0, 0);
+	if (!CoopFinite(g))
+		s.velGround.Set(0, 0, 0);
+	if (!CoopFinite(v))
+		s.vel = s.velUnconstrained;
+}
+#endif
+
 //////////////////////////////////////////////////////////////////////
 //! CPlayer implementation.
 CPlayer::CPlayer(CXGame *pGame) :
@@ -554,6 +580,13 @@ void CPlayer::UpdateRotateHead()
 	m_LegAIdleTimeLimit = m_pGame->pa_leg_idletime->GetFVal();
 
 #ifdef FC_LOCAL_COOP
+	if (!_finite(m_LegAngle) || !_finite(m_LegAngleDesired) || !_finite(m_LegDeltaAngle))
+	{
+		CoopTrack("%s: the angle of the legs was no number, straight again", m_pEntity->GetName());
+		float fYaw = m_pEntity->GetAngles().z;
+		m_LegAngle = m_LegAngleDesired = _finite(fYaw) ? fYaw : 0.0f;
+		m_LegDeltaAngle = 0.0f;
+	}
 	// A co-op player riding along sits like a bound vehicle passenger: the body
 	// stays in the seat pose, it does not turn after the look (legs/spine).
 	bool bCoopRiding = g_pCoop && g_pCoop->IsRiding(m_pEntity->GetId());
@@ -791,6 +824,9 @@ void CPlayer::Update()
 		return;
 	}
 
+#ifdef FC_LOCAL_COOP
+	CoopRealSpeed(status, m_pEntity);
+#endif
 	Vec3d vel = (Vec3d)status.vel;	
 	if (status.pGroundCollider)
 		vel -= status.velGround;
@@ -967,6 +1003,9 @@ void CPlayer::UpdatePhysics(float fDeltaTime)
 	float MIN_WALK_SPEED = m_WalkSpeed*.15f;
 	pe_status_living sl;
 	physEnt->GetStatus(&sl);
+#ifdef FC_LOCAL_COOP
+	CoopRealSpeed(sl, m_pEntity);
+#endif
 
 	if (!m_bIsAI)
 		UpdateStamina(fDeltaTime);
@@ -5149,6 +5188,10 @@ Vec3d tangent=forward;
   Ang3 angles=tangent;
 	angles.Rad2Deg();
   tangent=angles;
+#ifdef FC_LOCAL_COOP
+	if (!CoopFinite(tangent))
+		return angle;
+#endif
 
 	return tangent;
 }
