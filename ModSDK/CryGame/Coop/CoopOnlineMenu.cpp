@@ -584,11 +584,8 @@ void CCoopManager::OnlineMenuFrame()
 			s_on.szBanner = "Connected to the host", s_on.fBannerUntil = fNow + 4.0f;
 		CoopTrack("online screen: state %d -> %d %s", s_on.nLastState, st.nState, st.szReason);
 	}
-	if (st.nState == NET_HOSTING && st.nPlayers != s_on.nLastPlayers)
-	{
-		s_on.szBanner = st.nPlayers > s_on.nLastPlayers ? "A player joined from another PC" : "A player from another PC left";
-		s_on.fBannerUntil = fNow + 4.0f;
-	}
+	// (who joins, leaves or is lost is told by name, NetNotice. The count is no sign of it:
+	// over a level or checkpoint load nobody counts for a while.)
 	// Waiting for the host in the main menu: say so (once, it can be closed).
 	if (st.nState != NET_WAITING)
 		s_on.bWaitShown = false;

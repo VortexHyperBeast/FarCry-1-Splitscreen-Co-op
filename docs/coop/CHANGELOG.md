@@ -1,6 +1,7 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.90 (next build), UNTESTED
+## v1.90, test build (online co-op: VPN, bug hunt), UNTESTED
+- FIX (online): while a level or checkpoint loaded the host read "A player from another PC left" although nobody had left.
 - NEW (online, for a VPN between two homes): a lost packet is sent again at once. The engine's own way made everything stand still for 0.6 s plus the ping each time a packet with a reliable message was lost. In a model of the engine's network code (60 s, 60 ms each way, 2% lost): 33 standstills over 250 ms before, none now. Off with `coop_net_link 0`.
 - NEW (tester): a bad connection on one PC: `coop_net_lag` (ms each way), `coop_net_jitter` (ms), `coop_net_loss` (percent). "link:" lines every 5 s in the log.
 - FIX (online): whoever is put out of a vehicle (on its roof, wrecked) in a rock, below the ground or inside another player is moved to a free place beside it, and their own PC is told.
