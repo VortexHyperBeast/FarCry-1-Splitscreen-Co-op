@@ -55,8 +55,8 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - To do after co-op works by IP (Vortex, 2026-12-31): Steam invites (ISteamNetworking through Far Cry's own app id: unproven; needs two PCs with two Steam accounts, so ROG-ALLY-1 free). Joining by IP stays as backup. The PCs are on one network: no VPN for tests.
 - Synced data: `Coop/CoopNetMsg.cpp`, how-to in `docs/coop/ONLINE.md`. Parallel branches, merged here: vehicles/world/story `claude/project-thread-mr76v4` (CoopNetWorld), menu `claude/project-thread-v600rw` (CoopOnlineMenu).
 - v1.82 = coop-run295 (compiles) = join fix + menu (292) + world/story + step 2 (`CoopNetPlayers.cpp/.lua`: team, revive, hits, pickups, ammo, voices, tags). UNTESTED; checklist `/mnt/project-files/coop-tests/v1.82-online-checklist.md`. Offline check of the scripts: Lua 4 from CryScriptSystem/LUA builds with small stubs.
-- v1.84 = coop-run298 (compiles) = joiner's own weapon/health (`MSG_ME`, CoopNetPlayers.cpp) + host crash on a LAN game list (`GetServerInfo*`: never write into a std::string the engine passes). UNTESTED.
-- v1.85 (branch, not released): enemies are known as such on a joined PC (`SetNetAI`; their `GetAI()` is null there), flashbang + last level's results for joined players, F1 / seated eyes in vehicles. UNTESTED.
+- v1.84 = coop-run298 (compiles) = joiner's own weapon/health (`MSG_ME`, CoopNetPlayers.cpp) + host crash on a LAN game list (`GetServerInfo*`: never write into a std::string the engine passes). Ally PASS (weapon, LEAVE 3x, coming back; loading a checkpoint together crashed, fixed in v1.85).
+- v1.85 = coop-run304: host crash on a checkpoint load with a joiner in (`CoopLocalSlot`), enemies are known as such on a joined PC (`SetNetAI`; their `GetAI()` is null there), flashbang + last level's results for joined players, F1 / seated eyes in vehicles. UNTESTED.
 - v1.83 = coop-run297: players kept (`CoopNetRoster.cpp`), saves / CONTINUE / waiting for everybody (`CoopNetSave.cpp`). UNTESTED; checklists `online-saves-checklist.md`, `v1.83-online-checklist.md`.
 - Known gaps: vehicles driven by a client, couch + online mix.
 

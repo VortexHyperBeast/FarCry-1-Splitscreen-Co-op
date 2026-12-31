@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.85, test build (online co-op: enemies, F1 in vehicles), UNTESTED
+## v1.85 (coop-run304), test build (online co-op: enemies, F1 in vehicles), UNTESTED
 - FIX: the host crashed while loading a checkpoint when the joined PC was already back before the load was done (the game took it for an error that somebody else is connected). The save's player 1 now always goes to the host's own connection, and a joined player gets the world only when the save is completely loaded.
 - FIX: a joined PC took every enemy and friend for a player ("net client: ... 0 enemies/friends"), in every level. Their special animations and voices from the host were dropped, they moved and swam by a player's rules, and each one set this player's run and walk speed. Now they are known by their class; only the host takes dead bodies away.
 - FIX: a joined player who rides along looked from a standing player's eyes, over the front of the boat (Fort's start: only water). The camera is now at the sitting body's eyes and moves with the vehicle.
