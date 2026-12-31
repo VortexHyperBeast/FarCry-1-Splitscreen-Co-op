@@ -1,0 +1,7 @@
+run=315
+sha=860ffe019c5d3a80527cad4e6c54273881c0eb18
+ref=claude/project-thread-qlt58k
+outcome=success
+error_lines=0
+release=success
+package=success
