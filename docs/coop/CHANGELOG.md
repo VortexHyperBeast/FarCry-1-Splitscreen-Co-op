@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
-## Next (after v1.85), test build (online co-op: joined players drive), UNTESTED
+## v1.86, test build (online co-op: enemies move for joined players, joined players drive), UNTESTED
+- FIX: in levels with many people (Fort: 70) enemies stood still on a joined PC, without a weapon in hand. All bodies went out in one network packet, the engine drops what does not fit (1124 bytes), and it was always the same ones. Now up to 60 small packets a second, players in each one, then near, moving and shooting bodies first; the others come up as they wait. "net host: N snapshots in 2 s ..." line in the tracker log.
+- FIX: a body on a joined PC can hold a weapon that was not loaded there when the body was made.
 - NEW: a joined player drives cars, boats and gliders. Their own PC steers (no waiting for the host), the host's vehicle follows it softly, and everybody else sees the host's. Damage, seats and who gets in stay the host's; when the level itself moves the vehicle, the driver's PC is told.
 - NEW: mounted guns on the ground for joined players (their PC did not know they stood at one).
 - NEW: a driver or gunner whose PC is silent for 3 s rides along instead when somebody else is in the vehicle, so another player can take the seat; a ground gun is free again.

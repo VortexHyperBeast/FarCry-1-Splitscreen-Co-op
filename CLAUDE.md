@@ -58,7 +58,8 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - v1.84 = coop-run298 (compiles) = joiner's own weapon/health (`MSG_ME`, CoopNetPlayers.cpp) + host crash on a LAN game list (`GetServerInfo*`: never write into a std::string the engine passes). Ally PASS (weapon, LEAVE 3x, coming back; loading a checkpoint together crashed, fixed in v1.85).
 - v1.85 = coop-run304: host crash on a checkpoint load with a joiner in (`CoopLocalSlot`), enemies are known as such on a joined PC (`SetNetAI`; their `GetAI()` is null there), flashbang + last level's results for joined players, F1 / seated eyes in vehicles. UNTESTED.
 - v1.83 = coop-run297: players kept (`CoopNetRoster.cpp`), saves / CONTINUE / waiting for everybody (`CoopNetSave.cpp`). UNTESTED; checklists `online-saves-checklist.md`, `v1.83-online-checklist.md`.
-- Driving by joined players: `CoopNetDrive.cpp` (driver's PC steers, host follows), after v1.85, UNTESTED; steps J1-J8 in `online-world-checklist.md`.
+- v1.86 = coop-run312: enemies stood still on a joined PC (snapshot bigger than one 1124 byte engine packet, the rest is lost silently): `CXSnapshot::CoopSendBodies` (most urgent first, 60 a second), "net host: N snapshots" lines; Ally on 311: enemies move in Training. Plus driving by joined players. Skins in a running game: branch claude/project-thread-qlt58k (v1.87), merge after its test.
+- Driving by joined players: `CoopNetDrive.cpp` (driver's PC steers, host follows), since v1.86, UNTESTED; steps J1-J8 in `online-world-checklist.md`.
 - Known gaps: couch + online mix.
 
 ## Current state (2026-12-25)
