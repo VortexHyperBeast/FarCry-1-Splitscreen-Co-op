@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.83, test build (online co-op: players and saves are kept), UNTESTED
+## v1.84, test build (online co-op: weapon in hand, crash), UNTESTED
+- FIX: the joined player had no weapon and no ammo on their screen, and full health all the time: the engine leaves out what it gets for a body that this PC moves itself. Health, armor, weapons, ammo, grenades, fire mode and reloading now come in a message of their own (`MSG_ME`), 20 times a second when something changes.
+- FIX: the host crashed when the other player left and their menu looked for games on the network. The host does not answer such questions any more (joining is by address).
+- "online: the host answered, loading" / "level loaded" lines on the joining PC: where the time goes.
+
+## v1.83 (coop-run297), test build (online co-op: players and saves are kept), UNTESTED
 - NEW, online only: whoever drops out, leaves or restarts the game comes back as the same player: same number, look, weapons, ammo in clip and pocket, health, armor, items. Also in a later level (then with full health), and from a save on another day. Leaving while down is no free revive (20 s wait, 60% health).
 - NEW: a player whose connection drops is not hurt and does not bleed out while their place is kept (45 s; over a level load too). Who leaves by hand is gone at once instead of standing there for 45 s. Messages with the player's name: joined, is back, lost the connection, left.
 - Each copy of the game has a fixed player key in `coop_player.id`.

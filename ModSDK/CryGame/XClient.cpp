@@ -18,6 +18,7 @@
 #include "stdafx.h"
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopOnline.h"
+void CoopTrack(const char *szFormat, ...);
 #endif
 #include "XClient.h"
 #include "XPlayer.h"
@@ -467,6 +468,10 @@ void CXClient::OnXContextSetup(CStream &stm)
 
 	m_pLog->Log("CXClient::OnXContextSetup - map : %s\n", m_GameContext.strMapFolder.c_str());
 	
+#ifdef FC_LOCAL_COOP
+	if (CoopNetClient())
+		CoopTrack("online: the host answered, loading %s", m_GameContext.strMapFolder.c_str());
+#endif
 	if(!m_pISystem->LoadLevel(m_GameContext.strMapFolder.c_str(), m_GameContext.strMission.c_str(), false))
 	{
 		m_pLog->LogError("CXClient::OnXContextSetup ERROR LOADING LEVEL: %s\n", m_GameContext.strMapFolder.c_str());
@@ -476,6 +481,10 @@ void CXClient::OnXContextSetup(CStream &stm)
 		return;
 	}
 
+#ifdef FC_LOCAL_COOP
+	if (CoopNetClient())
+		CoopTrack("online: level loaded, waiting for my body");
+#endif
 	if((!m_pGame->m_bEditor) 
 		&& (!m_pGame->IsServer()) 
 		&& (m_pISystem->GetLevelDataCheckSum()!=m_GameContext.wLevelDataCheckSum))

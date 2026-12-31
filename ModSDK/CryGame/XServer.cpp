@@ -444,6 +444,13 @@ bool CXServer::CreateServerSlot(IServerSlot *pIServerSlot)
 ////////////////////////////////////////////////////////////////////// 
 bool CXServer::GetServerInfoStatus(string &szServerStatus)
 {
+#ifdef FC_LOCAL_COOP
+	// The network module (built in 2004) hands over strings of its own compiler's
+	// layout: writing into one breaks the memory (build 292: the host crashed when
+	// a game list was opened on another PC). No answer: we are joined by address.
+	if (!m_pGame->m_bEditor)
+		return false;
+#endif
 	if (!GetServerInfo())
 		return false;
 
@@ -472,6 +479,10 @@ bool CXServer::GetServerInfoStatus(string &szServerStatus)
 ////////////////////////////////////////////////////////////////////// 
 bool CXServer::GetServerInfoStatus(string &szName, string &szGameType, string &szMap, string &szVersion, bool *pbPassword, int *piPlayers, int *piMaxPlayers)
 {
+#ifdef FC_LOCAL_COOP
+	if (!m_pGame->m_bEditor)
+		return false;
+#endif
 	if (!GetServerInfo())
 		return false;
 
@@ -491,6 +502,10 @@ bool CXServer::GetServerInfoStatus(string &szName, string &szGameType, string &s
 ////////////////////////////////////////////////////////////////////// 
 bool CXServer::GetServerInfoRules(string &szServerRules)
 {
+#ifdef FC_LOCAL_COOP
+	if (!m_pGame->m_bEditor)
+		return false;
+#endif
 	IScriptSystem *pSS = GetISystem()->GetIScriptSystem();
 
 	_SmartScriptObject QueryHandler(pSS, 1);
@@ -536,6 +551,10 @@ bool CXServer::GetServerInfoRules(string &szServerRules)
 ////////////////////////////////////////////////////////////////////// 
 bool CXServer::GetServerInfoPlayers(string *vszStrings[4], int &nStrings)
 {
+#ifdef FC_LOCAL_COOP
+	if (!m_pGame->m_bEditor)
+		return false;
+#endif
 	IScriptSystem *pSS = GetISystem()->GetIScriptSystem();
 
 	_SmartScriptObject QueryHandler(pSS, 1);

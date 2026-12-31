@@ -229,6 +229,9 @@ public:
 	void Join(int nSlot, int nPad = -1);   // nPad -1 = the slot's saved controller
 	void Leave(int nSlot);
 	int  JoinRemote(int nWant);     // a player from another PC: their slot (nWant if free), -1 = full
+	void NetHostMe(int nSlot);       // a joined player's own health, weapons and ammo, to their PC
+	void NetReadMe(CStream &stm);
+	void NetApplyMe();
 	void NetNotice(const char *szWhat, int nSlot, const char *szName);   // "NAME left" on every screen
 	bool HasBody(int nSlot) const;  // in the level and not dead
 	int  GetLevelCounter() const { return m_nLevelCounter; }

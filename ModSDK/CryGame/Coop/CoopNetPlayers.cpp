@@ -28,6 +28,8 @@
 #include "XClient.h"
 #include "XPlayer.h"
 #include "XVehicle.h"
+#include "WeaponClass.h"
+#include "WeaponSystemEx.h"
 #include <IEntitySystem.h>
 #include <IScriptSystem.h>
 #include <ICryAnimation.h>
@@ -44,7 +46,7 @@ void CoopTrack(const char *szFormat, ...);
 float CoopSeconds();
 bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);
 
-enum { MSG_TEAM = 1, MSG_NOTICE, MSG_TAGS, MSG_TAGREQ, MSG_TELEPORT, MSG_ANIM, MSG_PICKS };
+enum { MSG_TEAM = 1, MSG_NOTICE, MSG_TAGS, MSG_TAGREQ, MSG_TELEPORT, MSG_ANIM, MSG_PICKS, MSG_ME };
 
 int g_nCoopInPlayerUpdate = 0;       // > 0: CPlayer::Update runs (its animations follow from the snapshot)
 
@@ -496,7 +498,7 @@ static void OnJoined(int nSlot)
 	s_szSentAlert = "none";
 }
 
-static float s_fNextTeam = 0, s_fNextTags = 0, s_fNextPicks = 0, s_fNextInv = 0;
+static float s_fNextTeam = 0, s_fNextTags = 0, s_fNextPicks = 0, s_fNextInv = 0, s_fNextMe = 0;
 static string s_szTeamKey;
 
 void CCoopManager::NetTeamDirty()
@@ -510,6 +512,170 @@ static bool Due(float &fNext, float fNow, float fEvery)
 		return false;
 	fNext = fNow + fEvery;
 	return true;
+}
+
+//////////////////////////////////////////////////////////////////////
+// A joined player's own body: the engine leaves out everything it gets for a body
+// that is not to be moved (theirs is moved on their own PC), so health, the weapon in
+// hand and its ammo stayed as at the first moment (builds 292, 295: no weapon on the
+// joiner's screen). They come here instead: at once when something changes, else every 2 s.
+//////////////////////////////////////////////////////////////////////
+struct SMe
+{
+	short nHealth, nArmor, nWeapon, nClip, nAmmo, nGrenades;
+	short nGrenadeType, nMode;
+	short nReload, nCar;
+	short nSlot[PLAYER_MAX_WEAPONS];
+};
+static SMe s_meSent[COOP_MAX_PLAYERS], s_me;
+static float s_fMeSent[COOP_MAX_PLAYERS] = { 0 };
+static bool s_bMe = false;
+
+void CCoopManager::NetHostMe(int nSlot)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	CPlayer *pPlayer = p.bActive && p.bRemote && CoopNetSlot(nSlot) ? GetPlayer(p.id) : 0;
+	if (!pPlayer)
+	{
+		s_fMeSent[nSlot] = 0;
+		return;
+	}
+	SMe m;
+	memset(&m, 0, sizeof(m));
+	const CPlayer::PlayerStats &st = pPlayer->m_stats;
+	m.nHealth = (short)CLAMP(st.health, 0, 255);
+	m.nArmor = (short)CLAMP(st.armor, 0, 255);
+	m.nWeapon = (short)pPlayer->GetSelectedWeaponId();
+	m.nClip = (short)CLAMP(st.ammo_in_clip, 0, 9999);
+	m.nAmmo = (short)CLAMP(st.ammo, 0, 9999);
+	m.nGrenades = (short)CLAMP(st.numofgrenades, 0, 255);
+	m.nGrenadeType = (short)st.grenadetype;
+	m.nMode = (short)st.firemode;
+	m.nReload = st.reloading ? 1 : 0;
+	m.nCar = pPlayer->m_pVehicle ? 1 : 0;
+	for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
+		m.nSlot[k] = (short)pPlayer->m_vWeaponSlots[k];
+	float fNow = CoopSeconds();
+	float fAge = fNow - s_fMeSent[nSlot];
+	if (s_fMeSent[nSlot] > 0 && fAge >= 0 && fAge < 2.0f && memcmp(&m, &s_meSent[nSlot], sizeof(m)) == 0)
+		return;
+	s_meSent[nSlot] = m;
+	s_fMeSent[nSlot] = fNow;
+	CStream stm;
+	stm.Write((unsigned char)MSG_ME);
+	const short *pn = (const short *)&m;
+	for (int k = 0; k < (int)(sizeof(m) / sizeof(short)); k++)
+		stm.Write(pn[k]);
+	CoopNetSend(nSlot, eNetPlayers, stm);
+}
+
+void CCoopManager::NetReadMe(CStream &stm)
+{
+	SMe m;
+	short *pn = (short *)&m;
+	for (int k = 0; k < (int)(sizeof(m) / sizeof(short)); k++)
+		if (!stm.Read(pn[k]))
+			return;
+	s_me = m;
+	s_bMe = true;
+	NetApplyMe();
+}
+
+// Also every frame: the body's own scripts empty the hands when it is made.
+void CCoopManager::NetApplyMe()
+{
+	CPlayer *pMe = m_bGuest && s_bMe ? GetPlayer(GetP1Id()) : 0;
+	if (!pMe || !pMe->GetEntity())
+		return;
+	const SMe &m = s_me;
+	CPlayer::PlayerStats &st = pMe->m_stats;
+	st.health = m.nHealth;
+	st.armor = m.nArmor;
+	st.numofgrenades = m.nGrenades;
+	st.grenadetype = m.nGrenadeType;
+	if (m.nCar || pMe->m_pVehicle)
+	{
+		// (the vehicle's gun is the vehicle's matter)
+		if (m.nWeapon == pMe->GetSelectedWeaponId())
+		{
+			st.ammo_in_clip = m.nClip;
+			st.ammo = m.nAmmo;
+		}
+		return;
+	}
+	CWeaponSystemEx *pWS = m_pGame->GetWeaponSystemEx();
+	int nHas = pMe->GetSelectedWeaponId();
+	static float s_fNextTry = 0;
+	static int s_nTold = -2;
+	float fNow = CoopSeconds();
+	bool bTry = nHas == m.nWeapon || fNow >= s_fNextTry || s_fNextTry - fNow > 1.0f;
+	for (int k = 0; k < PLAYER_MAX_WEAPONS && bTry; k++)
+	{
+		int w = m.nSlot[k];
+		if (w <= 0)
+			continue;
+		CPlayer::PlayerWeaponsItor it = pMe->m_mapPlayerWeapons.find(w);
+		if (it != pMe->m_mapPlayerWeapons.end() && it->second.owns)
+			continue;
+		CWeaponClass *pWC = pWS->GetWeaponClassByID(w);
+		if (!pWC)
+			continue;
+		if (it == pMe->m_mapPlayerWeapons.end())
+			pMe->m_mapPlayerWeapons[w] = WeaponInfo();   // (a weapon this level had not loaded when the body was made)
+		pMe->MakeWeaponAvailable(w, true);
+		RunScript(("if (Coop_NP_KnowWeapon) then Coop_NP_KnowWeapon(\"" + string(pWC->GetName().c_str()) + "\"); end").c_str());
+		CoopTrack("net players: I have %s now", pWC->GetName().c_str());
+	}
+	for (CPlayer::PlayerWeaponsItor it = pMe->m_mapPlayerWeapons.begin(); it != pMe->m_mapPlayerWeapons.end(); ++it)
+	{
+		if (!it->second.owns || it->first == nHas)
+			continue;
+		bool bHas = false;
+		for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
+			bHas = bHas || m.nSlot[k] == it->first;
+		if (!bHas)
+			it->second.owns = false;
+	}
+	for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
+		pMe->m_vWeaponSlots[k] = m.nSlot[k];
+	if (nHas != m.nWeapon && bTry && !st.onLadder)
+	{
+		s_fNextTry = fNow + 0.5f;
+		if (m.nWeapon <= 0)
+			pMe->DeselectWeapon();
+		else
+		{
+			if (nHas == -1)
+				st.weapon = -1;      // (else the game takes it for the one already in hand)
+			pMe->SelectWeapon(m.nWeapon, false);
+		}
+		st.firing = false;
+		int nNow = pMe->GetSelectedWeaponId();
+		if (nNow != m.nWeapon && m.nWeapon > 0 && s_nTold != m.nWeapon)
+			CoopTrack("error: net players: weapon %d cannot be taken in hand here (class %s, have %d)", m.nWeapon, pWS->GetWeaponClassByID(m.nWeapon) ? "known" : "NOT KNOWN", nNow);
+		else if (nNow == m.nWeapon)
+			CoopTrack("net players: in my hands: weapon %d (%d + %d)", nNow, m.nClip, m.nAmmo);
+		s_nTold = m.nWeapon;
+	}
+	if (pMe->GetSelectedWeaponId() != m.nWeapon || m.nWeapon <= 0)
+		return;
+	if (m.nMode != st.firemode)
+	{
+		st.firemode = m.nMode;
+		pMe->SwitchFiremode(m.nMode);
+	}
+	if (m.nReload && !st.reloading)
+	{
+		CWeaponClass *pWC = pMe->GetSelectedWeapon();
+		if (pWC)
+		{
+			pWC->ScriptOnStopFiring(pMe->GetEntity());
+			pWC->ScriptReload(pMe->GetEntity());
+		}
+	}
+	st.reloading = m.nReload != 0;
+	st.ammo_in_clip = m.nClip;
+	st.ammo = m.nAmmo;
 }
 
 void CCoopManager::NetHostPlayers()
@@ -578,6 +744,9 @@ void CCoopManager::NetHostPlayers()
 			CoopNetSend(-1, eNetPlayers, stm);
 		}
 	}
+	if (Due(s_fNextMe, fNow, 0.05f))
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			NetHostMe(i);
 	if (Due(s_fNextInv, fNow, 0.25f))
 		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 			if (m_players[i].bActive && m_players[i].bRemote && CoopNetSlot(i) && GetPlayer(m_players[i].id))
@@ -761,7 +930,7 @@ void CCoopManager::GuestBegin()
 
 void CCoopManager::GuestEnd()
 {
-	m_bGuest = m_bGuestTeam = false;
+	m_bGuest = m_bGuestTeam = s_bMe = false;
 	m_bCoopSession = false;
 	m_fRestartAt = 0;
 	m_binocTags.clear();
@@ -789,6 +958,7 @@ void CCoopManager::UpdateNetClient()
 {
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
 	m_players[0].id = GetP1Id();
+	NetApplyMe();
 	// Limp and standing bodies as the host says.
 	for (int l = 0; l < COOP_MAX_PLAYERS; l++)
 	{
@@ -1007,6 +1177,8 @@ void CCoopManager::NetPlayersMessage(int nFrom, CStream &stm)
 	}
 	else if (nMsg == MSG_PICKS)
 		ClientPicks(stm);
+	else if (nMsg == MSG_ME)
+		NetReadMe(stm);
 }
 
 static void OnPlayers(int nFrom, CStream &stm)

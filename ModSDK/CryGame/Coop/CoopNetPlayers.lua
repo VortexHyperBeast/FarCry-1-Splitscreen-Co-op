@@ -262,6 +262,16 @@ function Coop_Net_Difficulty(from, text)
 	if (g_CoopNetRole == 2) then setglobal("game_DifficultyLevel", tonumber(text) or 1); end
 end
 
+-- (a weapon the host gave me: its clips and sounds, before it is taken in hand)
+function Coop_NP_KnowWeapon(name)
+	local p = _localplayer;
+	if (type(p) ~= "table" or type(WeaponClassesEx) ~= "table" or type(WeaponClassesEx[name]) ~= "table") then return; end
+	if (type(p.Ammo) ~= "table") then p.Ammo = {}; end
+	if (type(p.WeaponState) ~= "table" or type(p.WeaponState[WeaponClassesEx[name].id]) ~= "table") then
+		call(BasicPlayer.ScriptInitWeapon, { p, name, 1; n = 3 }, "x", Coop_NP_Err);
+	end
+end
+
 function Coop_Net_Inv(from, text)
 	local p = _localplayer;
 	if (g_CoopNetRole ~= 2 or type(p) ~= "table" or type(p.cnt) ~= "table") then return; end

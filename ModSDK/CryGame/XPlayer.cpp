@@ -4262,12 +4262,19 @@ bool CPlayer::Read( CStream &stream )
 		}
 	}
 	else
+	{
+	// (the body's scripts emptied the hands after the first snapshot, the number stayed)
+	if (CoopNetClient() && weapon != 0 && m_nSelectedWeaponID == -1)
+		stats.weapon = -1;
+#else
+	{
 #endif
 	if (weapon!=stats.weapon)
 	{
 		SelectWeapon(weapon, false);
 		stats.weapon = weapon;
 		stats.firing = false;
+	}
 	}
 	stream.ReadPkd(firemode);
 	if(firemode!=stats.firemode)
