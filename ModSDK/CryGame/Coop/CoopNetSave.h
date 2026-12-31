@@ -1,0 +1,20 @@
+//////////////////////////////////////////////////////////////////////
+// Far Cry co-op: online play, saves and loads for the whole group (CoopNetSave.cpp).
+//////////////////////////////////////////////////////////////////////
+#ifndef COOP_NET_SAVE_H
+#define COOP_NET_SAVE_H
+
+#ifdef FC_LOCAL_COOP
+
+void CoopNetSaveCollect(bool bCoopSaves);          // a game was written to the save's stream: who plays, before FinishSave
+void CoopNetSaveWrite(const char *szSavFile);      // the save is on the disk: the file beside it
+void CoopNetSaveLoading(const char *szSavFile, bool bCoopSaves);   // before a save loads
+bool CoopNetReopen();                              // this load needs a new server: the running one is not open to others
+bool CoopNetSaveOnline(const char *szSavFile);     // the save is one of an online game
+
+void CoopNetWaitFor(int nSlot);                    // host: a load or level change sent this player off
+bool CoopNetWaiting();                             // host: the game waits for them now
+void CoopNetWaitFrame();
+
+#endif // FC_LOCAL_COOP
+#endif

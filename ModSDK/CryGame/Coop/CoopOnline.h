@@ -65,6 +65,9 @@ CXServerSlot *CoopNetSlot(int nSlot);              // host: the connection of a 
 int  CoopNetFromSlot(CXServerSlot *pSlot);
 int  CoopNetMySlot();                              // client: which player I am (0-3), -1 = not known yet
 CXGame *CoopNetGame();
+bool CoopNetMissing(int nSlot, string &szName);    // host: a player from another PC who has no body on their PC now
+void CoopNetRosterSave(string &szOut);             // the players from other PCs, for the file beside a save (CoopNetSave.cpp)
+void CoopNetRosterLoad(const char *szText);        // before the level loads; 0 = a save without that file
 
 void CoopNetInit(CXGame *pGame);
 void CoopNetFrame();                               // every frame, also in menus
