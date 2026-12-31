@@ -12,6 +12,9 @@ void CoopNetTestFrame();                      // every frame, also in menus
 bool CoopNetTestRemote(int nSlot);
 bool CoopNetTestPad(int nSlot, unsigned int nActions, unsigned int nButtons, float fSec, const float *pSticks);
 bool CoopNetTestLook(int nSlot, const Vec3 &vAng);
+// Host: what that player's own PC shows. False / -1: not known.
+bool CoopNetTestText(int nSlot, string &szRaw, string &szShown, string &szButton);
+int  CoopNetTestBinoc(int nSlot);             // 1 = their binoculars are up
 void CoopNetTestSum(const char *szWhat);      // log: what was different on the other PCs so far
 
 #endif // FC_LOCAL_COOP

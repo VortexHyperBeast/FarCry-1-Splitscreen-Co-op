@@ -15,6 +15,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopOnline.h"
 #include "CoopNetWorld.h"
 #include "CoopNetPlayers.h"
 #include "Game.h"
@@ -71,6 +72,12 @@ void CCoopManager::OnWeaponDropping(EntityId id, const char *szWeapon)
 	int nSlot = (id == GetP1Id()) ? 0 : GetSlotOfEntity(id);
 	if (!IsCoopOn() || nSlot < 0 || !szWeapon)
 		return;
+	if (m_players[nSlot].bRemote)
+	{
+		// (their button is read on their PC: this is the first that is seen of it here)
+		m_players[nSlot].nDropPickups = 0;
+		CoopTrack("P%d drops %s", nSlot + 1, szWeapon);
+	}
 	CoopLevelLibrary(m_pGame->GetSystem()->GetIScriptSystem());
 	char szCode[192];
 	_snprintf(szCode, sizeof(szCode), "if (Coop_DropBegin) then Coop_DropBegin(%d, %d, \"%s\"); end", (int)id, nSlot + 1, szWeapon);

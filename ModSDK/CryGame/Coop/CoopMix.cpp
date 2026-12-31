@@ -10,6 +10,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopOnline.h"
 #include "Game.h"
 #include "GameShared.h"
 #include "XServer.h"
@@ -122,6 +123,7 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 				continue;
 			LeaveMountedGun(i, pi, "self-test");
 			pi->GetEntity()->SetPos(s_vMixHome[i] + Vec3(0, 0, 0.1f));
+			CoopNetTellPlace(i);
 		}
 		coop_death_restart->Set(s_nMixRestart);
 		coop_bleedout_time->Set(s_fMixBleed);
@@ -225,6 +227,7 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 		if (FindFreeSpot(pV, pEnt, 90.0f, 2.6f, vTo) < 0)
 			vTo = pV->GetPos() + Vec3(3.5f, 0, 1.0f);
 		pEnt->SetPos(vTo);
+		CoopNetTellPlace(nSlot);
 		return -1;
 	}
 	case 21:
@@ -237,6 +240,12 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 		{
 			_snprintf(szText, nText, "left at the wheel: they did not get in");
 			return 1;
+		}
+		if (p.bRemote)
+		{
+			s_bMixOk = false;
+			_snprintf(szText, nText, "left at the wheel: a player on another PC, see the online cases");
+			return 2;
 		}
 		Leave(nSlot);
 		return -1;
@@ -269,6 +278,7 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 		else
 			RunScript("g_CoopLevelMove = 1;");
 		pEnt->SetPos(s_vMixTo);
+		CoopNetTellPlace(nSlot);
 		if (nStep == 31)
 			OnCutscene(false);
 		return -1;

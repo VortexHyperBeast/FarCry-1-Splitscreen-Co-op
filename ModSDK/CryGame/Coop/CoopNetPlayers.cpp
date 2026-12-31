@@ -46,6 +46,8 @@
 #include "CoopNetPlayersLua.inl"
 #include "CoopNetCouch.h"
 
+void CoopTagBy(EntityId id, int nSlot);     // CoopManager.cpp
+
 void CoopTrack(const char *szFormat, ...);
 float CoopSeconds();
 bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);
@@ -1209,6 +1211,7 @@ void CCoopManager::NetPlayersMessage(int nFrom, CStream &stm)
 			if (!stm.Read(id) || !IsTaggableEnemy(EntityOf(id)) || std::find(m_binocTags.begin(), m_binocTags.end(), (EntityId)id) != m_binocTags.end())
 				return;
 			m_binocTags.push_back(id);
+			CoopTagBy(id, nFrom);
 			CoopTrack("net players: P%d tagged %s", nFrom + 1, EntityOf(id)->GetName());
 		}
 		else if (nMsg == MSG_TELEPORT)
