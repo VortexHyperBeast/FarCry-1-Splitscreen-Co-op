@@ -15,6 +15,7 @@
 - FIX: a password or a small player limit left over from the game's own multiplayer (sv_password, sv_maxplayers) kept others out.
 - FIX: with the usual port busy the host moved to the next one for good and nobody found it. The usual port is tried again at every level, and a joiner also tries the next one.
 - FIX: a host whose game ended while the joiner still loaded left them on "Connected" for ever; a joiner whose game was closed while loading kept the host from ever pausing.
+- After a level load or a pause, everything that waited at Windows is handed on in order, instead of partly thrown away (VPN layer).
 - The ONLINE CO-OP page says that ALT+TAB in fullscreen stops the game for everybody, and to use BORDERLESS.
 - Tester: `coop_event=freeze:N` and `displaylost:N` also work on a joined PC.
 

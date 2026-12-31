@@ -472,6 +472,32 @@ static int WINAPI CoopSendTo(NETSOCK s, const char *pBuf, int nLen, int nFlags, 
 	return Wire(s, p, nLen, to);
 }
 
+// What waits in order goes to the engine, -1 = nothing yet.
+static int HandOn(NETSOCK s, char *pBuf, int nLen, void *pFrom, int *pFromLen, bool &bFull)
+{
+	bFull = false;
+	for (int i = 0; i < kPeers; i++)
+	{
+		SPeer &p = s_peers[i];
+		if (!p.bUsed || p.sock != s)
+			continue;
+		SPacket *k = NextReady(p);
+		if (!k || k->nLen > nLen)
+		{
+			bFull = bFull || (WORD)(p.nTop - p.nNext) >= kRing / 2;
+			continue;
+		}
+		memcpy(pBuf, k->data, k->nLen);
+		if (pFrom && pFromLen)
+		{
+			memcpy(pFrom, p.addr.b, min(*pFromLen, 16));
+			*pFromLen = 16;
+		}
+		return k->nLen;
+	}
+	return -1;
+}
+
 static int WINAPI CoopRecvFrom(NETSOCK s, char *pBuf, int nLen, int nFlags, void *pFrom, int *pFromLen)
 {
 	if (!CoopNetOn() || !s_peers)
@@ -481,6 +507,14 @@ static int WINAPI CoopRecvFrom(NETSOCK s, char *pBuf, int nLen, int nFlags, void
 	int nErrors = 0;
 	for (;;)
 	{
+		// (after a level load or ALT+TAB more waits at Windows than there is room for here:
+		// first hand on, then fetch the next; with a gap in front the rest stays there)
+		bool bFull;
+		int nReady = HandOn(s, pBuf, nLen, pFrom, pFromLen, bFull);
+		if (nReady >= 0)
+			return nReady;
+		if (bFull)
+			break;
 		SAddr from;
 		int nFrom = sizeof(from.b);
 		memset(&from, 0, sizeof(from));
@@ -510,22 +544,6 @@ static int WINAPI CoopRecvFrom(NETSOCK s, char *pBuf, int nLen, int nFlags, void
 			*pFromLen = 16;
 		}
 		return n;
-	}
-	for (int i = 0; i < kPeers; i++)
-	{
-		SPeer &p = s_peers[i];
-		if (!p.bUsed || p.sock != s)
-			continue;
-		SPacket *k = NextReady(p);
-		if (!k || k->nLen > nLen)
-			continue;
-		memcpy(pBuf, k->data, k->nLen);
-		if (pFrom && pFromLen)
-		{
-			memcpy(pFrom, p.addr.b, min(*pFromLen, 16));
-			*pFromLen = 16;
-		}
-		return k->nLen;
 	}
 	SetLastError(kWouldBlock);
 	return -1;
@@ -608,6 +626,7 @@ void CoopNetLinkNew()
 {
 	for (int i = 0; s_peers && i < kPeers; i++)
 		s_peers[i].bUsed = false;
+	s_sockSized = (NETSOCK)-1;
 	s_delayed.clear();
 }
 
