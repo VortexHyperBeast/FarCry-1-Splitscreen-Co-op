@@ -4,6 +4,8 @@
 - FIX: with the host riding along, the boat a joined player drives jumped on the host's screen (up to 8 m, 12 to 19 times in one ride). The host steered its own copy with the same keys and pulled it back. It now moves the vehicle along the driver's own path, a tenth of a second behind, and a late message or a slow frame fades out instead of a jump.
 - FIX: passengers and their camera are placed after the vehicle moved in the same frame.
 - FIX: a seated player who is hit keeps sitting (online).
+- FIX: the second player on a joining PC saw their body from behind; now through their own eyes, with their weapon in hand.
+- FIX: on a joining PC the P1-P4 tag on each view (and its colour) is the number everybody knows that player by.
 - Log: "Pn stopped driving: at most N m off here, put right at once N times; longest wait for its place N ms, longest frame here N ms".
 - Both PCs need this build (protocol 5).
 

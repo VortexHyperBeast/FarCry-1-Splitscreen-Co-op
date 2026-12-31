@@ -387,7 +387,7 @@ void CCoopManager::DrawJoinTexts()
 		pRenderer->Set2DMode(1, W, H);
 		MenuRect(400.0f - w * 0.5f, y - 3.0f, w, fLine - 2.0f, 0, 0, 0, 0.55f);
 		pRenderer->Set2DMode(0, 0, 0);
-		const float *c = CoopPlayerColor(nFor);
+		const float *c = CoopPlayerColor(NumOf(nFor) - 1);
 		float fColor[4] = { 0.4f + 0.6f * c[0], 0.4f + 0.6f * c[1], 0.4f + 0.6f * c[2], 1 };
 		CoopLabel(rcAll, W * 0.5f, y * fUnit, fSize, fColor, true, "%s", szText);
 		y += fLine;
@@ -430,7 +430,7 @@ void CCoopManager::DrawJoinTexts()
 		float bw = rc.w * sx * 0.32f, bh = 6.0f;
 		float bx = rc.x * sx + (rc.w * sx - bw) * 0.5f, by = (rc.y + rc.h * 0.72f) * sy + 22.0f * CoopTextScale();
 		float f = CLAMP((p.fBackHeld - kLeaveShowTime) / (kLeaveHoldTime - kLeaveShowTime), 0.0f, 1.0f);
-		const float *c = CoopPlayerColor(s);
+		const float *c = CoopPlayerColor(NumOf(s) - 1);
 		pRenderer->Set2DMode(1, W, H);
 		MenuRect(bx - 2, by - 2, bw + 4, bh + 4, 0, 0, 0, 0.7f);
 		MenuRect(bx, by, bw, bh, 0.2f, 0.2f, 0.2f, 0.8f);
