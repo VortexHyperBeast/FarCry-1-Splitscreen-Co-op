@@ -17,6 +17,7 @@ Read this first every session; update it (state, TODOs, bugs) when things change
 Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`, `Ubisoft.com/`, `STLPORT/`, ...) is the full CryEngine 1 source, about 90% of the repo's text, and is NOT built. Root `CryGame/` is not the built one. `.ignore` hides these from rg/Grep/Glob. Don't search or read them unless a question about engine behaviour truly needs it, and then search one named folder (e.g. `rg pattern RenderDll/`). Its headers don't match the retail 1.4 DLLs: never include them.
 
 ## Build and release
+- Before a push: `tools/coop_syntax_check.sh FILE.cpp ...` finds compile errors here in seconds (setup in the script).
 - CI only (`.github/workflows/coop-build.yml`, Windows, CMake Win32, MSVC). No local build here. Every push to `claude/**` builds unless the message has `[skip ci]`; `[release]` in the message publishes pre-release `coop-runN`.
 - Results: branch `build-results`, `runs/<N>/status.txt` and `errors.txt` (read with `gh api`, no need to open Actions logs).
 - If a push builds nothing for ~30 min: `gh api -X POST repos/{owner}/{repo}/actions/workflows/coop-build.yml/dispatches -f ref=<branch> -f inputs[version]=X`.
@@ -61,7 +62,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - v1.86 = coop-run313: enemies stood still on a joined PC (snapshot bigger than one 1124 byte engine packet, the rest is lost silently): `CXSnapshot::CoopSendBodies` (most urgent first, 60 a second), "net host: N snapshots" lines; Ally on 311: enemies move in Training and Fort. Boat fixes after it (314, UNTESTED: W1, W2 in online-world-checklist.md). Plus driving by joined players. Skins in a running game: v1.87.
 - Driving by joined players: `CoopNetDrive.cpp` (driver's PC steers, host follows), since v1.86; Ally on 313: J1 PASS, J2 (host could not ride along) and J8 (driver's game closed: boat ran on, wheel taken) fixed after it, UNTESTED (`CoopNetP1Rides`, `Brake`); steps J1-J9 in `online-world-checklist.md`.
 - v1.87 = coop-run319 (UNTESTED as one build; checklist `v1.87-online-checklist.md`): all of the above + the after-load snapshot fix + driving fixes (host rides along with a joined driver, silent driver's vehicle stops, map edge) + skins picked in a running game show at once. `CoopSkin.cpp`: `UpdateSkins` compares each body with the wanted skin every frame, `CPlayer::CoopChangeModel` swaps only the model (never remake the body); down / cutscene = waits. Channel `eNetSkin`. Tests: `coop_selftest=skins`, `coop_event=skin:N[:K]`, checklist `v1.87-skins-checklist.md`. Ally on 311: self-test 18/0, splitscreen and online PASS, 62 ms at most; mounted gun: the check took the finished `mount_fwd` (held pose, `GetCurAnimation` = null) for a stiff body, it now compares the hands before and after.
-- Known gaps: couch + online mix.
+- v1.88: more players on a joining PC (`CoopNetCouch.cpp`, `docs/coop/ONLINE.md`; joining PC is couch + online, the host side already was), UNTESTED, checklist `v1.88-online-checklist.md`.
 
 ## Current state (2026-12-25)
 - v1.21 = coop-run152: released, Ally-tested on all 18 levels, no crashes b140-b152.

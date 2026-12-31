@@ -357,7 +357,8 @@ void CCoopManager::UpdateCouch(float fFrameTime)
 		p.nZoomEvent = -1;
 		if (p.bDowned)
 			p.bAiming = p.bSprint = false;
-		pPlayer->ProcessAngles(p.cmd);
+		if (!p.idRide)                       // (the seat holds the body then)
+			pPlayer->ProcessAngles(p.cmd);
 		if (!pPlayer->IsAlive() || pPlayer->m_pVehicle || p.idRide)
 			p.bAiming = false;
 		UpdateGadgets(l, pPlayer, fFrameTime);

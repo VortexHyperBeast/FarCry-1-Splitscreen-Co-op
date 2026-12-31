@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.88, test build (online co-op: more players on the joining PC), UNTESTED
+- NEW: on a PC that joined an online game, START on a free controller brings in another player there: the screen splits, they have their own weapons, health, buttons, skin, binoculars, vehicles and revives. Four players in all, on any mix of PCs. BACK held 3 s leaves, BACK tapped teleports to player 1.
+- They stay in over level changes, checkpoint loads and a lost connection, and are kept in the saves like other joined players.
+- Both PCs need this build (protocol 4).
+
 ## v1.87, test build (skins change at once), tested on 311
 - NEW: a skin picked during the game shows right away, for everybody, in splitscreen and online. Before, it waited for the next level or load. Only the model of the body is swapped: weapon, ammo, health, seat and stance stay.
 - Somebody who is down keeps the old look until they are up again; in a cutscene the change comes right after it. In a vehicle, at a mounted gun, scoped in, or several players at once: at once.

@@ -35,7 +35,7 @@ The game itself sends every level entity's script state (doors, lifts, destroyed
 - Damage: `Coop_OnDamage` -> `Coop_NP_Hit` tells what a hit took; the client's own `Client_OnDamage` calls are muted and only the host's shown.
 - Animations: hook on `IEntity::StartAnimation`, not while `CPlayer::Update` runs. Voices: AIHandler.cpp and `BasicAI:Say`.
 - Pockets: `Coop_NP_Inv` 4 times a second when changed. Pickups: looked at twice a second, full list on joining.
-- `kProtocol` 2: both PCs need the same build.
+- `kProtocol` 4 (v1.88): both PCs need the same build.
 
 ## Saves, loads, level changes (`CoopNetSave.cpp`)
 - The .sav is the splitscreen co-op's (all bodies in it). `NAME.coop` beside it = who the players on other PCs were (`CoopNetRosterSave` / `CoopNetRosterLoad`), written in `CXGame::Save`, read in `CXGame::Load`. A co-op save with that file opens the game online again (`coop_online 1`). Saving the same checkpoint in a splitscreen game removes the file.
@@ -68,6 +68,14 @@ ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, d
 - Player 1 (host) rides along too, only while hosting: `StartRide(0, ...)`, look = the client command (`RideLook`), its command is not run meanwhile (`CoopNetP1Rides` in XClient.cpp), camera `CoopNetP1Camera` / `CoopNetRideEye`.
 - Silent for 1 s: the vehicle is slowed down (`Brake`). Silent for 3 s: `CCoopManager::NetDriverGone`, they ride along, wheel and gun are free.
 - Log: "online: Pn stopped driving: at most N m off here, put right at once N times".
+
+## Several players on a joining PC (CoopNetCouch.cpp, v1.88)
+- START on a free controller there asks the host (`eNetCouch`: 1 = join, 2 = leave, number on that PC, skin); the answer is the command `COOP COUCH c N` (N = player number, 0 = out, -1 = full). Asked again every 2 s without an answer (a cutscene plays) and after every reconnect. Key = the PC's key + "#2" ... "#4", so the roster and saves know them.
+- Host: one more `SRemote` with `nMain` = the player whose connection it shares. Everything else is per player as before (command, place, driving, roster). What is for everybody goes to a PC once.
+- Messages for or from such a player: bit 0x80 on the channel + the host's slot (CoopNetMsg.cpp). In a client's handler `CoopNetForLocal()` = the local slot it is for; `SCoopNetAs` = send as that player.
+- Client: `m_players[l]` with `bRemote` false = split view and all drawing by themselves. `UpdateCouch` = pad to command, moved here as the client moves its own player. `SCoopLocalAs` makes them the game's local player for a moment (scripts' `_localplayer`, the client's look, `g_CoopCouch` = the keyboard's action map stays).
+- Settings (buttons, look speed, skin) = those of this PC's player 2, 3, 4 (`CfgSlot`), whatever number they have in the game.
+- Commands of one packet: team number, limp bodies, the first player, their vehicle, count, then per further player: slot, body there or not, player, vehicle.
 
 ## Skins (CoopSkin.cpp)
 - A joined PC sends its skin as one number on `eNetSkin` (when it changes); the host puts it into `s_remote` and the roster (`CoopNetSetModel`) and swaps the model of that body.
