@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.95 (next build, protocol 7), UNTESTED
+## v1.95 = coop-run360 (protocol 7), UNTESTED
 - FIX (online): where the lost enemies came from. The engine works out a body's speed as way / time, and on a joined PC that time could be 0. The result, no number, stayed in the angle of the legs and went from there into the physics and the place. Such a speed is now replaced ("speed is no number" in the log), and an angle that is none is straightened. The repair from v1.94 stays as a second net.
 - FIX (online): an enemy the host's game puts to rest in the middle of a walk (nobody near) walked on for metres on the joined PCs, because the game sends no place for a resting body. The host now says where they stand.
 - FIX (online), found on 351 (`leaveride`): a vehicle that was tilted when everybody had to wait for a joiner stood still, but its own clock ran on: after 3 s it threw everybody out, after 5 s it would have blown up. Its clocks (on its side, under water, fall damage, left behind) now stand still during a wait.
