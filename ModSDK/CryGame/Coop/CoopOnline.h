@@ -39,6 +39,7 @@ struct SCoopNetStatus
 	char szReason[64]; // why the last session ended, kept until the next join or host
 	int  nPlayers;     // host: players from other PCs who are connected
 	char szHost[64];   // the address joined
+	float fSilent;     // joined: seconds since the host's last word
 	bool bNoBody;      // connected for a while, but the host's game has not put us in yet
 };
 void CoopNetGetStatus(SCoopNetStatus &s);
@@ -56,7 +57,7 @@ enum ENetChannel
 	eNetSkin,          // CoopSkin.cpp
 	eNetCouch,         // CoopNetCouch.cpp: another player on a joined PC
 	// (8 and 9: CoopNetTest and CoopNetExtra, branch "Make online match splitscreen")
-	eNetAlive = 10,    // client: still here, without a body (nobody handles it: that it came is all)
+	eNetAlive = 10,    // still here: a client without a body, and the host's answer
 	eNetChannels = 16
 };
 typedef void (*CoopNetHandler)(int nFrom, CStream &stm);

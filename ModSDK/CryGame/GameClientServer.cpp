@@ -45,6 +45,7 @@ bool CXGame::StartupServer(bool listen, const char *szName)
 	int nPort = sv_port->GetIVal();
 #ifdef FC_LOCAL_COOP
 	listen = CoopNetServerStarting(listen);   // an online co-op game: others can connect
+	nPort = sv_port->GetIVal();               // (the usual one again after a level on another port)
 #endif
 
 	// set port and create server

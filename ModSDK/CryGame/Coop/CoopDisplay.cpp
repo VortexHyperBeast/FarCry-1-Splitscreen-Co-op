@@ -408,7 +408,7 @@ void CCoopManager::UpdateWarp()
 {
 	if (m_bGuest)
 	{
-		// Online, on a joined PC: only "view" and "skin:1" are this PC's own business.
+		// Online, on a joined PC: only "view", "skin:1", "freeze:N" and "displaylost:N" are this PC's own business.
 		if (coop_event && coop_event->GetString() && stricmp(coop_event->GetString(), "view") == 0)
 		{
 			coop_event->Set("");
@@ -420,6 +420,14 @@ void CCoopManager::UpdateWarp()
 				CoopNetTestView();
 			else if (strnicmp(g_coopEvents.front().c_str(), "skin:", 5) == 0)
 				TestSkin(g_coopEvents.front().c_str() + 5);
+			else if (strnicmp(g_coopEvents.front().c_str(), "freeze:", 7) == 0)
+			{
+				int n = CLAMP(atoi(g_coopEvents.front().c_str() + 7), 1, 90);
+				CoopTrack("event 'freeze': the game stands still for %d s", n);
+				Sleep(n * 1000);
+			}
+			else if (strnicmp(g_coopEvents.front().c_str(), "displaylost:", 12) == 0)
+				CoopDisplayTestLost(atoi(g_coopEvents.front().c_str() + 12));
 			else
 				CoopTrack("event '%s': only the host can do that", g_coopEvents.front().c_str());
 			g_coopEvents.erase(g_coopEvents.begin());

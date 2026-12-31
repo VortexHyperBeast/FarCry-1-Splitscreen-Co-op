@@ -545,6 +545,9 @@ void CCoopManager::OnlineMenuDraw()
 		MenuOutline(40, 450, 720, 56, 2, bBad ? 0.9f : 0.35f, bBad ? 0.45f : 0.75f, bBad ? 0.25f : 0.55f, 0.9f);
 		MenuText(50, 450, 700, 56, szShow, 15, 1, 1, 1, 1, 1);
 	}
+	ICVar *pFull = m_pGame->GetSystem()->GetIConsole()->GetCVar("r_Fullscreen");
+	if (pFull && pFull->GetIVal())
+		MenuText(40, 512, 720, 16, "In fullscreen ALT+TAB stops the game for everybody. Better: OPTIONS, VIDEO, DISPLAY MODE: BORDERLESS.", 11, 1, 0.75f, 0.4f, 1, 1);
 	MenuText(20, 586, 760, 11, "D-PAD: CHOOSE     A: PRESS     X: DELETE     START: JOIN     B: BACK     (KEYBOARD: TYPE THE ADDRESS, ENTER: JOIN)", 9, 0.85f, 0.85f, 0.85f, 1, 1);
 
 	// Mouse cursor.
@@ -620,6 +623,8 @@ void CCoopManager::OnlineBanner()
 		sz = s_szNoBody;
 	else if (st.nState == NET_WAITING)
 		sz = "Waiting for the host ...";
+	else if (st.nState == NET_JOINED && st.fSilent > 4.0f)
+		sz = "The host's game is not answering ...";
 	else if (UiNow(m_pGame) < s_on.fBannerUntil)
 		sz = s_on.szBanner.c_str();
 	if (!sz)

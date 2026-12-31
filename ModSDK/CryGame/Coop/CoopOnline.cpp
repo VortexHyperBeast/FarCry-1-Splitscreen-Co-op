@@ -55,7 +55,10 @@ static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
 static const float kHostAway = 600.0f;      // ... and how long a client waits for a host who quit
 static const float kComeBackLost = 45.0f;   // ... and after a lost connection
-static const float kSilent       = 20.0f;   // seconds without a word: the other PC is gone
+static const float kSilent       = 45.0f;   // seconds without a word: the other PC is gone (ALT+TAB in fullscreen stops a game)
+static const float kQuiet        = 3.0f;    // ... they are away: nothing hurts them
+static const float kStall        = 2.0f;    // a frame of this length: this game stood still, nobody else was silent
+static const float kHalfIn       = 240.0f;  // seconds a connection may take to load the level
 static const float kMaxDrift     = 0.15f;   // metres the host's body may be off
 static const float kJump         = 3.0f;    // metres in a frame: somebody moved them
 
@@ -157,6 +160,7 @@ struct SRemote
 	Vec3          vLast;
 	float         fMaxDrift;
 	int           nPutRight;
+	bool          bQuiet;         // said: not answering
 
 	SRemote() { Clear(); }
 	void NewLink()
@@ -173,6 +177,7 @@ struct SRemote
 		nTpSeq = nTpAck = 0;
 		fMaxDrift = 0;
 		nPutRight = 0;
+		bQuiet = false;
 	}
 	void Clear()
 	{
@@ -188,6 +193,8 @@ static SRemote s_remote[COOP_MAX_PLAYERS];   // by co-op slot
 static DWORD s_nOldLink[COOP_MAX_PLAYERS];    // host: a connection nobody uses any more, by its number (closed in HostFrame)
 static bool  s_bOldLink[COOP_MAX_PLAYERS];
 static string s_szFixedStep;                 // g_MP_fixed_timestep before hosting
+static string s_szPassword;                  // sv_password before hosting
+static int    s_nPort = 0;                   // sv_port before hosting (the game takes the next one when it is busy, and stays there)
 
 static struct SClientState
 {
@@ -209,6 +216,7 @@ static struct SClientState
 	float  fHeard;                           // last message from the host
 	float  fNoBody;                          // connected since then, not in the game yet (0 = no)
 	int    nMsgs, nBad, nLastMsg;
+	bool   bNextPort, bPortOk;                // this try went to the next port; that is where the host was
 } s_cl;
 
 bool CoopNetHosting() { return s_nMode == 1; }
@@ -246,6 +254,7 @@ static ICVar *NetVar(const char *szName)
 }
 
 static void OnCouch(int nFrom, CStream &stm);
+static void OnAlive(int nFrom, CStream &stm);
 
 void CoopNetInit(CXGame *pGame)
 {
@@ -258,6 +267,7 @@ void CoopNetInit(CXGame *pGame)
 	CoopNetPlayersInit();
 	CoopSkinNetInit();
 	CoopNetHandle(eNetCouch, OnCouch);
+	CoopNetHandle(eNetAlive, OnAlive);
 	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
 }
 
@@ -316,7 +326,7 @@ bool CoopNetWho(int nSlot, string *pKey, string *pName, string *pModel)
 bool CoopNetAway(int nSlot)
 {
 	return s_nMode == 1 && nSlot >= 1 && nSlot < COOP_MAX_PLAYERS && s_remote[nSlot].bUsed &&
-		(!s_remote[nSlot].pSlot || !s_remote[nSlot].bCmd);
+		(!s_remote[nSlot].pSlot || !s_remote[nSlot].bCmd || CoopNetSilence(nSlot) > kQuiet);
 }
 
 bool CoopNetMissing(int nSlot, string &szName)
@@ -356,6 +366,7 @@ void CoopNetGetStatus(SCoopNetStatus &s)
 	else if (s_nMode == 2)
 	{
 		s.nState = s_cl.bIn ? 3 : (s_cl.bWasIn ? 4 : 2);
+		s.fSilent = s_cl.bIn && s_cl.fHeard > 0 ? NetNow() - s_cl.fHeard : 0.0f;
 		s.bNoBody = !s_cl.bIn && s_cl.fNoBody > 0 && NetNow() - s_cl.fNoBody > 8.0f;
 	}
 }
@@ -367,6 +378,10 @@ static void HostOff()
 	ICVar *pStep = NetVar("g_MP_fixed_timestep");
 	if (pStep && !s_szFixedStep.empty())
 		pStep->ForceSet(s_szFixedStep.c_str());
+	if (NetVar("sv_password"))
+		NetVar("sv_password")->ForceSet(s_szPassword.c_str());
+	if (NetVar("sv_port") && s_nPort)
+		NetVar("sv_port")->Set(s_nPort);
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		s_remote[i].Clear();
 	CoopNetRosterClear();
@@ -386,6 +401,20 @@ bool CoopNetServerStarting(bool bListen)
 	{
 		if (s_nMode != 1 && pStep)
 			s_szFixedStep = pStep->GetString();
+		// Left over from the game's own multiplayer: a password nobody is asked for here,
+		// and a number of players that has no room for four and their old connections.
+		ICVar *pPass = NetVar("sv_password"), *pMax = NetVar("sv_maxplayers"), *pPort = NetVar("sv_port");
+		if (s_nMode != 1)
+		{
+			s_szPassword = pPass && pPass->GetString() ? pPass->GetString() : "";
+			s_nPort = pPort ? pPort->GetIVal() : 0;
+		}
+		else if (pPort && s_nPort)
+			pPort->Set(s_nPort);
+		if (pPass)
+			pPass->ForceSet("");
+		if (pMax && pMax->GetIVal() < 8)
+			pMax->ForceSet("8");
 		// (the whole team runs on the host's clock: no scheduled physics steps)
 		if (pStep)
 			pStep->ForceSet("0");
@@ -715,6 +744,36 @@ void CoopNetHostFrame()
 				break;
 			}
 	}
+	// A game that was closed while it still loaded the level: its connection stays for ever.
+	static float s_fHalfNext = 0, s_fHalf[256];
+	if (fNow >= s_fHalfNext || s_fHalfNext - fNow > 5.0f)
+	{
+		s_fHalfNext = fNow + 1.0f;
+		bool bHalf[256];
+		memset(bHalf, 0, sizeof(bHalf));
+		CXServerSlot *pStale = 0;
+		CXServer::XSlotMap &slots = s_pGame->m_pServer->GetSlotsMap();
+		for (CXServer::XSlotMap::iterator it = slots.begin(); it != slots.end(); ++it)
+		{
+			CXServerSlot *p = it->second;
+			if (!p || p->IsLocalHost() || p->IsXServerSlotGarbage() || RemoteOf(p) >= 0)
+				continue;
+			int id = p->GetID();
+			bHalf[id] = true;
+			if (s_fHalf[id] <= 0 || s_fHalf[id] > fNow)
+				s_fHalf[id] = max(fNow, 0.001f);
+			else if (fNow - s_fHalf[id] > kHalfIn)
+				pStale = p;
+		}
+		for (int k = 0; k < 256; k++)
+			if (!bHalf[k])
+				s_fHalf[k] = 0;
+		if (pStale)
+		{
+			CoopTrack("online: a connection that never got into the game is closed");
+			pStale->Disconnect("@ClientTimeout");
+		}
+	}
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 	{
 		SRemote &r = s_remote[i];
@@ -740,7 +799,7 @@ void CoopNetHostFrame()
 		}
 		// (the game's own check for this is for multiplayer games only)
 		float fSilent = fNow - max(max(r.fRecv, r.fReady), r.fHeard);
-		if (fSilent > (r.fRecv > 0 ? kSilent : 2 * kSilent))
+		if (fSilent > kSilent)
 		{
 			CoopTrack("online: nothing from P%d for %.0f s", i + 1, fSilent);
 			if (r.nMain)
@@ -757,6 +816,20 @@ void CoopNetHostFrame()
 			if (r.pSlot)
 				CoopNetSlotGone(r.pSlot, "silent");
 			continue;
+		}
+		if (!r.nMain && r.fRecv > 0)
+		{
+			if (!r.bQuiet && fSilent > 8.0f)
+			{
+				r.bQuiet = true;
+				CoopTrack("online: P%d's game is not answering", i + 1);
+				g_pCoop->NetNotice("is not answering", i, r.szName.c_str());
+			}
+			else if (r.bQuiet && fSilent < 1.0f)
+			{
+				r.bQuiet = false;
+				CoopTrack("online: P%d's game answers again", i + 1);
+			}
 		}
 		EntityId id = g_pCoop->GetSlot(i).id;
 		if (id != INVALID_WID && id != r.idSent && NetPlayer(NetEntity(id)))
@@ -1175,6 +1248,45 @@ void CoopNetHeard(int nMsg, bool bOk)
 	s_cl.nLastMsg = nMsg;
 }
 
+// A client without a body asks: the host is there too. (Nothing else may be sent then.)
+static void OnAlive(int nFrom, CStream &stm)
+{
+	if (s_nMode != 1)
+		return;
+	CStream out;
+	out.Write(true);
+	CoopNetSend(nFrom, eNetAlive, out);
+}
+
+// This game stood still (ALT+TAB in fullscreen, the PC slept, a long load). What the
+// others sent meanwhile is not read yet: that time does not count as their silence.
+static void NetStall()
+{
+	static float s_fLast = 0;
+	float fNow = NetNow(), fGap = fNow - s_fLast;
+	s_fLast = fNow;
+	if (fGap < kStall || !s_nMode)
+		return;
+	CoopTrack("online: this game stood still for %.1f s", fGap);
+	for (int i = 1; i < COOP_MAX_PLAYERS && s_nMode == 1; i++)
+	{
+		SRemote &r = s_remote[i];
+		if (r.fRecv > 0)
+			r.fRecv += fGap;
+		if (r.fHeard > 0)
+			r.fHeard += fGap;
+		r.fReady += fGap;
+		r.fGoneAt += fGap;
+	}
+	if (s_nMode == 2)
+	{
+		if (s_cl.fHeard > 0)
+			s_cl.fHeard += fGap;
+		if (s_cl.fNoBody > 0)
+			s_cl.fNoBody += fGap;
+	}
+}
+
 static void ClientConnect()
 {
 	s_cl.fHeard = s_cl.fNoBody = 0;
@@ -1185,9 +1297,12 @@ static void ClientConnect()
 	CoopNetTextClear(-1);
 	s_cl.bTp = false;
 	s_cl.nTpSeq = s_cl.nTpAck = 0;
-	CoopTrack("online: connecting to the host, try %d", s_cl.nTries);
+	// (the host's game takes the next port when the usual one is busy: every third try goes there)
+	bool bPort = s_cl.szIP.find(':') != string::npos;
+	s_cl.bNextPort = !bPort && (s_cl.nTries % 3 == 0) != s_cl.bPortOk;
+	CoopTrack("online: connecting to the host, try %d%s", s_cl.nTries, s_cl.bNextPort ? ", the next port" : "");
 	char sz[160];
-	_snprintf(sz, sizeof(sz), "Game:Connect(\"%s\", 0, 0);", s_cl.szIP.c_str());
+	_snprintf(sz, sizeof(sz), "Game:Connect(\"%s%s\", 0, 0);", s_cl.szIP.c_str(), s_cl.bNextPort ? ":49002" : "");
 	sz[sizeof(sz) - 1] = 0;
 	NetScript(sz);
 }
@@ -1232,6 +1347,14 @@ static void ClientFrame()
 		s_pGame->m_pClient->XDisconnect("@ServerTimeout");
 		return;
 	}
+	// (the host's game ended while the level loaded here)
+	if (s_cl.fHeard <= 0 && s_cl.fNoBody > 0 && fNow - s_cl.fNoBody > kSilent)
+	{
+		CoopTrack("online: connected, but never a word from the host");
+		s_cl.fNoBody = 0;
+		s_pGame->m_pClient->XDisconnect("@ServerTimeout");
+		return;
+	}
 	// Without a body (a cutscene runs there, everybody is down) no commands go out:
 	// the host hears that this PC is still there.
 	static float s_fAlive = 0;
@@ -1252,6 +1375,7 @@ static void ClientFrame()
 	if (s_cl.bIn)
 	{
 		s_cl.nTries = 0;
+		s_cl.bPortOk = s_cl.bNextPort;
 		s_cl.fWaitUntil = 0;
 		s_cl.bWasIn = true;
 		// (told while still in the seat here: getting out would move them again)
@@ -1387,6 +1511,7 @@ void CoopNetFrame()
 	if (!s_pGame || !coop_online_join)
 		return;
 	NetTitle();
+	NetStall();
 	static int s_nMenuFrames = 0;
 	s_nMenuFrames = InMainMenu() ? s_nMenuFrames + 1 : 0;
 
@@ -1413,6 +1538,7 @@ void CoopNetFrame()
 			s_cl.fNextTry = 0;
 			s_cl.bIn = s_cl.bWasIn = false;
 			s_cl.nSlot = -1;
+			s_cl.bPortOk = false;
 			CoopNetCouchClear();
 			s_cl.szStop = "";
 		}

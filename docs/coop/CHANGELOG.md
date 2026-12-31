@@ -8,6 +8,13 @@
 - FIX: who joined during a long cutscene was thrown out after 40 s and had to load again.
 - FIX: a vehicle or gun that a further player on a joining PC left by leaving the game stood still on that PC from then on.
 - FIX: texts after a lost connection, the vehicle's keys after "waiting for ...", and START / ENTER on the online page no longer leave a running game.
+- FIX (online): a game that stood still for over 20 s (ALT+TAB in exclusive fullscreen, PC asleep, a long hitch) threw everybody out when it went on, although nobody was gone. Its own pause no longer counts, and the other PCs wait 45 s instead of 20 s.
+- NEW: "The host's game is not answering ..." on a joined PC, "Player 2 is not answering" for the others; meanwhile nothing hurts that player and nobody bleeds out for it.
+- FIX: a password or a small player limit left over from the game's own multiplayer (sv_password, sv_maxplayers) kept others out.
+- FIX: with the usual port busy the host moved to the next one for good and nobody found it. The usual port is tried again at every level, and a joiner also tries the next one.
+- FIX: a host whose game ended while the joiner still loaded left them on "Connected" for ever; a joiner whose game was closed while loading kept the host from ever pausing.
+- The ONLINE CO-OP page says that ALT+TAB in fullscreen stops the game for everybody, and to use BORDERLESS.
+- Tester: `coop_event=freeze:N` and `displaylost:N` also work on a joined PC.
 
 ## v1.89, test build (online co-op: smooth driving), UNTESTED
 - FIX: with the host riding along, the boat a joined player drives jumped on the host's screen (up to 8 m, 12 to 19 times in one ride). The host steered its own copy with the same keys and pulled it back. It now moves the vehicle along the driver's own path, a tenth of a second behind, and a late message or a slow frame fades out instead of a jump.
