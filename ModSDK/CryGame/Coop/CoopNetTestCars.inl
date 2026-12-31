@@ -911,6 +911,17 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		}
 		if (fIn < 1.8f)
 			return 0;
+		// (not beside one that is still to be tested: on 351 a Humvee took two buggies along)
+		for (int k = s_cars.nAt + 1; k < (int)s_cars.list.size(); k++)
+		{
+			IEntity *pO = GetEntity(s_cars.list[k].id);
+			float fO = pO && s_cars.list[k].szWhy.empty() ? (pO->GetPos() - s_cars.vCar).Length() : 1000.0f;
+			if (fO < 40.0f)
+			{
+				CoopTrack("SELFTEST online %s: not destroyed at the end, %s is %.0f m away and still to be tested", c.szName.c_str(), s_cars.list[k].szName.c_str(), fO);
+				return 2;
+			}
+		}
 		CarBack(pV);
 		// (a boat on its back turns over again by itself)
 		s_cars.bBoom = c.bBoat || s_cars.bCars;
@@ -1414,6 +1425,10 @@ void CCoopManager::CarsTick()
 		}
 		SCar &c = s_cars.list[s_cars.nAt];
 		s_szNetCase = szHere + " " + c.szName;
+		IEntity *pNext = GetEntity(c.id);
+		int nWreck = 0;
+		if (pNext && pNext->GetScriptObject() && pNext->GetScriptObject()->GetValue("bExploded", nWreck) && nWreck)
+			c.szWhy = "a wreck already";
 		if (!c.szWhy.empty() || !GetEntity(c.id))
 		{
 			NetResult(2, "%s: %s", c.szClass.c_str(), c.szWhy.empty() ? "gone" : c.szWhy.c_str());
