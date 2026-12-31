@@ -26,6 +26,7 @@ struct IScriptSystem;
 // through a table instead.
 bool CoopGetNumber(IScriptSystem *pSS, const char *szName, float &fVal);
 bool CoopGetNumber(IScriptSystem *pSS, const char *szName, int &nVal);
+#define COOP_ONLINE_BUTTON_NAME "CoopOnlineButton"        // ONLINE CO-OP, the same way
 #define COOP_MENU_BUTTON_NAME "CoopSplitscreenButton"      // one per menu screen: the screen name follows
 #define COOP_DISPLAY_BUTTON_NAME "CoopDisplayModeButton"
 
@@ -206,6 +207,15 @@ public:
 	void UpdateCheckpointClick();  // pause menu: one click on a checkpoint loads it
 	void ShowCoopMenuButtons();   // the pause/death screens hide buttons they don't know
 	void LayoutPauseMenu();       // pause menu's middle panels moved clear of the mod's panel
+	// The ONLINE CO-OP screen (CoopOnlineMenu.cpp), a page of the co-op screen.
+	enum { PAGE_ONLINE = 4 };
+	void OnlineMenuOpen();
+	void OnlineMenuClose();
+	void OnlineMenuFrame();
+	void OnlineMenuUpdate();
+	void OnlineMenuPress(int nItem);
+	void OnlineMenuDraw();
+	void OnlineBanner();
 	void DrawMenuLabel();   // "Splitscreen Co-op by VortexHyperBeast" + version, top right of the menus   // the client's player right now (a partner during their turn)
 	void EndPartnerScope(EntityId idPrev);
 	void EndGameToMainMenu();

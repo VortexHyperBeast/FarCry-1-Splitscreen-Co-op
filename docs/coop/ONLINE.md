@@ -35,3 +35,6 @@ The game itself sends every level entity's script state (doors, lifts, destroyed
 2. Enemies, damage, pickups, downed and revive.
 3. Vehicles, objectives, HUD messages, cutscenes, checkpoints, level changes.
 4. Up to 4 players, couch + online mix, menu page.
+
+## Menu (CoopOnlineMenu.cpp)
+ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, difficulty, this PC's addresses), join (IP by keyboard, mouse or controller; X deletes, START joins, B back), status and failure messages, CANCEL / LEAVE. A lost or refused connection brings the screen up in the main menu with the reason. Tester: `cvar.coop_online_menu=1` opens it; the address is kept in `coop_online_ip`.

@@ -1096,6 +1096,11 @@ int CUIWidget::OnCommand()
 	// The "Splitscreen Co-op" main menu button added by the co-op code.
 	if (g_pCoop)
 		g_pCoop->OnMenuWidgetCommand(m_szName);   // SINGLEPLAYER: the next game is single player
+	if (g_pCoop && strncmp(m_szName.c_str(), COOP_ONLINE_BUTTON_NAME, strlen(COOP_ONLINE_BUTTON_NAME)) == 0)
+	{
+		g_pCoop->OnlineMenuOpen();
+		return 1;
+	}
 	if (g_pCoop && strncmp(m_szName.c_str(), COOP_MENU_BUTTON_NAME, strlen(COOP_MENU_BUTTON_NAME)) == 0)
 	{
 		g_pCoop->OpenMenu();
