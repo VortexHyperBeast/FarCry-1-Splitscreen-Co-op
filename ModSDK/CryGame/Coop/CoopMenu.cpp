@@ -199,6 +199,7 @@ void CCoopManager::PreUpdate()
 	}
 	CheckClock();
 	CoopNetFrame();
+	OnlineMenuFrame();
 	UpdateRumble();
 	m_nFrame++;
 	InstallViewportHook();
@@ -612,6 +613,11 @@ void CCoopManager::OpenControlsPage(int nSlot)
 
 void CCoopManager::CloseMenu(bool bApply)
 {
+	if (m_bMenuOpen && m_nMenuPage == PAGE_ONLINE)
+	{
+		OnlineMenuClose();   // (nothing of the players screen to save)
+		return;
+	}
 	MenuApplyBinds();
 	if (!m_bMenuOpen)
 		return;
@@ -813,6 +819,14 @@ void CCoopManager::AddMainMenuButton()
 		InsertMenuButton(pCampaign, true, string(COOP_MENU_BUTTON_NAME) + "_" + pCampaign->m_pScreen->GetName(),
 			L"SPLITSCREEN CO-OP", L"Splitscreen Co-op",
 			L"2-4 player splitscreen co-op: players, skins, difficulty, new game and co-op saves");
+		// "Online Co-op" below that one.
+		for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
+			if ((*it)->m_szName == string(COOP_MENU_BUTTON_NAME) + "_" + pCampaign->m_pScreen->GetName())
+			{
+				InsertMenuButton((CUIButton *)*it, true, string(COOP_ONLINE_BUTTON_NAME) + "_" + pCampaign->m_pScreen->GetName(),
+					L"ONLINE CO-OP", L"Online Co-op", L"Co-op with another PC: host a game or join one");
+				break;
+			}
 	}
 
 	// In the game's own pause menu: "Splitscreen Co-op" above "Main Menu".
@@ -1534,6 +1548,11 @@ int CCoopManager::MenuLeaveAt(float mx, float my) const
 //////////////////////////////////////////////////////////////////////
 void CCoopManager::UpdateMenu()
 {
+	if (m_nMenuPage == PAGE_ONLINE)
+	{
+		OnlineMenuUpdate();
+		return;
+	}
 	ISystem *pSystem = m_pGame->GetSystem();
 	IInput *pInput = pSystem->GetIInput();
 	bool bConsole = pSystem->GetIConsole()->IsOpened();
@@ -1934,6 +1953,11 @@ void CCoopManager::DrawMenu()
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	if (!pRenderer)
 		return;
+	if (m_nMenuPage == PAGE_ONLINE)
+	{
+		OnlineMenuDraw();
+		return;
+	}
 	float fNow = RealTime(m_pGame);
 	const float gold[3] = { 0.9f, 0.75f, 0.35f };
 	bool bSettings = m_nMenuPage == PAGE_SETTINGS;
@@ -3291,7 +3315,8 @@ void CCoopManager::ShowCoopMenuButtons()
 	for (CUIWidgetItor it = pList->begin(); it != pList->end(); ++it)
 	{
 		CUIWidget *pW = *it;
-		if (strncmp(pW->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nPrefix) != 0 || !pW->m_pScreen)
+		if ((strncmp(pW->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nPrefix) != 0 &&
+			strncmp(pW->m_szName.c_str(), COOP_ONLINE_BUTTON_NAME, strlen(COOP_ONLINE_BUTTON_NAME)) != 0) || !pW->m_pScreen)
 			continue;
 		if ((pW->GetFlags() & (UIFLAG_VISIBLE | UIFLAG_ENABLED)) != (UIFLAG_VISIBLE | UIFLAG_ENABLED))
 			pW->SetFlags(pW->GetFlags() | UIFLAG_VISIBLE | UIFLAG_ENABLED);
@@ -3377,7 +3402,7 @@ void CCoopManager::ShowCoopMenuButtons()
 		if (strncmp(pCoop->m_szName.c_str(), COOP_MENU_BUTTON_NAME, nPrefix) != 0 || !pCoop->m_pScreen ||
 			!pUI->IsScreenActive(pCoop->m_pScreen))
 			continue;
-		CUIWidget *pTop = 0, *pMain = 0;
+		CUIWidget *pTop = 0, *pMain = 0, *pOnline = 0;
 		std::vector<CUIWidget *> col;
 		for (CUIWidgetItor jt = pList->begin(); jt != pList->end(); ++jt)
 		{
@@ -3385,6 +3410,11 @@ void CCoopManager::ShowCoopMenuButtons()
 			if (pW == pCoop || pW->m_pScreen != pCoop->m_pScreen || pW->GetClassName() != UICLASSNAME_BUTTON ||
 				!(pW->GetFlags() & UIFLAG_VISIBLE))
 				continue;
+			if (strncmp(pW->m_szName.c_str(), COOP_ONLINE_BUTTON_NAME, strlen(COOP_ONLINE_BUTTON_NAME)) == 0)
+			{
+				pOnline = pW;   // (always right below SPLITSCREEN CO-OP)
+				continue;
+			}
 			// SINGLEPLAYER (the renamed Campaign button), by name or by its text.
 			bool bSP = !m_szSingleplayerButton.empty() && pW->m_szName == m_szSingleplayerButton;
 			if (!bSP)
@@ -3429,6 +3459,8 @@ void CCoopManager::ShowCoopMenuButtons()
 		}
 		if (!pTop && !pMain)
 			order.push_back(pCoop);
+		if (pOnline)
+			order.insert(std::find(order.begin(), order.end(), pCoop) + 1, pOnline);
 
 		// Misplaced: a top that is not a number, or two buttons on top of each other,
 		// or out of order.

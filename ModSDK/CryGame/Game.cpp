@@ -1086,6 +1086,8 @@ bool CXGame::Update()
 	}
 
 #ifdef FC_LOCAL_COOP
+	if (m_pCoop)
+		m_pCoop->OnlineBanner();
 	if (m_pCoop && m_pCoop->IsMenuOpen())
 		m_pCoop->DrawMenu();
 #endif

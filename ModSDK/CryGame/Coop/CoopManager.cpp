@@ -513,6 +513,8 @@ void CCoopManager::Init()
 	pConsole->CreateVariable("coop_settings_version", "0", VF_DUMPTODISK, "co-op settings version (new defaults are applied once when it is older than the mod)");
 	coop_view_first    = pConsole->CreateVariable("coop_view_first", "0", 0, "Test: the split view drawn first (0 = player 1's, 1 = player 2's...)");
 	coop_view_lights   = pConsole->CreateVariable("coop_view_lights", "1", VF_DUMPTODISK, "1: every split view gets the dynamic lights near it (0 = only those player 1's view sees, darker rooms for players 2-4)");
+	pConsole->CreateVariable("coop_online_ip", "", VF_DUMPTODISK, "ONLINE CO-OP screen: the host's address typed last");
+	pConsole->CreateVariable("coop_online_menu", "0", 0, "Test: 1 opens the ONLINE CO-OP screen");
 	coop_count         = pConsole->CreateVariable("coop_count", "2", VF_DUMPTODISK, "players chosen on the co-op screen last time (2-4)");
 	coop_warp          = pConsole->CreateVariable("coop_warp", "", 0, "Test: everyone goes to \"x y z\", to an entity's name, or to \"class:ClassName[:n]\" (the n-th of that class); cleared after");
 	coop_warp_player   = pConsole->CreateVariable("coop_warp_player", "", 0, "Test: \"N target\" (target as coop_warp): only player N goes there; a vehicle: its driver's door; cleared after");
@@ -640,7 +642,7 @@ void CCoopManager::CheckSettingsFile()
 
 static void CoopSettingNames(std::vector<string> &names)
 {
-	static const char *s_fixed[] = { "coop_settings_version", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
+	static const char *s_fixed[] = { "coop_settings_version", "coop_online_ip", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
 		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_revive_protect", "coop_bleedout_time", "coop_text_size", "coop_share_ammo", "coop_share_health", "coop_stats", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
