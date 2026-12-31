@@ -2094,7 +2094,7 @@ bool CoopBodyBox(IEntity *pEnt, Vec3 &vMin, Vec3 &vMax);   // CoopStory.cpp: the
 static const char *s_wpNames[] = { "Falcon", "AG36", "MP5", "Shotgun", "SniperRifle", "OICW", "P90", "M4", "M249", "RL", 0 };
 static int s_wpHealth, s_wpClip;
 static bool s_wpClear;
-static int s_stPass, s_stFail, s_stSkip;
+static int s_stPass, s_stFail, s_stSkip, s_stDone = 0;
 static EntityId s_stTagged = 0;
 static int s_stBefore[COOP_MAX_PLAYERS], s_stPickBefore[COOP_MAX_PLAYERS];
 static std::vector<EntityId> s_stPickIds[COOP_MAX_PLAYERS];   // pickups of the weapon in hand that lay around before the drop
@@ -2102,6 +2102,16 @@ static string s_stBindsP1, s_stBindsP2;
 static char s_stMode[16];
 static int s_rmClip[2], s_rmOk;
 static string s_rmBinds;
+
+// How the last self-test went, and how many have ended so far (CoopNetTest.cpp).
+int CoopSelfTestDone(int &nPass, int &nFail, int &nSkip, bool &bIdle)
+{
+	nPass = s_stPass;
+	nFail = s_stFail;
+	nSkip = s_stSkip;
+	bIdle = s_sim.empty() && CoopSeconds() > s_fSimEnd;
+	return s_stDone;
+}
 
 static void QueueTestSteps(const string &szAll)
 {
@@ -4148,6 +4158,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 	case CHK_SUMMARY:
 		if (s_stPass + s_stFail + s_stSkip == 0)
 			SelfResult(s_stMode, 0, 1, "the test judged nothing (a fault of the test itself)");
+		s_stDone++;
 		CoopTrack("SELFTEST %s: DONE - %d PASS, %d FAIL, %d SKIPPED", s_stMode, s_stPass, s_stFail, s_stSkip);
 		break;
 	}

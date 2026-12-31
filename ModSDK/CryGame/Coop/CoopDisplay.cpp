@@ -739,6 +739,8 @@ IEntity *CCoopManager::FindWarpTarget(const char *szWarp, Vec3 &vTo, bool &bFoun
 				break;
 			}
 	}
+	else if (strncmp(szWarp, "id:", 3) == 0)
+		pTarget = pES->GetEntity((EntityId)atoi(szWarp + 3));
 	else
 		pTarget = pES->GetEntity(szWarp);
 	if (pTarget)
