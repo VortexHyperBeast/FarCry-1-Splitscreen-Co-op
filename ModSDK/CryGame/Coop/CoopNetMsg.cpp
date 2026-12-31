@@ -78,6 +78,14 @@ void CoopNetTellJoined(int nSlot)
 		g_pCoop->RunScript(sz);
 }
 
+// Another connection: what is there of a long text will never get its last part (-1 = all).
+void CoopNetTextClear(int nSlot)
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (nSlot < 0 || nSlot == i)
+			s_szPart[i] = "";
+}
+
 bool CoopNetSend(int nTo, int nChannel, CStream &stm)
 {
 	if (!CoopNetOn() || !g_pCoop || nChannel <= 0 || nChannel >= eNetChannels)
@@ -130,6 +138,8 @@ bool CoopNetReceive(int nFrom, CStream &stm)
 	BYTE buf[kMaxBytes + 1];
 	if (nBits && !stm.ReadBits(buf, nBits))
 		return false;
+	if (CoopNetHosting())
+		CoopNetHeardFrom(nFrom);
 	int nFor = -1;
 	if (nChannel & kForOne)
 	{
