@@ -227,8 +227,41 @@ function Coop_NW_PlaySound(s, h, v)
 end
 
 function Coop_NW_Video(ui, name, msg, page, back, skip)
-	if (g_CoopNetRole == 1 and type(name) == "string" and not page) then Coop_NW_Say("Video", name); end
+	if (g_CoopNetRole == 1 and type(name) == "string" and not page) then
+		g_NWHostVideo = name;
+		local s = "0";
+		if (skip and tonumber(skip) ~= 0) then s = "1"; end
+		Coop_NW_Say("Video", name.."|"..s);
+	end
 	return Coop_NW_VideoOrig(ui, name, msg, page, back, skip);
+end
+
+-- A story video is over, by itself or skipped. The host's takes everybody's with it;
+-- a skip on a joined PC asks the host for that. A PC that cannot play a video has
+-- none and is waited for by nobody.
+function Coop_NW_VideoOver()
+	if (g_CoopNetRole == 1 and g_NWHostVideo) then
+		local name = g_NWHostVideo;
+		g_NWHostVideo = nil;
+		Coop_NW_Say("VidEnd", name);
+	elseif (g_CoopNetRole == 2) then g_NWVideo = nil; end
+end
+
+function Coop_NW_StopVideo(ui)
+	if (g_CoopNetRole == 2 and g_NWVideo) then
+		local on = UI.PageCutScenePlayer.GUI.CutScene:IsPlaying();
+		if (on and tonumber(on) ~= 0) then
+			Game:CoopTrack("online: story video "..g_NWVideo.." skipped here, the host is asked");
+			Coop_NW_Say("VidSkip", g_NWVideo);
+		end
+	end
+	Coop_NW_VideoOver();
+	return Coop_NW_StopVideoOrig(ui);
+end
+
+function Coop_NW_VideoFinished(page)
+	Coop_NW_VideoOver();
+	return Coop_NW_VideoFinishedOrig(page);
 end
 
 -- Again and again: scripts that load anew bring back the game's own functions.
@@ -261,6 +294,14 @@ function Coop_NW_Patch()
 	if (UI and Coop_PlayCutSceneOrig and Coop_PlayCutSceneOrig ~= Coop_NW_Video) then
 		Coop_NW_VideoOrig = Coop_PlayCutSceneOrig;
 		Coop_PlayCutSceneOrig = Coop_NW_Video;
+	end
+	if (UI and type(UI.StopCutScene) == "function" and UI.StopCutScene ~= Coop_NW_StopVideo and type(UI.PageCutScenePlayer) == "table") then
+		Coop_NW_StopVideoOrig = UI.StopCutScene;
+		UI.StopCutScene = Coop_NW_StopVideo;
+	end
+	if (UI and type(UI.PageCutScenePlayer) == "table" and type(UI.PageCutScenePlayer.Finished) == "function" and UI.PageCutScenePlayer.Finished ~= Coop_NW_VideoFinished) then
+		Coop_NW_VideoFinishedOrig = UI.PageCutScenePlayer.Finished;
+		UI.PageCutScenePlayer.Finished = Coop_NW_VideoFinished;
 	end
 	if (g_CoopNetRole == 1 and type(Mission) == "table") then
 		local todo = {};
@@ -471,12 +512,40 @@ function Coop_Net_Sound(from, text)
 	if (g_NWLastSound) then Sound:PlaySound(g_NWLastSound); end
 end
 
-function Coop_Net_Video(from, name)
+function Coop_Net_Video(from, text)
 	if (g_CoopNetRole ~= 2 or not UI or type(UI.PlayCutSceneEx) ~= "function") then return; end
-	if (Coop_VideoFile and not Coop_VideoFile(name)) then return; end
+	local at = strfind(text, "|", 1, 1);
+	if (not at) then return; end
+	local name = strsub(text, 1, at - 1);
+	if (Coop_VideoFile and not Coop_VideoFile(name)) then
+		Game:CoopTrack("online: the host shows the video "..name..", it cannot be played here");
+		return;
+	end
 	Game:CoopTrack("online: the host shows the video "..name);
-	g_NWVideo = 1;
-	UI:PlayCutSceneEx(name, nil, nil, nil, 1);
+	g_NWVideo = name;
+	UI:PlayCutSceneEx(name, nil, nil, nil, tonumber(strsub(text, at + 1)) or 1);
+end
+
+-- (to the host: somebody on a joined PC skipped it)
+function Coop_Net_VidSkip(from, name)
+	if (g_CoopNetRole ~= 1 or g_NWHostVideo ~= name or not UI) then return; end
+	local can = UI.PageCutScenePlayer.bCanSkip;
+	if (not can or tonumber(can) == 0) then return; end
+	Game:CoopTrack("online: P"..from.." skipped the story video "..name);
+	UI:StopCutScene();
+end
+
+function Coop_Net_VidEnd(from, name)
+	if (g_CoopNetRole ~= 2 or g_NWVideo ~= name or not UI) then return; end
+	Game:CoopTrack("online: the host's video "..name.." is over");
+	g_NWVideo = nil;      -- (not a skip of ours)
+	UI:StopCutScene();
+end
+
+-- A level event shakes the camera of the whole team (Coop_MissionEvent).
+function Coop_Net_Shake(from, text)
+	if (g_CoopNetRole ~= 2 or type(_localplayer) ~= "table" or not _localplayer.cnt or not _localplayer.cnt.ShakeCameraL) then return; end
+	_localplayer.cnt:ShakeCameraL(0.1, 8, 2);
 end
 
 -- The connection ended while a story video plays: away with it.
@@ -540,8 +609,9 @@ function Coop_NW_Gun(pid, gid)
 end
 
 function Coop_NW_Gone()
-	if (g_NWVideo and UI and UI.StopCutScene) then UI:StopCutScene(); end
+	local on = g_NWVideo;
 	g_NWVideo = nil;
+	if (on and UI and UI.StopCutScene) then UI:StopCutScene(); end
 end
 
 function Coop_Net_Goals(from, text)

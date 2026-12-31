@@ -24,6 +24,10 @@
 #include "XPuppetProxy.h"
 #include "XVehicleProxy.h"
 #include "XPlayer.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopOnline.h"
+#include "Coop/CoopNetExtra.h"
+#endif
 #include "XVehicle.h"
 #include "ScriptObjectAI.h"
 
@@ -771,6 +775,11 @@ int CScriptObjectAI::GetAnchor(IFunctionHandler * pH)
 //////////////////////////////////////////////////////////////////////
 int CScriptObjectAI::GetPerception(IFunctionHandler * pH)
 {
+#ifdef FC_LOCAL_COOP
+	// (joined PC: the enemies think on the host)
+	if (m_pGame && CoopNetClient())
+		return pH->EndFunction(m_pGame->GetMyPlayer() ? CoopNetStealth(m_pGame->GetMyPlayer()->GetId()) : 0.0f);
+#endif
 	if (m_pAISystem && m_pGame)
 	{
 		if (m_pGame->GetMyPlayer())

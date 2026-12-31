@@ -988,8 +988,8 @@ static void HostFrame()
 //////////////////////////////////////////////////////////////////////
 enum
 {
-	NC_SYNC, NC_MOVE, NC_SHOOT, NC_DOWNJ, NC_DOWNH, NC_GUN, NC_MENU, NC_STILL, NC_LEAVEDOWN, NC_LOSTDOWN, NC_LEAVEDRIVE, NC_LEAVEGUN,
-	NC_LOADDOWN, NC_LOADDRIVE, NC_LOADDOWNH, NC_LOADAWAY, NC_BLEED, NC_RESPAWN, NC_SCENEDOWN, NC_SCENEDRIVE, NC_SCENEJOIN, NC_NEXTDOWN, NC_NEXTDRIVE, NC_COUNT
+	NC_SYNC, NC_MOVE, NC_SHOOT, NC_DOWNJ, NC_DOWNH, NC_GUN, NC_MENU, NC_SCREEN, NC_STILL, NC_LEAVEDOWN, NC_LOSTDOWN, NC_LEAVEDRIVE, NC_LEAVEGUN,
+	NC_LOADDOWN, NC_LOADDRIVE, NC_LOADDOWNH, NC_LOADAWAY, NC_BLEED, NC_RESPAWN, NC_SCENEDOWN, NC_SCENEDRIVE, NC_SCENEJOIN, NC_VIDEO, NC_VIDEOHOST, NC_NEXTDOWN, NC_NEXTDRIVE, NC_COUNT
 };
 static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT] =
 {
@@ -1000,6 +1000,7 @@ static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT
 	{ "downh", "host down, the joined player revives them", true },
 	{ "gun", "joined player goes down at a mounted gun", true },
 	{ "menu", "the host's pause menu is open, the joined player goes on", true },
+	{ "screen", "the joined player opens the co-op screen on their PC and closes it, the host plays on", true },
 	{ "still", "the joined PC stands still for 6 s in the middle of a run", true },
 	{ "leavedown", "leaves while down, comes back", true },
 	{ "lostdown", "the connection is lost while down", true },
@@ -1014,6 +1015,8 @@ static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT
 	{ "scenedown", "a cutscene starts while the joined player is down, they skip it", true },
 	{ "scenedrive", "a cutscene starts while the joined player drives", true },
 	{ "scenejoin", "comes back in the middle of a cutscene", true },
+	{ "video", "a story video: the joined player skips it for both", true },
+	{ "videohost", "a story video: the host skips it for both", true },
 	{ "nextdown", "the next level starts while the joined player is down", true },
 	{ "nextdrive", "the next level starts while the joined player drives", false },
 };
@@ -1565,6 +1568,82 @@ int CCoopManager::NetTestCase(int c, int ph)
 				PASS_OR(d > 1.5f, "the host's pause menu is open, the joined player walked %.1f m meanwhile", d);
 			if (m_pGame->m_bMenuOverlay)
 				m_pGame->MenuOff();
+			return 2;
+		}
+	case NC_SCREEN:
+		if (!bBoth)
+			FAILED("a player is gone");
+		if (ph == 0)
+		{
+			TestPad(n, n, COOP_PAD_BACK, 0.8f, 0, false);
+			return 1;
+		}
+		if (ph == 1)
+		{
+			if (fIn < 0.3f)
+				return 0;
+			TestPad(n, n, COOP_PAD_BACK | COOP_PAD_START, 0.3f, 0, false);
+			return 1;
+		}
+		if (ph == 2)
+		{
+			if (!(r.h.nFlags & RH_COOPMENU) && fIn < 4.0f)
+				return 0;
+			s_nt.b1 = (r.h.nFlags & RH_COOPMENU) != 0;
+			NetResult(s_nt.b1 ? 0 : 1, "BACK + START: the co-op screen is %s on their PC", s_nt.b1 ? "open" : "NOT open");
+			if (!s_nt.b1)
+				return 2;
+			s_nt.i1 = m_pGame->m_bMenuOverlay || m_bMenuOpen ? 1 : 0;
+			return 1;
+		}
+		if (ph == 3)
+		{
+			if (fIn < 1.5f)
+				return 0;
+			TestPad(n, n, COOP_PAD_B, 0.2f, 0, false);
+			return 1;
+		}
+		if ((r.h.nFlags & RH_COOPMENU) && fIn < 4.0f)
+			return 0;
+		PASS_OR(!(r.h.nFlags & (RH_COOPMENU | RH_MENU)) && !s_nt.i1, "B closed it%s%s", r.h.nFlags & (RH_COOPMENU | RH_MENU) ? " NOT" : "", s_nt.i1 ? ", but a menu opened HERE" : "");
+		return 2;
+	case NC_VIDEO:
+	case NC_VIDEOHOST:
+		if (ph == 0)
+		{
+			g_coopEvents.push_back("levelend:video:dam.bik");
+			return 1;
+		}
+		if (ph == 1)
+		{
+			if (!IsVideoUp())
+			{
+				if (fIn > 8.0f)
+					SKIP("no video came up on the host (dam.bik cannot be played?)");
+				return 0;
+			}
+			if (!(r.h.nFlags & RH_VIDEO) && fIn < 12.0f)
+				return 0;
+			NetResult(r.h.nFlags & RH_VIDEO ? 0 : 1, "the video %s on their PC (after %.1f s)", r.h.nFlags & RH_VIDEO ? "plays" : "does NOT play", fIn);
+			return 1;
+		}
+		if (ph == 2)
+		{
+			if (fIn < 2.0f)
+				return 0;
+			if (!IsVideoUp())
+				SKIP("the video was over before the skip");
+			if (c == NC_VIDEO && (r.h.nFlags & RH_VIDEO))
+				TestPad(n, n, COOP_PAD_A, 1.4f, 0, false);
+			else
+				TestPad(0, 0, COOP_PAD_A, 1.4f, 0, false);
+			return 1;
+		}
+		{
+			bool bOver = !IsVideoUp() && !(r.h.nFlags & RH_VIDEO);
+			if (!bOver && fIn < 5.0f)
+				return 0;
+			PASS_OR(bOver, "P%d held A: the video is %s here and %s there after %.1f s", (c == NC_VIDEO ? n : 0) + 1, IsVideoUp() ? "STILL on" : "over", r.h.nFlags & RH_VIDEO ? "STILL on" : "over", fIn);
 			return 2;
 		}
 	case NC_STILL:

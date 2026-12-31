@@ -278,6 +278,7 @@ public:
 	CXEntityProcessingCmd &NetCmd(int nSlot) { return m_players[nSlot].cmd; }
 	void NetSay(const char *sz);
 	void NetTestReport();
+	void NetStealth();                 // CoopNetExtra.cpp
 	void NetTestDo(int nWhat, const void *pData, int nSize);
 	bool NetTestCompares();
 	void NetTestCompare(int nPC);
@@ -521,6 +522,11 @@ private:
 	void DrawControlsPage();
 	void MenuSetCount(int nCount);
 	void MenuAddPlayer(int nSlot);
+	bool MenuRemote(int i) const;                // host: plays on another PC, shown only
+	int  MenuRoom() const;                       // places left in the game
+	int  MenuNumber(int i) const;                // the number in the game; 0 = has none yet
+	void MenuTitle(int i, char *sz, int nSize) const;
+	void MenuCloseGuest(bool bApply);
 	int  MenuJoinSlot(unsigned int nOn) const;   // whom a free controller plays after A (nOn: bit per controller that answers)
 	void MenuRemovePlayer(int nSlot);
 	bool MenuHas(int nSlot) const { return nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && m_menuIn[nSlot]; }

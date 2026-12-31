@@ -30,6 +30,7 @@
 #include "CoopNetDrive.h"
 #include "CoopNetCouch.h"
 #include "CoopNetTest.h"
+#include "CoopNetExtra.h"
 #include "CoopNetWorld.h"
 #include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
@@ -271,6 +272,7 @@ void CoopNetInit(CXGame *pGame)
 	CoopNetHandle(eNetCouch, OnCouch);
 	CoopNetHandle(eNetAlive, OnAlive);
 	CoopNetTestInit();
+	CoopNetExtraInit();
 	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
 }
 
@@ -672,7 +674,7 @@ void CoopNetForget(int nSlot)
 		pSlot->CoopGun(0, nSlot);
 	}
 	else if (pSlot)
-		pSlot->Disconnect("@CoopLeft");
+		pSlot->Disconnect(CoopNetEnding() ? "@CoopEnd" : "@CoopLeft");
 }
 
 const char *CoopNetModel(int nSlot)
@@ -1194,6 +1196,11 @@ void CoopNetDisconnected(const char *szCause)
 	CoopNetCouchLost();
 	s_cl.bTp = false;
 	s_cl.bIn = false;
+	if (CoopNetCampaignOver(szCause))
+	{
+		ClientOff("left");                   // (no failure: the credits)
+		return;
+	}
 	// The host quit, crashed or picks another save: we wait for them, till the player here
 	// has enough of it (LEAVE THE GAME on the online page).
 	if (s_cl.bWasIn && !strstr(szCause, "CoopLevel"))
@@ -1569,6 +1576,7 @@ void CoopNetFrame()
 	CoopNetWaitFrame();
 	CoopNetPlayersFrame();
 	CoopNetTestFrame();
+	CoopNetExtraFrame();
 	if (s_nMode)
 		NetReport();
 }

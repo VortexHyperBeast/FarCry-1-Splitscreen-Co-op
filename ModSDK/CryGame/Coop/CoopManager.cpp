@@ -6370,7 +6370,7 @@ void CCoopManager::HintLeftBehind(CPlayer *pP1, float fFrameTime)
 		if (s_fApart[i] < 30.0f || s_fQuiet[i] > 0)
 			continue;
 		s_fQuiet[i] = 300.0f;
-		if (p.bRemote)
+		if (p.bRemote && CoopNetCouchMain(i) <= 0)
 			_snprintf(m_szNotice, sizeof(m_szNotice), "Left behind? T (controller: BACK twice): to player 1");
 		else
 			_snprintf(m_szNotice, sizeof(m_szNotice), "Left behind? Tap %s: to player 1", CoopButtonName(COOP_PAD_BACK, PadTypeOf(i)));
