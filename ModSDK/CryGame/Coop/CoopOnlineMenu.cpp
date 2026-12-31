@@ -54,6 +54,7 @@ static const char *s_difficulty[5] = { "EASY", "MEDIUM", "CHALLENGING", "VETERAN
 static struct SOnlineMenu
 {
 	string szIP;
+	string szSaved;              // coop_online_ip as last seen
 	string szMessage;            // of this screen itself ("type the address first")
 	string szSeenReason;         // the failure already shown
 	string szAddresses;
@@ -159,9 +160,6 @@ void CCoopManager::OnlineMenuOpen()
 	ScanCoopSaves();
 	s_on.szMessage = "";
 	s_on.nDifficulty = CLAMP(coop_difficulty->GetIVal(), 0, 4);
-	ICVar *pIP = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_online_ip");
-	if (s_on.szIP.empty() && pIP)
-		s_on.szIP = pIP->GetString();
 	s_on.szAddresses = LocalAddresses();
 	s_on.nSel = s_on.szIP.empty() ? ON_HOST : ON_JOIN;
 	s_on.bStick = true;
@@ -512,6 +510,10 @@ void CCoopManager::OnlineMenuDraw()
 void CCoopManager::OnlineMenuFrame()
 {
 	IConsole *pConsole = m_pGame->GetSystem()->GetIConsole();
+	// The saved address, also when it is changed while the game runs.
+	ICVar *pIP = pConsole->GetCVar("coop_online_ip");
+	if (pIP && s_on.szSaved != pIP->GetString())
+		s_on.szIP = s_on.szSaved = pIP->GetString();
 	ICVar *pOpen = pConsole->GetCVar("coop_online_menu");
 	if (pOpen && pOpen->GetIVal())
 	{
