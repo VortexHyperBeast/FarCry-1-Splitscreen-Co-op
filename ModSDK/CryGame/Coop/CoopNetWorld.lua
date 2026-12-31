@@ -168,6 +168,68 @@ function Coop_NW_LeftOut(vid, pid)
 	if (was and was ~= p) then t.entity = was; end
 end
 
+-- Client: somebody sits in this vehicle on the host's PC: the pose of that seat, and for a
+-- helicopter (no seats here at all) the seat itself.
+function Coop_NW_Sit(vid, pid, n)
+	local v = System:GetEntity(vid);
+	local p = System:GetEntity(pid);
+	if (type(v) ~= "table" or type(p) ~= "table" or not p.cnt) then return; end
+	local anim;
+	if (v.hely) then
+		if (n == 1) then anim = "heli_gunner"; else anim = "sidle"; end
+		p.theVehicle = v;
+		p.NWHeli = 1;
+		p:ActivatePhysics(0);
+	elseif (type(VC) == "table" and type(v.passengerLimit) == "number" and type(v.passengersTT) == "table") then
+		local t = VC.FindUserTable(v, p);
+		if (t) then anim = t.sit_anim; end
+	end
+	if (anim) then p:StartAnimation(0, anim, 0, 0, 1); end
+end
+
+function Coop_NW_HeliOut(pid)
+	local p = System:GetEntity(pid);
+	if (type(p) ~= "table" or not p.NWHeli) then return; end
+	p.NWHeli = nil;
+	p.theVehicle = nil;
+	p:ActivatePhysics(1);
+	p:ResetAnimation(0);
+end
+
+-- Client: this vehicle is driven from here. A chain that ties it to something (Boat:
+-- boatpull and its raft) lets go of it here, for the driver's PC keeps loose things where
+-- the host has them, and the raft held the boat. On the host it is tied as before.
+function Coop_NW_FreeChains(vid)
+	local v = System:GetEntity(vid);
+	local list = System:GetEntities();
+	if (type(v) ~= "table" or type(list) ~= "table") then return; end
+	local name = v:GetName();
+	for i, c in list do
+		local pr = type(c) == "table" and c.Properties;
+		if (type(pr) == "table" and type(c.Event_ChainBroken) == "function" and pr.rope_name and c.bWasDetached ~= 1 and (pr.AttachTo == name or pr.AttachToUp == name)) then
+			local rp = { entity_id_1 = -1, entity_id_2 = -2, bCheckCollisions = 0 };
+			local other = pr.AttachTo;
+			if (other == name) then other = pr.AttachToUp; end
+			-- (a boat that hangs from the scenery, as in Carrier, stays up until somebody cuts it)
+			local e;
+			if (other and other ~= "") then e = System:GetEntityByName(other); end
+			local ropes = 0;
+			if (e) then
+				rp.entity_id_1 = e.id;
+				c.bWasReset = 0;
+				c.bWasDetached = 1;
+				ropes = pr.num_ropes or 1;
+			end
+			for k = 1, ropes do
+				local rope = pr.rope_name;
+				if (k > 1 or (pr.num_ropes or 1) > 1) then rope = rope..k; end
+				c:SetCharacterPhysicParams(0, rope, PHYSICPARAM_ROPE, rp);
+			end
+			if (e and Game.CoopTrack) then Game:CoopTrack("online: chain "..tostring(c:GetName()).." lets go of "..tostring(name).." on this PC"); end
+		end
+	end
+end
+
 function Coop_Net_Land(from, text)
 	if (g_CoopNetRole ~= 1) then return; end
 	local v = System:GetEntity(tonumber(text));

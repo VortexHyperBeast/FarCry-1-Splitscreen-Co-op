@@ -841,6 +841,7 @@ struct SWorldBind
 	EntityId idIn, id;
 	unsigned char n;
 	bool bSeat;                             // the scripts have them in a seat
+	Vec3 vLocal;                            // where on it (not compared: they climb in)
 	bool operator==(const SWorldBind &o) const { return idIn == o.idIn && id == o.id && n == o.n && bSeat == o.bSeat; }
 };
 static const size_t kBinds = 60;
@@ -871,6 +872,7 @@ struct SBindSink : public IEntitySystemSink
 		b.id = child;
 		b.n = param;
 		b.bSeat = HasSeat(pE);
+		b.vLocal = pE->GetPos(false);
 		all.push_back(b);
 	}
 };
@@ -905,8 +907,32 @@ static void HostBinds(int nTo)              // -1 = everybody, when there is som
 		stm.Write((unsigned short)sink.all[i].id);
 		stm.Write(sink.all[i].n);
 		stm.Write(sink.all[i].bSeat);
+		stm.Write(sink.all[i].vLocal);
 	}
 	CoopNetSend(nTo, eNetWorld, stm);
+}
+
+// Their place on the vehicle and the pose of the seat. The game's script gives both only on
+// the host when somebody climbed in, and a helicopter has no seats at all on a joined PC (its
+// tables are made in InitServer): crowe2 was 1600 m off (run 374).
+static void SitRight(const SWorldBind &w, IEntity *pIn, IEntity *pE)
+{
+	if (!pE->IsBound() || !(w.vLocal.Length() < 60.0f))      // (not a number: no)
+		return;
+	float fOff = (pE->GetPos(false) - w.vLocal).Length();
+	bool bOff = !(fOff < 0.5f), bNoSeat = w.bSeat && !HasSeat(pE);
+	if (!bOff && !bNoSeat)
+		return;
+	if (bOff)
+		pE->SetPos(w.vLocal, false);
+	char sz[96];
+	_snprintf(sz, sizeof(sz), "if (Coop_NW_Sit) then Coop_NW_Sit(%d, %d, %d); end", (int)w.idIn, (int)w.id, (int)w.n);
+	sz[sizeof(sz) - 1] = 0;
+	WorldScript(sz);
+	static int s_nSaid = 0;
+	if (s_nSaid++ < 40)
+		CoopTrack("online: %s in %s (%d): %.1f m off their seat here, put right%s", pE->GetName(), pIn->GetName(), (int)w.n, bOff ? fOff : 0.0f,
+			!bNoSeat ? "" : HasSeat(pE) ? ", sits now" : ", still without a seat");
 }
 
 static void ClientBinds(CStream &stm)
@@ -919,7 +945,7 @@ static void ClientBinds(CStream &stm)
 	{
 		unsigned short idIn = 0, id = 0;
 		SWorldBind b;
-		if (!stm.Read(idIn) || !stm.Read(id) || !stm.Read(b.n) || !stm.Read(b.bSeat))
+		if (!stm.Read(idIn) || !stm.Read(id) || !stm.Read(b.n) || !stm.Read(b.bSeat) || !stm.Read(b.vLocal))
 			return;
 		b.idIn = idIn;
 		b.id = id;
@@ -960,6 +986,8 @@ static void ClientBinds(CStream &stm)
 		bool bIn = false;
 		for (size_t i = 0; i < here.all.size(); i++)
 			bIn = bIn || (here.all[i].id == w.id && here.all[i].idIn == w.idIn);
+		if (bIn)
+			SitRight(w, pIn, pE);
 		if (bIn && (!w.bSeat || HasSeat(pE)))
 		{
 			s_tries.erase(w.id);
@@ -969,7 +997,8 @@ static void ClientBinds(CStream &stm)
 			continue;
 		if (bIn)
 			pIn->Unbind(w.id, w.n, true);
-		pIn->Bind(w.id, w.n, true, true);        // (runs the vehicle's own script for the seat)
+		pIn->Bind(w.id, w.n, true, false);       // (runs the vehicle's own script for the seat)
+		SitRight(w, pIn, pE);
 		if (s_nSaid++ < 40)
 			CoopTrack("online: %s sits in %s (%d) on the host's PC, %s here: put in%s", pE->GetName(), pIn->GetName(), (int)w.n, bIn ? "tied to it without a seat" : "not",
 				w.bSeat && !HasSeat(pE) ? ", but the seat was not taken" : "");
@@ -1105,6 +1134,13 @@ void CoopNetLeftSeat(EntityId idVehicle, EntityId idBody)
 {
 	IEntity *pEnt = WorldEntity(idBody), *pVeh = WorldEntity(idVehicle);
 	CPlayer *pPlayer = WorldPlayer(pEnt);
+	if (pPlayer && pVeh && pPlayer->IsAI() && !pEnt->IsBound())
+	{
+		char szOut[80];                      // (out of a helicopter's seat, see SitRight)
+		_snprintf(szOut, sizeof(szOut), "if (Coop_NW_HeliOut) then Coop_NW_HeliOut(%d); end", (int)idBody);
+		szOut[sizeof(szOut) - 1] = 0;
+		WorldScript(szOut);
+	}
 	if (!pPlayer || !pVeh || !pPlayer->GetVehicle() || pPlayer->GetVehicle()->GetEntity() != pVeh)
 		return;                              // (the game did it)
 	char sz[96];

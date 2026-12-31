@@ -211,11 +211,83 @@ bool CoopNetDriveMsg(int nWhat, CStream &stm)
 	return false;
 }
 
+// What is in the way of a boat that does not move: once in the log, and it is lifted a little.
+struct SPush { EntityId id; Vec3 v; float fAt; bool bDone; SPush() : id(0), v(0, 0, 0), fAt(0), bDone(false) {} };
+static SPush s_push[COOP_MAX_PLAYERS];
+
+static void StuckBoat(SPush &p, IEntity *pVeh, float fNow)
+{
+	p.bDone = true;
+	IPhysicalWorld *pWorld = CoopNetGame()->GetSystem()->GetIPhysicalWorld();
+	Vec3 vLo, vHi, v = pVeh->GetPos();
+	pVeh->GetBBox(vLo, vHi);
+	pe_status_dynamics sd;
+	bool bDyn = pVeh->GetPhysics()->GetStatus(&sd) != 0;
+	string sz;
+	IPhysicalEntity **ppList = 0;
+	int n = pWorld->GetEntitiesInBox(vectorf(vLo), vectorf(vHi), ppList, ent_living | ent_rigid | ent_sleeping_rigid | ent_static | ent_independent);
+	for (int i = 0; i < n && sz.size() < 200; i++)
+	{
+		if (ppList[i] == pVeh->GetPhysics())
+			continue;
+		IEntity *pE = (IEntity *)ppList[i]->GetForeignData(0);
+		char szOne[96];
+		_snprintf(szOne, sizeof(szOne), "%s%s (type %d)", sz.empty() ? "" : ", ", pE ? pE->GetName() : "scenery", (int)ppList[i]->GetType());
+		szOne[sizeof(szOne) - 1] = 0;
+		sz += szOne;
+	}
+	CoopTrack("online: %s does not move at %.2f %.2f %.2f with its driver pushing, mass %.0f, beside it: %s; lifted a little", pVeh->GetName(), v.x, v.y, v.z,
+		bDyn ? sd.mass : 0.0f, sz.empty() ? "nothing" : sz.c_str());
+	pVeh->SetPos(v + Vec3(0, 0, 0.3f));
+}
+
+static void ClientPushes(float fNow)
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS && g_pCoop; i++)
+	{
+		SPush &p = s_push[i];
+		EntityId id = i == 0 ? CoopNetGame()->m_pClient->GetPlayerId() : g_pCoop->GetSlot(i).id;
+		IEntity *pEnt = i == 0 || g_pCoop->IsLocalPlayer(id) ? DriveEntity(id) : 0;
+		CPlayer *pPlayer = 0;
+		if (pEnt && pEnt->GetContainer())
+			pEnt->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pPlayer);
+		IEntity *pVeh = Drives(pPlayer) ? pPlayer->GetVehicle()->GetEntity() : 0;
+		if (!pVeh || !pVeh->GetPhysics())
+		{
+			p.id = 0;
+			continue;
+		}
+		Vec3 v = pVeh->GetPos();
+		if (p.id != pVeh->GetId())
+		{
+			p.id = pVeh->GetId();
+			p.bDone = false;
+			p.v = v;
+			p.fAt = fNow;
+			char sz[80];
+			_snprintf(sz, sizeof(sz), "if (Coop_NW_FreeChains) then Coop_NW_FreeChains(%d); end", (int)p.id);
+			sz[sizeof(sz) - 1] = 0;
+			CoopNetGame()->GetSystem()->GetIScriptSystem()->ExecuteBuffer(sz, strlen(sz));
+		}
+		CVehicle *pV = pPlayer->GetVehicle();
+		CXEntityProcessingCmd &cmd = pV->CoopLastMove();
+		bool bPush = cmd.CheckAction(ACTION_MOVE_FORWARD) || cmd.CheckAction(ACTION_MOVE_BACKWARD);
+		if (!bPush || !pV->IsBoat() || !pV->m_btInWater || (v - p.v).Length() > 0.3f || fNow < p.fAt)
+		{
+			p.v = v;
+			p.fAt = fNow;
+		}
+		else if (!p.bDone && fNow - p.fAt > 1.0f)
+			StuckBoat(p, pVeh, fNow);
+	}
+}
+
 void CoopNetDriveClient()
 {
 	CXGame *pGame = CoopNetGame();
 	IScriptSystem *pSS = pGame->GetSystem()->GetIScriptSystem();
 	float fNow = CoopSeconds();
+	ClientPushes(fNow);
 	for (int l = 0; l < COOP_MAX_PLAYERS; l++)
 	{
 		if (!s_bGunSet[l] || (s_fGunAt[l] > 0 && fNow - s_fGunAt[l] < 0.3f && fNow >= s_fGunAt[l]))

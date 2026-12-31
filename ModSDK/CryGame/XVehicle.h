@@ -166,6 +166,9 @@ public:
 	int		m_DriverID;
 
 	bool	IsBoat()	{ return (m_Type == VHT_BOAT); }
+#ifdef FC_LOCAL_COOP
+	CXEntityProcessingCmd &CoopLastMove() { return m_cmdLastMove; }
+#endif
 	int		GetType() { return (m_Type); }
 #ifdef FC_LOCAL_COOP
 	float	CoopCameraDist() const { return m_BoatParams.m_fCameraDist; }
