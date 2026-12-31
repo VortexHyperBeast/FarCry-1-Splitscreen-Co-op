@@ -128,6 +128,10 @@ function Coop_NW_PatchGlider(c)
 	if (type(c.OnCollide) == "function") then
 		local f = c.OnCollide;
 		c.OnCollide = function(self, hit)
+			if (g_CoopNetRole == 1 and self.NWDrivenAt and _time >= self.NWDrivenAt and _time - self.NWDrivenAt < 0.5) then
+				-- (a joined pilot: here it only follows their path, their own PC says when it lands)
+				return VC.OnCollideClient(self, hit);
+			end
 			if (g_CoopNetRole ~= 2) then return %f(self, hit); end
 			VC.OnCollideClient(self, hit);
 			if (type(hit) ~= "table" or not hit.fSpeed or hit.fSpeed <= .1) then return; end
@@ -147,6 +151,21 @@ function Coop_NW_PatchGlider(c)
 			return r;
 		end
 	end
+end
+
+-- Client: the host took somebody out of a seat, and the game's own script did not let
+-- them go here (a glider has nothing for that: it is in no multiplayer level).
+function Coop_NW_LeftOut(vid, pid)
+	local v = System:GetEntity(vid);
+	local p = System:GetEntity(pid);
+	if (type(v) ~= "table" or type(p) ~= "table" or type(VC) ~= "table") then return; end
+	local t = v.driverT;
+	if (type(v.passengerLimit) == "number") then t = VC.FindUserTable(v, p) or t; end
+	if (type(t) ~= "table") then return; end
+	local was = t.entity;
+	t.entity = p;
+	VC.ReleaseUser(v, t);
+	if (was and was ~= p) then t.entity = was; end
 end
 
 function Coop_Net_Land(from, text)

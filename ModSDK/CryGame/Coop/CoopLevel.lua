@@ -1546,7 +1546,7 @@ function Coop_TakeSeat(vid, pid)
 	local v = System:GetEntity(vid);
 	local p = System:GetEntity(pid);
 	if (type(v) ~= "table" or type(p) ~= "table" or p.theVehicle or type(VC) ~= "table") then return 0; end
-	if (type(v.driverT) ~= "table" or v.bParaglider) then return 0; end
+	if (type(v.driverT) ~= "table" or v.bParaglider or v.bExploded == 1) then return 0; end
 	if (v.flipTime and v.flipTime > 0) then return 0; end
 	if (VC.VehicleUsable and VC.VehicleUsable(v) == nil) then return 0; end
 	local t = nil;
@@ -2240,7 +2240,8 @@ function Coop_VehicleEntryWhy(id, tag)
 			if (dd < 36) then
 				n = n + 1;
 				local why = "ok";
-				if (p.current_mounted_weapon) then why = "on a mounted gun";
+				if (v.bExploded == 1) then why = "a wreck";
+				elseif (p.current_mounted_weapon) then why = "on a mounted gun";
 				elseif (v.flipTime and v.flipTime > 0) then why = "vehicle flipped ("..tostring(v.flipTime)..")";
 				elseif (p.theVehicle) then why = "player still marked in a vehicle: "..tostring(p.theVehicle.GetName and p.theVehicle:GetName());
 				elseif (p.outOfVehicleTime and _time - p.outOfVehicleTime < 1) then why = "just got out";
@@ -2308,7 +2309,9 @@ function Coop_EnterNearby(id)
 		-- table can be shared between the level's glider and our copies, build
 		-- 130: P4 found "nothing usable" beside a free copy)
 		local taken = type(v) == "table" and v.bParaglider and type(v.driverT) == "table" and type(v.driverT.entity) == "table" and v.driverT.entity.theVehicle == v;
-		if (type(v) == "table" and type(v.driverT) == "table" and v.GetPos and not taken) then
+		-- (a buggy blown to pieces stays in the level, hidden: whoever pressed USE there
+		-- got into it and could not get out, run 351, Pier)
+		if (type(v) == "table" and type(v.driverT) == "table" and v.GetPos and not taken and v.bExploded ~= 1) then
 			local vp = v:GetPos();
 			local d = (vp.x - mp.x) * (vp.x - mp.x) + (vp.y - mp.y) * (vp.y - mp.y);
 			local near = d < 9;

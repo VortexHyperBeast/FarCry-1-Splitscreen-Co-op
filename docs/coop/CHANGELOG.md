@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.96 (in work), UNTESTED
+From the vehicle run over all levels on 351:
+- FIX (splitscreen too): a buggy blown to pieces stays in the level, invisible. USE beside that place put a player into it, and they could not get out (Pier, Buggy0 and Buggy1). Wrecks can no longer be entered.
+- FIX (online): cars hardly moved and boats raced when a joined player drove (Pier, Fort, Treehouse). The host measured the joined PC's clock with its timer but used it with its physics clock, and those two drift apart after a load. It now uses the physics clock for both; the joined PC also ignores steps of its clock that cannot be.
+- FIX (online): a glider flown by a joined player ended its flight when the host's copy touched something (Pier, after 3 m). Now only the pilot's PC says when it lands.
+- FIX (online): a player the host took out of a glider stayed in it on the joined PCs. "is out of ... as on the host's PC" in the log.
+- FIX (online): a player who got out beside a bump in the ground counted as standing behind a wall and was moved for nothing (Training). It takes a wall as high as the vehicle now, the log says what is in the way, and a new place is only taken when it passes the same check, if there is one.
+
 ## v1.95 = coop-run360 (protocol 7), UNTESTED
 - FIX (online): where the lost enemies came from. The engine works out a body's speed as way / time, and on a joined PC that time could be 0. The result, no number, stayed in the angle of the legs and went from there into the physics and the place. Such a speed is now replaced ("speed is no number" in the log), and an angle that is none is straightened. The repair from v1.94 stays as a second net.
 - FIX (online): an enemy the host's game puts to rest in the middle of a walk (nobody near) walked on for metres on the joined PCs, because the game sends no place for a resting body. The host now says where they stand.

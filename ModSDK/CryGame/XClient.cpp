@@ -2600,7 +2600,13 @@ bool CXClient::OnServerMsgBindEntity(CStream &stm)
 			if(bBindUnbind)
 				pParent->Bind(idChild,cParam,true);	// bClientOnly=true
 			else
+			{
 				pParent->Unbind(idChild,cParam,true);	// bClientOnly=true
+#ifdef FC_LOCAL_COOP
+				if (CoopNetClient())
+					CoopNetLeftSeat(idParent, idChild);
+#endif
+			}
 		}
 	}
 
