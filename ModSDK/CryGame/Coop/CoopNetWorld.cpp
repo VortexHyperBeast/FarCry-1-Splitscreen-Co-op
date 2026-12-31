@@ -730,7 +730,7 @@ static void ClientRides(bool bLate)
 			continue;
 		IEntity *pEnt = WorldEntity(r.idBody), *pVeh = WorldEntity(r.idVehicle);
 		CPlayer *pPlayer = WorldPlayer(pEnt);
-		if (!pPlayer || !pVeh || pPlayer->m_pVehicle)
+		if (!pPlayer || !pVeh || pPlayer->GetVehicle())
 		{
 			EndSeat(r);
 			continue;
