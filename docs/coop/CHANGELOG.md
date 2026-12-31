@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.84, test build (online co-op: weapon in hand, crash), UNTESTED
+## v1.84 (coop-run298), test build (online co-op: weapon in hand, crash), UNTESTED
 - FIX: the joined player had no weapon and no ammo on their screen, and full health all the time: the engine leaves out what it gets for a body that this PC moves itself. Health, armor, weapons, ammo, grenades, fire mode and reloading now come in a message of their own (`MSG_ME`), 20 times a second when something changes.
 - FIX: the host crashed when the other player left and their menu looked for games on the network. The host does not answer such questions any more (joining is by address).
 - "online: the host answered, loading" / "level loaded" lines on the joining PC: where the time goes.
