@@ -829,6 +829,215 @@ static void ClientRest(CStream &stm)
 	}
 }
 
+//////////////////////////////////////////////////////////////////////
+// Enemies in a seat. The engine tells a seat once, when it is taken or when the vehicle is
+// first told to a PC. Somebody whose body was not there yet at that moment stood where the
+// level starts them, for good, while the vehicle drove or flew on without them (run 360,
+// Training: crowe2 of Gunship3 after a checkpoint load). The host says who sits where, all of
+// it, to who joins, at every change and every few seconds.
+//////////////////////////////////////////////////////////////////////
+struct SWorldBind
+{
+	EntityId idIn, id;
+	unsigned char n;
+	bool bSeat;                             // the scripts have them in a seat
+	bool operator==(const SWorldBind &o) const { return idIn == o.idIn && id == o.id && n == o.n && bSeat == o.bSeat; }
+};
+static const size_t kBinds = 60;
+static std::vector<SWorldBind> s_binds;     // as told last
+static float s_fBindsAt = 0;
+
+static bool HasSeat(IEntity *pE)
+{
+	_SmartScriptObject o(CoopNetGame()->GetSystem()->GetIScriptSystem(), true);
+	return pE->GetScriptObject() && pE->GetScriptObject()->GetValue("theVehicle", o);
+}
+
+struct SBindSink : public IEntitySystemSink
+{
+	std::vector<SWorldBind> all;
+	void OnSpawnContainer(CEntityDesc &ed, IEntity *pEntity) {}
+	void OnSpawn(IEntity *e, CEntityDesc &ed) {}
+	void OnRemove(IEntity *e) {}
+	void OnUnbind(EntityId id, EntityId child, unsigned char param) {}
+	void OnBind(EntityId id, EntityId child, unsigned char param)
+	{
+		IEntity *pE = WorldEntity(child);
+		CPlayer *pPlayer = pE && !pE->IsGarbage() ? WorldPlayer(pE) : 0;
+		if (!pPlayer || !pPlayer->IsAI() || g_pCoop->GetSlotOfEntity(child) >= 0 || all.size() >= kBinds)
+			return;
+		SWorldBind b;
+		b.idIn = id;
+		b.id = child;
+		b.n = param;
+		b.bSeat = HasSeat(pE);
+		all.push_back(b);
+	}
+};
+
+static void FindBinds(SBindSink &sink)
+{
+	IEntityItPtr pIt = CoopNetGame()->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+		if (!pE->IsGarbage())
+			pE->SinkRebind(&sink);
+}
+
+static void HostBinds(int nTo)              // -1 = everybody, when there is something new or it is time
+{
+	SBindSink sink;
+	FindBinds(sink);
+	float fNow = CoopSeconds();
+	if (nTo < 0)
+	{
+		if (sink.all == s_binds && fNow - s_fBindsAt < 4.0f && fNow >= s_fBindsAt)
+			return;
+		s_binds = sink.all;
+		s_fBindsAt = fNow;
+	}
+	CStream stm;
+	stm.Write((unsigned char)eWBinds);
+	stm.Write((unsigned char)sink.all.size());
+	for (size_t i = 0; i < sink.all.size(); i++)
+	{
+		stm.Write((unsigned short)sink.all[i].idIn);
+		stm.Write((unsigned short)sink.all[i].id);
+		stm.Write(sink.all[i].n);
+		stm.Write(sink.all[i].bSeat);
+	}
+	CoopNetSend(nTo, eNetWorld, stm);
+}
+
+static void ClientBinds(CStream &stm)
+{
+	unsigned char n = 0;
+	if (!stm.Read(n))
+		return;
+	std::vector<SWorldBind> want;
+	for (int i = 0; i < n; i++)
+	{
+		unsigned short idIn = 0, id = 0;
+		SWorldBind b;
+		if (!stm.Read(idIn) || !stm.Read(id) || !stm.Read(b.n) || !stm.Read(b.bSeat))
+			return;
+		b.idIn = idIn;
+		b.id = id;
+		want.push_back(b);
+	}
+	SBindSink here;
+	FindBinds(here);
+	static int s_nSaid = 0;
+	// out of what they are not in any more
+	for (size_t i = 0; i < here.all.size(); i++)
+	{
+		const SWorldBind &h = here.all[i];
+		bool bRight = want.size() >= kBinds;      // (more than were told: nothing is known of the rest)
+		for (size_t k = 0; k < want.size(); k++)
+			bRight = bRight || (want[k].id == h.id && want[k].idIn == h.idIn);
+		IEntity *pIn = WorldEntity(h.idIn), *pE = WorldEntity(h.id);
+		if (bRight || !pIn || !pE)
+			continue;
+		pIn->Unbind(h.id, h.n, true);
+		CoopNetLeftSeat(h.idIn, h.id);
+		if (s_nSaid++ < 40)
+			CoopTrack("online: %s does not sit in %s on the host's PC: taken out", pE->GetName(), pIn->GetName());
+	}
+	// and into what they are in
+	static std::map<EntityId, int> s_tries;
+	static int s_nLevel = -1;
+	if (s_nLevel != g_pCoop->GetLevelCounter())
+	{
+		s_nLevel = g_pCoop->GetLevelCounter();
+		s_tries.clear();
+	}
+	for (size_t k = 0; k < want.size(); k++)
+	{
+		const SWorldBind &w = want[k];
+		IEntity *pIn = WorldEntity(w.idIn), *pE = WorldEntity(w.id);
+		if (!pIn || !pE || pIn->IsGarbage() || pE->IsGarbage() || !WorldPlayer(pE))
+			continue;
+		bool bIn = false;
+		for (size_t i = 0; i < here.all.size(); i++)
+			bIn = bIn || (here.all[i].id == w.id && here.all[i].idIn == w.idIn);
+		if (bIn && (!w.bSeat || HasSeat(pE)))
+		{
+			s_tries.erase(w.id);
+			continue;
+		}
+		if (++s_tries[w.id] > 5)
+			continue;
+		if (bIn)
+			pIn->Unbind(w.id, w.n, true);
+		pIn->Bind(w.id, w.n, true, true);        // (runs the vehicle's own script for the seat)
+		if (s_nSaid++ < 40)
+			CoopTrack("online: %s sits in %s (%d) on the host's PC, %s here: put in%s", pE->GetName(), pIn->GetName(), (int)w.n, bIn ? "tied to it without a seat" : "not",
+				w.bSeat && !HasSeat(pE) ? ", but the seat was not taken" : "");
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// People sleep in the engine till they are drawn for the first time (their body then walks on
+// the spot, their scripts do not run). The host never draws what only a joined player sees:
+// each joined PC says whom it draws.
+//////////////////////////////////////////////////////////////////////
+static void ClientSeen()
+{
+	static std::map<EntityId, float> s_said;
+	float fNow = CoopSeconds();
+	int nFrame = CoopNetGame()->GetSystem()->GetIRenderer()->GetFrameID();
+	std::vector<EntityId> seen;
+	IEntityItPtr pIt = CoopNetGame()->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while (seen.size() < 60 && (pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage() || pE->IsHidden() || !pE->GetDrawFrame(0) || abs(nFrame - pE->GetDrawFrame(0)) > 8)
+			continue;
+		CPlayer *pPlayer = WorldPlayer(pE);
+		if (!pPlayer || !pPlayer->IsAI())
+			continue;
+		float &fAt = s_said[pE->GetId()];
+		if (fAt > 0 && fNow >= fAt && fNow - fAt < 5.0f)
+			continue;
+		fAt = fNow;
+		seen.push_back(pE->GetId());
+	}
+	if (seen.empty())
+		return;
+	CStream stm;
+	stm.Write((unsigned char)eWSeen);
+	stm.Write((unsigned char)seen.size());
+	for (size_t i = 0; i < seen.size(); i++)
+		stm.Write((unsigned short)seen[i]);
+	CoopNetSend(0, eNetWorld, stm);
+}
+
+static void HostSeen(int nFrom, CStream &stm)
+{
+	unsigned char n = 0;
+	if (!stm.Read(n))
+		return;
+	for (int i = 0; i < n; i++)
+	{
+		unsigned short id = 0;
+		if (!stm.Read(id))
+			return;
+		IEntity *pE = WorldEntity(id);
+		CPlayer *pPlayer = pE && !pE->IsGarbage() ? WorldPlayer(pE) : 0;
+		if (!pPlayer || !pPlayer->IsAI())
+			continue;
+		static int s_nSaid = 0;
+		static std::map<EntityId, int> s_level;
+		if (!pE->GetDrawFrame(0) && s_level[id] != g_pCoop->GetLevelCounter() + 1)
+		{
+			s_level[id] = g_pCoop->GetLevelCounter() + 1;
+			if (s_nSaid++ < 40)
+				CoopTrack("online: %s was first seen by P%d: awake", pE->GetName(), nFrom + 1);
+		}
+		pE->SetSleep(false);
+	}
+}
+
 static void HostRides()
 {
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -1174,6 +1383,8 @@ static void OnWorld(int nFrom, CStream &stm)
 		}
 		if (nType == eWReady)
 			CoopNetReadyMsg(nFrom, stm);
+		if (nType == eWSeen)
+			HostSeen(nFrom, stm);
 		return;
 	}
 	if (!CoopNetClient() || !CoopNetGame()->m_pClient)
@@ -1268,6 +1479,9 @@ static void OnWorld(int nFrom, CStream &stm)
 	case eWRest:
 		ClientRest(stm);
 		return;
+	case eWBinds:
+		ClientBinds(stm);
+		return;
 	case eWWait:
 		CoopNetWaitMsg(stm);
 		return;
@@ -1292,6 +1506,7 @@ static void OnJoined(int nSlot)
 			SendRide(nSlot, i);
 	s_szLabel[nSlot] = "";
 	CoopNetDriveJoined(nSlot);
+	HostBinds(nSlot);
 	char sz[128];
 	_snprintf(sz, sizeof(sz), "if (Coop_NW_Joined) then Coop_NW_Joined(%d); end", nSlot + 1);
 	WorldScript(sz);
@@ -1331,6 +1546,8 @@ void CoopNetWorldNewLevel()
 	}
 	s_seqs.clear();
 	s_rest.clear();
+	s_binds.clear();
+	s_fBindsAt = 0;
 	CoopNetDriveClear();
 	if (s_nRole)
 		WorldScript("if (Coop_NW_Reset) then Coop_NW_Reset(); end");
@@ -1392,6 +1609,7 @@ void CoopNetWorldFrame()
 		{
 			s_fNextRest = fNow + 0.5f;
 			HostRest();
+			HostBinds(-1);
 		}
 		return;
 	}
@@ -1402,6 +1620,12 @@ void CoopNetWorldFrame()
 	ClientRides(false);
 	CoopNetDriveClient();
 	ClientLabel();
+	static float s_fNextSeen = 0;
+	if (fNow >= s_fNextSeen || s_fNextSeen - fNow > 1.0f)
+	{
+		s_fNextSeen = fNow + 0.25f;
+		ClientSeen();
+	}
 }
 
 void CoopNetWorldLate()

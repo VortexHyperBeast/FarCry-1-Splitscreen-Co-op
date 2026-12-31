@@ -53,7 +53,7 @@
 
 void CoopTrack(const char *szFormat, ...);
 
-static const int   kProtocol     = 7;       // both PCs need the same
+static const int   kProtocol     = 8;       // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
 static const float kHostLoads = 90.0f;      // the host's game ended while I came in: a load, or for good after this long
