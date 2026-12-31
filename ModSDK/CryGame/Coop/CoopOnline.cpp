@@ -55,6 +55,7 @@ void CoopTrack(const char *szFormat, ...);
 static const int   kProtocol     = 6;       // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
+static const float kHostLoads = 90.0f;      // the host's game ended while I came in: a load, or for good after this long
 static const float kHostAway = 600.0f;      // ... and how long a client waits for a host who quit
 static const float kComeBackLost = 45.0f;   // ... and after a lost connection
 static const float kSilent       = 45.0f;   // seconds without a word: the other PC is gone (ALT+TAB in fullscreen stops a game)
@@ -221,12 +222,13 @@ static struct SClientState
 	float  fHeard;                           // last message from the host
 	float  fNoBody;                          // connected since then, not in the game yet (0 = no)
 	int    nMsgs, nBad, nLastMsg;
+	float  fHostGone;                        // ended while I came in: given up at this time, 0 = no
 	float  fTryAt;                           // this try began, 0 = the host answered
 	bool   bNextPort, bPortOk;                // this try went to the next port; that is where the host was
 } s_cl;
 
 bool CoopNetHosting() { return s_nMode == 1; }
-void CoopNetAnswered() { s_cl.fTryAt = 0; }
+void CoopNetAnswered() { s_cl.fTryAt = 0; s_cl.fHostGone = 0; }
 bool CoopNetClient()  { return s_nMode == 2; }
 
 int CoopNetRemoteCount()
@@ -1228,6 +1230,7 @@ static void ClientOff(const char *szWhy)
 	s_nMode = 0;
 	s_cl.bWant = false;
 	s_cl.bIn = s_cl.bWasIn = false;
+	s_cl.fHostGone = 0;
 	s_cl.nSlot = -1;
 	CoopNetCouchClear();
 	s_cl.szStop = szWhy;
@@ -1267,11 +1270,18 @@ void CoopNetDisconnected(const char *szCause)
 		s_cl.fWaitUntil = NetNow() + kHostAway;
 	}
 	bool bEnd = strstr(szCause, "CoopVersion") || strstr(szCause, "CoopFull") || strstr(szCause, "CoopLeft") ||
-		strstr(szCause, "Kicked") || (strstr(szCause, "ServerShutdown") && !s_cl.bWasIn) || strstr(szCause, "VersionError");
+		strstr(szCause, "Kicked") || strstr(szCause, "VersionError");
 	if (bEnd)
 	{
 		ClientOff(szCause);
 		return;
+	}
+	// (the server says the same for a checkpoint load, a new level and the end of the game)
+	if (strstr(szCause, "ServerShutdown") && !s_cl.bWasIn)
+	{
+		s_cl.nTries = 0;
+		s_cl.fHostGone = NetNow() + kHostLoads;
+		CoopTrack("online: the host's game ended while I came in: a load, or for good? Trying again for %.0f s", kHostLoads);
 	}
 	if (strstr(szCause, "CoopLevel"))
 		s_cl.nTries = 0;                     // the host changes the level: wait for it
@@ -1386,6 +1396,11 @@ static void ClientFrame()
 	{
 		if (!s_cl.bWant || fNow < s_cl.fNextTry)
 			return;
+		if (s_cl.fHostGone > 0 && fNow > s_cl.fHostGone)
+		{
+			ClientOff("@ServerShutdown");
+			return;
+		}
 		if (s_cl.nTries >= 40 && fNow > s_cl.fWaitUntil)
 		{
 			ClientOff("no answer from the host");
