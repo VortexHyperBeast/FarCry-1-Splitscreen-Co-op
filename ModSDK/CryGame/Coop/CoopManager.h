@@ -231,7 +231,7 @@ public:
 	int  JoinRemote(int nWant);     // a player from another PC: their slot (nWant if free), -1 = full
 	void NetHostMe(int nSlot);       // a joined player's own health, weapons and ammo, to their PC
 	void NetReadMe(CStream &stm);
-	void NetApplyMe();
+	void NetApplyMe(int nSlot);
 	void NetNotice(const char *szWhat, int nSlot, const char *szName);   // "NAME left" on every screen
 	bool HasBody(int nSlot) const;  // in the level and not dead
 	int  GetLevelCounter() const { return m_nLevelCounter; }
@@ -270,7 +270,15 @@ public:
 	void NetTeamDirty();
 	bool NetBodyMaySend(IEntity *pEnt, CPlayer *pPlayer);
 	BYTE NetLimpMask() const;
-	bool NetUseHeld();
+	bool NetUseHeld(int nSlot = 0);
+	friend struct SCoopLocalAs;
+	int  NetSlot(int nHost) const;     // guest: the host's slot number <-> the one here
+	int  CfgSlot(int nSlot) const;     // whose settings on this PC (CoopNetCouch.cpp)
+	Vec3 &NetLook(int nSlot) { return m_players[nSlot].cmd.GetDeltaAngles(); }
+	CXEntityProcessingCmd &NetCmd(int nSlot) { return m_players[nSlot].cmd; }
+	void NetSay(const char *sz);
+	void NetShowLabel(int nSlot, const char *sz);
+	bool NetSceneUp();                 // host: nobody comes in now, a cutscene plays
 	void NetPlayersMessage(int nFrom, class CStream &stm);
 	int  NumOf(int nSlot) const;       // the number (1-4) everybody knows a player by
 	void DrawNetWait();                // "Waiting for P2 ..." (CoopNetSave.cpp)
@@ -328,7 +336,7 @@ private:
 	void NetHostBodies();
 	void NetWriteTeam(CStream &stm);
 	void NetReadTeam(CStream &stm);
-	int  NetSlot(int nHost) const;     // guest: the host's slot number <-> the one here
+	void UpdateCouch(float fFrameTime);   // guest: this PC's second, third and fourth player (CoopNetCouch.cpp)
 	float BleedTime() const;           // (the host's settings count)
 	float RespawnTime() const;
 	bool  m_bGuest, m_bGuestTeam;
@@ -802,6 +810,16 @@ private:
 };
 
 extern CCoopManager *g_pCoop;
+
+// Guest: this local player is the game's local player meanwhile (CoopNetCouch.cpp).
+struct SCoopLocalAs
+{
+	int      m_nSlot;
+	EntityId m_idPrev;
+	Vec3     m_vLook;
+	SCoopLocalAs(int nLocal);
+	~SCoopLocalAs();
+};
 
 // Player skins: the game's player character models.
 int         CoopSkinCount();

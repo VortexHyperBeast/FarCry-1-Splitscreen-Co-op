@@ -569,6 +569,7 @@ static int CoopDetectPadType()
 
 int CCoopManager::PadTypeOf(int nSlot)
 {
+	nSlot = CfgSlot(nSlot);
 	int nSet = (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && coop_padtype[nSlot]) ? coop_padtype[nSlot]->GetIVal() : -1;
 	if (nSet >= 0)
 		return nSet;

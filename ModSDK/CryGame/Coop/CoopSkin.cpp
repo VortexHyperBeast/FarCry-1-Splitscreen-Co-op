@@ -20,6 +20,7 @@
 
 #include "CoopManager.h"
 #include "CoopOnline.h"
+#include "CoopNetCouch.h"
 #include "CoopSkin.h"
 #include "Game.h"
 #include "XPlayer.h"
@@ -154,7 +155,7 @@ static struct SSkinSlot
 static int  s_nTold[COOP_MAX_PLAYERS]  = { kNone, kNone, kNone, kNone };
 static bool s_bTell = true;
 static int  s_nHost[COOP_MAX_PLAYERS] = { kNone, kNone, kNone, kNone };
-static int  s_nAsked = kNone;
+static int  s_nAsked[COOP_MAX_PLAYERS] = { kNone, kNone, kNone, kNone };      // by player of this PC
 
 const char *CCoopManager::SkinWanted(int nSlot)
 {
@@ -300,13 +301,20 @@ void CCoopManager::UpdateSkins()
 	if (m_bGuest)
 	{
 		// My own pick, to the host.
-		int nMine = coop_model[0] ? FindSkin(coop_model[0]->GetString()) : -1;
-		if (nMine >= 0 && nMine != s_nAsked && CoopNetMySlot() >= 0)
+		for (int c = 0; c < COOP_MAX_PLAYERS; c++)
 		{
-			CStream stm;
-			stm.Write((unsigned char)nMine);
-			if (CoopNetSend(0, eNetSkin, stm))
-				s_nAsked = nMine;
+			int l = c == 0 ? 0 : CoopNetCouchSlot(c);
+			int nMine = l >= 0 && coop_model[c] ? FindSkin(coop_model[c]->GetString()) : -1;
+			if (l < 0)
+				s_nAsked[c] = kNone;
+			if (nMine >= 0 && nMine != s_nAsked[c] && CoopNetMySlot() >= 0)
+			{
+				SCoopNetAs as(l);
+				CStream stm;
+				stm.Write((unsigned char)nMine);
+				if (CoopNetSend(0, eNetSkin, stm))
+					s_nAsked[c] = nMine;
+			}
 		}
 		return;
 	}
@@ -374,8 +382,7 @@ void CoopSkinNetInit()
 void CoopSkinGuestReset()
 {
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-		s_nHost[i] = kNone;
-	s_nAsked = kNone;
+		s_nHost[i] = s_nAsked[i] = kNone;
 }
 
 //////////////////////////////////////////////////////////////////////

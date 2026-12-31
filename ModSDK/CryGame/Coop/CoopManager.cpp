@@ -35,6 +35,7 @@
 #include <I3DEngine.h>
 
 #include "CoopOnline.h"
+#include "CoopNetCouch.h"
 #include "CoopNetWorld.h"
 #include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
@@ -1072,10 +1073,10 @@ EntityId CCoopManager::GetP1Id() const
 
 bool CCoopManager::IsLocalPlayer(EntityId id) const
 {
-	if (id == INVALID_WID || m_bGuest)      // (a guest's teammates are not played here)
+	if (id == INVALID_WID)
 		return false;
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
-		if (m_players[i].bActive && m_players[i].id == id)
+		if (m_players[i].bActive && m_players[i].id == id && !(m_bGuest && m_players[i].bRemote))   // (a guest's teammates on other PCs are not played here)
 			return true;
 	return false;
 }
@@ -1146,6 +1147,8 @@ void CCoopManager::LoadPadAssignment()
 
 void CCoopManager::SavePadAssignment()
 {
+	if (m_bGuest)
+		return;                  // (the numbers are the host's there)
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		if (coop_pad[i])
 			coop_pad[i]->Set(m_players[i].nPad + 1);
@@ -1197,7 +1200,18 @@ void CCoopManager::Join(int nSlot, int nPad)
 void CCoopManager::Leave(int nSlot)
 {
 	if (m_bGuest)
+	{
+		if (CoopNetCouchOf(nSlot))
+		{
+			CoopNetCouchLeave(nSlot);
+			m_input.SetRumble(m_players[nSlot].nPad, 0, 0);
+			m_players[nSlot].nPad = -1;
+			m_players[nSlot].bRemote = true;     // (till the host has taken them out)
+			m_players[nSlot].fBackHeld = 0;
+			m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+		}
 		return;
+	}
 	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !m_players[nSlot].bActive)
 		return;
 	SCoopPlayer &p = m_players[nSlot];
@@ -4564,6 +4578,7 @@ void CCoopManager::PadHintText(int nSlot, const char *szIn, string &szOut)
 unsigned int CCoopManager::PadBind(int nSlot, int nAction) const
 {
 	unsigned int b[COOP_ACT_COUNT];
+	nSlot = CfgSlot(nSlot);
 	CoopParseBinds((nSlot >= 0 && nSlot < COOP_MAX_PLAYERS && coop_binds[nSlot]) ? coop_binds[nSlot]->GetString() : 0, b);
 	return (nAction >= 0 && nAction < COOP_ACT_COUNT) ? b[nAction] : 0;
 }
@@ -4609,7 +4624,8 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	}
 	// This player's buttons (set on the controls page).
 	unsigned int bnd[COOP_ACT_COUNT];
-	CoopParseBinds(coop_binds[nSlot] ? coop_binds[nSlot]->GetString() : 0, bnd);
+	int nCfg = CfgSlot(nSlot);
+	CoopParseBinds(coop_binds[nCfg] ? coop_binds[nCfg]->GetString() : 0, bnd);
 
 	// Move: left stick. Movement is digital in this game, a light push walks.
 	const float kMoveThreshold = 0.25f;
@@ -4643,12 +4659,12 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 		fFovMul = (float)(pCam->GetFov() / 1.5707963267948966);
 	if ((nSlot > 0 || p.bBinoc) && p.fZoom > 1.0f)
 		fFovMul /= p.fZoom;
-	float fSpeed = coop_look[nSlot]->GetFVal() * fFrameTime * fFovMul;
+	float fSpeed = coop_look[nCfg]->GetFVal() * fFrameTime * fFovMul;
 	// Response curve: fine aim near the centre.
 	float rx = pad.rx * fabsf(pad.rx);
 	float ry = pad.ry * fabsf(pad.ry);
 	// Stick up looks up; coop_invert_y 1 for flight-style.
-	if (!coop_invert[nSlot]->GetIVal())
+	if (!coop_invert[nCfg]->GetIVal())
 		ry = -ry;
 	if (rx != 0.0f)
 	{
@@ -5135,7 +5151,7 @@ void CCoopManager::RumbleWhenHurt()
 		CPlayer *pPlayer = GetPlayer(i == 0 ? GetP1Id() : p.id);
 		static int s_lastHealth[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
 		int nHealth = pPlayer ? pPlayer->m_stats.health : 0;
-		if (pPlayer && nHealth < s_lastHealth[i] && coop_rumble[i]->GetIVal())
+		if (pPlayer && nHealth < s_lastHealth[i] && coop_rumble[CfgSlot(i)]->GetIVal())
 		{
 			float fHit = (s_lastHealth[i] - nHealth) / 40.0f;
 			m_input.SetRumble(p.nPad, fHit, fHit * 0.6f);
@@ -6353,6 +6369,15 @@ void CCoopManager::HintLeftBehind(CPlayer *pP1, float fFrameTime)
 bool CCoopManager::TeleportToP1(int nSlot)
 {
 	SCoopPlayer &p = m_players[nSlot];
+	if (m_bGuest)
+	{
+		if (Now() < p.fNextTeleport)
+			return false;
+		p.fNextTeleport = Now() + 1.0f;
+		SCoopNetAs as(nSlot);
+		CoopNetAskTeleport();
+		return true;
+	}
 	CPlayer *pMe = GetPlayer(p.id);
 	CPlayer *pP1 = GetPlayer(GetP1Id());
 	const char *szWhy = 0;
@@ -7356,7 +7381,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 			// Riding along: eyes at the sitting body's head (or above the seat),
 			// looking freely.
 			IEntity *pV = GetEntity(m_players[nSlot].idRide);
-			Vec3 vEye = RideSeatPos(pV, m_players[nSlot].nRideSeat) + Vec3(0, 0, 0.9f);
+			Vec3 vEye = (m_bGuest ? pEnt->GetPos() : RideSeatPos(pV, m_players[nSlot].nRideSeat)) + Vec3(0, 0, 0.9f);
 			if (pPlayer->CoopGetHeadPos(vHead) && vHead.z > vEye.z - 0.6f && vHead.z < vEye.z + 0.6f)
 				vEye = vHead - Vec3(0, 0, 0.15f);
 			cam.SetPos(vEye);

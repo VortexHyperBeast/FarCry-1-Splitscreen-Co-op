@@ -53,6 +53,7 @@ enum ENetChannel
 	eNetWorld2,
 	eNetMenu,
 	eNetSkin,          // CoopSkin.cpp
+	eNetCouch,         // CoopNetCouch.cpp: another player on a joined PC
 	eNetChannels = 16
 };
 typedef void (*CoopNetHandler)(int nFrom, CStream &stm);

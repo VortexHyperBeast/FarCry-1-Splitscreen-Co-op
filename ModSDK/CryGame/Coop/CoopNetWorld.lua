@@ -502,7 +502,17 @@ function Coop_NW_AddUser(self, tbl)
 	return r;
 end
 
+-- (another player of a joined PC at the wheel or a gun, g_CoopCouch: the keyboard stays with the first one)
+function Coop_NW_SetMap(a, b)
+	if (g_CoopCouch == 1) then return; end
+	return Coop_NW_SetMapOrig(a, b);
+end
+
 function Coop_NW_PatchSeats()
+	if (Input and Input.SetActionMap ~= Coop_NW_SetMap and Input.SetActionMap ~= Coop_NW_NoMap) then
+		Coop_NW_SetMapOrig = Input.SetActionMap;
+		Input.SetActionMap = Coop_NW_SetMap;
+	end
 	if (type(VC) == "table" and type(VC.AddUserT) == "function" and VC.AddUserT ~= Coop_NW_AddUser) then
 		Coop_NW_AddUserOrig = VC.AddUserT;
 		VC.AddUserT = Coop_NW_AddUser;

@@ -17,6 +17,7 @@
 
 #include "stdafx.h"
 #ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
 #include "Coop/CoopOnline.h"
 #include "Coop/CoopWatchdog.h"
 void CoopTrack(const char *szFormat, ...);
@@ -2869,6 +2870,8 @@ bool CXClient::OnServerMsgUpdateEntity(CStream &stm)
 	{
 		bool bNoUpdate = m_bIgnoreSnapshot;
 #ifdef FC_LOCAL_COOP
+		// (another player of this PC: read as the client's own player is)
+		SCoopLocalAs coopAs(CoopNetClient() && g_pCoop && g_pCoop->IsLocalPlayer(id) ? g_pCoop->GetSlotOfEntity(id) : 0);
 		// Online co-op: this PC moves its own player, the host only gives health, ammo ...
 		if (CoopNetClient() && id == m_wPlayerID && !ent->IsBound())
 			bNoUpdate = true;

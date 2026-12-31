@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <windows.h>
 #include "CoopNetPlayersLua.inl"
+#include "CoopNetCouch.h"
 
 void CoopTrack(const char *szFormat, ...);
 float CoopSeconds();
@@ -341,8 +342,11 @@ void CCoopManager::NetReadTeam(CStream &stm)
 			if (!p.bActive || p.id != id)
 				CoopTrack("net players: P%d is entity %d", h + 1, (int)id);
 			p.id = id;
-			p.nPad = -1;
-			p.bRemote = true;
+			if (!CoopNetCouchOf(l))          // (else played here too: UpdateCouch)
+			{
+				p.nPad = -1;
+				p.bRemote = true;
+			}
 			p.idRide = idRide;
 		}
 		p.bActive = true;
@@ -512,6 +516,13 @@ static void OnJoined(int nSlot)
 	s_szSentAlert = "none";
 }
 
+void CoopNetPlayersCouch(int nSlot)
+{
+	char sz[96];
+	_snprintf(sz, sizeof(sz), "if (Coop_NP_Joined) then Coop_NP_Joined(%d); end", nSlot + 1);
+	PlayersScript(sz);
+}
+
 static float s_fNextTeam = 0, s_fNextTags = 0, s_fNextPicks = 0, s_fNextInv = 0, s_fNextMe = 0;
 static string s_szTeamKey;
 
@@ -541,9 +552,9 @@ struct SMe
 	short nReload, nCar;
 	short nSlot[PLAYER_MAX_WEAPONS];
 };
-static SMe s_meSent[COOP_MAX_PLAYERS], s_me;
+static SMe s_meSent[COOP_MAX_PLAYERS], s_me[COOP_MAX_PLAYERS];   // (s_me by local slot)
 static float s_fMeSent[COOP_MAX_PLAYERS] = { 0 };
-static bool s_bMe = false;
+static bool s_bMe[COOP_MAX_PLAYERS] = { false };
 
 void CCoopManager::NetHostMe(int nSlot)
 {
@@ -590,18 +601,20 @@ void CCoopManager::NetReadMe(CStream &stm)
 	for (int k = 0; k < (int)(sizeof(m) / sizeof(short)); k++)
 		if (!stm.Read(pn[k]))
 			return;
-	s_me = m;
-	s_bMe = true;
-	NetApplyMe();
+	int l = CoopNetForLocal();
+	s_me[l] = m;
+	s_bMe[l] = true;
+	if (l == 0)
+		NetApplyMe(0);                       // (the others: UpdateCouch)
 }
 
 // Also every frame: the body's own scripts empty the hands when it is made.
-void CCoopManager::NetApplyMe()
+void CCoopManager::NetApplyMe(int nSlot)
 {
-	CPlayer *pMe = m_bGuest && s_bMe ? GetPlayer(GetP1Id()) : 0;
+	CPlayer *pMe = m_bGuest && s_bMe[nSlot] ? GetPlayer(nSlot == 0 ? GetP1Id() : m_players[nSlot].id) : 0;
 	if (!pMe || !pMe->GetEntity())
 		return;
-	const SMe &m = s_me;
+	const SMe &m = s_me[nSlot];
 	CPlayer::PlayerStats &st = pMe->m_stats;
 	st.health = m.nHealth;
 	st.armor = m.nArmor;
@@ -619,8 +632,10 @@ void CCoopManager::NetApplyMe()
 	}
 	CWeaponSystemEx *pWS = m_pGame->GetWeaponSystemEx();
 	int nHas = pMe->GetSelectedWeaponId();
-	static float s_fNextTry = 0;
-	static int s_nTold = -2;
+	static float s_fNextTries[COOP_MAX_PLAYERS] = { 0 };
+	static int s_nTolds[COOP_MAX_PLAYERS] = { -2, -2, -2, -2 };
+	float &s_fNextTry = s_fNextTries[nSlot];
+	int &s_nTold = s_nTolds[nSlot];
 	float fNow = CoopSeconds();
 	bool bTry = nHas == m.nWeapon || fNow >= s_fNextTry || s_fNextTry - fNow > 1.0f;
 	for (int k = 0; k < PLAYER_MAX_WEAPONS && bTry; k++)
@@ -637,8 +652,8 @@ void CCoopManager::NetApplyMe()
 		if (it == pMe->m_mapPlayerWeapons.end())
 			pMe->m_mapPlayerWeapons[w] = WeaponInfo();   // (a weapon this level had not loaded when the body was made)
 		pMe->MakeWeaponAvailable(w, true);
-		RunScript(("if (Coop_NP_KnowWeapon) then Coop_NP_KnowWeapon(\"" + string(pWC->GetName().c_str()) + "\"); end").c_str());
-		CoopTrack("net players: I have %s now", pWC->GetName().c_str());
+		CoopNetKnowWeapon(pMe, w);
+		CoopTrack("net players: P%d has %s now", NumOf(nSlot), pWC->GetName().c_str());
 	}
 	for (CPlayer::PlayerWeaponsItor it = pMe->m_mapPlayerWeapons.begin(); it != pMe->m_mapPlayerWeapons.end(); ++it)
 	{
@@ -732,6 +747,7 @@ void CCoopManager::NetHostPlayers()
 		{
 			CStream stm;
 			stm.Write((unsigned char)MSG_NOTICE);
+			stm.Write((bool)(nTo > 0));      // for this player only
 			WriteText(stm, m_szNotice, 200);
 			CoopNetSend(nTo < 0 ? -1 : nTo, eNetPlayers, stm);
 		}
@@ -803,7 +819,7 @@ void CCoopManager::NetHostExtras()
 				CoopNetSend(i, eNetPlayers, stm);
 			}
 		}
-		if (s_nStatsSent[i] == m_nLevelCounter)
+		if (s_nStatsSent[i] == m_nLevelCounter || CoopNetCouchMain(i))
 			continue;
 		s_nStatsSent[i] = m_nLevelCounter;
 		TakeStats();
@@ -944,13 +960,15 @@ BYTE CCoopManager::NetLimpMask() const
 	return n;
 }
 
-bool CCoopManager::NetUseHeld()
+bool CCoopManager::NetUseHeld(int nSlot)
 {
-	const SCoopPlayer &p = m_players[0];
+	const SCoopPlayer &p = m_players[nSlot];
 	if (m_pGame->m_bMenuOverlay || m_bMenuOpen)
 		return false;
-	if (p.nPad >= 0 && m_input.GetPad(p.nPad).connected && m_input.GetPad(p.nPad).Held(PadBind(0, COOP_ACT_USE)))
+	if (p.nPad >= 0 && m_input.GetPad(p.nPad).connected && m_input.GetPad(p.nPad).Held(PadBind(nSlot, COOP_ACT_USE)))
 		return true;
+	if (nSlot > 0)
+		return false;
 	IInput *pIn = m_pGame->GetSystem()->GetIInput();
 	return pIn && pIn->KeyDown(XKEY_F);
 }
@@ -972,6 +990,9 @@ void CCoopManager::GuestBegin()
 		SCoopPlayer &p = m_players[i];
 		p.bActive = i == 0;
 		p.bRemote = i > 0;
+		p.szNearLabel = "";
+		s_bMe[i] = false;
+		p.fBackHeld = 0;
 		p.bDowned = p.bBledOut = p.bWaitsBack = p.bRagdoll = p.bJoinWaits = false;
 		p.bBinoc = p.bHeat = p.bAiming = p.bSprint = false;
 		p.fZoom = 1.0f;
@@ -988,7 +1009,7 @@ void CCoopManager::GuestBegin()
 
 void CCoopManager::GuestEnd()
 {
-	m_bGuest = m_bGuestTeam = s_bMe = false;
+	m_bGuest = m_bGuestTeam = false;
 	CoopSkinGuestReset();
 	m_bCoopSession = false;
 	m_fRestartAt = 0;
@@ -999,6 +1020,8 @@ void CCoopManager::GuestEnd()
 		SCoopPlayer &p = m_players[i];
 		p.bActive = i == 0;
 		p.bRemote = false;
+		p.szNearLabel = "";
+		s_bMe[i] = false;
 		p.bDowned = p.bBledOut = p.bWaitsBack = p.bRagdoll = false;
 		p.bBinoc = p.bHeat = p.bAiming = false;
 		p.fZoom = 1.0f;
@@ -1017,7 +1040,7 @@ void CCoopManager::UpdateNetClient()
 {
 	float fFrameTime = m_pGame->GetSystem()->GetITimer()->GetFrameTime();
 	m_players[0].id = GetP1Id();
-	NetApplyMe();
+	NetApplyMe(0);
 	// Limp and standing bodies as the host says.
 	for (int l = 0; l < COOP_MAX_PLAYERS; l++)
 	{
@@ -1066,6 +1089,7 @@ void CCoopManager::UpdateNetClient()
 			pPlayer->CoopForceStand();
 		}
 	}
+	UpdateCouch(fFrameTime);
 	SCoopPlayer &p = m_players[0];
 	CPlayer *pMe = GetPlayer(p.id);
 	if (!pMe)
@@ -1192,12 +1216,13 @@ void CCoopManager::NetPlayersMessage(int nFrom, CStream &stm)
 	else if (nMsg == MSG_NOTICE)
 	{
 		char sz[201];
-		if (!ReadText(stm, sz, 200) || !m_bGuest)
+		bool bOne = false;
+		if (!stm.Read(bOne) || !ReadText(stm, sz, 200) || !m_bGuest)
 			return;
 		strncpy(m_szNotice, sz, sizeof(m_szNotice) - 1);
 		m_szNotice[sizeof(m_szNotice) - 1] = 0;
 		m_fNoticeTime = Now();
-		m_nNoticeSlot = -1;
+		m_nNoticeSlot = bOne ? CoopNetForLocal() : -1;
 	}
 	else if (nMsg == MSG_TAGS)
 	{
@@ -1245,7 +1270,7 @@ void CCoopManager::NetPlayersMessage(int nFrom, CStream &stm)
 		if (!stm.Read(fLen) || !(fLen > 0) || !(fLen < 60.0f) || !m_bGuest)
 			return;
 		char sz[128];
-		_snprintf(sz, sizeof(sz), "g_CoopFlash1 = _time + %.2f; g_CoopFlashLen1 = %.2f;", fLen, fLen);
+		_snprintf(sz, sizeof(sz), "g_CoopFlash%d = _time + %.2f; g_CoopFlashLen%d = %.2f;", CoopNetForLocal() + 1, fLen, CoopNetForLocal() + 1, fLen);
 		RunScript(sz);
 	}
 	else if (nMsg == MSG_STATS)

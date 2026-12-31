@@ -16,6 +16,7 @@
 #include "CoopInput.h"
 #include "CoopOnline.h"
 #include "CoopNetDrive.h"
+#include "CoopNetCouch.h"
 #include "Game.h"
 #include "XServer.h"
 #include "XClient.h"
@@ -60,9 +61,9 @@ struct SDrive                 // host, by co-op slot
 static SDrive s_drive[COOP_MAX_PLAYERS];
 static EntityId s_idBrake[COOP_MAX_PLAYERS];   // host: vehicles whose driver's PC is gone
 static float    s_fBrakeAt[COOP_MAX_PLAYERS];
-static EntityId s_idGun = 0;           // client: the gun I stand at, by the host
-static bool     s_bGunSet = false;
-static float    s_fGunAt = 0;
+static EntityId s_idGun[COOP_MAX_PLAYERS] = { 0 };       // client, by local slot: the gun they stand at, by the host
+static bool     s_bGunSet[COOP_MAX_PLAYERS] = { false };
+static float    s_fGunAt[COOP_MAX_PLAYERS] = { 0 };
 
 static IEntity *DriveEntity(EntityId id)
 {
@@ -97,10 +98,10 @@ void CoopNetDriveClear()
 	{
 		s_drive[i].Clear();
 		s_idBrake[i] = 0;
+		s_idGun[i] = 0;
+		s_bGunSet[i] = false;
+		s_fGunAt[i] = 0;
 	}
-	s_idGun = 0;
-	s_bGunSet = false;
-	s_fGunAt = 0;
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -129,9 +130,10 @@ bool CoopNetDriveMsg(int nWhat, CStream &stm)
 	{
 		if (stm.Read(id))
 		{
-			s_idGun = (EntityId)id;
-			s_bGunSet = true;
-			s_fGunAt = 0;
+			int l = CoopNetForLocal();
+			s_idGun[l] = (EntityId)id;
+			s_bGunSet[l] = true;
+			s_fGunAt[l] = 0;
 			CoopTrack(id ? "online: at a mounted gun (%d)" : "online: off the mounted gun", (int)id);
 		}
 		return true;
@@ -172,20 +174,24 @@ bool CoopNetDriveMsg(int nWhat, CStream &stm)
 
 void CoopNetDriveClient()
 {
-	if (!s_bGunSet)
-		return;
-	float fNow = CoopSeconds();
-	if (s_fGunAt > 0 && fNow - s_fGunAt < 0.3f && fNow >= s_fGunAt)
-		return;
-	s_fGunAt = fNow;
 	CXGame *pGame = CoopNetGame();
 	IScriptSystem *pSS = pGame->GetSystem()->GetIScriptSystem();
-	char sz[128];
-	_snprintf(sz, sizeof(sz), "if (Coop_NW_Gun) then Coop_NW_Gun(%d, %d); end", (int)pGame->m_pClient->GetPlayerId(), (int)s_idGun);
-	sz[sizeof(sz) - 1] = 0;
-	pSS->ExecuteBuffer(sz, strlen(sz));
-	if (!s_idGun)
-		s_bGunSet = false;                   // off it: said once
+	float fNow = CoopSeconds();
+	for (int l = 0; l < COOP_MAX_PLAYERS; l++)
+	{
+		if (!s_bGunSet[l] || (s_fGunAt[l] > 0 && fNow - s_fGunAt[l] < 0.3f && fNow >= s_fGunAt[l]))
+			continue;
+		s_fGunAt[l] = fNow;
+		SCoopLocalAs as(l);                  // (the gun turns the local player's look)
+		if (l > 0 && as.m_nSlot != l)
+			continue;                        // no body here yet
+		char sz[128];
+		_snprintf(sz, sizeof(sz), "if (Coop_NW_Gun) then Coop_NW_Gun(%d, %d); end", (int)pGame->m_pClient->GetPlayerId(), (int)s_idGun[l]);
+		sz[sizeof(sz) - 1] = 0;
+		pSS->ExecuteBuffer(sz, strlen(sz));
+		if (!s_idGun[l])
+			s_bGunSet[l] = false;            // off it: said once
+	}
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -235,7 +241,7 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 	{
 		d.idMine = 0;
 		if (pSlot)
-			pSlot->CoopDrives(0);
+			pSlot->CoopDrives(0, nSlot);
 		return;                              // (rolls on here with nobody's keys, or stands)
 	}
 	float fStep = max(0.001f, min(0.2f, CoopNetGame()->GetSystem()->GetITimer()->GetFrameTime()));
@@ -256,7 +262,7 @@ void CoopNetDriveApply(int nSlot, CPlayer *pPlayer, CXServerSlot *pSlot)
 	d.fMineAt = fNow;
 	d.vMine = vNow;
 	if (pSlot)
-		pSlot->CoopDrives(d.id);
+		pSlot->CoopDrives(d.id, nSlot);
 	if (d.fWait > fNow && d.fWait - fNow < 4.0f)
 	{
 		if ((d.vPos - vNow).Length() > 10.0f)
@@ -361,9 +367,9 @@ void CoopNetDriveHost()
 		if (!pSlot)
 			continue;
 		if (!d.idMine || fabsf(fNow - d.fMineAt) > 0.3f)
-			pSlot->CoopDrives(0);            // (not at the wheel: they get its place again)
+			pSlot->CoopDrives(0, i);         // (not at the wheel: they get its place again)
 		EntityId idGun = g_pCoop->NetGunOf(i, false);
-		pSlot->CoopGun(g_pCoop->NetGunOf(i, true));     // (they turn it themselves)
+		pSlot->CoopGun(g_pCoop->NetGunOf(i, true), i);     // (they turn it themselves)
 		if (idGun != d.idGun)
 		{
 			d.idGun = idGun;

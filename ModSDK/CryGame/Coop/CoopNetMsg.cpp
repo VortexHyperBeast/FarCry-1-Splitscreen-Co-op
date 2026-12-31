@@ -18,6 +18,8 @@
 #include <IScriptSystem.h>
 #include <Stream.h>
 
+#include "CoopNetCouch.h"
+
 void CoopTrack(const char *szFormat, ...);
 
 // The network packs whole messages into packets of 1024 bytes: a longer one would
@@ -30,6 +32,24 @@ static CoopNetHandler s_handler[eNetChannels];
 static CoopNetJoined  s_joined[8];
 static int            s_nJoined = 0;
 static string         s_szPart[COOP_MAX_PLAYERS];     // a long text until its last part is there
+
+// Several players on a joined PC share its connection. A message to or from one who
+// is not the first there has this bit on its channel and their number behind it.
+static const unsigned char kForOne = 0x80;
+static int s_nAs = -1;                // client: the host's slot of the player who sends (-1 = the first one here)
+static int s_nFor = -1;               // client: ... of the player this message is for
+
+SCoopNetAs::SCoopNetAs(int nLocal) : m_nOld(s_nAs)
+{
+	s_nAs = nLocal > 0 && g_pCoop && CoopNetCouchOf(nLocal) ? g_pCoop->NetSlot(nLocal) : -1;
+}
+
+SCoopNetAs::~SCoopNetAs() { s_nAs = m_nOld; }
+
+int CoopNetForLocal()
+{
+	return s_nFor >= 0 && g_pCoop ? g_pCoop->NetSlot(s_nFor) : 0;
+}
 
 void CoopNetHandle(int nChannel, CoopNetHandler pHandler)
 {
@@ -67,12 +87,14 @@ bool CoopNetSend(int nTo, int nChannel, CStream &stm)
 		CoopTrack("error: net message on channel %d is too long (%d bytes, most %d), not sent", nChannel, (int)(stm.GetSize() / 8), kMaxBytes);
 		return false;
 	}
-	CStream out;
-	out.Write((unsigned char)nChannel);
-	out.Write((unsigned short)stm.GetSize());
-	out.Write(stm);
 	if (CoopNetClient())
 	{
+		CStream out;
+		out.Write((unsigned char)(nChannel | (s_nAs >= 0 ? kForOne : 0)));
+		if (s_nAs >= 0)
+			out.Write((unsigned char)s_nAs);
+		out.Write((unsigned short)stm.GetSize());
+		out.Write(stm);
 		CXClient *pClient = CoopNetGame()->m_pClient;
 		if (!pClient || !pClient->IsConnected())
 			return false;
@@ -83,8 +105,15 @@ bool CoopNetSend(int nTo, int nChannel, CStream &stm)
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 	{
 		CXServerSlot *pSlot = (nTo < 0 || nTo == i) ? CoopNetSlot(i) : 0;
-		if (!pSlot)
+		bool bCouch = CoopNetCouchMain(i) > 0;
+		if (!pSlot || (nTo < 0 && bCouch))      // (what is for everybody goes to every PC once)
 			continue;
+		CStream out;
+		out.Write((unsigned char)(nChannel | (bCouch ? kForOne : 0)));
+		if (bCouch)
+			out.Write((unsigned char)i);
+		out.Write((unsigned short)stm.GetSize());
+		out.Write(stm);
 		pSlot->SendReliableMsg(XSERVERMSG_COOP, out, false, "Coop");
 		bAny = true;
 	}
@@ -94,19 +123,41 @@ bool CoopNetSend(int nTo, int nChannel, CStream &stm)
 // A message came in. The stream is left behind it whatever the handler reads.
 bool CoopNetReceive(int nFrom, CStream &stm)
 {
-	unsigned char nChannel = 0;
+	unsigned char nChannel = 0, nOne = 0;
 	unsigned short nBits = 0;
-	if (!stm.Read(nChannel) || !stm.Read(nBits) || nBits > kMaxBytes * 8 || stm.GetReadPos() + nBits > stm.GetSize())
+	if (!stm.Read(nChannel) || ((nChannel & kForOne) && !stm.Read(nOne)) || !stm.Read(nBits) || nBits > kMaxBytes * 8 || stm.GetReadPos() + nBits > stm.GetSize())
 		return false;
 	BYTE buf[kMaxBytes + 1];
 	if (nBits && !stm.ReadBits(buf, nBits))
 		return false;
+	int nFor = -1;
+	if (nChannel & kForOne)
+	{
+		nChannel &= ~kForOne;
+		if (nOne < 1 && CoopNetHosting())
+			return true;
+		if (CoopNetHosting())
+		{
+			if (CoopNetCouchMain(nOne) != nFrom)
+				return true;                     // (not theirs, or out by now)
+			nFrom = nOne;
+		}
+		else
+		{
+			nFor = nOne;
+			int l = g_pCoop ? g_pCoop->NetSlot(nFor) : 0;
+			if (l <= 0 || l >= COOP_MAX_PLAYERS)
+				return true;
+		}
+	}
 	if (nFrom < 0 || nChannel >= eNetChannels || !s_handler[nChannel])
 		return true;
 	CStream in;
 	if (nBits)
 		in.WriteBits(buf, nBits);
+	s_nFor = nFor;
 	s_handler[nChannel](nFrom, in);
+	s_nFor = -1;
 	return true;
 }
 
@@ -146,7 +197,7 @@ static void OnText(int nFrom, CStream &stm)
 	if (!stm.Read(bMore) || !stm.Read(n) || n > kTextPart || !stm.ReadBits((BYTE *)buf, n * 8))
 		return;
 	buf[n] = 0;
-	string &sz = s_szPart[nFrom];
+	string &sz = s_szPart[CoopNetClient() ? CoopNetForLocal() : nFrom];
 	sz += buf;
 	if (bMore && sz.size() <= kTextMax)
 		return;
@@ -163,6 +214,15 @@ static void OnText(int nFrom, CStream &stm)
 	if (!hFunc)
 	{
 		CoopTrack("net: no script %s here", szFunc.c_str());
+		return;
+	}
+	// (for another player of this PC: they are _localplayer meanwhile; without a body
+	// here it can wait, the host says it again when there is one)
+	int nLocal = CoopNetForLocal();
+	SCoopLocalAs as(nLocal);
+	if (nLocal > 0 && as.m_nSlot != nLocal)
+	{
+		pSS->ReleaseFunc(hFunc);
 		return;
 	}
 	pSS->BeginCall(hFunc);

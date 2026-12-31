@@ -21,6 +21,7 @@
 #include "CoopOnline.h"
 #include "CoopNetWorld.h"
 #include "CoopNetDrive.h"
+#include "CoopNetCouch.h"
 #include "Game.h"
 #include "XServer.h"
 #include "XClient.h"
@@ -878,6 +879,8 @@ static void ClientRides(bool bLate)
 			continue;
 		}
 		bool bMe = pClient->GetPlayerId() == r.idBody;
+		int nLocal = g_pCoop ? g_pCoop->GetSlotOfEntity(r.idBody) : -1;
+		Vec3 *pLook = bMe ? &pClient->m_PlayerProcessingCmd.GetDeltaAngles() : CoopNetCouchOf(nLocal) ? &g_pCoop->NetLook(nLocal) : 0;
 		float fYaw = pVeh->GetAngles().z;
 		if (!r.bOn)
 		{
@@ -886,8 +889,8 @@ static void ClientRides(bool bLate)
 			r.fYaw = fYaw;
 			pEnt->ActivatePhysics(false);
 			pEnt->ResetAnimations(0);
-			if (bMe)
-				pClient->m_PlayerProcessingCmd.GetDeltaAngles() = Vec3(0, 0, fYaw + 180.0f);
+			if (pLook)
+				*pLook = Vec3(0, 0, fYaw + 180.0f);
 		}
 		pPlayer->m_AnimationSystemEnabled = 0;
 		ICryCharInstance *pChar = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
@@ -906,17 +909,17 @@ static void ClientRides(bool bLate)
 		pEnt->SetPos(pVeh->GetPos() + ax * r.vLocal.x + ay * r.vLocal.y + az * r.vLocal.z);
 		// (without a word to the player: that would turn my own look straight ahead again)
 		pEnt->SetAngles(Vec3(0, 0, fYaw + 180.0f), false, false);
-		if (bMe)
+		if (pLook)
 		{
 			// The look turns with the vehicle, as far as a seated person can turn their head.
-			Vec3 &a = pClient->m_PlayerProcessingCmd.GetDeltaAngles();
+			Vec3 &a = *pLook;
 			a.z += CoopAngle180(fYaw - r.fYaw);
 			float fRel = CoopAngle180(a.z - (fYaw + 180.0f));
 			if (pPlayer->m_bFirstPerson)     // (the outside view goes all the way round)
 				fRel = max(-110.0f, min(110.0f, fRel));
 			a.z = fYaw + 180.0f + fRel;
 			a.x = max(-70.0f, min(70.0f, CoopAngle180(a.x)));
-			if (bLate)
+			if (bLate && bMe)                // (the others' cameras: RenderView)
 				RideCamera(pClient, pPlayer, pVeh);
 		}
 		r.fYaw = fYaw;
@@ -960,6 +963,9 @@ static void HostLabels()
 
 static void ClientLabel()
 {
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (CoopNetCouchOf(i))
+			g_pCoop->NetShowLabel(i, s_szLabel[i].c_str());
 	if (s_szLabel[0].empty())
 		return;
 	IScriptSystem *pSS = CoopNetGame()->GetSystem()->GetIScriptSystem();
@@ -1074,7 +1080,7 @@ static void OnWorld(int nFrom, CStream &stm)
 		return;
 	}
 	case eWLabel:
-		stm.Read(s_szLabel[0]);
+		stm.Read(s_szLabel[CoopNetForLocal()]);
 		return;
 	default:
 		CoopNetDriveMsg(nType, stm);
@@ -1119,6 +1125,11 @@ void CoopNetWorldInit()
 		s_rides[i].Clear();
 	CoopNetHandle(eNetWorld, OnWorld);
 	CoopNetOnJoined(OnJoined);
+}
+
+void CoopNetWorldCouch(int nSlot)
+{
+	s_szLabel[nSlot] = "-";             // (said again)
 }
 
 void CoopNetWorldNewLevel()

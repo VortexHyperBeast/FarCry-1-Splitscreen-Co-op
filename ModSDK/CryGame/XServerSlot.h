@@ -185,8 +185,8 @@ public:
 	bool IsClientSideEntity(IEntity *pEnt);
 #ifdef FC_LOCAL_COOP
 	// online co-op: this player's PC moves the vehicle / the gun, they get no place for it
-	void CoopDrives(EntityId id) { m_idCoopCar = id; }
-	void CoopGun(EntityId id) { m_idCoopGun = id; }
+	void CoopDrives(EntityId id, int nSlot) { m_idCoopCar[nSlot & 3] = id; }    // (by co-op slot: several may play on that PC)
+	void CoopGun(EntityId id, int nSlot) { m_idCoopGun[nSlot & 3] = id; }
 #endif
 	//!
 	IServerSlot* GetIServerSlot() { return m_pISSlot; }
@@ -261,8 +261,8 @@ private:
 	EntityId									m_idClientVehicle;
 	float											m_fClientVehicleSimTime;
 #ifdef FC_LOCAL_COOP
-	EntityId									m_idCoopGun;
-	EntityId									m_idCoopCar;
+	EntityId									m_idCoopGun[4];
+	EntityId									m_idCoopCar[4];
 #endif
 
 	BYTE											m_vGlobalID[64];

@@ -17,6 +17,9 @@
 #include "stdafx.h"
 #include "XVehicle.h"
 #include <IAgent.h>
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 #define SGN(a) ((a < 0) ? -1 : 1) 
@@ -252,7 +255,11 @@ void CVehicle::UpdatePhysics(float fTimeStep)
 	m_pGame->ConstrainToSandbox(GetEntity());
 	UpdateCamera(fTimeStep, m_pGame->IsSynchronizing());
 
+#ifdef FC_LOCAL_COOP
+	if (m_pGame->m_pClient && !m_pGame->m_pServer && (m_pGame->m_pClient->GetPlayerId()==m_DriverID || (g_pCoop && g_pCoop->IsLocalPlayer(m_DriverID))) && !m_bAIDriver)
+#else
 	if (m_pGame->m_pClient && !m_pGame->m_pServer && m_pGame->m_pClient->GetPlayerId()==m_DriverID && !m_bAIDriver)
+#endif
 		ProcessMovement(m_cmdLastMove);
 }
 

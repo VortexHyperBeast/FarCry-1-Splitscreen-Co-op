@@ -28,6 +28,7 @@
 #include "CoopManager.h"
 #include "CoopOnline.h"
 #include "CoopNetDrive.h"
+#include "CoopNetCouch.h"
 #include "CoopNetWorld.h"
 #include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
@@ -49,7 +50,7 @@
 
 void CoopTrack(const char *szFormat, ...);
 
-static const int   kProtocol     = 3;       // both PCs need the same
+static const int   kProtocol     = 4;       // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
 static const float kHostAway = 600.0f;      // ... and how long a client waits for a host who quit
@@ -133,6 +134,8 @@ struct SRemote
 {
 	bool          bUsed;
 	CXServerSlot *pSlot;          // 0 = not connected now, their place is kept
+	int           nMain, nCouch;  // plays on this player's PC too, as its player nCouch + 1 (0 = has their own)
+	float         fAgain;         // their PC has a new body for them: told everything again at this time
 	string        szKey, szModel, szName;
 	float         fGoneAt, fKeep;
 	float         fReady;         // when they had the level
@@ -157,6 +160,7 @@ struct SRemote
 	SRemote() { Clear(); }
 	void NewLink()
 	{
+		fAgain = 0;
 		idSent = INVALID_WID;
 		nSeq = 0;
 		nHeld[0] = nHeld[1] = nPend[0] = nPend[1] = 0;
@@ -173,6 +177,7 @@ struct SRemote
 	{
 		bUsed = false;
 		pSlot = 0;
+		nMain = nCouch = 0;
 		szKey = szModel = szName = "";
 		fGoneAt = fKeep = fReady = 0;
 		NewLink();
@@ -188,8 +193,7 @@ static struct SClientState
 	float  fNextTry;
 	int    nTries;
 	float  fWaitUntil;                       // the host is gone: tried for till then
-	unsigned int nSeq;
-	unsigned int nHist[3][2];
+	SCoopNetHist hist;
 	bool   bTp, bTpYaw;
 	BYTE   nTpSeq, nTpAck;
 	Vec3   vTp;
@@ -220,6 +224,8 @@ static ICVar *NetVar(const char *szName)
 	return s_pGame->GetSystem()->GetIConsole()->GetCVar(szName);
 }
 
+static void OnCouch(int nFrom, CStream &stm);
+
 void CoopNetInit(CXGame *pGame)
 {
 	s_pGame = pGame;
@@ -230,18 +236,20 @@ void CoopNetInit(CXGame *pGame)
 	CoopNetWorldInit();
 	CoopNetPlayersInit();
 	CoopSkinNetInit();
+	CoopNetHandle(eNetCouch, OnCouch);
 	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
 }
 
 static int RemoteOf(CXServerSlot *pSlot)
 {
 	for (int i = 1; i < COOP_MAX_PLAYERS && pSlot; i++)
-		if (s_remote[i].bUsed && s_remote[i].pSlot == pSlot)
+		if (s_remote[i].bUsed && !s_remote[i].nMain && s_remote[i].pSlot == pSlot)
 			return i;
 	return -1;
 }
 
 CXGame *CoopNetGame() { return s_pGame; }
+int CoopNetCouchMain(int nSlot) { return s_nMode == 1 && nSlot > 0 && nSlot < COOP_MAX_PLAYERS && s_remote[nSlot].bUsed ? s_remote[nSlot].nMain : 0; }
 int CoopNetFromSlot(CXServerSlot *pSlot) { return RemoteOf(pSlot); }
 int CoopNetMySlot() { return s_nMode == 2 ? s_cl.nSlot : (s_nMode == 1 ? 0 : -1); }
 
@@ -376,7 +384,7 @@ void CoopNetLevelChange()
 		r.fGoneAt = fNow;
 		r.fKeep = kComeBackLoad;
 		r.NewLink();
-		if (pSlot)
+		if (pSlot && !r.nMain)
 		{
 			CoopTrack("online: P%d waits for the next level", i + 1);
 			pSlot->Disconnect("@CoopLevel");
@@ -457,21 +465,101 @@ bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szMo
 	return true;
 }
 
+// 0 = not in the game, -1 = there is no place, else the player's number.
+static void CouchTell(CXServerSlot *pSlot, int nCouch, int nNumber)
+{
+	char sz[40];
+	_snprintf(sz, sizeof(sz), "COOP COUCH %d %d", nCouch, nNumber);
+	pSlot->SendCommand(sz);
+}
+
+// Somebody on a joined player's PC wants to play too, or stops.
+static void OnCouch(int nFrom, CStream &stm)
+{
+	unsigned char nWhat = 0, nCouch = 0;
+	string szModel;
+	if (s_nMode != 1 || !g_pCoop || !stm.Read(nWhat) || !stm.Read(nCouch) || !stm.Read(szModel) || nCouch < 1 || nCouch >= COOP_MAX_PLAYERS)
+		return;
+	if (nFrom < 1 || nFrom >= COOP_MAX_PLAYERS || !s_remote[nFrom].bUsed || s_remote[nFrom].nMain || !s_remote[nFrom].pSlot)
+		return;
+	SRemote &m = s_remote[nFrom];
+	char szNum[8];
+	_snprintf(szNum, sizeof(szNum), "#%d", (int)nCouch + 1);
+	string szKey = m.szKey + szNum;
+	int n = -1;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (s_remote[i].bUsed && s_remote[i].szKey == szKey)
+			n = i;
+	if (nWhat == 2)
+	{
+		if (n > 0)
+		{
+			s_remote[n].pSlot = 0;       // (HostFrame takes them out)
+			s_remote[n].fGoneAt = NetNow();
+			s_remote[n].fKeep = -1.0f;
+		}
+		return;
+	}
+	bool bBack = n > 0;
+	if (bBack && s_remote[n].fKeep < 0)
+		return;                          // (left a moment ago: asked again in 2 s)
+	if (bBack && s_remote[n].pSlot == m.pSlot && s_remote[n].nMain == nFrom)
+	{
+		CouchTell(m.pSlot, nCouch, n + 1);
+		return;
+	}
+	bool bKnown = CoopNetRosterSlot(szKey.c_str()) >= 0;
+	if (!bBack)
+	{
+		if (g_pCoop->NetSceneUp())
+			return;                      // (they ask again)
+		n = g_pCoop->JoinRemote(CoopNetRosterSlot(szKey.c_str()));
+		if (n < 1)
+		{
+			CouchTell(m.pSlot, nCouch, -1);
+			return;
+		}
+		s_remote[n].Clear();
+	}
+	SRemote &r = s_remote[n];
+	r.fKeep = 0;
+	r.NewLink();
+	r.bUsed = true;
+	r.pSlot = m.pSlot;
+	r.nMain = nFrom;
+	r.nCouch = nCouch;
+	r.szKey = szKey;
+	r.fReady = NetNow();
+	r.szModel = !szModel.empty() ? szModel : string(CoopNetRosterModel(szKey.c_str()));
+	r.szName = m.szName + " " + szNum;
+	CoopNetRosterJoined(n);
+	CouchTell(r.pSlot, nCouch, n + 1);
+	CoopTrack("online: P%d %s on P%d's PC", n + 1, bBack ? "is back" : "joined", nFrom + 1);
+	if (!bBack)
+		g_pCoop->NetNotice(bKnown ? "is back" : "joined", n, r.szName.c_str());
+}
+
 void CoopNetSlotGone(CXServerSlot *pSlot, const char *szCause)
 {
 	int n = RemoteOf(pSlot);
 	if (n < 0)
 		return;
 	SRemote &r = s_remote[n];
-	r.pSlot = 0;
-	r.fGoneAt = NetNow();
-	r.fKeep = kComeBackLost;
-	r.NewLink();
+	bool bQuit = szCause && (strstr(szCause, "UserDisconnected") || strstr(szCause, "ClientHasQuit"));
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)      // (with them the others who play on their PC)
+	{
+		SRemote &c = s_remote[i];
+		if (i != n && (!c.bUsed || c.nMain != n))
+			continue;
+		c.pSlot = 0;
+		c.fGoneAt = NetNow();
+		c.fKeep = bQuit ? -1.0f : kComeBackLost;
+		c.NewLink();
+	}
 	// They ended it themselves: their body goes at once (HostFrame, not in the
 	// middle of a network call). Else it stands there, unhurt, until they are back.
-	if (szCause && (strstr(szCause, "UserDisconnected") || strstr(szCause, "ClientHasQuit")))
+	if (bQuit)
 	{
-		r.fKeep = -1.0f;
 		CoopTrack("online: P%d (%s) leaves (%s)", n + 1, r.szName.c_str(), szCause);
 		return;
 	}
@@ -485,8 +573,15 @@ void CoopNetForget(int nSlot)
 	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed)
 		return;
 	CXServerSlot *pSlot = s_remote[nSlot].pSlot;
+	int nCouch = s_remote[nSlot].nMain ? s_remote[nSlot].nCouch : 0;
 	s_remote[nSlot].Clear();
-	if (pSlot)
+	if (pSlot && nCouch)
+	{
+		CouchTell(pSlot, nCouch, 0);
+		pSlot->CoopDrives(0, nSlot);
+		pSlot->CoopGun(0, nSlot);
+	}
+	else if (pSlot)
 		pSlot->Disconnect("@CoopLeft");
 }
 
@@ -532,7 +627,10 @@ static void NewPlace(int nSlot, IEntity *pEnt)
 		r.nTpSeq = 1;
 	Vec3 v = pEnt->GetPos();
 	char sz[128];
-	_snprintf(sz, sizeof(sz), "COOP TP %d %.3f %.3f %.3f %.1f", (int)r.nTpSeq, v.x, v.y, v.z, r.bFirstTp ? pEnt->GetAngles().z : -1000.0f);
+	char szTo[24] = "TP";
+	if (r.nMain)
+		_snprintf(szTo, sizeof(szTo), "CTP %d", r.nCouch);
+	_snprintf(sz, sizeof(sz), "COOP %s %d %.3f %.3f %.3f %.1f", szTo, (int)r.nTpSeq, v.x, v.y, v.z, r.bFirstTp ? pEnt->GetAngles().z : -1000.0f);
 	r.bFirstTp = false;
 	r.pSlot->SendCommand(sz);
 	s_fWaterSaid[nSlot] = NetNow() + 2.0f;
@@ -550,6 +648,12 @@ void CoopNetHostFrame()
 		SRemote &r = s_remote[i];
 		if (!r.bUsed)
 			continue;
+		if (r.nMain && !s_remote[r.nMain].bUsed)
+		{
+			r.pSlot = 0;                 // (the PC they played on is out of the game)
+			r.fKeep = -1.0f;
+			r.fGoneAt = fNow;
+		}
 		if (!r.pSlot)
 		{
 			if (fNow - r.fGoneAt > r.fKeep)
@@ -567,6 +671,18 @@ void CoopNetHostFrame()
 		if (fSilent > (r.fRecv > 0 ? kSilent : 2 * kSilent))
 		{
 			CoopTrack("online: nothing from P%d for %.0f s", i + 1, fSilent);
+			if (r.nMain)
+			{
+				if (fNow - s_remote[r.nMain].fRecv < 2.0f)   // (else the whole PC is silent: its first player's turn)
+				{
+					CXServerSlot *pTheirs = r.pSlot;
+					r.pSlot = 0;
+					r.fKeep = -1.0f;
+					r.fGoneAt = fNow;
+					CouchTell(pTheirs, r.nCouch, 0);
+				}
+				continue;
+			}
 			r.pSlot->Disconnect("@ClientTimeout");
 			if (r.pSlot)
 				CoopNetSlotGone(r.pSlot, "silent");
@@ -577,12 +693,26 @@ void CoopNetHostFrame()
 		{
 			r.idSent = id;
 			r.bLast = false;
+			if (r.nMain)
+			{
+				r.fAgain = fNow + 1.5f;
+				CouchTell(r.pSlot, r.nCouch, i + 1);
+				CoopTrack("online: P%d's body is entity %d", i + 1, (int)id);
+				g_pCoop->NetTeamDirty();
+				continue;
+			}
 			r.pSlot->SetPlayerID(id);
 			char szYou[32];
 			_snprintf(szYou, sizeof(szYou), "COOP YOU %d", i + 1);
 			r.pSlot->SendCommand(szYou);
 			CoopTrack("online: P%d's body is entity %d", i + 1, (int)id);
 			CoopNetTellJoined(i);
+		}
+		if (r.fAgain > 0 && (fNow >= r.fAgain || r.fAgain - fNow > 5.0f))
+		{
+			r.fAgain = 0;
+			CoopNetPlayersCouch(i);
+			CoopNetWorldCouch(i);
 		}
 	}
 	// Everybody and every vehicle goes into the snapshots. (Level entities are
@@ -630,55 +760,60 @@ static void HeldMask(unsigned int nMask[2])
 	nMask[1] = c.m_nActionFlags[1];
 }
 
-void CoopNetWriteCmd(CStream &stm, CXEntityProcessingCmd &cmd, CPlayer *pPlayer)
+void CoopNetWritePlayer(CStream &stm, SCoopNetHist &h, CXEntityProcessingCmd &cmd, CPlayer *pPlayer, unsigned char nTpAck, bool bUse)
 {
-	if (s_nMode != 2 || !pPlayer || !pPlayer->GetEntity())
-		return;
 	CXEntityProcessingCmd c = cmd;
 	c.RemoveAction(ACTION_ZOOM_TOGGLE);      // (said by the aim bit)
 	c.RemoveAction(ACTION_SCORE_BOARD);
 	c.RemoveAction(ACTION_CHANGE_VIEW);      // (F1 changes the picture on this PC only)
 	for (int k = 2; k > 0; k--)
 	{
-		s_cl.nHist[k][0] = s_cl.nHist[k - 1][0];
-		s_cl.nHist[k][1] = s_cl.nHist[k - 1][1];
+		h.nHist[k][0] = h.nHist[k - 1][0];
+		h.nHist[k][1] = h.nHist[k - 1][1];
 	}
-	s_cl.nHist[0][0] = c.m_nActionFlags[0];
-	s_cl.nHist[0][1] = c.m_nActionFlags[1];
-	s_cl.nSeq++;
+	h.nHist[0][0] = c.m_nActionFlags[0];
+	h.nHist[0][1] = c.m_nActionFlags[1];
+	h.nSeq++;
 	IEntity *pEnt = pPlayer->GetEntity();
 	pe_status_dynamics sd;
 	Vec3 vVel(0, 0, 0);
 	if (pEnt->GetPhysics() && pEnt->GetPhysics()->GetStatus(&sd))
 		vVel = sd.v;
 	stm.Write((unsigned char)kCmdMagic);
-	stm.Write(s_cl.nSeq);
+	stm.Write(h.nSeq);
 	for (int k = 0; k < 3; k++)
 	{
-		stm.Write(s_cl.nHist[k][0]);
-		stm.Write(s_cl.nHist[k][1]);
+		stm.Write(h.nHist[k][0]);
+		stm.Write(h.nHist[k][1]);
 	}
 	Vec3 vAng = cmd.GetDeltaAngles();
 	stm.Write(vAng);
 	stm.Write(pPlayer->GetWalkParams().fCurrLean);
 	stm.Write(Vec3(pEnt->GetPos()));
 	stm.Write(vVel);
-	stm.Write((unsigned char)s_cl.nTpAck);
+	stm.Write(nTpAck);
 	stm.Write((bool)(pPlayer->m_stats.aiming != 0));
-	stm.Write((bool)(g_pCoop && g_pCoop->NetUseHeld()));
-	stm.Write(CoopNetTeamSeq());
-	stm.Write((unsigned char)(g_pCoop ? g_pCoop->NetLimpMask() : 0));
-	CoopNetDriveWrite(stm, pPlayer);
+	stm.Write(bUse);
 }
 
-void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
+void CoopNetWriteCmd(CStream &stm, CXEntityProcessingCmd &cmd, CPlayer *pPlayer)
 {
-	int n = RemoteOf(pSlot);
-	if (n < 0)
+	if (s_nMode != 2 || !pPlayer || !pPlayer->GetEntity())
 		return;
+	stm.Write(CoopNetTeamSeq());
+	stm.Write((unsigned char)(g_pCoop ? g_pCoop->NetLimpMask() : 0));
+	CoopNetWritePlayer(stm, s_cl.hist, cmd, pPlayer, s_cl.nTpAck, g_pCoop && g_pCoop->NetUseHeld());
+	CoopNetDriveWrite(stm, pPlayer);
+	CoopNetCouchWrite(stm);
+}
+
+// One player's part of a packet. False: not to be understood.
+static bool ReadPlayer(int n, CStream &stm, unsigned int nTeam, unsigned char nLimp, bool &bNew)
+{
+	bNew = false;
 	unsigned char nMagic = 0, nAck = 0;
 	if (!stm.Read(nMagic) || nMagic != kCmdMagic)
-		return;
+		return false;
 	unsigned int nSeq = 0, h[3][2];
 	Vec3 vAng, vPos, vVel;
 	float fLean = 0;
@@ -696,15 +831,14 @@ void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
 	stm.Read(nAck);
 	stm.Read(bAim);
 	bool bUse = false;
-	unsigned int nTeam = 0;
-	unsigned char nLimp = 0;
-	stm.Read(bUse);
-	stm.Read(nTeam);
-	if (!stm.Read(nLimp))
-		return;
+	if (!stm.Read(bUse))
+		return false;
 	SRemote &r = s_remote[n];
 	if (r.bCmd && nSeq <= r.nSeq)
-		return;                              // late or twice
+		return true;                         // late or twice
+	bNew = true;
+	if (!r.bCmd && r.nMain)
+		r.fAgain = NetNow() + 0.2f;          // (their PC has the body now)
 	unsigned int nNew = r.bCmd ? nSeq - r.nSeq : 1;
 	for (unsigned int k = 0; k < 3 && k < nNew; k++)
 	{
@@ -725,7 +859,42 @@ void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
 	r.fRecv = NetNow();
 	r.nGot++;
 	CoopNetGuestState(n, nTeam, nLimp, bUse);
+	return true;
+}
+
+void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm)
+{
+	int n = RemoteOf(pSlot);
+	if (n < 0)
+		return;
+	unsigned int nTeam = 0;
+	unsigned char nLimp = 0, nCouch = 0;
+	bool bNew = false;
+	stm.Read(nTeam);
+	if (!stm.Read(nLimp) || !ReadPlayer(n, stm, nTeam, nLimp, bNew) || !bNew)
+		return;
 	CoopNetDriveRead(n, stm, pSlot);
+	// The others who play on that PC.
+	if (!stm.Read(nCouch))
+		return;
+	for (int k = 0; k < nCouch && k < COOP_MAX_PLAYERS; k++)
+	{
+		unsigned char i = 0;
+		bool bBody = false;
+		if (!stm.Read(i) || !stm.Read(bBody) || i < 1 || i >= COOP_MAX_PLAYERS)
+			return;
+		if (!s_remote[i].bUsed || s_remote[i].nMain != n || s_remote[i].pSlot != pSlot)
+			return;                          // (out by now, they do not know it yet)
+		if (!bBody)
+		{
+			s_remote[i].fRecv = NetNow();
+			CoopNetGuestState(i, nTeam, nLimp, false);
+			continue;
+		}
+		if (!ReadPlayer(i, stm, nTeam, nLimp, bNew) || !bNew)
+			return;
+		CoopNetDriveRead(i, stm, pSlot);
+	}
 }
 
 bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming)
@@ -833,6 +1002,7 @@ static void ClientOff(const char *szWhy)
 	s_cl.bWant = false;
 	s_cl.bIn = s_cl.bWasIn = false;
 	s_cl.nSlot = -1;
+	CoopNetCouchClear();
 	s_cl.szStop = szWhy;
 	ICVar *pAI = NetVar("ai_systemupdate");
 	if (s_cl.bAI && pAI)
@@ -854,6 +1024,7 @@ void CoopNetDisconnected(const char *szCause)
 		szCause = "";
 	CoopTrack("online: connection ended: %s", szCause);
 	CoopNetWorldGone();
+	CoopNetCouchLost();
 	s_cl.bTp = false;
 	s_cl.bIn = false;
 	// The host quit, crashed or picks another save: we wait for them, till the player here
@@ -879,7 +1050,7 @@ bool CoopNetCommand(const char *szCmd)
 {
 	if (!szCmd || strncmp(szCmd, "COOP ", 5) != 0)
 		return false;
-	if (s_nMode != 2)
+	if (s_nMode != 2 || CoopNetCouchCommand(szCmd))
 		return true;
 	int nSeq = 0;
 	float x, y, z, yaw;
@@ -919,8 +1090,7 @@ static void ClientConnect()
 	s_cl.nMsgs = s_cl.nBad = 0;
 	s_cl.nLastMsg = -1;
 	s_cl.nTries++;
-	s_cl.nSeq = 0;
-	memset(s_cl.nHist, 0, sizeof(s_cl.nHist));
+	s_cl.hist.Clear();
 	s_cl.bTp = false;
 	s_cl.nTpSeq = s_cl.nTpAck = 0;
 	CoopTrack("online: connecting to the host, try %d", s_cl.nTries);
@@ -989,6 +1159,7 @@ static void ClientFrame()
 			CoopTrack("online: the host puts me at %.1f %.1f %.1f", s_cl.vTp.x, s_cl.vTp.y, s_cl.vTp.z);
 		}
 		WaterReport(0, NetPlayer(pMe));
+		CoopNetCouchFrame();
 	}
 }
 
@@ -1129,6 +1300,7 @@ void CoopNetFrame()
 			s_cl.fNextTry = 0;
 			s_cl.bIn = s_cl.bWasIn = false;
 			s_cl.nSlot = -1;
+			CoopNetCouchClear();
 			s_cl.szStop = "";
 		}
 	}

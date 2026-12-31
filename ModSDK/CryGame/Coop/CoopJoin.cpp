@@ -14,6 +14,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopNetCouch.h"
 #include "Game.h"
 #include "GameShared.h"
 #include "XServer.h"
@@ -69,6 +70,8 @@ bool CCoopManager::SceneUp()
 	return fNow >= s_fSceneSeen && fNow - s_fSceneSeen < kSceneRest;
 }
 
+bool CCoopManager::NetSceneUp() { return SceneUp(); }
+
 const char *CCoopManager::JoinBlocked()
 {
 	if (SceneUp())
@@ -110,7 +113,7 @@ int CCoopManager::PadFreeFor(int nPad)
 			if (m_players[i].bActive && !m_players[i].bRemote && (nHad >= 0 ? !m_input.GetPad(nHad).connected && (i > 0 || (s_bPadSeen[nHad] && !bKeys)) : i > 0))
 				return i;
 		}
-	if (!coop_dropin->GetIVal())
+	if (!coop_dropin->GetIVal() || CoopNetCouchHasPad(nPad))   // (joined game: asked the host already)
 		return -1;
 	int nSaved = GetSlotOfPad(nPad, false);
 	// Who played before gets their own place back (weapons, buttons, colour); everybody
@@ -137,8 +140,9 @@ bool CCoopManager::JoinByPad(int nPad)
 			if (m_players[i].nPad == nPad)
 				m_players[i].nPad = -1;   // (saved for somebody who is not playing)
 		m_players[nSlot].nPad = nPad;
+		CoopNetCouchSetPad(nSlot, nPad);
 		m_players[nSlot].fBackHeld = 0;
-		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d now plays with controller %d", nSlot + 1, nPad + 1);
+		_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d now plays with controller %d", NumOf(nSlot), nPad + 1);
 		m_nNoticeSlot = nSlot;
 	}
 	else
@@ -154,6 +158,12 @@ bool CCoopManager::JoinByPad(int nPad)
 			m_fP1PadUse = 0;
 			m_input.SetRumble(nPad, 0, 0);
 			CoopTrack("controller %d was player 1's, who plays with keyboard and mouse: it joins as player %d", nPad + 1, nSlot + 1);
+		}
+		if (m_bGuest)
+		{
+			// In somebody else's game: the host gives the number, and says who joined.
+			CoopNetCouchAsk(nPad);
+			return true;
 		}
 		Join(nSlot, nPad);
 		if (bFromP1)
@@ -175,7 +185,7 @@ void CCoopManager::UpdateJoins()
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 		if (m_input.GetPad(k).connected)
 			s_bPadSeen[k] = true;
-	if (!IsCoopOn() || m_bGuest)
+	if (!IsCoopOn())
 	{
 		for (int k = 0; k < COOP_MAX_PADS; k++)
 		{
@@ -322,7 +332,7 @@ void CCoopManager::UpdateLeaveHold(int nSlot, float fFrameTime, bool bInGame)
 			CoopTrack("P%d leaves the game (BACK held)", nSlot + 1);
 			m_nPadSwallow[p.nPad] |= COOP_PAD_BACK;
 			Leave(nSlot);
-			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left - %s joins again", nSlot + 1, CoopButtonName(COOP_PAD_START, PadTypeOf(nSlot)));
+			_snprintf(m_szNotice, sizeof(m_szNotice), "Player %d left - %s joins again", NumOf(nSlot), CoopButtonName(COOP_PAD_START, PadTypeOf(nSlot)));
 			m_szNotice[sizeof(m_szNotice) - 1] = 0;
 		}
 		return;
@@ -366,10 +376,10 @@ void CCoopManager::DrawJoinTexts()
 			_snprintf(szText, sizeof(szText), "PAD %d: back in the game in %d s", k + 1, (int)(m_fJoinFrom[k] - fNow) + 1);
 		else if (bAsked && szBlocked)
 			_snprintf(szText, sizeof(szText), "PAD %d joins %s", k + 1, szBlocked);
-		else if (!bAsked && !m_players[nFor].bActive && !m_players[nFor].bLeftPlace)   // (several may read this: the first one gets the place)
+		else if (!bAsked && !m_players[nFor].bActive && (m_bGuest || !m_players[nFor].bLeftPlace))   // (several may read this: the first one gets the place)
 			_snprintf(szText, sizeof(szText), "PAD %d: press %s to join", k + 1, CoopButtonName(COOP_PAD_START, PadTypeOf(nFor)));
 		else if (!bAsked)
-			_snprintf(szText, sizeof(szText), "PAD %d: press %s to %s player %d", k + 1, CoopButtonName(COOP_PAD_START, PadTypeOf(nFor)), m_players[nFor].bActive ? "play as" : "join as", nFor + 1);
+			_snprintf(szText, sizeof(szText), "PAD %d: press %s to %s player %d", k + 1, CoopButtonName(COOP_PAD_START, PadTypeOf(nFor)), m_players[nFor].bActive ? "play as" : "join as", NumOf(nFor));
 		szText[sizeof(szText) - 1] = 0;
 		if (!szText[0])
 			continue;
