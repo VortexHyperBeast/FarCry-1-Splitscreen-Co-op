@@ -23,6 +23,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopOnline.h"
 #include "CoopWatchdog.h"
 #include "Game.h"
 #include "UISystem.h"

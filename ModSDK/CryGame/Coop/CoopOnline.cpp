@@ -743,7 +743,7 @@ static void NetReport()
 		_snprintf(sz, sizeof(sz), " | %d %s %.1f %.1f %.1f yaw %.0f hp %d wpn %d%s%s", (int)pE->GetId(), pE->GetName(), v.x, v.y, v.z, pE->GetAngles().z,
 			pP->m_stats.health, pP->GetSelectedWeaponId(), pP->m_stats.firing ? " FIRING" : "", pE == pMe ? " (me)" : "");
 		sz[sizeof(sz) - 1] = 0;
-		if (!pP->m_bIsAI)
+		if (!pP->IsAI())
 			szTeam += sz;
 		else
 		{
