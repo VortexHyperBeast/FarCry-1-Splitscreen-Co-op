@@ -19,6 +19,7 @@
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
 #include "Coop/CoopOnline.h"
+#include "Coop/CoopProfiles.h"
 #include "Coop/CoopWatchdog.h"
 void CoopTrack(const char *szFormat, ...);
 #endif
@@ -541,6 +542,11 @@ void CXClient::OnXContextSetup(CStream &stm)
 
 		// p_name
 		m_pLog->Log("p_name=%s",m_pGame->p_name->GetString());
+#ifdef FC_LOCAL_COOP
+		if (CoopNetClient())
+			stm.Write(CoopNetMyName(0).c_str());      // (their profile's name)
+		else
+#endif
 		stm.Write(m_pGame->p_name->GetString());
 
 		// p_model, mp_model

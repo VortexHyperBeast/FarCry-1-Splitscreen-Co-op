@@ -37,6 +37,7 @@ enum
 	ON_SAVE_NEXT,
 	ON_SKIN_PREV,                 // this PC's player, also during a game
 	ON_SKIN,
+	ON_NAME,                      // this PC's player: name and profile
 	ON_COUNT
 };
 
@@ -49,7 +50,7 @@ static const float s_rc[ON_COUNT][4] =
 	{ 420, 248, 110, 34 }, { 535, 248, 110, 34 }, { 650, 248, 110, 34 },
 	{ 420, 322, 340, 40 }, { 325, 540, 150, 36 },
 	{  40, 368, 304, 30 }, { 350, 368,  30, 30 },
-	{  40, 540,  30, 36 }, {  74, 540, 236, 36 },
+	{  40, 540,  30, 36 }, {  74, 540, 236, 36 }, { 490, 540, 270, 36 },
 };
 static const char *s_keys[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "DEL" };
 static const char *s_difficulty[5] = { "EASY", "MEDIUM", "CHALLENGING", "VETERAN", "REALISTIC" };
@@ -286,6 +287,9 @@ void CCoopManager::OnlineMenuPress(int nItem)
 	case ON_SKIN:
 		m_menuSkin[0] = m_menuSkin[0] < 0 ? 0 : (m_menuSkin[0] + (nItem == ON_SKIN ? 1 : CoopSkinCount() - 1)) % CoopSkinCount();
 		break;
+	case ON_NAME:
+		OpenProfilesPage(PAGE_ONLINE);
+		break;
 	case ON_SAVE_NEXT:
 		if (!m_saves.empty())
 			m_nMenuSave = (m_nMenuSave + 1) % (int)m_saves.size();
@@ -378,7 +382,7 @@ void CCoopManager::OnlineMenuUpdate()
 		{
 			s_on.nSel = nAt;
 			OnlineMenuPress(nAt);
-			if (!m_bMenuOpen)
+			if (!m_bMenuOpen || m_nMenuPage != PAGE_ONLINE)
 				return;
 		}
 		// The address from the keyboard.
@@ -438,7 +442,7 @@ void CCoopManager::OnlineMenuUpdate()
 		{
 			if (pad.Pressed(COOP_PAD_A) || bMayJoin)
 				OnlineMenuPress(pad.Pressed(COOP_PAD_A) ? s_on.nSel : ON_JOIN);
-			if (!m_bMenuOpen)
+			if (!m_bMenuOpen || m_nMenuPage != PAGE_ONLINE)
 				return;
 		}
 	}
@@ -521,6 +525,8 @@ void CCoopManager::OnlineMenuDraw()
 			_snprintf(szLabel, sizeof(szLabel), "CONTINUE: %s", m_saves.empty() ? "no save yet" : m_saves[m_nMenuSave].szLabel.c_str());
 		else if (i == ON_SKIN)
 			_snprintf(szLabel, sizeof(szLabel), "YOUR SKIN: %s  >", CoopSkinName(m_menuSkin[0]));
+		else if (i == ON_NAME)
+			_snprintf(szLabel, sizeof(szLabel), "YOUR NAME: %s  >", ProfileOf(0).empty() ? "none yet" : ProfileOf(0).c_str());
 		else if (i == ON_SAVE_NEXT)
 			strcpy(szLabel, ">");
 		else if (i == ON_JOIN)

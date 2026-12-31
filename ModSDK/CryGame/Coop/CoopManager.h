@@ -208,7 +208,7 @@ public:
 	void ShowCoopMenuButtons();   // the pause/death screens hide buttons they don't know
 	void LayoutPauseMenu();       // pause menu's middle panels moved clear of the mod's panel
 	// The ONLINE CO-OP screen (CoopOnlineMenu.cpp), a page of the co-op screen.
-	enum { PAGE_ONLINE = 4 };
+	enum { PAGE_ONLINE = 4, PAGE_PROFILES = 5 };
 	void OnlineMenuOpen();
 	void OnlineMenuClose();
 	void OnlineMenuFrame();
@@ -288,6 +288,13 @@ public:
 	bool NetSceneUp();                 // host: nobody comes in now, a cutscene plays
 	void NetPlayersMessage(int nFrom, class CStream &stm);
 	int  NumOf(int nSlot) const;       // the number (1-4) everybody knows a player by
+	string NameOf(int nSlot) const;    // their name, "" = none (CoopProfiles.cpp)
+	string PlayerName(int nSlot, bool bMid = false) const;   // ... or "Player 2" (bMid: "player 2")
+	string TagName(int nSlot) const;   // ... or "P2"
+	void NameTable(string *pOut) const;
+	void UpdateNames();                // online: the names go around
+	void UpdateProfiles();             // every frame: settings of a player with a profile go into it
+	void ProfileTestStart();           // coop_selftest=profiles
 	void DrawNetWait();                // "Waiting for P2 ..." (CoopNetSave.cpp)
 	EntityId NetGunOf(int nSlot, bool bAny);   // online: the mounted gun a player uses, 0 = none (CoopNetDrive.cpp)
 	void NetDriverGone(int nSlot);
@@ -559,6 +566,28 @@ private:
 	void        SkinTestPick(int nSlot, int nAdd);
 	void        SkinTestLook(int nSlot, const char *szWhen, bool bWeapon);
 	void        OnlineSkinCommit();
+	// Profiles: a name and personal settings that are kept (CoopProfiles.cpp).
+	void MenuReload(int i);                       // the screen's copy of a player's settings: from the settings
+	void MenuStore(int i);                        // ... and into them
+	void OpenProfilesPage(int nFrom);
+	void ProfilesBegin();
+	void ProfilesUpdate();
+	void ProfilesDraw();
+	bool ProfileHere(int nSlot) const;            // has a box on the page
+	bool ProfileInUse(int nSlot) const;
+	int  ProfileSlotOfPad(int nPad) const;
+	void ProfileUse(int nSlot, const char *szName);
+	void ProfilePress(int nSlot, int nWhat);
+	void ProfileTyped(int nSlot);
+	void ProfileKey(int nSlot, char c);
+	void ProfileMove(int nSlot, int dx, int dy);
+	void ProfileMouse(bool bClick);
+	void ProfileBack();
+	void ProfileApply(int nSlot, const struct SCoopProfile &p);
+	struct SCoopProfile ProfileNow(int nSlot) const;
+	string ProfileOf(int nSlot) const;            // by settings of this PC (0-3), "" = none
+	void ProfileTestTick();
+	int  m_nProfFrom;                             // the page PROFILES was opened from
 	void MenuOutline(float x, float y, float w, float h, float t, float r, float g, float b, float a);
 	void MenuRect(float x, float y, float w, float h, float r, float g, float b, float a);
 	void MenuText(float x, float y, float w, float h, const char *szText, float fSize, float r, float g, float b, float a, int nAlign);
@@ -822,6 +851,7 @@ private:
 	ICVar *coop_rumble[COOP_MAX_PLAYERS];
 	ICVar *coop_model[COOP_MAX_PLAYERS];  // coop_p1_model..: character model (skin) per player
 	ICVar *coop_binds[COOP_MAX_PLAYERS];  // coop_p1_binds..: button per action (hex numbers, see CoopParseBinds)
+	ICVar *coop_profile[COOP_MAX_PLAYERS]; // coop_p1_profile..: name of the profile this player uses, empty = none
 	ICVar *coop_padtype[COOP_MAX_PLAYERS]; // coop_p1_padtype..: controller picture (0 Xbox, 1 PlayStation, 2 Switch)
 	ICVar *coop_drop_hold;                // seconds holding the weapon button to drop the weapon
 	ICVar *coop_difficulty;               // co-op games' difficulty, 0 easy .. 4 realistic
