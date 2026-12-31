@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.98 (in work), UNTESTED
+## v1.98 = coop-runNNN (protocol 9), UNTESTED
+- FIX (online), found on 374: when the host went to the main menu, joined players read "You were taken out of the game.". They read "The host ended the game." now.
+- Tests: the run through the campaign (`coop_selftest=online:campaign`) stands still while the waiting screen is up, says how many players are on another PC in each level, and gives a FAIL when one did not come along.
 - FIX (online), found on 374 (Training crowe2 / Gunship3, Boat Gunship4 and patrol boats): people in a helicopter, and some crews of boats, were shown 1600 m off on a joined PC. A helicopter has no seats there (its tables are made on the host only), a boat's crew got the seat but not the place on it, and the repair of v1.97 took the world position for the place on the vehicle. The host now sends the place too (`eWBinds`, `SitRight`, `Coop_NW_Sit`). The message changed: needs a new protocol number.
 - Online, Boat's boatpull for a joined driver: being out of the water was NOT the cause (374). Now, by reading only: its chain ties it to a loose raft, which a joined PC keeps where the host has it. The chain lets go on the driver's PC (`Coop_NW_FreeChains`), chains that hang a boat from the scenery (Carrier) are left alone. A boat that still does not move for 1 s while its driver pushes is lifted 0.3 m once, the log names everything beside it ("does not move at").
 - Tests: `coop_event=mainmenu` (host) ends the game the way the pause menu's MAIN MENU does, without a controller. The log has the player's own multiplayer settings (password only by its length, players, server type, port) before and while hosting, and 3 s after the end "SELFTEST online settings: PASS|FAIL".

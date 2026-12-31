@@ -83,6 +83,7 @@ struct SRouteRun
 	string szWant;              // the level still to be started
 	std::vector<SRouteStep> steps;
 	int nStep, nFirst;
+	int nOnline;                // players on other PCs when the level before began
 	int nLevel;                 // level counter the steps belong to
 	int nPhase;
 	float fClock, fLast;        // seconds of play, menus, videos and loading left out
@@ -2883,6 +2884,8 @@ void CCoopManager::RouteTick()
 		}
 		return;
 	}
+	if (CoopNetWaiting())
+		return;             // (online: the game stands till everybody is there)
 	s_rt.fClock += fDt;
 
 	// A new level or load.
@@ -3002,7 +3005,16 @@ void CCoopManager::RouteTick()
 		}
 		else if (s_rt.nFirst > 0 && s_rt.nFirst < (int)s_rt.steps.size())
 			s_rt.nStep = s_rt.nFirst;
-		CoopTrack("ROUTE %s: LEVEL STARTED, %d player(s), step %d first", s_rt.szLevel.c_str(), GetPlayerCount(), s_rt.nStep + 1);
+		CoopTrack("ROUTE %s: LEVEL STARTED, %d player(s), %d of them on another PC, step %d first", s_rt.szLevel.c_str(), GetPlayerCount(), CoopNetRemoteCount(), s_rt.nStep + 1);
+		if (CoopNetRemoteCount() < s_rt.nOnline)
+		{
+			string szGone = "ROUTE " + s_rt.szLevel + ": FAIL - a player from another PC did not come along into this level";
+			CoopTrack("%s", szGone.c_str());
+			RouteFileLine(szGone.c_str());
+			s_rt.nCount[RES_FAIL]++;
+			s_rt.nAll[RES_FAIL]++;
+		}
+		s_rt.nOnline = CoopNetRemoteCount();
 	}
 	if (s_rt.bReal && RouteReal(fDt))
 	{

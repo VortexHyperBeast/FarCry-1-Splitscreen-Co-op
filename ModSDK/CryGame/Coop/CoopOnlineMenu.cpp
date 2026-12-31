@@ -130,7 +130,7 @@ static const char *ReasonText(const char *szReason)
 		return "You were taken out of the game.";
 	if (strstr(szReason, "Kicked"))
 		return "The host removed you from the game.";
-	if (strstr(szReason, "ServerShutdown"))
+	if (strstr(szReason, "ServerShutdown") || strstr(szReason, "CoopOver"))
 		return "The host ended the game.";
 	if (strstr(szReason, "no answer"))
 		return "No answer. Check the address and that the host's game is running.";

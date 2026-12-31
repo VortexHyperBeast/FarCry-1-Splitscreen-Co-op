@@ -805,6 +805,9 @@ void CoopNetSlotGone(CXServerSlot *pSlot, const char *szCause)
 		g_pCoop->NetNotice("lost the connection", n, r.szName.c_str());
 }
 
+static bool s_bOver = false;                 // the host ends the game: that is what the others read
+void CoopNetHostEnds(bool bEnds) { s_bOver = bEnds; }
+
 void CoopNetForget(int nSlot)
 {
 	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed)
@@ -821,7 +824,7 @@ void CoopNetForget(int nSlot)
 		pSlot->CoopGun(0, nSlot);
 	}
 	else if (pSlot)
-		pSlot->Disconnect(CoopNetEnding() ? "@CoopEnd" : "@CoopLeft");
+		pSlot->Disconnect(CoopNetEnding() ? "@CoopEnd" : s_bOver ? "@CoopOver" : "@CoopLeft");
 }
 
 const char *CoopNetModel(int nSlot)
@@ -1387,7 +1390,7 @@ void CoopNetDisconnected(const char *szCause)
 		s_cl.nTries = 0;
 		s_cl.fWaitUntil = NetNow() + kHostAway;
 	}
-	bool bEnd = strstr(szCause, "CoopVersion") || strstr(szCause, "CoopFull") || strstr(szCause, "CoopLeft") ||
+	bool bEnd = strstr(szCause, "CoopVersion") || strstr(szCause, "CoopFull") || strstr(szCause, "CoopLeft") || strstr(szCause, "CoopOver") ||
 		strstr(szCause, "Kicked") || strstr(szCause, "VersionError");
 	if (bEnd)
 	{

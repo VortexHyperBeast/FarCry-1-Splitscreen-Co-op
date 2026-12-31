@@ -3215,9 +3215,11 @@ void CCoopManager::EndGameToMainMenu()
 	CryLogAlways("[Coop] pause menu MAIN MENU: ending the game");
 	if (m_bMenuOpen)
 		CloseMenu(false);
+	CoopNetHostEnds(true);
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
 		if (m_players[i].bActive)
 			Leave(i);
+	CoopNetHostEnds(false);
 	m_bCoopSession = false;
 	m_nPendingSession = -1;
 	RunScript(

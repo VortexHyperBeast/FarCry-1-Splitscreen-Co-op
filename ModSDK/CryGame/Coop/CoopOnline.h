@@ -75,6 +75,7 @@ struct IConsole;
 void CoopNetLinkInit(IConsole *pConsole);         // CoopNetLink.cpp: lost packets, the tester's bad connection
 void CoopNetLinkNew();
 void CoopNetLinkHook();
+void CoopNetHostEnds(bool bEnds);                // MAIN MENU: the others are sent off because the game is over
 void CoopNetHostVars();                           // multiplayer settings that would keep joiners out
 void CoopNetLinkFrame();
 void CoopNetHeardFrom(int nSlot);
