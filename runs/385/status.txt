@@ -1,0 +1,7 @@
+run=385
+sha=be07020b3f6a561916e1142b3d3e8fdaa69cac28
+ref=claude/project-thread-n3sze8
+outcome=cancelled
+error_lines=0
+release=skipped
+package=skipped
