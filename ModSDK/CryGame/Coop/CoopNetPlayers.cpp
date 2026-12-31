@@ -42,6 +42,7 @@
 #include <map>
 #include <algorithm>
 #include <windows.h>
+#include <float.h>
 #include "CoopNetPlayersLua.inl"
 #include "CoopNetCouch.h"
 
@@ -1312,6 +1313,61 @@ void CoopNetPlayersNewLevel()
 }
 
 // Every frame, before the game's own update.
+// Whether this is a place in a level (a value that is no number fails every compare, so it is asked for by name).
+bool CoopNetRealPlace(const Vec3 &v)
+{
+	return _finite(v.x) && _finite(v.y) && _finite(v.z) && fabsf(v.x) < 7000.0f && fabsf(v.y) < 7000.0f && fabsf(v.z) < 7000.0f;
+}
+
+// On a joined PC: somebody whose place is no number any more (seen after a checkpoint load) stays lost for good, because
+// the physics keeps such a value in its smoothing whatever the host sends. New physics at the last good place; the next
+// news from the host moves them on.
+static std::map<int, Vec3> s_goodPlace;
+static int s_nGoodLevel = -1;   // the level they are from
+
+static void CheckPlace(IEntity *pE, CPlayer *pPlayer)
+{
+	int nId = (int)pE->GetId();
+	Vec3 v = pE->GetPos(), a = pE->GetAngles();
+	bool bTurn = _finite(a.x) && _finite(a.y) && _finite(a.z);
+	if (CoopNetRealPlace(v) && bTurn)
+	{
+		s_goodPlace[nId] = v;
+		return;
+	}
+	std::map<int, Vec3>::iterator it = s_goodPlace.find(nId);
+	Vec3 vTo = it != s_goodPlace.end() ? it->second : Vec3(0, 0, 0);
+	pe_status_dynamics dyn;
+	bool bDyn = pE->GetPhysics() && pE->GetPhysics()->GetStatus(&dyn);
+	CoopTrack("online: %s has no real place here (%.1f %.1f %.1f, turned %.1f %.1f %.1f, speed %.1f %.1f %.1f, %s%s%s): made anew at %.1f %.1f %.1f",
+		pE->GetName(), v.x, v.y, v.z, a.x, a.y, a.z, bDyn ? dyn.v.x : 0.0f, bDyn ? dyn.v.y : 0.0f, bDyn ? dyn.v.z : 0.0f,
+		pPlayer->IsAlive() ? "alive" : "dead", pE->IsHidden() ? ", hidden" : "", pPlayer->GetVehicle() ? ", in a vehicle" : "", vTo.x, vTo.y, vTo.z);
+	if (!bTurn)
+		pE->SetAngles(Vec3(0, 0, 0));
+	pE->SetPos(vTo);
+	if (!pPlayer->IsAlive() || pPlayer->GetVehicle())
+		return;
+	char szCode[1024];
+	_snprintf(szCode, sizeof(szCode),
+		"local e = System:GetEntity(%d);"
+		"if (e and e.PhysParams) then "
+		" local m = Game:GetMaterialIDByName(\"mat_flesh\");"
+		" e:CreateLivingEntity(e.PhysParams, m);"
+		" if (e.BulletImpactParams) then "
+		"  e:PhysicalizeCharacter(e.PhysParams.mass, m, e.BulletImpactParams.stiffness_scale, 0);"
+		"  e:SetCharacterPhysicParams(0, \"\", PHYSICPARAM_SIMULATION, e.BulletImpactParams);"
+		" end;"
+		" if (e.PlayerDimNormal) then e.cnt:SetDimNormal(e.PlayerDimNormal); end;"
+		" if (e.PlayerDimCrouch) then e.cnt:SetDimCrouch(e.PlayerDimCrouch); end;"
+		" if (e.PlayerDimProne) then e.cnt:SetDimProne(e.PlayerDimProne); end;"
+		" if (e.DynProp) then e.cnt:SetDynamicsProperties(e.DynProp); end;"
+		" e.isPhysicalized = 1; e:EnablePhysics(%d);"
+		"end;", nId, pE->IsHidden() ? 0 : 1);
+	szCode[sizeof(szCode) - 1] = 0;
+	g_pCoop->RunScript(szCode);
+	pE->SetPos(vTo);
+}
+
 void CoopNetPlayersFrame()
 {
 	CXGame *pGame = CoopNetGame();
@@ -1323,11 +1379,18 @@ void CoopNetPlayersFrame()
 		PlayersRole();
 		if (CoopNetClient() && pGame->m_pClient)
 		{
+			if (s_nGoodLevel != g_pCoop->GetLevelCounter())
+			{
+				s_goodPlace.clear();
+				s_nGoodLevel = g_pCoop->GetLevelCounter();
+			}
 			IEntityItPtr pIt = pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
 			IEntity *pE;
 			while ((pE = pIt->Next()) != 0)
 			{
 				CPlayer *pPlayer = PlayerOf(pE);
+				if (pPlayer && !pE->IsGarbage() && pPlayer->IsAI())
+					CheckPlace(pE, pPlayer);
 				if (!pPlayer || !pPlayer->IsAI() || !pE->GetCharInterface() || !pE->GetCharInterface()->GetCharacter(0))
 					continue;
 				ILipSync *pLip = pE->GetCharInterface()->GetLipSyncInterface();

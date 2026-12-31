@@ -687,6 +687,11 @@ void CCoopManager::NetTestCompare(int nPC)
 		Vec3 v = pE->GetPos();
 		float fOff = (v - w).Length();
 		_snprintf(szKey, sizeof(szKey), "e%d pos", q.id);
+		if (q.v[0] == 65535 && q.v[1] == 65535)
+		{
+			DiffNote(nPC, CAT_PEOPLE, szKey, true, 3.0f, "%s has no real place there (not a number)", pE->GetName());
+			continue;
+		}
 		DiffNote(nPC, CAT_PEOPLE, szKey, fOff > 4.0f, 3.0f, "%s is %.1f m away from where they are here", pE->GetName(), fOff);
 	}
 	if (r.people.size() < (size_t)kPeople && pThem)
@@ -2117,6 +2122,7 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 	if (ph == 60)
 	{
 		s_nt.bSceneUsed = true;
+		s_nt.v1.x = pEnt && pP1Ent ? (pEnt->GetPos() - pP1Ent->GetPos()).Length() : 0;   // the car may be far off already
 		g_coopEvents.push_back(NetTestScene());
 		return 1;
 	}
@@ -2175,8 +2181,8 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 		if (!pEnt || !pP1Ent)
 			FAILED("after the cutscene: a player is gone");
 		float d = (pEnt->GetPos() - pP1Ent->GetPos()).Length();
-		bool bOk = pMe->IsAlive() && (c != NC_SCENEDOWN || !p.bDowned) && d < 40.0f;
-		PASS_OR(bOk, "after the cutscene: P%d is %s, %.0f m from player 1%s", n + 1, p.bDowned ? "down" : "up", d, pMe->m_pVehicle ? ", still at the wheel" : "");
+		bool bOk = pMe->IsAlive() && (c != NC_SCENEDOWN || !p.bDowned) && (d < 40.0f || (c == NC_SCENEDRIVE && pMe->m_pVehicle && d < s_nt.v1.x + 40.0f));
+		PASS_OR(bOk, "after the cutscene: P%d is %s, %.0f m from player 1 (%.0f m before)%s", n + 1, p.bDowned ? "down" : "up", d, s_nt.v1.x, pMe->m_pVehicle ? ", still at the wheel" : "");
 		return 2;
 	}
 	FAILED("error in the test: phase %d", ph);

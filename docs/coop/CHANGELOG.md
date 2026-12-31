@@ -2,6 +2,8 @@
 
 ## v1.94 (next build, protocol 6), UNTESTED
 - FIX (online): a joined player who left with LEAVE THE GAME while at a mounted gun, and came back, was held at that gun by their own PC: no stick, no teleport moved them. Leaving on purpose now clears the gun, seat, scene and story video of the old game, as a lost connection did, and the host tells every newcomer whether they stand at a gun.
+- FIX (online): after a checkpoint load an enemy could be lost on a joined PC (its position was no number any more, and nothing the host sent could bring it back). It now gets new physics at its last good place within 0.25 s and follows the host again; "has no real place here" in the log says who and with what values.
+- Tests: `scenedrive` compares the distance with the one before the scene (the only free car in Training stands 400 m away), and a position that is no number is named as such.
 - Tests: `leavegun` and `leavedrive` end with the returned player walking: FAIL if the stick does not move them on both PCs.
 
 ## v1.93 = coop-run344 (player names and profiles, protocol 6), UNTESTED
