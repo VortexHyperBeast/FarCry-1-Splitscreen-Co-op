@@ -29,6 +29,7 @@
 #include "CoopOnline.h"
 #include "CoopNetDrive.h"
 #include "CoopNetCouch.h"
+#include "CoopNetTest.h"
 #include "CoopNetWorld.h"
 #include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
@@ -261,6 +262,7 @@ void CoopNetInit(CXGame *pGame)
 	s_pGame = pGame;
 	IConsole *pConsole = pGame->GetSystem()->GetIConsole();
 	coop_online       = pConsole->CreateVariable("coop_online", "0", 0, "1: players on other PCs can join the co-op game started here, until it ends (UDP port: sv_port, 49001)");
+	CoopNetLinkInit(pConsole);
 	coop_online_join  = pConsole->CreateVariable("coop_online_join", "", 0, "IP address of a PC that plays an online co-op game: join it; \"leave\" ends it; cleared after");
 	CoopNetMsgInit();
 	CoopNetWorldInit();
@@ -268,6 +270,7 @@ void CoopNetInit(CXGame *pGame)
 	CoopSkinNetInit();
 	CoopNetHandle(eNetCouch, OnCouch);
 	CoopNetHandle(eNetAlive, OnAlive);
+	CoopNetTestInit();
 	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
 }
 
@@ -1295,6 +1298,7 @@ static void ClientConnect()
 	s_cl.nTries++;
 	s_cl.hist.Clear();
 	CoopNetTextClear(-1);
+	CoopNetLinkNew();
 	s_cl.bTp = false;
 	s_cl.nTpSeq = s_cl.nTpAck = 0;
 	// (the host's game takes the next port when the usual one is busy: every third try goes there)
@@ -1552,6 +1556,7 @@ void CoopNetFrame()
 		g_pCoop->StartOnlineLevel(szLevel.c_str());
 	}
 
+	CoopNetLinkFrame();
 	if (s_nMode == 2)
 		ClientFrame();
 	else if (s_nMode == 1 && s_nMenuFrames > 60)
@@ -1563,6 +1568,7 @@ void CoopNetFrame()
 	CoopNetWorldFrame();
 	CoopNetWaitFrame();
 	CoopNetPlayersFrame();
+	CoopNetTestFrame();
 	if (s_nMode)
 		NetReport();
 }

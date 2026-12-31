@@ -80,3 +80,11 @@ ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, d
 ## Skins (CoopSkin.cpp)
 - A joined PC sends its skin as one number on `eNetSkin` (when it changes); the host puts it into `s_remote` and the roster (`CoopNetSetModel`) and swaps the model of that body.
 - The host sends how its four players look (4 numbers, 255 = nobody or a custom model) at a change and when somebody joins; each joined PC swaps the models of its copies. Down or in a cutscene: later, each PC by itself.
+
+## Self-tests with two PCs (or two copies) (`CoopNetTest.cpp`)
+- On the joined PC: `cvar.coop_net_test=1` in its settings file (second copy: `coop_settings_2.cfg`). Its game then takes the host's test orders (buttons of its controller, its view, leave and come back, lost connection, stand still; nothing else) and reports 4 times a second what it shows. Off = none of this.
+- **All tests of the host play joined players too** (`TestPad`, `RouteFace`, `TestLookAt`): `coop_selftest=weapons`, `route`, `coop_pad_sim=2 ...` and so on work with P2 on another PC.
+- **SYNC lines** (host's tracker, always while such a PC is in): "SYNC P2's PC: DIFFERENT for 3 s: ..." = that PC shows something else than the host (players, people within 45 m, all things of the level in turn, objectives, menu / cutscene), "the same again after ...", and one "SYNC LEVEL ...: PASS|FAIL" line per level or load. Things of the level alone do not make it a FAIL. "sync info" = no error.
+- `coop_selftest=online`: 22 cases of features together (down, revive, gun, driving, leaving, lost connection, checkpoint loads, bleeding out, respawn, cutscenes, next level). Waits up to 5 minutes for the joined PC by itself. `online:CASE,CASE`, `online:from:CASE`, `online:stop`; an unknown name lists the cases. Ends with "SELFTEST online: DONE - n PASS, n FAIL, n SKIPPED". Best in Training and Fort (they have a cutscene the test can start); it ends in the level after.
+- `coop_selftest=online:campaign` (`:LEVEL`, `:LEVEL:one`): waits for the joined PC, then the route runner plays from there to the end of the campaign, god mode on, the joined player takes its turns.
+- The test saves a checkpoint of its own (`..._95`).

@@ -784,7 +784,7 @@ int CCoopManager::SharedTestStep()
 		int nReads = c.nKind == 2 ? nPress : nSecond;
 		s_jt.nText = nReads == s_jt.nB || !m_players[nReads].szNearLabel.empty() ? 1 : 0;
 		RouteFace(nPress, s_jt.vMid + Vec3(0, 0, 1.0f), true);
-		m_input.Simulate(m_players[nPress].nPad, PadBind(nPress, COOP_ACT_USE), 0.2f, 0);
+		TestPad(nPress, m_players[nPress].nPad, PadBind(nPress, COOP_ACT_USE), 0.2f, 0, true);
 		return 8;
 	}
 	case 311:

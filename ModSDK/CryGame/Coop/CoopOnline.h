@@ -56,8 +56,9 @@ enum ENetChannel
 	eNetMenu,
 	eNetSkin,          // CoopSkin.cpp
 	eNetCouch,         // CoopNetCouch.cpp: another player on a joined PC
-	// (8 and 9: CoopNetTest and CoopNetExtra, branch "Make online match splitscreen")
-	eNetAlive = 10,    // still here: a client without a body, and the host's answer
+	eNetTest,          // CoopNetTest.cpp
+	eNetExtra,         // CoopNetExtra.cpp
+	eNetAlive,         // (10) still here: a client without a body, and the host's answer
 	eNetChannels = 16
 };
 typedef void (*CoopNetHandler)(int nFrom, CStream &stm);
@@ -68,6 +69,10 @@ bool CoopNetSendText(int nTo, const char *szName, const char *szText);
 void CoopNetOnJoined(CoopNetJoined pJoined);                   // host: this player's PC has the level and a body: send it everything
 void CoopNetTellJoined(int nSlot);
 void CoopNetTextClear(int nSlot);
+struct IConsole;
+void CoopNetLinkInit(IConsole *pConsole);         // CoopNetLink.cpp: lost packets, the tester's bad connection
+void CoopNetLinkNew();
+void CoopNetLinkFrame();
 void CoopNetHeardFrom(int nSlot);
 bool CoopNetReceive(int nFrom, CStream &stm);
 void CoopNetMsgInit();

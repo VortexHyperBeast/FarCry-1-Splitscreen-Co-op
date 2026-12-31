@@ -1,0 +1,2191 @@
+//////////////////////////////////////////////////////////////////////
+//
+//	Far Cry co-op: online play, tests with two PCs (or two copies on one PC).
+//
+//	The joined PC runs with "cvar.coop_net_test=1" in its settings file. It then
+//	- lets the host's tests press its controller's buttons and turn its view, through
+//	  its own input path (so the host's self-tests and the route runner can play the
+//	  joined players too), leave and come back, lose the connection, stand still;
+//	- tells the host several times a second what it shows: the players, the enemies
+//	  around, the level's things, the objectives.
+//	Only the things in this file can be asked for, and nothing without that setting.
+//
+//	The host compares the reports with its own game all the time ("SYNC" lines) and
+//	has the self-test "online" (coop_selftest=online): what the features do to each
+//	other when players leave, join, load and change levels. See docs/coop/ONLINE.md.
+//
+//////////////////////////////////////////////////////////////////////
+#include "stdafx.h"
+
+#ifdef FC_LOCAL_COOP
+
+#include "CoopManager.h"
+#include "CoopInput.h"
+#include "CoopOnline.h"
+#include "CoopNetWorld.h"
+#include "CoopNetCouch.h"
+#include "CoopNetSave.h"
+#include "CoopNetTest.h"
+#include "Game.h"
+#include "XServer.h"
+#include "XServerSlot.h"
+#include "XClient.h"
+#include "XNetwork.h"
+#include "XPlayer.h"
+#include "XVehicle.h"
+#include "WeaponSystemEx.h"
+#include "WeaponClass.h"
+#include <IEntitySystem.h>
+#include <IScriptSystem.h>
+#include <IPhysics.h>
+#include <I3DEngine.h>
+#include <ITimer.h>
+#include <Stream.h>
+
+void CoopTrack(const char *szFormat, ...);
+EntityId CoopFetchedEnemy(int nSlot, int &nHealthBefore);   // CoopManager.cpp
+extern std::vector<string> g_coopEvents;
+
+static ICVar *coop_net_test = 0;
+
+enum
+{
+	// host to the joined PC
+	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk,
+	// joined PC to the host
+	eTState = 20, eTThings
+};
+
+static const float kStateEvery  = 0.25f;     // seconds between two reports
+static const float kThingsEvery = 0.4f;
+static const int   kThings      = 40;        // of the level's things in one report
+static const int   kPeople      = 48;
+static const float kPeopleRange = 45.0f;
+
+#pragma pack(push, 1)
+struct SRepHead
+{
+	char szLevel[20];
+	unsigned char nFlags, nFps, nPlayers, nPeople;
+	unsigned int nGoals;
+	short nHealth, nArmor, nClip;
+};
+struct SRepPlayer
+{
+	unsigned char nSlot, nFlags;
+	unsigned short idBody, idSeat;
+	unsigned int nWeapon;
+	float v[3];
+};
+struct SRepPerson
+{
+	unsigned short id;
+	unsigned char nFlags;
+	unsigned short v[3];
+};
+struct SRepThing
+{
+	unsigned short i;
+	unsigned char nFlags;
+	unsigned short nState;
+	unsigned short v[3];
+};
+#pragma pack(pop)
+enum { RH_MENU = 1, RH_CUT = 2, RH_VIDEO = 4, RH_COOPMENU = 8, RH_IN = 16 };
+enum { RP_DOWN = 1, RP_LIMP = 2, RP_ALIVE = 4, RP_HIDDEN = 8, RP_THERE = 16, RP_CROUCH = 32 };
+enum { RT_GONE = 1, RT_HIDDEN = 2, RT_PLACED = 4, RT_PICKUP = 8, RT_DOOR = 16 };
+
+static CXGame *TGame() { return CoopNetGame(); }
+
+static IEntity *TEntity(EntityId id)
+{
+	IEntity *pEnt = id ? TGame()->GetSystem()->GetIEntitySystem()->GetEntity(id) : 0;
+	return pEnt && !pEnt->IsGarbage() ? pEnt : 0;
+}
+
+static CPlayer *TPlayer(IEntity *pEnt)
+{
+	CPlayer *pPlayer = 0;
+	if (!pEnt || !pEnt->GetContainer() || !pEnt->GetContainer()->QueryContainerInterface(CIT_IPLAYER, (void **)&pPlayer))
+		return 0;
+	return pPlayer;
+}
+
+static unsigned int THash(const char *sz)
+{
+	unsigned int h = 2166136261u;
+	for (; sz && *sz; sz++)
+		h = (h ^ (unsigned char)tolower((unsigned char)*sz)) * 16777619u;
+	return h;
+}
+
+static unsigned int TWeapon(CPlayer *pPlayer)
+{
+	int n = pPlayer->GetSelectedWeaponId();
+	CWeaponClass *pW = n >= 0 ? TGame()->GetWeaponSystemEx()->GetWeaponClass(n) : 0;
+	return pW ? THash(pW->GetName().c_str()) : 0;
+}
+
+static const char *TWeaponName(unsigned int nHash)
+{
+	if (!nHash)
+		return "none";
+	for (int i = 0; i < 64; i++)
+	{
+		CWeaponClass *pW = TGame()->GetWeaponSystemEx()->GetWeaponClass(i);
+		if (pW && THash(pW->GetName().c_str()) == nHash)
+			return pW->GetName().c_str();
+	}
+	return "another";
+}
+
+static unsigned int TGoals()
+{
+	static float s_fAt = 0;
+	static unsigned int s_n = 0;
+	float fNow = CoopSeconds();
+	if (fNow < s_fAt && s_fAt - fNow < 2.0f)
+		return s_n;
+	s_fAt = fNow + 1.0f;
+	if (!g_pCoop)
+		return 0;
+	g_pCoop->RunScript("g_NTGoals = \"\"; if (Coop_NW_Objectives) then g_NTGoals = Coop_NW_Objectives(); end");
+	const char *sz = 0;
+	if (!TGame()->GetSystem()->GetIScriptSystem()->GetGlobalValue("g_NTGoals", sz))
+		sz = 0;
+	s_n = THash(sz);
+	return s_n;
+}
+
+static unsigned short TPack(float f) { return (unsigned short)CLAMP((f + 500.0f) * 8.0f, 0.0f, 65535.0f); }
+static float TUnpack(unsigned short n) { return n / 8.0f - 500.0f; }
+
+// (one block of bytes per message: the size is known)
+struct SOut
+{
+	BYTE buf[880];
+	int n;
+	SOut() : n(0) {}
+	bool Put(const void *p, int nSize)
+	{
+		if (n + nSize > (int)sizeof(buf))
+			return false;
+		memcpy(buf + n, p, nSize);
+		n += nSize;
+		return true;
+	}
+	bool Send(int nTo)
+	{
+		CStream stm;
+		stm.WriteBits(buf, n * 8);
+		return CoopNetSend(nTo, eNetTest, stm);
+	}
+};
+
+struct SIn
+{
+	BYTE buf[904];
+	int n, nAt;
+	SIn(CStream &stm) : n(0), nAt(0)
+	{
+		int nBits = (int)stm.GetSize() - (int)stm.GetReadPos();
+		if (nBits > 0 && nBits <= 900 * 8 && stm.ReadBits(buf, nBits))
+			n = nBits / 8;
+	}
+	bool Get(void *p, int nSize)
+	{
+		if (nAt + nSize > n)
+			return false;
+		memcpy(p, buf + nAt, nSize);
+		nAt += nSize;
+		return true;
+	}
+};
+
+//////////////////////////////////////////////////////////////////////
+// The joined PC.
+//////////////////////////////////////////////////////////////////////
+static float  s_fStateAt = 0, s_fThingsAt = 0;
+static int    s_nThing = 0;
+static float  s_fBackAt = 0;          // left for a test: joins again then
+static string s_szBackTo;
+static float  s_fLeaveAt = 0;
+static string s_szWasPad;
+
+static void SendThings(const unsigned short *pIdx, int n)
+{
+	SCoopLevelLook look[kThings];
+	n = min(n, kThings);
+	CoopNetLevelLook(pIdx, n, look);
+	SOut out;
+	unsigned char nKind = eTThings, nN = (unsigned char)n;
+	out.Put(&nKind, 1);
+	out.Put(&nN, 1);
+	for (int k = 0; k < n; k++)
+	{
+		SRepThing t;
+		t.i = pIdx[k];
+		t.nFlags = (look[k].bGone ? RT_GONE : 0) | (look[k].bHidden ? RT_HIDDEN : 0) | (look[k].bPlaced ? RT_PLACED : 0);
+		t.nState = (unsigned short)THash(look[k].szState);
+		t.v[0] = TPack(look[k].v.x);
+		t.v[1] = TPack(look[k].v.y);
+		t.v[2] = TPack(look[k].v.z);
+		out.Put(&t, sizeof(t));
+	}
+	out.Send(0);
+}
+
+void CCoopManager::NetTestReport()
+{
+	SOut out;
+	unsigned char nKind = eTState;
+	out.Put(&nKind, 1);
+	SRepHead h;
+	memset(&h, 0, sizeof(h));
+	const char *szLevel = m_pGame->GetLevelName();
+	strncpy(h.szLevel, szLevel ? szLevel : "", sizeof(h.szLevel) - 1);
+	CPlayer *pMe = GetPlayer(GetP1Id());
+	h.nFlags = (m_pGame->m_bMenuOverlay ? RH_MENU : 0) | (IsCutscene() ? RH_CUT : 0) | (IsVideoUp() ? RH_VIDEO : 0) | (m_bMenuOpen ? RH_COOPMENU : 0) |
+		(pMe && m_bGuest && CoopNetMySlot() >= 0 ? RH_IN : 0);
+	h.nFps = (unsigned char)CLAMP(m_pGame->GetSystem()->GetITimer()->GetFrameRate(), 0.0f, 255.0f);
+	h.nGoals = TGoals();
+	Vec3 vMe(0, 0, 0);
+	if (pMe)
+	{
+		h.nHealth = (short)pMe->m_stats.health;
+		h.nArmor = (short)pMe->m_stats.armor;
+		h.nClip = (short)pMe->m_stats.ammo_in_clip;
+		vMe = pMe->GetEntity()->GetPos();
+	}
+	std::vector<SRepPlayer> players;
+	for (int l = 0; l < COOP_MAX_PLAYERS && pMe; l++)
+	{
+		SCoopPlayer &p = m_players[l];
+		EntityId id = l == 0 ? GetP1Id() : p.id;
+		CPlayer *pi = p.bActive || l == 0 ? GetPlayer(id) : 0;
+		if (!pi || !pi->GetEntity())
+			continue;
+		SRepPlayer r;
+		r.nSlot = (unsigned char)NetSlot(l);
+		r.nFlags = RP_THERE | (p.bDowned ? RP_DOWN : 0) | (p.bRagdoll ? RP_LIMP : 0) | (pi->IsAlive() ? RP_ALIVE : 0) |
+			(pi->GetEntity()->IsHidden() ? RP_HIDDEN : 0) | (pi->m_CurStance == CPlayer::eCrouch ? RP_CROUCH : 0);
+		r.idBody = (unsigned short)id;
+		IEntity *pSeat = pi->m_pVehicle ? pi->m_pVehicle->GetEntity() : CoopNetRideOf(id);
+		r.idSeat = pSeat ? (unsigned short)pSeat->GetId() : (unsigned short)p.idRide;
+		r.nWeapon = TWeapon(pi);
+		Vec3 v = pi->GetEntity()->GetPos();
+		r.v[0] = v.x; r.v[1] = v.y; r.v[2] = v.z;
+		players.push_back(r);
+	}
+	// The people around me, the nearest first.
+	std::vector<std::pair<float, SRepPerson> > people;
+	IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while (pMe && (pE = pIt->Next()) != 0)
+	{
+		CPlayer *pi = pE->IsGarbage() ? 0 : TPlayer(pE);
+		if (!pi || GetSlotOfEntity(pE->GetId()) >= 0 || pE->GetId() == GetP1Id())
+			continue;
+		Vec3 v = pE->GetPos();
+		float d = (v - vMe).Length();
+		if (d > kPeopleRange)
+			continue;
+		SRepPerson r;
+		r.id = (unsigned short)pE->GetId();
+		r.nFlags = (pi->IsAlive() ? RP_ALIVE : 0) | (pE->IsHidden() ? RP_HIDDEN : 0);
+		r.v[0] = TPack(v.x); r.v[1] = TPack(v.y); r.v[2] = TPack(v.z);
+		size_t k = 0;
+		while (k < people.size() && people[k].first <= d)
+			k++;
+		if (k < (size_t)kPeople)
+			people.insert(people.begin() + k, std::pair<float, SRepPerson>(d, r));
+		if (people.size() > (size_t)kPeople)
+			people.pop_back();
+	}
+	h.nPlayers = (unsigned char)players.size();
+	h.nPeople = (unsigned char)people.size();
+	out.Put(&h, sizeof(h));
+	for (size_t i = 0; i < players.size(); i++)
+		out.Put(&players[i], sizeof(SRepPlayer));
+	for (size_t i = 0; i < people.size(); i++)
+		out.Put(&people[i].second, sizeof(SRepPerson));
+	out.Send(0);
+}
+
+// The host's test asks this PC for something.
+void CCoopManager::NetTestDo(int nWhat, const void *pData, int nSize)
+{
+	struct SReader { const BYTE *p; int n; bool Get(void *q, int k) { if (k > n) return false; memcpy(q, p, k); p += k; n -= k; return true; } } in = { (const BYTE *)pData, nSize };
+	int l = CoopNetForLocal();
+	if (l < 0 || l >= COOP_MAX_PLAYERS)
+		return;
+	switch (nWhat)
+	{
+	case eTPad:
+	{
+		unsigned int nActions = 0, nButtons = 0;
+		float fSec = 0, st[4];
+		if (!in.Get(&nActions, 4) || !in.Get(&nButtons, 4) || !in.Get(&fSec, 4) || !in.Get(st, sizeof(st)))
+			return;
+		int nPad = m_players[l].nPad;
+		if (nPad < 0 || nPad >= COOP_MAX_PADS)
+		{
+			// (nobody has a controller here: one that only the test holds)
+			nPad = l;
+			m_players[l].nPad = nPad;
+			if (l > 0)
+				CoopNetCouchSetPad(l, nPad);
+		}
+		for (int a = 0; a < COOP_ACT_COUNT; a++)
+			if (nActions & (1u << a))
+				nButtons |= PadBind(l, a);
+		m_input.Simulate(nPad, nButtons, CLAMP(fSec, 0.0f, 30.0f), st);
+		break;
+	}
+	case eTLook:
+	{
+		float a[2];
+		if (!in.Get(a, sizeof(a)) || !(a[0] > -90.0f && a[0] < 90.0f) || !(a[1] > -1000.0f && a[1] < 1000.0f))
+			return;
+		Vec3 vAng(a[0], 0, a[1]);
+		if (l == 0 && m_pGame->m_pClient)
+			m_pGame->m_pClient->m_PlayerProcessingCmd.SetDeltaAngles(vAng);
+		else if (l > 0)
+			m_players[l].cmd.SetDeltaAngles(vAng);
+		break;
+	}
+	case eTLeave:
+	{
+		float f = 0;
+		SCoopNetStatus st;
+		CoopNetGetStatus(st);
+		if (!in.Get(&f, 4) || !st.szHost[0])
+			return;
+		s_szBackTo = st.szHost;
+		s_fBackAt = CoopSeconds() + 0.5f + CLAMP(f, 0.0f, 600.0f);
+		s_fLeaveAt = CoopSeconds() + 0.2f;
+		CoopTrack("net test: leaves the game, joins again after %.0f s", f);
+		break;
+	}
+	case eTLost:
+		CoopTrack("net test: the connection is cut");
+		if (m_pGame->m_pClient)
+			s_fLeaveAt = -1.0f;
+		break;
+	case eTStill:
+	{
+		float f = 0;
+		if (!in.Get(&f, 4))
+			return;
+		f = CLAMP(f, 0.0f, 60.0f);
+		CoopTrack("net test: this PC stands still for %.0f s", f);
+		Sleep((DWORD)(f * 1000.0f));
+		break;
+	}
+	case eTAsk:
+	{
+		unsigned char n = 0;
+		unsigned short idx[kThings];
+		if (in.Get(&n, 1) && n <= kThings && in.Get(idx, n * 2))
+			SendThings(idx, n);
+		break;
+	}
+	}
+}
+
+static void ClientFrame()
+{
+	float fNow = CoopSeconds();
+	IConsole *pConsole = TGame()->GetSystem()->GetIConsole();
+	ICVar *pJoin = pConsole->GetCVar("coop_online_join");
+	if (s_fLeaveAt != 0 && (s_fLeaveAt < 0 || fNow >= s_fLeaveAt))
+	{
+		bool bLost = s_fLeaveAt < 0;
+		s_fLeaveAt = 0;
+		if (bLost && TGame()->m_pClient)
+			TGame()->m_pClient->XDisconnect("@ServerTimeout");
+		else if (pJoin)
+			pJoin->Set("leave");
+		return;
+	}
+	if (s_fBackAt > 0 && fNow >= s_fBackAt && !CoopNetClient() && pJoin)
+	{
+		s_fBackAt = 0;
+		CoopTrack("net test: joins %s again", s_szBackTo.c_str());
+		pJoin->Set(s_szBackTo.c_str());
+	}
+	if (!CoopNetClient() || !g_pCoop || !TGame()->m_pClient || !TGame()->m_pClient->IsConnected() || TGame()->IsLoadingLevelFromFile())
+		return;
+	if (fNow >= s_fStateAt || s_fStateAt - fNow > 1.0f)
+	{
+		s_fStateAt = fNow + kStateEvery;
+		g_pCoop->NetTestReport();
+	}
+	if ((fNow >= s_fThingsAt || s_fThingsAt - fNow > 1.0f) && TEntity(TGame()->m_pClient->GetPlayerId()))
+	{
+		s_fThingsAt = fNow + kThingsEvery;
+		int nAll = CoopNetLevelCount(), n = min(nAll, kThings);
+		unsigned short idx[kThings];
+		for (int k = 0; k < n; k++)
+		{
+			if (s_nThing >= nAll)
+				s_nThing = 0;
+			idx[k] = (unsigned short)s_nThing++;
+		}
+		if (n)
+			SendThings(idx, n);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// The host: what the joined PCs show, against what is here.
+//////////////////////////////////////////////////////////////////////
+enum { CAT_PLAYERS = 0, CAT_PEOPLE, CAT_THINGS, CAT_GOALS, CAT_OTHER, CAT_COUNT };
+static const char *s_catName[CAT_COUNT] = { "players", "enemies and other people", "things of the level", "objectives", "menu and cutscene" };
+
+struct SDiff
+{
+	int    nCat;
+	float  fFirst, fLast;
+	bool   bSaid;
+	string szText;
+};
+typedef std::map<string, SDiff> DiffMap;
+
+struct SRepIn                                   // the last report of a PC
+{
+	float fAt;                                  // 0 = none yet
+	SRepHead h;
+	SRepPlayer players[COOP_MAX_PLAYERS];
+	std::vector<SRepPerson> people;
+};
+
+static SRepIn  s_rep[COOP_MAX_PLAYERS];         // by the slot of the PC's first player
+static DiffMap s_diff[COOP_MAX_PLAYERS];
+static std::vector<unsigned short> s_again[COOP_MAX_PLAYERS];   // things to look at again
+static float   s_fAgainAt[COOP_MAX_PLAYERS];
+static float   s_fQuiet = 0;                    // nothing is compared before this
+static int     s_nSyncLevel = -1;
+static int     s_nCount[CAT_COUNT], s_nReports = 0, s_nThingsSeen = 0, s_nLowFps = 255;
+static float   s_fWorst[CAT_COUNT];
+static std::map<string, bool> s_stateSaid;
+static string  s_szSumLevel;
+
+static void DiffNote(int nPC, int nCat, const string &szKey, bool bDiffers, float fLimit, const char *szFmt, ...)
+{
+	DiffMap &m = s_diff[nPC];
+	DiffMap::iterator it = m.find(szKey);
+	float fNow = CoopSeconds();
+	if (!bDiffers)
+	{
+		if (it == m.end())
+			return;
+		float f = fNow - it->second.fFirst;
+		if (it->second.bSaid)
+			CoopTrack("SYNC P%d's PC: the same again after %.1f s: %s", nPC + 1, f, it->second.szText.c_str());
+		if (it->second.bSaid && f > s_fWorst[nCat])
+			s_fWorst[nCat] = f;
+		m.erase(it);
+		return;
+	}
+	char sz[300];
+	va_list va;
+	va_start(va, szFmt);
+	_vsnprintf(sz, sizeof(sz), szFmt, va);
+	va_end(va);
+	sz[sizeof(sz) - 1] = 0;
+	if (it == m.end())
+	{
+		SDiff d;
+		d.nCat = nCat;
+		d.fFirst = d.fLast = fNow;
+		d.bSaid = false;
+		d.szText = sz;
+		m[szKey] = d;
+		return;
+	}
+	it->second.fLast = fNow;
+	if (!it->second.bSaid)
+	{
+		it->second.szText = sz;
+		if (fNow - it->second.fFirst >= fLimit)
+		{
+			it->second.bSaid = true;
+			s_nCount[nCat]++;
+			if (s_nCount[nCat] <= 60)
+				CoopTrack("SYNC P%d's PC: DIFFERENT for %.1f s: %s", nPC + 1, fNow - it->second.fFirst, sz);
+		}
+	}
+}
+
+// (somebody the report does not name any more: no longer near)
+static void DiffForget(int nPC, int nCat, float fAge)
+{
+	float fNow = CoopSeconds();
+	for (DiffMap::iterator it = s_diff[nPC].begin(); it != s_diff[nPC].end();)
+	{
+		if (it->second.nCat == nCat && fNow - it->second.fLast > fAge)
+			s_diff[nPC].erase(it++);
+		else
+			++it;
+	}
+}
+
+static int DiffOpen(int nPC, unsigned int nCats, string *pText)
+{
+	int n = 0;
+	for (DiffMap::iterator it = s_diff[nPC].begin(); it != s_diff[nPC].end(); ++it)
+		if ((nCats & (1u << it->second.nCat)) && it->second.bSaid)
+		{
+			if (pText && n < 4)
+				*pText += (n ? "; " : "") + it->second.szText;
+			n++;
+		}
+	return n;
+}
+
+void CoopNetTestSum(const char *szWhat)
+{
+	if (s_nReports < 8)
+		return;
+	string szBad;
+	char sz[160];
+	int nHard = 0;
+	for (int c = 0; c < CAT_COUNT; c++)
+	{
+		if (!s_nCount[c])
+			continue;
+		if (c != CAT_THINGS)
+			nHard += s_nCount[c];
+		_snprintf(sz, sizeof(sz), "%s%s %d (up to %.1f s)", szBad.empty() ? "" : ", ", s_catName[c], s_nCount[c], s_fWorst[c]);
+		sz[sizeof(sz) - 1] = 0;
+		szBad += sz;
+	}
+	CoopTrack("SYNC %s %s: %s - %d reports, %d looks at things of the level, lowest %d frames/s there%s%s", s_szSumLevel.c_str(), szWhat, nHard ? "FAIL" : "PASS", s_nReports,
+		s_nThingsSeen, s_nLowFps, szBad.empty() ? ", no differences" : ", differences: ", szBad.c_str());
+	memset(s_nCount, 0, sizeof(s_nCount));
+	memset(s_fWorst, 0, sizeof(s_fWorst));
+	s_nReports = s_nThingsSeen = 0;
+	s_nLowFps = 255;
+}
+
+static void SyncClear()
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		s_diff[i].clear();
+		s_again[i].clear();
+	}
+}
+
+// Can the two be compared now?
+bool CCoopManager::NetTestCompares()
+{
+	if (!CoopNetHosting() || !IsGameRunning() || CoopNetWaiting() || m_pGame->IsLoadingLevelFromFile() || !m_pGame->m_pClient)
+		return false;
+	return CoopSeconds() >= s_fQuiet;
+}
+
+void CCoopManager::NetTestCompare(int nPC)
+{
+	SRepIn &r = s_rep[nPC];
+	s_nReports++;
+	const char *szLevel = m_pGame->GetLevelName();
+	bool bIn = (r.h.nFlags & RH_IN) != 0;
+	DiffNote(nPC, CAT_OTHER, "level", szLevel && stricmp(szLevel, r.h.szLevel) != 0, 10.0f, "level %s, here %s", r.h.szLevel, szLevel ? szLevel : "?");
+	DiffNote(nPC, CAT_OTHER, "in", !bIn, 15.0f, "their player is not in the game");
+	if (!bIn)
+		return;
+	bool bCut = IsCutscene(), bCutThere = (r.h.nFlags & RH_CUT) != 0;
+	DiffNote(nPC, CAT_OTHER, "cut", bCut != bCutThere, 5.0f, "cutscene %s, here %s", bCutThere ? "on" : "off", bCut ? "on" : "off");
+	DiffNote(nPC, CAT_OTHER, "menu", (r.h.nFlags & RH_MENU) && !(r.h.nFlags & RH_VIDEO) && !m_pGame->m_bMenuOverlay && !bCut, 20.0f, "a menu is open");
+	if (bCut || bCutThere || IsVideoUp() || (r.h.nFlags & RH_VIDEO))
+	{
+		s_fQuiet = CoopSeconds() + 1.5f;
+		return;
+	}
+	if (r.h.nFps && r.h.nFps < s_nLowFps)
+		s_nLowFps = r.h.nFps;
+	unsigned int nGoals = TGoals();
+	DiffNote(nPC, CAT_GOALS, "goals", nGoals != r.h.nGoals, 5.0f, "the list of objectives");
+	char szKey[64];
+	for (int n = 0; n < COOP_MAX_PLAYERS; n++)
+	{
+		SCoopPlayer &p = m_players[n];
+		EntityId id = n == 0 ? GetP1Id() : p.id;
+		CPlayer *pi = p.bActive || n == 0 ? GetPlayer(id) : 0;
+		if (pi && !pi->GetEntity())
+			pi = 0;
+		SRepPlayer &q = r.players[n];
+		bool bThere = (q.nFlags & RP_THERE) != 0;
+		_snprintf(szKey, sizeof(szKey), "p%d there", n);
+		if (n > 0 && p.bRemote && !CoopNetSlot(n))
+			continue;                                  // (away: their place is kept)
+		DiffNote(nPC, CAT_PLAYERS, szKey, bThere != (pi != 0), 5.0f, "P%d is %s, here %s", n + 1, bThere ? "in the level" : "not in the level", pi ? "in it" : "not");
+		if (!pi || !bThere)
+			continue;
+		_snprintf(szKey, sizeof(szKey), "p%d body", n);
+		DiffNote(nPC, CAT_PLAYERS, szKey, (unsigned short)id != q.idBody, 3.0f, "P%d is another body (%d, here %d)", n + 1, q.idBody, (int)id);
+		bool bDown = (q.nFlags & RP_DOWN) != 0, bAlive = (q.nFlags & RP_ALIVE) != 0;
+		_snprintf(szKey, sizeof(szKey), "p%d down", n);
+		DiffNote(nPC, CAT_PLAYERS, szKey, bDown != p.bDowned || bAlive != pi->IsAlive(), 2.0f, "P%d is %s%s, here %s%s", n + 1, bDown ? "down" : "up", bAlive ? "" : " (dead)",
+			p.bDowned ? "down" : "up", pi->IsAlive() ? "" : " (dead)");
+		_snprintf(szKey, sizeof(szKey), "p%d limp", n);
+		DiffNote(nPC, CAT_PLAYERS, szKey, ((q.nFlags & RP_LIMP) != 0) != (p.bDowned && p.bRagdoll), 3.0f, "P%d's body is %s, here %s", n + 1, q.nFlags & RP_LIMP ? "limp" : "standing",
+			p.bDowned && p.bRagdoll ? "limp" : "standing");
+		bool bHidden = pi->GetEntity()->IsHidden();
+		_snprintf(szKey, sizeof(szKey), "p%d hidden", n);
+		DiffNote(nPC, CAT_PLAYERS, szKey, ((q.nFlags & RP_HIDDEN) != 0) != bHidden, 3.0f, "P%d is %s, here %s", n + 1, q.nFlags & RP_HIDDEN ? "hidden" : "shown", bHidden ? "hidden" : "shown");
+		EntityId idSeat = pi->m_pVehicle && pi->m_pVehicle->GetEntity() ? pi->m_pVehicle->GetEntity()->GetId() : p.idRide;
+		_snprintf(szKey, sizeof(szKey), "p%d seat", n);
+		DiffNote(nPC, CAT_PLAYERS, szKey, (unsigned short)idSeat != q.idSeat, 3.0f, "P%d sits in %d, here in %d (0 = on foot)", n + 1, q.idSeat, (int)idSeat);
+		unsigned int nWeapon = TWeapon(pi);
+		_snprintf(szKey, sizeof(szKey), "p%d weapon", n);
+		DiffNote(nPC, CAT_PLAYERS, szKey, !p.bDowned && !bDown && !idSeat && !q.idSeat && nWeapon != q.nWeapon, 3.0f, "P%d has %s in hand, here %s", n + 1,
+			TWeaponName(q.nWeapon), TWeaponName(nWeapon));
+		Vec3 v = pi->GetEntity()->GetPos(), w(q.v[0], q.v[1], q.v[2]), vVel(0, 0, 0);
+		IEntity *pMoves = idSeat ? TEntity(idSeat) : pi->GetEntity();
+		pe_status_dynamics sd;
+		if (pMoves && pMoves->GetPhysics() && pMoves->GetPhysics()->GetStatus(&sd))
+			vVel = sd.v;
+		float fOff = (v - w).Length(), fMay = (p.bDowned ? 2.0f : 1.2f) + 0.6f * vVel.Length();
+		_snprintf(szKey, sizeof(szKey), "p%d pos", n);
+		DiffNote(nPC, CAT_PLAYERS, szKey, fOff > fMay, 2.0f, "P%d is %.1f m away from where they are here (%.1f %.1f %.1f, here %.1f %.1f %.1f)", n + 1, fOff, w.x, w.y, w.z, v.x, v.y, v.z);
+		if (n == nPC)
+		{
+			DiffNote(nPC, CAT_PLAYERS, "health", !p.bDowned && !bDown && (abs(r.h.nHealth - pi->m_stats.health) > 2 || abs(r.h.nArmor - pi->m_stats.armor) > 2), 2.5f,
+				"P%d's own health %d and armor %d, here %d and %d", n + 1, r.h.nHealth, r.h.nArmor, pi->m_stats.health, pi->m_stats.armor);
+			DiffNote(nPC, CAT_PLAYERS, "clip", !p.bDowned && !bDown && !idSeat && nWeapon == q.nWeapon && nWeapon && abs(r.h.nClip - pi->m_stats.ammo_in_clip) > 1, 3.0f,
+				"P%d's own clip has %d, here %d", n + 1, r.h.nClip, pi->m_stats.ammo_in_clip);
+		}
+	}
+	// The people there.
+	std::map<int, bool> named;
+	CPlayer *pThem = GetPlayer(m_players[nPC].id);
+	Vec3 vThem = pThem && pThem->GetEntity() ? pThem->GetEntity()->GetPos() : Vec3(0, 0, 0);
+	for (size_t k = 0; k < r.people.size(); k++)
+	{
+		SRepPerson &q = r.people[k];
+		named[q.id] = true;
+		IEntity *pE = TEntity(q.id);
+		CPlayer *pi = TPlayer(pE);
+		bool bAlive = (q.nFlags & RP_ALIVE) != 0, bHidden = (q.nFlags & RP_HIDDEN) != 0;
+		Vec3 w(TUnpack(q.v[0]), TUnpack(q.v[1]), TUnpack(q.v[2]));
+		_snprintf(szKey, sizeof(szKey), "e%d ghost", q.id);
+		DiffNote(nPC, CAT_PEOPLE, szKey, !pi && !bHidden, 5.0f, "somebody (%d, %s) at %.1f %.1f %.1f who is not in the level here", q.id, bAlive ? "alive" : "dead", w.x, w.y, w.z);
+		if (!pi)
+			continue;
+		bool bHere = pi->IsAlive(), bHiddenHere = pE->IsHidden();
+		_snprintf(szKey, sizeof(szKey), "e%d hidden", q.id);
+		DiffNote(nPC, CAT_PEOPLE, szKey, bHidden != bHiddenHere, 4.0f, "%s is %s, here %s", pE->GetName(), bHidden ? "hidden" : "shown", bHiddenHere ? "hidden" : "shown");
+		if (bHidden || bHiddenHere)
+			continue;
+		_snprintf(szKey, sizeof(szKey), "e%d alive", q.id);
+		DiffNote(nPC, CAT_PEOPLE, szKey, bAlive != bHere, 3.0f, "%s is %s, here %s", pE->GetName(), bAlive ? "alive" : "dead", bHere ? "alive" : "dead");
+		if (!bAlive || !bHere)
+			continue;
+		Vec3 v = pE->GetPos();
+		float fOff = (v - w).Length();
+		_snprintf(szKey, sizeof(szKey), "e%d pos", q.id);
+		DiffNote(nPC, CAT_PEOPLE, szKey, fOff > 4.0f, 3.0f, "%s is %.1f m away from where they are here", pE->GetName(), fOff);
+	}
+	if (r.people.size() < (size_t)kPeople && pThem)
+	{
+		IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+		IEntity *pE;
+		while ((pE = pIt->Next()) != 0)
+		{
+			CPlayer *pi = pE->IsGarbage() || pE->IsHidden() ? 0 : TPlayer(pE);
+			if (!pi || !pi->IsAlive() || GetSlotOfEntity(pE->GetId()) >= 0 || pE->GetId() == GetP1Id() || (pE->GetPos() - vThem).Length() > kPeopleRange - 12.0f)
+				continue;
+			_snprintf(szKey, sizeof(szKey), "e%d missing", (int)pE->GetId());
+			DiffNote(nPC, CAT_PEOPLE, szKey, !named[(unsigned short)pE->GetId()], 4.0f, "%s (alive, %.0f m from P%d) is missing", pE->GetName(), (pE->GetPos() - vThem).Length(), nPC + 1);
+		}
+	}
+	DiffForget(nPC, CAT_PEOPLE, 3.0f);
+}
+
+void CCoopManager::NetTestThings(int nPC, const void *pData, int nThings)
+{
+	const SRepThing *t = (const SRepThing *)pData;
+	unsigned short idx[kThings];
+	SCoopLevelLook look[kThings];
+	nThings = min(nThings, kThings);
+	for (int k = 0; k < nThings; k++)
+		idx[k] = t[k].i;
+	CoopNetLevelLook(idx, nThings, look);
+	s_nThingsSeen += nThings;
+	char szKey[64];
+	for (int k = 0; k < nThings; k++)
+	{
+		SCoopLevelLook &l = look[k];
+		if (!l.szClass)
+			continue;                                  // (another list there, or not to be compared now)
+		bool bGone = (t[k].nFlags & RT_GONE) != 0, bHidden = (t[k].nFlags & RT_HIDDEN) != 0;
+		Vec3 w(TUnpack(t[k].v[0]), TUnpack(t[k].v[1]), TUnpack(t[k].v[2]));
+		bool bOpen = false;
+		if (!l.bPickup && !l.bPerson)
+		{
+			_snprintf(szKey, sizeof(szKey), "t%d gone", t[k].i);
+			bool b = (bGone || bHidden) != (l.bGone || l.bHidden);
+			bOpen = bOpen || b;
+			DiffNote(nPC, CAT_THINGS, szKey, b, 5.0f, "%s (%s) is %s, here %s", l.szName, l.szClass, bGone ? "gone" : bHidden ? "hidden" : "shown", l.bGone ? "gone" : l.bHidden ? "hidden" : "shown");
+			_snprintf(szKey, sizeof(szKey), "t%d pos", t[k].i);
+			float fOff = (l.v - w).Length();
+			b = !b && !bGone && !bHidden && l.bPlaced && (t[k].nFlags & RT_PLACED) && fOff > 0.6f;
+			bOpen = bOpen || b;
+			DiffNote(nPC, CAT_THINGS, szKey, b, 5.0f, "%s (%s) is %.1f m away from where it is here", l.szName, l.szClass, fOff);
+		}
+		if (l.bDoor || l.bPickup)
+		{
+			// (a pickup: lies there or not; a door: open or shut)
+			static const unsigned short s_nActive = (unsigned short)THash("Active");
+			unsigned short nHere = (unsigned short)THash(l.szState);
+			bool b = !bGone && !l.bGone && (l.bPickup ? (t[k].nState == s_nActive && !bHidden) != (nHere == s_nActive && !l.bHidden) : t[k].nState != nHere);
+			bOpen = bOpen || b;
+			_snprintf(szKey, sizeof(szKey), "t%d state", t[k].i);
+			DiffNote(nPC, CAT_THINGS, szKey, b, 6.0f, "%s (%s) is in another state, here %s", l.szName, l.szClass, l.szState);
+		}
+		else if (!bGone && !l.bGone && (unsigned short)THash(l.szState) != t[k].nState)
+		{
+			// (many scripts only run on the host: said once per class, no error)
+			string szSaid = string(l.szClass) + "/" + l.szState;
+			if (s_stateSaid.size() < 40 && !s_stateSaid[szSaid])
+			{
+				s_stateSaid[szSaid] = true;
+				CoopTrack("sync info: %s (%s) is in state %s here and in another one on P%d's PC", l.szName, l.szClass, l.szState, nPC + 1);
+			}
+		}
+		if (bOpen && s_again[nPC].size() < (size_t)kThings && std::find(s_again[nPC].begin(), s_again[nPC].end(), t[k].i) == s_again[nPC].end())
+			s_again[nPC].push_back(t[k].i);
+	}
+}
+
+static void OnTest(int nFrom, CStream &stm)
+{
+	SIn in(stm);
+	unsigned char nKind = 0;
+	if (!g_pCoop || !in.Get(&nKind, 1))
+		return;
+	if (CoopNetClient())
+	{
+		if (coop_net_test && coop_net_test->GetIVal() && nKind < eTState)
+			g_pCoop->NetTestDo(nKind, in.buf + in.nAt, in.n - in.nAt);
+		return;
+	}
+	if (nFrom < 1 || nFrom >= COOP_MAX_PLAYERS)
+		return;
+	if (nKind == eTState)
+	{
+		SRepIn &r = s_rep[nFrom];
+		SRepHead h;
+		if (!in.Get(&h, sizeof(h)) || h.nPlayers > COOP_MAX_PLAYERS || h.nPeople > kPeople)
+			return;
+		h.szLevel[sizeof(h.szLevel) - 1] = 0;
+		if (r.fAt <= 0)
+			CoopTrack("net test: P%d's PC answers to tests", nFrom + 1);
+		r.h = h;
+		memset(r.players, 0, sizeof(r.players));
+		r.people.clear();
+		for (int i = 0; i < h.nPlayers; i++)
+		{
+			SRepPlayer p;
+			if (!in.Get(&p, sizeof(p)))
+				return;
+			if (p.nSlot < COOP_MAX_PLAYERS)
+				r.players[p.nSlot] = p;
+		}
+		for (int i = 0; i < h.nPeople; i++)
+		{
+			SRepPerson p;
+			if (!in.Get(&p, sizeof(p)))
+				return;
+			r.people.push_back(p);
+		}
+		r.fAt = CoopSeconds();
+		if (g_pCoop->NetTestCompares())
+			g_pCoop->NetTestCompare(nFrom);
+		else
+			s_diff[nFrom].clear();
+	}
+	else if (nKind == eTThings)
+	{
+		unsigned char n = 0;
+		if (in.Get(&n, 1) && n <= kThings && in.nAt + n * (int)sizeof(SRepThing) <= in.n && g_pCoop->NetTestCompares())
+			g_pCoop->NetTestThings(nFrom, in.buf + in.nAt, n);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// The host plays a joined player.
+//////////////////////////////////////////////////////////////////////
+static int PcOf(int nSlot)
+{
+	return CoopNetCouchMain(nSlot) > 0 ? CoopNetCouchMain(nSlot) : nSlot;
+}
+
+static bool Answers(int nSlot)
+{
+	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !CoopNetHosting() || !CoopNetSlot(nSlot))
+		return false;
+	float f = CoopSeconds() - s_rep[PcOf(nSlot)].fAt;
+	return s_rep[PcOf(nSlot)].fAt > 0 && f >= 0 && f < 10.0f;
+}
+
+bool CoopNetTestRemote(int nSlot) { return Answers(nSlot); }
+
+struct SPadOut
+{
+	unsigned int nActions, nButtons;
+	float st[4];
+	float fCall, fSent, fSec;
+	bool  bRuns;             // asked for again and again: let go of when that ends
+	// the view
+	bool  bLook;
+	float a[2];
+	float fLook;
+};
+static SPadOut s_out[COOP_MAX_PLAYERS];
+
+static void SendPad(int nSlot, float fSec)
+{
+	SPadOut &o = s_out[nSlot];
+	SOut out;
+	unsigned char nKind = eTPad;
+	out.Put(&nKind, 1);
+	out.Put(&o.nActions, 4);
+	out.Put(&o.nButtons, 4);
+	out.Put(&fSec, 4);
+	out.Put(o.st, sizeof(o.st));
+	out.Send(nSlot);
+	o.fSent = CoopSeconds();
+	o.fSec = fSec;
+}
+
+bool CoopNetTestPad(int nSlot, unsigned int nActions, unsigned int nButtons, float fSec, const float *pSticks)
+{
+	if (!Answers(nSlot))
+		return false;
+	SPadOut &o = s_out[nSlot];
+	float fNow = CoopSeconds();
+	float st[4] = { 0, 0, 0, 0 };
+	bool bSame = nActions == o.nActions && nButtons == o.nButtons;
+	for (int k = 0; k < 4; k++)
+	{
+		st[k] = pSticks ? pSticks[k] : 0;
+		bSame = bSame && fabsf(st[k] - o.st[k]) < 0.08f;
+	}
+	bool bStream = fNow - o.fCall < 0.12f && fNow >= o.fCall;      // (the walking calls this every frame)
+	o.fCall = fNow;
+	if (bStream)
+		o.bRuns = true;
+	if (bSame && bStream && fNow - o.fSent < 0.08f)
+		return true;
+	if (!bSame && bStream && !(nActions | nButtons) && !(o.nActions | o.nButtons) && fNow - o.fSent < 0.04f)
+		return true;                                              // (next frame)
+	o.nActions = nActions;
+	o.nButtons = nButtons;
+	memcpy(o.st, st, sizeof(st));
+	if (!bStream)
+		o.bRuns = false;
+	SendPad(nSlot, bStream ? max(fSec, 0.3f) : fSec);
+	return true;
+}
+
+static void SendLook(int nSlot)
+{
+	SPadOut &o = s_out[nSlot];
+	SOut out;
+	unsigned char nKind = eTLook;
+	out.Put(&nKind, 1);
+	out.Put(o.a, sizeof(o.a));
+	out.Send(nSlot);
+	o.bLook = false;
+	o.fLook = CoopSeconds();
+}
+
+bool CoopNetTestLook(int nSlot, const Vec3 &vAng)
+{
+	if (!Answers(nSlot))
+		return false;
+	SPadOut &o = s_out[nSlot];
+	float fNow = CoopSeconds();
+	float x = CLAMP(vAng.x, -85.0f, 85.0f), z = CoopAngle180(vAng.z);
+	bool bSame = fabsf(o.a[0] - x) < 0.2f && fabsf(CoopAngle180(o.a[1] - z)) < 0.2f;
+	if (bSame && !o.bLook && fNow - o.fLook < 0.5f && fNow >= o.fLook)
+		return true;
+	o.a[0] = x;
+	o.a[1] = z;
+	o.bLook = true;                    // (sent now, or a moment later)
+	if (fNow - o.fLook > 0.05f || fNow < o.fLook)
+		SendLook(nSlot);
+	return true;
+}
+
+static void Ask(int nSlot, unsigned char nKind, float f)
+{
+	SOut out;
+	out.Put(&nKind, 1);
+	out.Put(&f, 4);
+	out.Send(nSlot);
+}
+
+static void HostFrame()
+{
+	float fNow = CoopSeconds();
+	int nLevel = g_pCoop->GetLevelCounter();
+	bool bReady = g_pCoop->CoopGameRunning() && !CoopNetWaiting();
+	if (nLevel != s_nSyncLevel || !bReady)
+	{
+		if (nLevel != s_nSyncLevel)
+		{
+			CoopNetTestSum("until here");
+			s_stateSaid.clear();
+		}
+		s_nSyncLevel = nLevel;
+		SyncClear();
+		s_fQuiet = fNow + 6.0f;            // (bodies and things are still on their way)
+	}
+	if (bReady && TGame()->GetLevelName())
+		s_szSumLevel = TGame()->GetLevelName();
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (!CoopNetSlot(i))
+		{
+			s_rep[i].fAt = 0;
+			s_diff[i].clear();
+			s_again[i].clear();
+			memset(&s_out[i], 0, sizeof(s_out[i]));
+			continue;
+		}
+		SPadOut &o = s_out[i];
+		if (o.bLook && fNow - o.fLook > 0.05f)
+			SendLook(i);
+		if (o.bRuns && fNow - o.fCall > 0.1f)
+		{
+			// The walking has stopped: so do they, at once.
+			o.bRuns = false;
+			o.nActions = o.nButtons = 0;
+			memset(o.st, 0, sizeof(o.st));
+			SendPad(i, 0.05f);
+		}
+		if (!s_again[i].empty() && (fNow - s_fAgainAt[i] > 1.0f || fNow < s_fAgainAt[i]))
+		{
+			s_fAgainAt[i] = fNow;
+			SOut out;
+			unsigned char nKind = eTAsk, n = (unsigned char)min((int)s_again[i].size(), kThings);
+			out.Put(&nKind, 1);
+			out.Put(&n, 1);
+			out.Put(&s_again[i][0], n * 2);
+			out.Send(i);
+			s_again[i].clear();             // (whatever still differs comes on the list again)
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////
+// Self-test "online".
+//////////////////////////////////////////////////////////////////////
+enum
+{
+	NC_SYNC, NC_MOVE, NC_SHOOT, NC_DOWNJ, NC_DOWNH, NC_GUN, NC_MENU, NC_STILL, NC_LEAVEDOWN, NC_LOSTDOWN, NC_LEAVEDRIVE, NC_LEAVEGUN,
+	NC_LOADDOWN, NC_LOADDRIVE, NC_LOADDOWNH, NC_LOADAWAY, NC_BLEED, NC_RESPAWN, NC_SCENEDOWN, NC_SCENEDRIVE, NC_SCENEJOIN, NC_NEXTDOWN, NC_NEXTDRIVE, NC_COUNT
+};
+static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT] =
+{
+	{ "sync", "both PCs show the same while nothing happens", true },
+	{ "move", "the joined player walks and crouches", true },
+	{ "shoot", "the joined player kills an enemy", true },
+	{ "downj", "joined player down, the host revives them", true },
+	{ "downh", "host down, the joined player revives them", true },
+	{ "gun", "joined player goes down at a mounted gun", true },
+	{ "menu", "the host's pause menu is open, the joined player goes on", true },
+	{ "still", "the joined PC stands still for 6 s in the middle of a run", true },
+	{ "leavedown", "leaves while down, comes back", true },
+	{ "lostdown", "the connection is lost while down", true },
+	{ "leavedrive", "leaves at the wheel with the host aboard, comes back", true },
+	{ "leavegun", "leaves at a mounted gun, comes back", true },
+	{ "loaddown", "a checkpoint is loaded while the joined player is down", true },
+	{ "loaddrive", "a checkpoint is loaded while the joined player drives", true },
+	{ "loaddownh", "a checkpoint is loaded while the host is down", true },
+	{ "loadaway", "a checkpoint is loaded while the joined player is away", true },
+	{ "bleed", "the joined player bleeds out: everybody back to the checkpoint", true },
+	{ "respawn", "BLED-OUT RESPAWN on: the joined player bleeds out and comes back", true },
+	{ "scenedown", "a cutscene starts while the joined player is down, they skip it", true },
+	{ "scenedrive", "a cutscene starts while the joined player drives", true },
+	{ "scenejoin", "comes back in the middle of a cutscene", true },
+	{ "nextdown", "the next level starts while the joined player is down", true },
+	{ "nextdrive", "the next level starts while the joined player drives", false },
+};
+
+// Real cutscenes that a level event starts.
+static const struct { const char *szLevel, *szEvent; } s_scenes[] =
+{
+	{ "Training", "ProximityTrigger91 Enter" }, { "Fort", "ProximityTrigger70 Enter" }, { "Carrier", "Message_GotIt Enter" },
+};
+
+static struct SNetTest
+{
+	bool  bOn, bCampaign;
+	std::vector<int> cases;
+	int   nAt, nPhase, nStage;                // stage: 0 waits for a normal state, 1 the case, 2 both PCs the same afterwards
+	float fPhase, fStage, fCase, fOk, fDo;
+	int   nPass, nFail, nSkip;
+	int   n;                                  // the joined player
+	string szArg;
+	int   nLevel, nSaveLevel;
+	bool  bSaved, bSceneUsed;
+	Vec3  v1;
+	float f1, fYaw;
+	int   i1;
+	bool  b1;
+	EntityId idVeh, idFoe;
+	string szWas;
+	// as it was before
+	int   nPad0, nGod, nRestart;
+	float fBleed, fRespawn;
+	string szIgnore;
+	SNetTest() : bOn(false), bCampaign(false), nAt(0), nPhase(0), nStage(0), fPhase(0), fStage(0), fCase(0), fOk(0), fDo(0), nPass(0), nFail(0), nSkip(0), n(1),
+		nLevel(0), nSaveLevel(-1), bSaved(false), bSceneUsed(false), v1(0, 0, 0), f1(0), fYaw(0), i1(0), b1(false), idVeh(0), idFoe(0), nPad0(-1), nGod(0), nRestart(1), fBleed(25), fRespawn(60) {}
+} s_nt;
+
+static void NetResult(int nKind, const char *szFmt, ...)
+{
+	char sz[500];
+	va_list va;
+	va_start(va, szFmt);
+	_vsnprintf(sz, sizeof(sz), szFmt, va);
+	va_end(va);
+	sz[sizeof(sz) - 1] = 0;
+	static const char *s_k[3] = { "PASS", "FAIL", "SKIPPED" };
+	if (nKind == 0) s_nt.nPass++; else if (nKind == 1) s_nt.nFail++; else s_nt.nSkip++;
+	const char *szCase = s_nt.nAt < (int)s_nt.cases.size() ? s_cases[s_nt.cases[s_nt.nAt]].szName : "-";
+	CoopTrack("SELFTEST online %s: %s - %s", szCase, s_k[nKind], sz);
+}
+
+#define FAILED(...) { NetResult(1, __VA_ARGS__); return 2; }
+#define PASSED(...) { NetResult(0, __VA_ARGS__); return 2; }
+#define SKIP(...)   { NetResult(2, __VA_ARGS__); return 2; }
+#define PASS_OR(ok, ...) NetResult((ok) ? 0 : 1, __VA_ARGS__)
+
+static ICVar *TVar(const char *sz) { return TGame()->GetSystem()->GetIConsole()->GetCVar(sz); }
+
+// coop_selftest=online | online:CASE,CASE,... | online:from:CASE | online:campaign[:LEVEL[:one]] | online:stop
+void CCoopManager::NetTestStart(const char *szArg)
+{
+	string sz = szArg ? szArg : "";
+	size_t nTag = sz.find('#');
+	if (nTag != string::npos)
+		sz = sz.substr(0, nTag);
+	while (!sz.empty() && sz[sz.size() - 1] == ' ')
+		sz = sz.substr(0, sz.size() - 1);
+	if (s_nt.bOn)
+	{
+		CoopTrack("SELFTEST online: the run before is stopped");
+		NetTestEnd();
+	}
+	if (stricmp(sz.c_str(), "stop") == 0)
+		return;
+	s_nt = SNetTest();
+	if (strnicmp(sz.c_str(), "campaign", 8) == 0)
+	{
+		s_nt.bCampaign = true;
+		s_nt.szArg = sz.size() > 9 ? sz.substr(9) : string("");
+	}
+	else
+	{
+		int nFrom = -1;
+		if (strnicmp(sz.c_str(), "from:", 5) == 0)
+		{
+			for (int c = 0; c < NC_COUNT; c++)
+				if (stricmp(sz.c_str() + 5, s_cases[c].szName) == 0)
+					nFrom = c;
+		}
+		string szList = "," + sz + ",";
+		for (int c = 0; c < NC_COUNT; c++)
+			if (sz.empty() ? s_cases[c].bAll : nFrom >= 0 ? (c >= nFrom && s_cases[c].bAll) : strstr(szList.c_str(), (string(",") + s_cases[c].szName + ",").c_str()) != 0)
+				s_nt.cases.push_back(c);
+		if (s_nt.cases.empty())
+		{
+			string szAll;
+			for (int c = 0; c < NC_COUNT; c++)
+				szAll += string(c ? " " : "") + s_cases[c].szName;
+			CoopTrack("SELFTEST online: no such case '%s' (there are: %s)", sz.c_str(), szAll.c_str());
+			return;
+		}
+	}
+	s_nt.bOn = true;
+	s_nt.fStage = CoopSeconds();
+	s_nt.nStage = -1;
+	s_nt.nGod = coop_god ? coop_god->GetIVal() : 0;
+	s_nt.nRestart = coop_death_restart->GetIVal();
+	s_nt.fBleed = coop_bleedout_time->GetFVal();
+	s_nt.fRespawn = coop_respawn_time->GetFVal();
+	ICVar *pIgnore = TVar("ai_ignoreplayer");
+	s_nt.szIgnore = pIgnore ? pIgnore->GetString() : "0";
+	CoopTrack("SELFTEST online: waits for a joined PC with coop_net_test 1");
+}
+
+void CCoopManager::NetTestEnd()
+{
+	if (!s_nt.bOn)
+		return;
+	s_nt.bOn = false;
+	if (s_nt.nStage >= 0 && !s_nt.bCampaign)
+	{
+		coop_god->Set(s_nt.nGod);
+		coop_death_restart->Set(s_nt.nRestart);
+		coop_bleedout_time->Set(s_nt.fBleed);
+		coop_respawn_time->Set(s_nt.fRespawn);
+		ICVar *pIgnore = TVar("ai_ignoreplayer");
+		if (pIgnore)
+			pIgnore->ForceSet(s_nt.szIgnore.c_str());
+		if (s_nt.nPad0 < 0)
+			m_players[0].nPad = -1;
+	}
+	if (!s_nt.bCampaign)
+		CoopTrack("SELFTEST online: DONE - %d PASS, %d FAIL, %d SKIPPED", s_nt.nPass, s_nt.nFail, s_nt.nSkip);
+	CoopNetTestSum("at the end of the test");
+}
+
+// The buttons of any player, here or on another PC. bActions: nButtons are this
+// player's buttons for actions as this PC has them (another PC takes its own).
+void CCoopManager::TestPad(int nSlot, int nPad, unsigned int nButtons, float fSec, const float *pSticks, bool bActions)
+{
+	if (nSlot > 0 && nSlot < COOP_MAX_PLAYERS && m_players[nSlot].bRemote && m_players[nSlot].bActive)
+	{
+		unsigned int nActions = 0;
+		for (int a = 0; a < COOP_ACT_COUNT && bActions; a++)
+		{
+			unsigned int b = PadBind(nSlot, a);
+			if (b && (nButtons & b))
+			{
+				nActions |= 1u << a;
+				nButtons &= ~b;
+			}
+		}
+		if (CoopNetTestPad(nSlot, nActions, nButtons, fSec, pSticks))
+			return;
+	}
+	m_input.Simulate(nPad, nButtons, fSec, pSticks);
+}
+
+void CCoopManager::NetAct(int nSlot, int nAction, float fSec)
+{
+	TestPad(nSlot, m_players[nSlot].nPad >= 0 ? m_players[nSlot].nPad : nSlot, PadBind(nSlot, nAction), fSec, 0, true);
+}
+
+void CCoopManager::NetPut(int nSlot, const Vec3 &v)
+{
+	IEntity *pEnt = GetEntity(nSlot == 0 ? GetP1Id() : m_players[nSlot].id);
+	if (!pEnt)
+		return;
+	if (nSlot == 0)
+	{
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 1.5f;
+	}
+	pEnt->SetPos(v);
+	if (nSlot > 0)
+		CoopNetTellPlace(nSlot);
+}
+
+// A direction with some free level ground.
+bool CCoopManager::NetFreeWay(int nSlot, float fDist, float &fYaw)
+{
+	IEntity *pEnt = GetEntity(m_players[nSlot].id);
+	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+	if (!pEnt || !pW)
+		return false;
+	Vec3 v0 = pEnt->GetPos();
+	for (int k = 0; k < 16; k++)
+	{
+		float a = DEG2RAD(22.5f * k), fZ = v0.z;
+		Vec3 vDir(sinf(a), -cosf(a), 0);
+		bool bOk = true;
+		ray_hit hit;
+		for (int j = 0; j < 3 && bOk; j++)
+			bOk = !pW->RayWorldIntersection(vectorf(v0 + Vec3(0, 0, 0.5f + 0.5f * j)), vectorf(vDir * (fDist + 1.0f)), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid | ent_living,
+				rwi_stop_at_pierceable, &hit, 1, pEnt->GetPhysics());
+		for (float d = 1.0f; d <= fDist + 1.0f && bOk; d += 1.0f)
+		{
+			float z = 0;
+			bOk = FloorUnder(v0 + vDir * d + Vec3(0, 0, 1.0f), 2.0f, pEnt, z) && fabsf(z - fZ) < 0.5f;
+			fZ = z;
+		}
+		if (bOk)
+		{
+			fYaw = 22.5f * k;
+			return true;
+		}
+	}
+	return false;
+}
+
+// Everybody up, on foot, together, with a weapon, both PCs in the game.
+bool CCoopManager::NetTestReady(string &szWhy)
+{
+	float fNow = CoopSeconds();
+	bool bDo = fNow - s_nt.fDo > 2.0f || fNow < s_nt.fDo;
+	if (bDo)
+		s_nt.fDo = fNow;
+	int n = s_nt.n;
+	SRepIn &r = s_rep[n];
+	#define NOT_YET(sz) { szWhy = sz; s_nt.fOk = 0; return false; }
+	if (!CoopNetHosting() || !IsGameRunning())
+		NOT_YET("no online game runs here");
+	if (IsVideoUp() || IsCutscene())
+	{
+		if (bDo)
+			TestPad(0, 0, COOP_PAD_A, 1.4f, 0, false);
+		NOT_YET("a cutscene plays");
+	}
+	if (m_pGame->m_bMenuOverlay)
+	{
+		if (bDo)
+			m_pGame->MenuOff();
+		NOT_YET("the menu is open here");
+	}
+	if (m_bMenuOpen)
+		CloseMenu(false);
+	if (!CanSpawnNow() || CoopNetWaiting() || m_fRestartAt > 0)
+		NOT_YET("the game waits or starts again");
+	if (!CoopNetSlot(n) || !Answers(n) || fNow - r.fAt > 1.5f || !(r.h.nFlags & RH_IN))
+		NOT_YET("the joined player is not in the game");
+	CPlayer *pMe[2] = { GetPlayer(GetP1Id()), GetPlayer(m_players[n].id) };
+	if (!pMe[0] || !pMe[1] || !pMe[0]->GetEntity() || !pMe[1]->GetEntity())
+		NOT_YET("a player has no body");
+	if (m_players[0].nPad < 0)
+		m_players[0].nPad = 0;
+	bool bSeat = false;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		if (!pi || !pi->GetEntity())
+			continue;
+		if (m_players[i].bDowned)
+		{
+			if (bDo)
+				ReviveSlot(i, pi, "self-test");
+			NOT_YET("somebody is down");
+		}
+		if (!pi->IsAlive())
+			NOT_YET("somebody is dead");
+		if (pi->m_pVehicle || m_players[i].idRide)
+			bSeat = true;
+		if (pi->m_pMountedWeapon && bDo)
+			LeaveMountedGun(i, pi, "self-test");
+		if (pi->m_pMountedWeapon)
+			NOT_YET("somebody is at a mounted gun");
+	}
+	if (bSeat)
+	{
+		if (bDo)
+			SeatsEverybodyOut();
+		NOT_YET("somebody sits in a vehicle");
+	}
+	if ((pMe[0]->GetEntity()->GetPos() - pMe[1]->GetEntity()->GetPos()).Length() > 15.0f || pMe[1]->IsSwimming())
+	{
+		if (bDo)
+		{
+			m_players[n].fNextTeleport = 0;
+			TeleportToP1(n);
+		}
+		NOT_YET("the joined player is far away or in the water");
+	}
+	for (int k = 0; k < 2; k++)
+		if (!IsHandWeapon(pMe[k]->GetSelectedWeaponId()))
+		{
+			if (bDo)
+				TestGive(k ? n + 1 : 1, "MP5");
+			NOT_YET("somebody has no weapon in hand");
+		}
+	#undef NOT_YET
+	if (s_nt.fOk <= 0 || s_nt.fOk > fNow)
+		s_nt.fOk = fNow;
+	return fNow - s_nt.fOk > 1.5f;
+}
+
+// The joined player at the wheel of the nearest free vehicle. 0 no vehicle, 1 done.
+int CCoopManager::NetTestWheel(int nSlot)
+{
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	IEntity *pEnt = GetEntity(m_players[nSlot].id);
+	char sz[200];
+	int nId = 0;
+	for (int nKind = 0; nKind < 2 && nId <= 0 && pEnt; nKind++)
+	{
+		pSS->SetGlobalValue("g_CoopTestVeh", 0);
+		_snprintf(sz, sizeof(sz), "Coop_TestVehicle(%d, %d);", (int)pEnt->GetId(), nKind);
+		RunScript(sz);
+		CoopGetNumber(pSS, "g_CoopTestVeh", nId);
+	}
+	IEntity *pV = nId > 0 ? GetEntity((EntityId)nId) : 0;
+	s_nt.idVeh = pV ? (EntityId)nId : 0;
+	if (!pV)
+		return 0;
+	Vec3 vTo;
+	if (FindFreeSpot(pV, pEnt, 90.0f, 2.6f, vTo) < 0)
+		vTo = pV->GetPos() + Vec3(3.5f, 0, 1.0f);
+	NetPut(nSlot, vTo);
+	return 1;
+}
+
+// One case, called every frame: 0 = again, 1 = next phase, 2 = over.
+int CCoopManager::NetTestCase(int c, int ph)
+{
+	float fNow = CoopSeconds(), fIn = fNow - s_nt.fPhase;
+	int n = s_nt.n;
+	SCoopPlayer &p = m_players[n];
+	SRepIn &r = s_rep[n];
+	SRepPlayer &rn = r.players[n], &r0 = r.players[0];
+	bool bAnswers = Answers(n) && fNow - r.fAt < 1.5f;
+	CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0, *pP1 = GetPlayer(GetP1Id());
+	IEntity *pEnt = pMe ? pMe->GetEntity() : 0, *pP1Ent = pP1 ? pP1->GetEntity() : 0;
+	bool bBoth = pEnt && pP1Ent;
+	char sz[256];
+	switch (c)
+	{
+	case NC_SYNC:
+	{
+		if (fIn < 8.0f)
+			return 0;
+		string szBad;
+		int nBad = DiffOpen(n, ~0u, &szBad);
+		if (nBad)
+			FAILED("%d differences: %s", nBad, szBad.c_str());
+		PASSED("no differences in 8 s, %d people near them, %d frames/s there", (int)r.people.size(), r.h.nFps);
+	}
+	case NC_MOVE:
+		if (!bBoth)
+			FAILED("a player is gone");
+		if (ph == 0)
+		{
+			if (!NetFreeWay(n, 4.0f, s_nt.fYaw))
+				SKIP("no free level ground around them");
+			CoopNetTestLook(n, Vec3(0, 0, s_nt.fYaw));
+			return 1;
+		}
+		if (ph == 1)
+		{
+			if (fIn < 0.6f)
+				return 0;
+			s_nt.v1 = pEnt->GetPos();
+			float st[4] = { 0, 1, 0, 0 };
+			TestPad(n, n, 0, 1.0f, st, false);
+			return 1;
+		}
+		if (ph == 2)
+		{
+			if (fIn < 2.5f)
+				return 0;
+			float d = (pEnt->GetPos() - s_nt.v1).Length();
+			float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
+			NetResult(d > 1.5f && fOff < 0.7f ? 0 : 1, "stick forward for 1 s: %.1f m on the host's PC, %.2f m between the two PCs afterwards", d, fOff);
+			NetAct(n, COOP_ACT_CROUCH, 0.1f);
+			return 1;
+		}
+		if (ph == 3)
+		{
+			if (pMe->m_CurStance != CPlayer::eCrouch && fIn < 3.0f)
+				return 0;
+			NetResult(pMe->m_CurStance == CPlayer::eCrouch ? 0 : 1, "crouch button: stance %d on the host's PC after %.1f s, %s there", (int)pMe->m_CurStance, fIn, rn.nFlags & RP_CROUCH ? "crouches" : "stands");
+			NetAct(n, COOP_ACT_CROUCH, 0.1f);
+			return 1;
+		}
+		return fIn < 1.0f ? 0 : 2;
+	case NC_SHOOT:
+		if (!bBoth)
+			FAILED("a player is gone");
+		if (ph == 0)
+		{
+			TestGive(n + 1, "MP5");
+			TestFetchEnemy(n + 1, "enemy", 0);
+			int nH = 0;
+			s_nt.idFoe = CoopFetchedEnemy(n, nH);
+			s_nt.i1 = 0;
+			if (!TPlayer(TEntity(s_nt.idFoe)))
+				SKIP("no enemy or no clear place in front of them (see the 'fetch:' line)");
+			return 1;
+		}
+		if (ph == 1)
+		{
+			IEntity *pFoe = TEntity(s_nt.idFoe);
+			CPlayer *pF = TPlayer(pFoe);
+			if (!pF || !pF->IsAlive())
+			{
+				s_nt.szWas = pFoe ? pFoe->GetName() : "?";
+				return 1;
+			}
+			if (fIn > 25.0f)
+				FAILED("%s still has %d health after 25 s of shooting", pFoe->GetName(), pF->m_stats.health);
+			if (fIn > 0.8f * s_nt.i1 + 0.8f)
+			{
+				s_nt.i1++;
+				_snprintf(sz, sizeof(sz), "id:%d", (int)s_nt.idFoe);
+				TestLookAt(n + 1, sz);
+				if (s_nt.i1 > 1)
+					NetAct(n, COOP_ACT_FIRE, 0.5f);
+				if (pMe->m_stats.ammo_in_clip < 5)
+					pMe->m_stats.ammo_in_clip = 30;
+			}
+			return 0;
+		}
+		{
+			bool bDead = false;
+			for (size_t k = 0; k < r.people.size(); k++)
+				if (r.people[k].id == (unsigned short)s_nt.idFoe)
+					bDead = !(r.people[k].nFlags & RP_ALIVE);
+			if (!bDead && fIn < 5.0f)
+				return 0;
+			NetResult(bDead ? 0 : 1, "%s killed by them; dead on their PC %s", s_nt.szWas.c_str(), bDead ? "too" : "NOT within 5 s");
+			return 2;
+		}
+	case NC_DOWNJ:
+	case NC_DOWNH:
+	{
+		int nDown = c == NC_DOWNJ ? n : 0, nBy = c == NC_DOWNJ ? 0 : n;
+		if (!bBoth)
+			FAILED("a player is gone");
+		SRepPlayer &rd = r.players[nDown];
+		CPlayer *pDown = nDown ? pMe : pP1;
+		if (ph == 0)
+		{
+			s_nt.i1 = (int)TWeapon(pDown);
+			BodyTestDown(nDown);
+			return 1;
+		}
+		if (ph == 1)
+		{
+			if ((!m_players[nDown].bDowned || !(rd.nFlags & RP_DOWN) || !(rd.nFlags & RP_LIMP)) && fIn < 5.0f)
+				return 0;
+			bool bOk = m_players[nDown].bDowned && (rd.nFlags & RP_DOWN) && (rd.nFlags & RP_LIMP);
+			NetResult(bOk ? 0 : 1, "P%d %s here, %s and %s there, %.1f s after the hit", nDown + 1, m_players[nDown].bDowned ? "down" : "NOT down", rd.nFlags & RP_DOWN ? "down" : "NOT down",
+				rd.nFlags & RP_LIMP ? "limp" : "NOT limp", fIn);
+			return m_players[nDown].bDowned ? 1 : 2;
+		}
+		if (ph == 2)
+		{
+			if (fIn < 2.0f)
+				return 0;
+			NetPut(nBy, TestSpotBeside(nDown, pDown->GetEntity()));
+			return 1;
+		}
+		if (ph == 3)
+		{
+			if (fIn < 1.2f)
+				return 0;
+			NetAct(nBy, COOP_ACT_USE, coop_revive_time->GetFVal() + 1.5f);
+			return 1;
+		}
+		if (ph == 4)
+		{
+			if (m_players[nDown].bDowned && fIn < coop_revive_time->GetFVal() + 6.0f)
+				return 0;
+			if (m_players[nDown].bDowned)
+				FAILED("P%d held USE beside them, but P%d is still down (revive %.0f%%, reviver %d)", nBy + 1, nDown + 1, m_players[nDown].fReviveProgress * 100.0f, m_players[nDown].nReviver + 1);
+			return 1;
+		}
+		{
+			bool bOk = !(rd.nFlags & (RP_DOWN | RP_LIMP)) && rd.nWeapon == TWeapon(pDown) && rd.nWeapon;
+			if (!bOk && fIn < 6.0f)
+				return 0;
+			PASS_OR(bOk, "P%d revived P%d: %s there after %.1f s, weapon in hand %s (here %s, before %s)", nBy + 1, nDown + 1, rd.nFlags & RP_DOWN ? "STILL down" : rd.nFlags & RP_LIMP ? "STILL limp" : "up", fIn,
+				TWeaponName(rd.nWeapon), TWeaponName(TWeapon(pDown)), TWeaponName((unsigned int)s_nt.i1));
+			return 2;
+		}
+	}
+	case NC_GUN:
+	case NC_LEAVEGUN:
+		if (ph == 0)
+		{
+			if (!pEnt)
+				FAILED("a player is gone");
+			s_nt.v1 = pEnt->GetPos();
+			_snprintf(sz, sizeof(sz), "Coop_TestGunOn(%d);", (int)pEnt->GetId());
+			if (LuaTestResult("online", n + 1, sz, false) != 0 || !pMe->m_pMountedWeapon)
+				SKIP("no free mounted gun in this level");
+			return 1;
+		}
+		if (c == NC_LEAVEGUN)
+		{
+			if (ph == 1)
+			{
+				if (fIn < 2.0f)
+					return 0;
+				Ask(n, eTLeave, 3.0f);
+				return 1;
+			}
+			if (ph == 2 || ph == 3)
+				return NetTestAway(ph == 2, "left at the mounted gun");
+			PASS_OR(LuaTestResult("online", n + 1, "Coop_TestGunFree();", false) == 0 && !pMe->m_pMountedWeapon, "back in the game, the gun is %s, they are %s",
+				LuaTestResult("online", n + 1, "Coop_TestGunFree();", false) == 0 ? "free" : "STILL taken", pMe && pMe->m_pMountedWeapon ? "STILL at a gun" : "on foot");
+			return 2;
+		}
+		if (ph == 1)
+		{
+			if (fIn < 2.0f)
+				return 0;
+			BodyTestDown(n);
+			return 1;
+		}
+		if (fIn < 3.0f || !bBoth)
+			return 0;
+		PASS_OR(p.bDowned && !pMe->m_pMountedWeapon && (rn.nFlags & RP_DOWN), "went down at the gun: %s here, %s there, %s the gun", p.bDowned ? "down" : "NOT down", rn.nFlags & RP_DOWN ? "down" : "NOT down",
+			pMe->m_pMountedWeapon ? "STILL at" : "off");
+		return 2;
+	case NC_MENU:
+		if (!bBoth)
+			FAILED("a player is gone");
+		if (ph == 0)
+		{
+			if (!NetFreeWay(n, 4.0f, s_nt.fYaw))
+				SKIP("no free level ground around them");
+			m_pGame->SendMessage("Switch");
+			CoopNetTestLook(n, Vec3(0, 0, s_nt.fYaw));
+			return 1;
+		}
+		if (ph == 1)
+		{
+			if (fIn < 1.5f)
+				return 0;
+			s_nt.b1 = m_pGame->m_bMenuOverlay;
+			s_nt.v1 = pEnt->GetPos();
+			float st[4] = { 0, 1, 0, 0 };
+			TestPad(n, n, 0, 1.0f, st, false);
+			return 1;
+		}
+		if (fIn < 2.5f)
+			return 0;
+		{
+			float d = (pEnt->GetPos() - s_nt.v1).Length();
+			if (!s_nt.b1)
+				NetResult(2, "the pause menu did not open");
+			else
+				PASS_OR(d > 1.5f, "the host's pause menu is open, the joined player walked %.1f m meanwhile", d);
+			if (m_pGame->m_bMenuOverlay)
+				m_pGame->MenuOff();
+			return 2;
+		}
+	case NC_STILL:
+		if (!bBoth)
+			FAILED("a player is gone");
+		if (ph == 0)
+		{
+			if (!NetFreeWay(n, 4.0f, s_nt.fYaw))
+				SKIP("no free level ground around them");
+			CoopNetTestLook(n, Vec3(0, 0, s_nt.fYaw));
+			return 1;
+		}
+		if (ph == 1)
+		{
+			if (fIn < 0.6f)
+				return 0;
+			float st[4] = { 0, 1, 0, 0 };
+			TestPad(n, n, 0, 0.8f, st, false);
+			return 1;
+		}
+		if (ph == 2)
+		{
+			if (fIn < 0.4f)
+				return 0;
+			Ask(n, eTStill, 6.0f);
+			return 1;
+		}
+		if (ph == 3)
+		{
+			if (fIn < 2.0f)
+				return 0;
+			s_nt.v1 = pEnt->GetPos();
+			return 1;
+		}
+		if (ph == 4)
+		{
+			if (fIn < 3.0f)
+				return 0;
+			s_nt.f1 = (pEnt->GetPos() - s_nt.v1).Length();
+			return 1;
+		}
+		if (!bAnswers && fIn < 15.0f)
+			return 0;
+		PASS_OR(bAnswers && s_nt.f1 < 0.5f, "their PC stood still for 6 s: the body here moved %.1f m from the 2nd to the 5th second, %s", s_nt.f1, bAnswers ? "they are back" : "they do NOT answer again");
+		return 2;
+	case NC_LEAVEDOWN:
+	case NC_LOSTDOWN:
+		if (ph == 0)
+		{
+			BodyTestDown(n);
+			return 1;
+		}
+		if (ph == 1)
+		{
+			if (fIn < 2.5f)
+				return 0;
+			if (!p.bDowned)
+				FAILED("they did not go down");
+			if (c == NC_LEAVEDOWN)
+				Ask(n, eTLeave, 3.0f);
+			else
+				Ask(n, eTLost, 0);
+			return 1;
+		}
+		if (ph > 3)
+			return 2;
+		return NetTestAway(ph == 2, c == NC_LEAVEDOWN ? "left while down" : "connection lost while down");
+	case NC_LEAVEDRIVE:
+	case NC_LOADDRIVE:
+	case NC_SCENEDRIVE:
+	case NC_NEXTDRIVE:
+	case NC_LOADDOWN:
+	case NC_LOADDOWNH:
+	case NC_LOADAWAY:
+	case NC_BLEED:
+	case NC_RESPAWN:
+	case NC_SCENEDOWN:
+	case NC_SCENEJOIN:
+	case NC_NEXTDOWN:
+		return NetTestLong(c, ph, fIn);
+	}
+	return 2;
+}
+
+// Gone (bGoing), then back with a body.
+int CCoopManager::NetTestAway(bool bGoing, const char *szWhat)
+{
+	int n = s_nt.n;
+	float fNow = CoopSeconds(), fIn = fNow - s_nt.fPhase;
+	if (bGoing)
+	{
+		if (!CoopNetSlot(n))
+		{
+			s_nt.i1 = m_nLevelCounter;
+			return 1;
+		}
+		if (fIn > 15.0f)
+			FAILED("%s: still connected after 15 s", szWhat);
+		return 0;
+	}
+	if (m_fRestartAt > 0 || m_nLevelCounter != s_nt.i1)
+		FAILED("%s: the host's game started again from the checkpoint meanwhile", szWhat);
+	CPlayer *pMe = m_players[n].bActive ? GetPlayer(m_players[n].id) : 0;
+	bool bBack = CoopNetSlot(n) && pMe && Answers(n) && fNow - s_rep[n].fAt < 1.5f && (s_rep[n].h.nFlags & RH_IN);
+	if (!bBack)
+	{
+		for (int i = 1; i < COOP_MAX_PLAYERS && fIn > 5.0f; i++)
+			if (i != n && m_players[i].bRemote && Answers(i))
+			{
+				s_nt.n = i;
+				FAILED("%s: came back as player %d, not as %d", szWhat, i + 1, n + 1);
+			}
+		if (fIn > 150.0f)
+			FAILED("%s: not back after 150 s", szWhat);
+		return 0;
+	}
+	CPlayer *pP1 = GetPlayer(GetP1Id());
+	float d = pP1 && pP1->GetEntity() ? (pP1->GetEntity()->GetPos() - pMe->GetEntity()->GetPos()).Length() : -1.0f;
+	NetResult(0, "%s: back as player %d after %.0f s, %s, %.0f m from player 1", szWhat, n + 1, fIn, m_players[n].bDowned ? "down" : "up", d);
+	return 1;
+}
+
+// A checkpoint here and now.
+void CCoopManager::NetTestSave()
+{
+	RunScript("local p = _localplayer; if (p) then local v, a = p:GetPos(), nil; local q = { x = v.x, y = v.y, z = v.z }; a = p:GetAngles(1);"
+		" local b = { x = a.x, y = a.y, z = a.z }; Game:TouchCheckPoint(95, q, b); end");
+	s_nt.bSaved = true;
+	CoopTrack("SELFTEST online: a checkpoint is saved here");
+}
+
+const char *CCoopManager::NetTestScene()
+{
+	const char *szLevel = m_pGame->GetLevelName();
+	for (int i = 0; i < (int)(sizeof(s_scenes) / sizeof(s_scenes[0])) && szLevel; i++)
+		if (stricmp(szLevel, s_scenes[i].szLevel) == 0)
+			return s_scenes[i].szEvent;
+	return 0;
+}
+
+// The cases with loads, cutscenes and level changes.
+int CCoopManager::NetTestLong(int c, int ph, float fIn)
+{
+	float fNow = CoopSeconds();
+	int n = s_nt.n;
+	SCoopPlayer &p = m_players[n];
+	SRepIn &r = s_rep[n];
+	SRepPlayer &rn = r.players[n];
+	CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0, *pP1 = GetPlayer(GetP1Id());
+	IEntity *pEnt = pMe ? pMe->GetEntity() : 0, *pP1Ent = pP1 ? pP1->GetEntity() : 0;
+	bool bScene = c == NC_SCENEDOWN || c == NC_SCENEDRIVE || c == NC_SCENEJOIN;
+	bool bDrive = c == NC_LEAVEDRIVE || c == NC_LOADDRIVE || c == NC_SCENEDRIVE || c == NC_NEXTDRIVE;
+	bool bLoad = c == NC_LOADDOWN || c == NC_LOADDRIVE || c == NC_LOADDOWNH || c == NC_LOADAWAY;
+	bool bNext = c == NC_NEXTDOWN || c == NC_NEXTDRIVE;
+	bool bInNow = CoopNetSlot(n) && pEnt && Answers(n) && fNow - r.fAt < 1.5f && (r.h.nFlags & RH_IN);
+	char sz[256];
+
+	// 0-9: the beginning, a checkpoint to go back to.
+	if (ph == 0)
+	{
+		if (bScene && !NetTestScene())
+			SKIP("no cutscene known for this level (Training, Fort and Carrier have one)");
+		if (bScene && s_nt.bSceneUsed && s_nt.bSaved && s_nt.nSaveLevel >= 0)
+		{
+			// (it plays once: back to before it)
+			s_nt.i1 = m_nLevelCounter;
+			g_coopEvents.push_back("load");
+			s_nt.nPhase = 5;
+			s_nt.fPhase = fNow;
+			return 0;
+		}
+		if ((bLoad || bScene || c == NC_BLEED) && !s_nt.bSaved)
+		{
+			NetTestSave();
+			s_nt.nSaveLevel = m_nLevelCounter;
+		}
+		return 1;
+	}
+	if (ph == 1)
+	{
+		if (fIn < 2.5f)
+			return 0;
+		s_nt.nPhase = 10;
+		s_nt.fPhase = fNow;
+		return 0;
+	}
+	if (ph == 5)
+	{
+		string szWhy;
+		if (m_nLevelCounter != s_nt.i1 && NetTestReady(szWhy))
+		{
+			s_nt.nPhase = 10;
+			s_nt.fPhase = fNow;
+		}
+		else if (fIn > 180.0f)
+			FAILED("the checkpoint before the cutscene was not loaded in 180 s (%s)", szWhy.c_str());
+		return 0;
+	}
+
+	// 10-19: down, at the wheel or away.
+	if (ph == 10)
+	{
+		if (!pEnt || !pP1Ent)
+			FAILED("a player is gone");
+		if (bDrive)
+		{
+			if (!NetTestWheel(n))
+				SKIP("no free vehicle in this level now");
+			return 1;
+		}
+		if (c == NC_SCENEJOIN || c == NC_LOADAWAY)
+		{
+			Ask(n, eTLeave, c == NC_LOADAWAY ? 25.0f : 0.5f);
+			return 1;
+		}
+		if (c == NC_BLEED)
+			coop_death_restart->Set(1);
+		if (c == NC_RESPAWN)
+		{
+			coop_death_restart->Set(0);
+			coop_respawn_time->Set(6.0f);
+		}
+		if (c == NC_BLEED || c == NC_RESPAWN)
+			coop_bleedout_time->Set(4.0f);
+		BodyTestDown(c == NC_LOADDOWNH ? 0 : n);
+		return 1;
+	}
+	if (ph == 11)
+	{
+		if (bDrive)
+		{
+			if (fIn < 1.2f || !pEnt)
+				return 0;
+			_snprintf(sz, sizeof(sz), "Coop_TestDrive(%d, %d);", (int)s_nt.idVeh, (int)pEnt->GetId());
+			RunScript(sz);
+			return 1;
+		}
+		if (c == NC_SCENEJOIN || c == NC_LOADAWAY)
+			return NetTestAway(true, "left") == 1 ? 1 : (fIn > 15.0f ? 2 : 0);
+		if (fIn < 2.0f)
+			return 0;
+		if (c == NC_RESPAWN || c == NC_BLEED)
+			return 1;
+		if (!m_players[c == NC_LOADDOWNH ? 0 : n].bDowned)
+			FAILED("they did not go down");
+		return 1;
+	}
+	if (ph == 12)
+	{
+		if (bDrive)
+		{
+			bool bSits = pMe && pMe->m_pVehicle && rn.idSeat == (unsigned short)s_nt.idVeh;
+			if (!bSits && fIn < 5.0f)
+				return 0;
+			if (!bSits)
+				FAILED("they did not get in: %s here, seat %d there (vehicle %d)", pMe && pMe->m_pVehicle ? "in" : "NOT in", rn.idSeat, (int)s_nt.idVeh);
+			if (c == NC_LEAVEDRIVE && pP1)
+			{
+				// The host rides along.
+				IEntity *pV = GetEntity(s_nt.idVeh);
+				if (pV && StartRide(0, pP1, pV, "self-test"))
+					CoopTrack("SELFTEST online: player 1 rides along");
+			}
+			float st[4] = { 0, 1, 0, 0 };
+			TestPad(n, n, 0, 1.5f, st, false);
+		}
+		return 1;
+	}
+	if (ph == 13)
+	{
+		if (bDrive && fIn < 2.5f)
+			return 0;
+		s_nt.i1 = m_nLevelCounter;
+		s_nt.szWas = m_pGame->GetLevelName() ? m_pGame->GetLevelName() : "";
+		s_nt.nPhase = c == NC_LEAVEDRIVE ? 20 : c == NC_BLEED ? 31 : bLoad ? 30 : bNext ? 40 : c == NC_RESPAWN ? 50 : 60;
+		s_nt.fPhase = fNow;
+		return 0;
+	}
+
+	// 20-29: leaves at the wheel.
+	if (ph == 20)
+	{
+		s_nt.b1 = m_players[0].idRide || (pP1 && pP1->m_pVehicle);
+		Ask(n, eTLeave, 3.0f);
+		return 1;
+	}
+	if (ph == 21)
+	{
+		int nR = NetTestAway(true, "left at the wheel");
+		if (nR == 1)
+			s_nt.fYaw = 0;
+		return nR;
+	}
+	if (ph == 22)
+	{
+		if (fIn < 2.5f)
+			return 0;
+		_snprintf(sz, sizeof(sz), "Coop_TestDriver(%d);", (int)s_nt.idVeh);
+		bool bFree = LuaTestResult("online", n + 1, sz, false) == 0;
+		IEntity *pV = GetEntity(s_nt.idVeh);
+		pe_status_dynamics sd;
+		float fSpeed = pV && pV->GetPhysics() && pV->GetPhysics()->GetStatus(&sd) ? sd.v.Length() : 0;
+		bool bP1 = pP1 && pP1->IsAlive() && !m_players[0].bDowned;
+		PASS_OR(bFree && bP1, "left at the wheel%s: the driver's seat is %s, the vehicle runs at %.1f m/s, player 1 is %s", s_nt.b1 ? " with player 1 aboard" : "", bFree ? "free" : "STILL taken",
+			fSpeed, bP1 ? "fine" : "NOT up");
+		return 1;
+	}
+	if (ph == 23)
+	{
+		int nR = NetTestAway(false, "left at the wheel");
+		return nR == 1 ? 2 : nR;
+	}
+
+	// 30-39: a checkpoint is loaded.
+	if (ph == 30)
+	{
+		g_coopEvents.push_back("load");
+		return 1;
+	}
+	if (ph == 31)
+	{
+		if (m_nLevelCounter == s_nt.i1)
+		{
+			if (fIn > (c == NC_BLEED ? 40.0f : 25.0f))
+				FAILED("%s", c == NC_BLEED ? "bled out, but no checkpoint was loaded in 40 s" : "no checkpoint was loaded in 25 s");
+			return 0;
+		}
+		if (c == NC_BLEED)
+			coop_bleedout_time->Set(s_nt.fBleed);
+		return 1;
+	}
+	if (ph == 32 || ph == 42)
+	{
+		bool bUp = bInNow && IsGameRunning() && !CoopNetWaiting() && pP1Ent && !IsCutscene() && pMe->IsAlive() && !p.bDowned && !(rn.nFlags & RP_DOWN) && !m_players[0].bDowned && pP1->IsAlive();
+		if (!bUp)
+		{
+			if (IsCutscene() && fNow - s_nt.fDo > 3.0f)
+			{
+				s_nt.fDo = fNow;
+				TestPad(0, 0, COOP_PAD_A, 1.4f, 0, false);
+			}
+			if (fIn > 180.0f)
+				FAILED("after the %s: not everybody up in the game after 180 s (joined player %s, %s; player 1 %s)", ph == 32 ? "load" : "level change", bInNow ? "in the game" : "NOT in the game",
+					p.bDowned ? "down" : "not down", m_players[0].bDowned ? "down" : "not down");
+			return 0;
+		}
+		return 1;
+	}
+	if (ph == 33 || ph == 43)
+	{
+		// (weapons come a moment later)
+		if (fIn < 5.0f)
+			return 0;
+		if (!pEnt || !pP1Ent)
+			FAILED("after the %s: a player is gone again", ph == 33 ? "load" : "level change");
+		float d = (pEnt->GetPos() - pP1Ent->GetPos()).Length();
+		bool bSeat = pMe->m_pVehicle || p.idRide;
+		bool bArmed = bSeat || (IsHandWeapon(pMe->GetSelectedWeaponId()) && rn.nWeapon);
+		// (a level may begin without weapons)
+		if (ph == 43 && !IsHandWeapon(pP1->GetSelectedWeaponId()))
+			bArmed = true;
+		PASS_OR(d < 30.0f && bArmed && !p.bDowned && !m_players[0].bDowned, "after the %s%s%s: everybody up, %.0f m apart, P%d has %s in hand (there %s)%s", ph == 33 ? "load" : "level change to ", ph == 33 ? "" : m_pGame->GetLevelName(), "",
+			d, n + 1, TWeaponName(TWeapon(pMe)), TWeaponName(rn.nWeapon), bSeat ? ", in a vehicle" : "");
+		if (ph == 43)
+			s_nt.bSaved = s_nt.bSceneUsed = false;
+		return 2;
+	}
+
+	// 40-49: the next level.
+	if (ph == 40)
+	{
+		g_coopEvents.push_back("levelend");
+		return 1;
+	}
+	if (ph == 41)
+	{
+		const char *szNow = m_pGame->GetLevelName();
+		if (m_nLevelCounter == s_nt.i1 || !szNow || stricmp(szNow, s_nt.szWas.c_str()) == 0 || !IsGameRunning())
+		{
+			if (IsVideoUp() && fNow - s_nt.fDo > 3.0f)
+			{
+				s_nt.fDo = fNow;
+				TestPad(0, 0, COOP_PAD_A, 1.4f, 0, false);
+			}
+			if (fIn > 200.0f)
+				FAILED("the next level is not there after 200 s");
+			return 0;
+		}
+		return 1;
+	}
+
+	// 50-59: comes back after bleeding out.
+	if (ph == 50)
+	{
+		if (p.bBledOut || p.bWaitsBack)
+			return 1;
+		if (fIn > 15.0f)
+			FAILED("they did not bleed out (%s)", p.bDowned ? "still down" : "up");
+		return 0;
+	}
+	if (ph == 51)
+	{
+		bool bUp = pEnt && !p.bDowned && pMe->IsAlive() && bInNow && !(rn.nFlags & (RP_DOWN | RP_LIMP));
+		if (m_nLevelCounter != s_nt.i1 || m_fRestartAt > 0)
+			FAILED("the checkpoint was loaded although BLED-OUT RESPAWN is on");
+		if (!bUp && fIn < 20.0f)
+			return 0;
+		coop_bleedout_time->Set(s_nt.fBleed);
+		coop_respawn_time->Set(s_nt.fRespawn);
+		coop_death_restart->Set(s_nt.nRestart);
+		if (!bUp)
+			FAILED("bled out: not back after 20 s (%s here, %s there)", p.bDowned ? "down" : "up", rn.nFlags & RP_DOWN ? "down" : "up");
+		s_nt.f1 = fIn;
+		return 1;
+	}
+	if (ph == 52)
+	{
+		if (fIn < 3.0f || !pEnt || !pP1Ent)
+			return fIn > 10.0f ? 2 : 0;
+		float d = (pEnt->GetPos() - pP1Ent->GetPos()).Length();
+		PASS_OR(d < 15.0f && IsHandWeapon(pMe->GetSelectedWeaponId()), "bled out, back after %.0f s, %.0f m from player 1, %s in hand (there %s)", s_nt.f1, d, TWeaponName(TWeapon(pMe)), TWeaponName(rn.nWeapon));
+		return 2;
+	}
+
+	// 60-69: a cutscene.
+	if (ph == 60)
+	{
+		s_nt.bSceneUsed = true;
+		g_coopEvents.push_back(NetTestScene());
+		return 1;
+	}
+	if (ph == 61)
+	{
+		if (!IsCutscene())
+		{
+			if (fIn > 12.0f)
+				SKIP("the event did not start a cutscene (it plays once)");
+			return 0;
+		}
+		s_nt.f1 = 0;
+		return 1;
+	}
+	if (ph == 62)
+	{
+		// Seen there too, then skipped: by the joined player, or by the host.
+		if (c == NC_SCENEJOIN)
+		{
+			if (bInNow && s_nt.f1 <= 0)
+				s_nt.f1 = max(fIn, 0.1f);
+			if (IsCutscene() || (!bInNow && fIn < 150.0f))
+				return 0;
+			PASS_OR(bInNow, "joined during the cutscene: %s %.0f s after it began", bInNow ? "in the game" : "NOT in the game", s_nt.f1 > 0 ? s_nt.f1 : fIn);
+			return 1;
+		}
+		if (!(r.h.nFlags & RH_CUT) && fIn < 8.0f)
+			return 0;
+		NetResult(r.h.nFlags & RH_CUT ? 0 : 1, "the cutscene %s on their PC (%.1f s after it began here)", r.h.nFlags & RH_CUT ? "plays" : "does NOT play", fIn);
+		return 1;
+	}
+	if (ph == 63)
+	{
+		if (c == NC_SCENEJOIN)
+			return fIn < 4.0f ? 0 : 1;
+		if (fIn < 3.0f)
+			return 0;
+		int nBy = c == NC_SCENEDOWN ? n : 0;
+		TestPad(nBy, nBy, COOP_PAD_A, 1.6f, 0, false);
+		return 1;
+	}
+	if (ph == 64)
+	{
+		if (c == NC_SCENEJOIN)
+			return 1;
+		bool bOver = !IsCutscene() && !(r.h.nFlags & RH_CUT);
+		if (!bOver && fIn < 8.0f)
+			return 0;
+		NetResult(bOver ? 0 : 1, "P%d held A: the cutscene is %s here and %s there after %.1f s", (c == NC_SCENEDOWN ? n : 0) + 1, IsCutscene() ? "STILL on" : "over", r.h.nFlags & RH_CUT ? "STILL on" : "over", fIn);
+		return 1;
+	}
+	if (ph == 65)
+	{
+		if (fIn < 4.0f || ((IsCutscene() || !pEnt) && fIn < 90.0f))
+			return 0;
+		if (!pEnt || !pP1Ent)
+			FAILED("after the cutscene: a player is gone");
+		float d = (pEnt->GetPos() - pP1Ent->GetPos()).Length();
+		bool bOk = pMe->IsAlive() && (c != NC_SCENEDOWN || !p.bDowned) && d < 40.0f;
+		PASS_OR(bOk, "after the cutscene: P%d is %s, %.0f m from player 1%s", n + 1, p.bDowned ? "down" : "up", d, pMe->m_pVehicle ? ", still at the wheel" : "");
+		return 2;
+	}
+	FAILED("error in the test: phase %d", ph);
+}
+
+void CCoopManager::NetTestTick()
+{
+	if (!s_nt.bOn)
+		return;
+	float fNow = CoopSeconds();
+	if (s_nt.nStage < 0)
+	{
+		// A joined PC that answers.
+		int n = -1;
+		for (int i = 1; i < COOP_MAX_PLAYERS && n < 0; i++)
+			if (m_players[i].bRemote && CoopNetCouchMain(i) <= 0 && Answers(i) && (s_rep[i].h.nFlags & RH_IN))
+				n = i;
+		if (n < 0 || !IsGameRunning() || CoopNetWaiting())
+		{
+			if (fNow - s_nt.fStage > 300.0f)
+			{
+				CoopTrack("SELFTEST online: SKIPPED - no joined PC with coop_net_test 1 within 5 minutes");
+				s_nt.bOn = false;
+			}
+			return;
+		}
+		s_nt.n = n;
+		if (s_nt.bCampaign)
+		{
+			s_nt.bOn = false;
+			CoopTrack("SELFTEST online: P%d's PC answers, the campaign run starts", n + 1);
+			RouteStart(s_nt.szArg.c_str());
+			return;
+		}
+		s_nt.nPad0 = m_players[0].nPad;
+		coop_god->Set(1);
+		CoopTrack("SELFTEST online: started with P%d on another PC, %d cases", n + 1, (int)s_nt.cases.size());
+		s_nt.nStage = 0;
+		s_nt.fStage = fNow;
+		s_nt.fOk = 0;
+	}
+	ICVar *pIgnore = TVar("ai_ignoreplayer");
+	if (pIgnore && pIgnore->GetIVal() != 1)
+		pIgnore->ForceSet("1");
+	if (coop_god->GetIVal() != 1)
+		coop_god->Set(1);
+	if (s_nt.nAt >= (int)s_nt.cases.size())
+	{
+		NetTestEnd();
+		return;
+	}
+	int c = s_nt.cases[s_nt.nAt];
+	if (s_nt.nStage == 0)
+	{
+		string szWhy;
+		if (NetTestReady(szWhy))
+		{
+			CoopTrack("SELFTEST online %s: begins (%s)", s_cases[c].szName, s_cases[c].szWhat);
+			s_nt.nStage = 1;
+			s_nt.nPhase = 0;
+			s_nt.fPhase = s_nt.fCase = fNow;
+			s_nt.nLevel = m_nLevelCounter;
+		}
+		else if (fNow - s_nt.fStage > 200.0f)
+		{
+			NetResult(1, "not begun: %s for 200 s", szWhy.c_str());
+			if (!CoopNetHosting() || !CoopNetSlot(s_nt.n))
+			{
+				NetTestEnd();                      // (nobody to test with)
+				return;
+			}
+			s_nt.nAt++;
+			s_nt.fStage = fNow;
+		}
+		return;
+	}
+	if (s_nt.nStage == 1)
+	{
+		int nR = NetTestCase(c, s_nt.nPhase);
+		if (nR == 1)
+		{
+			s_nt.nPhase++;
+			s_nt.fPhase = fNow;
+		}
+		else if (nR == 2)
+		{
+			s_nt.nStage = 2;
+			s_nt.fStage = fNow;
+			coop_death_restart->Set(s_nt.nRestart);
+			coop_bleedout_time->Set(s_nt.fBleed);
+			coop_respawn_time->Set(s_nt.fRespawn);
+		}
+		else if (fNow - s_nt.fCase > 420.0f)
+		{
+			NetResult(1, "stopped after 7 minutes in phase %d", s_nt.nPhase);
+			s_nt.nStage = 2;
+			s_nt.fStage = fNow;
+		}
+		return;
+	}
+	// Both PCs the same afterwards?
+	string szBad;
+	bool bIn = CoopNetSlot(s_nt.n) && Answers(s_nt.n);
+	int nBad = DiffOpen(s_nt.n, (1 << CAT_PLAYERS) | (1 << CAT_GOALS) | (1 << CAT_OTHER) | (1 << CAT_PEOPLE), &szBad);
+	if (fNow - s_nt.fStage < 6.0f || ((nBad || !bIn || fNow < s_fQuiet) && fNow - s_nt.fStage < 20.0f))
+		return;
+	if (!bIn)
+		NetResult(1, "afterwards: the joined player is not in the game");
+	else
+		PASS_OR(nBad == 0, "afterwards: %s%s", nBad ? "different on the two PCs: " : "both PCs show the same", szBad.c_str());
+	s_nt.nAt++;
+	s_nt.nStage = 0;
+	s_nt.fStage = fNow;
+	s_nt.fOk = 0;
+}
+
+//////////////////////////////////////////////////////////////////////
+void CoopNetTestInit()
+{
+	coop_net_test = TGame()->GetSystem()->GetIConsole()->CreateVariable("coop_net_test", "0", 0,
+		"Test: 1 on a joined PC: the host's tests may use its controller and view, leave and join again, and it reports what it shows");
+	CoopNetHandle(eNetTest, OnTest);
+}
+
+void CoopNetTestFrame()
+{
+	if (!TGame() || !g_pCoop || !coop_net_test)
+		return;
+	if (coop_net_test->GetIVal() && !CoopNetHosting())
+		ClientFrame();
+	if (CoopNetHosting())
+		HostFrame();
+	g_pCoop->NetTestTick();
+}
+
+#endif // FC_LOCAL_COOP
