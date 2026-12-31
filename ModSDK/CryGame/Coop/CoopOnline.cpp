@@ -204,6 +204,7 @@ static struct SClientState
 	bool   bIn, bWasIn;                      // my body is there now / was there before
 	int    nSlot;                            // which player I am
 	float  fHeard;                           // last message from the host
+	float  fNoBody;                          // connected since then, not in the game yet (0 = no)
 	int    nMsgs, nBad, nLastMsg;
 } s_cl;
 
@@ -218,6 +219,23 @@ int CoopNetRemoteCount()
 			n++;
 	return n;
 }
+
+bool CoopNetSomebodyThere()
+{
+	if (s_nMode != 1)
+		return false;
+	if (CoopNetRemoteCount() > 0)
+		return true;
+	if (!s_pGame->m_pServer)
+		return false;
+	CXServer::XSlotMap &slots = s_pGame->m_pServer->GetSlotsMap();
+	for (CXServer::XSlotMap::iterator it = slots.begin(); it != slots.end(); ++it)
+		if (it->second && !it->second->IsLocalHost() && !it->second->IsXServerSlotGarbage())
+			return true;
+	return false;
+}
+
+void CoopNetGoesOn() { CoopTrack("online: somebody comes in while the menu is open here: the game goes on"); }
 
 static ICVar *NetVar(const char *szName)
 {
@@ -307,7 +325,10 @@ void CoopNetGetStatus(SCoopNetStatus &s)
 	if (s_nMode == 1)
 		s.nState = 1;
 	else if (s_nMode == 2)
+	{
 		s.nState = s_cl.bIn ? 3 : (s_cl.bWasIn ? 4 : 2);
+		s.bNoBody = !s_cl.bIn && s_cl.fNoBody > 0 && NetNow() - s_cl.fNoBody > 8.0f;
+	}
 }
 
 // The hosted game is over: later co-op games are not open to others by themselves.
@@ -1095,7 +1116,7 @@ void CoopNetHeard(int nMsg, bool bOk)
 
 static void ClientConnect()
 {
-	s_cl.fHeard = 0;
+	s_cl.fHeard = s_cl.fNoBody = 0;
 	s_cl.nMsgs = s_cl.nBad = 0;
 	s_cl.nLastMsg = -1;
 	s_cl.nTries++;
@@ -1138,6 +1159,10 @@ static void ClientFrame()
 	IEntity *pMe = s_pGame->m_pClient->IsConnected() ? NetEntity(s_pGame->m_pClient->GetPlayerId()) : 0;
 	bool bWasIn = s_cl.bIn;
 	s_cl.bIn = pMe && NetPlayer(pMe);
+	if (s_cl.bIn || !s_pGame->m_pClient->IsConnected() || s_pGame->IsLoadingLevelFromFile())
+		s_cl.fNoBody = 0;
+	else if (s_cl.fNoBody <= 0 || s_cl.fNoBody > fNow)
+		s_cl.fNoBody = max(fNow, 0.001f);
 	if (s_cl.fHeard > 0 && fNow - s_cl.fHeard > kSilent && s_pGame->m_pClient->IsConnected())
 	{
 		CoopTrack("online: nothing from the host for %.0f s", fNow - s_cl.fHeard);

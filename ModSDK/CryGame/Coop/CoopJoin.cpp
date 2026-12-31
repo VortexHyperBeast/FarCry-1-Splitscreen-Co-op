@@ -274,6 +274,7 @@ void CCoopManager::UpdateJoins()
 			if (nFor == -2)
 			{
 				m_fJoinAsked[k] = 0;
+				CoopTrack("controller %d START: four players are in the game already", k + 1);
 				_snprintf(m_szNotice, sizeof(m_szNotice), "PAD %d: four players are in the game already", k + 1);
 				m_szNotice[sizeof(m_szNotice) - 1] = 0;
 				m_fNoticeTime = Now(); m_nNoticeSlot = -1;
