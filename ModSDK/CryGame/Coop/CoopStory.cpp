@@ -1466,7 +1466,14 @@ int CCoopManager::BodyTestStep(int nStep, int nKind, int nSlot, char *szText, in
 			pEnt->SetPos(s_bdHome[0] + Vec3(0, 0, 0.1f));
 		}
 		else
+		{
 			pEnt->SetPos(s_bdHome[nSlot] + Vec3(0, 0, 0.1f));
+			CoopNetTellPlace(nSlot);
+		}
+		// (with an empty gun nobody can fire afterwards: build 351, weapon 18 "clip 0 -> 0"
+		// three times, it had been picked up empty two tests before)
+		if (IsHandWeapon(pMe->GetSelectedWeaponId()) && pMe->m_stats.ammo_in_clip < 5)
+			pMe->m_stats.ammo_in_clip = 5;
 		return -1;
 	default:
 	{
@@ -1530,6 +1537,13 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 		float fTime = coop_respawn_time->GetFVal();
 		_snprintf(szText, nText, "DEFAULTS sets the option to %s, the time is %g s, the option is %s now", nDef < 0 ? "? (no co-op screen now)" : (nDef ? "ON" : "off"), fTime, s_nWasRestart ? "off" : "ON");
 		return nDef < 0 ? 2 : (nDef == 0 && fTime == 60.0f ? 0 : 1);
+	}
+	if (nStep >= 24 && nStep <= 26 && nSlot > 0 && p.bRemote)
+	{
+		// (Leave here throws them out of the host's game and Join puts a player of this PC in
+		// their place: build 351. The online case "leaverespawn" does it from their side.)
+		_snprintf(szText, nText, "left during the wait and joined again: a player on another PC, see the online cases");
+		return nStep == 24 ? 2 : -1;
 	}
 	if (nStep == 25)
 	{
@@ -1644,6 +1658,7 @@ int CCoopManager::RespawnTestStep(int nStep, int nSlot, char *szText, int nText)
 			if (j == 0)
 				m_nP1PosLevel = -1;
 			pj->GetEntity()->SetPos(TestSpotBeside(nSlot, pMe->GetEntity()));
+			CoopNetTellPlace(j);
 			break;
 		}
 		return -1;
@@ -1835,7 +1850,10 @@ int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, i
 		{
 			IEntity *pi = m_players[i].bActive ? GetEntity(i == 0 ? GetP1Id() : m_players[i].id) : 0;
 			if (pi && !m_players[i].bDowned)
+			{
 				pi->SetPos(s_vSeatsHome[i]);
+				CoopNetTellPlace(i);
+			}
 		}
 		return -1;
 	}
@@ -1962,6 +1980,7 @@ int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, i
 				vTo = vV + Vec3(3.5f * cry_cosf(fA), 3.5f * cry_sinf(fA), 1.0f);
 			}
 			pi->SetPos(vTo);
+			CoopNetTellPlace(i);
 		}
 		return -1;
 	}

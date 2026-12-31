@@ -53,7 +53,7 @@ enum
 	// host to the joined PC
 	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk, eTCar, eTCarPic,
 	// joined PC to the host
-	eTState = 20, eTThings, eTCarIs
+	eTState = 20, eTThings, eTCarIs, eTText
 };
 
 static const float kStateEvery  = 0.25f;     // seconds between two reports
@@ -83,6 +83,11 @@ struct SRepPerson
 	unsigned char nFlags;
 	unsigned short v[3];
 };
+struct STextIs
+{
+	unsigned char nSlot;
+	char szRaw[140], szShown[140], szButton[24];
+};
 struct SRepThing
 {
 	unsigned short i;
@@ -92,7 +97,7 @@ struct SRepThing
 };
 #pragma pack(pop)
 enum { RH_MENU = 1, RH_CUT = 2, RH_VIDEO = 4, RH_COOPMENU = 8, RH_IN = 16 };
-enum { RP_DOWN = 1, RP_LIMP = 2, RP_ALIVE = 4, RP_HIDDEN = 8, RP_THERE = 16, RP_CROUCH = 32 };
+enum { RP_DOWN = 1, RP_LIMP = 2, RP_ALIVE = 4, RP_HIDDEN = 8, RP_THERE = 16, RP_CROUCH = 32, RP_BINOC = 64 };
 enum { RT_GONE = 1, RT_HIDDEN = 2, RT_PLACED = 4, RT_PICKUP = 8, RT_DOOR = 16 };
 
 static CXGame *TGame() { return CoopNetGame(); }
@@ -274,7 +279,8 @@ void CCoopManager::NetTestReport()
 		SRepPlayer r;
 		r.nSlot = (unsigned char)NetSlot(l);
 		r.nFlags = RP_THERE | (p.bDowned ? RP_DOWN : 0) | (p.bRagdoll ? RP_LIMP : 0) | (pi->IsAlive() ? RP_ALIVE : 0) |
-			(pi->GetEntity()->IsHidden() ? RP_HIDDEN : 0) | (pi->m_CurStance == CPlayer::eCrouch ? RP_CROUCH : 0);
+			(pi->GetEntity()->IsHidden() ? RP_HIDDEN : 0) | (pi->m_CurStance == CPlayer::eCrouch ? RP_CROUCH : 0) |
+			((l == 0 && GetPlayerCount() < 2 ? m_bGameBinoc : p.bBinoc) ? RP_BINOC : 0);
 		r.idBody = (unsigned short)id;
 		IEntity *pSeat = pi->m_pVehicle ? pi->m_pVehicle->GetEntity() : CoopNetRideOf(id);
 		r.idSeat = pSeat ? (unsigned short)pSeat->GetId() : (unsigned short)p.idRide;
@@ -316,6 +322,31 @@ void CCoopManager::NetTestReport()
 	for (size_t i = 0; i < people.size(); i++)
 		out.Put(&people[i].second, sizeof(SRepPerson));
 	out.Send(0);
+
+	// The use texts on this PC's views, when they change.
+	static string s_szSaid[COOP_MAX_PLAYERS];
+	static float s_fSaidAt[COOP_MAX_PLAYERS] = { 0 };
+	float fNow = CoopSeconds();
+	for (int l = 0; l < COOP_MAX_PLAYERS && pMe; l++)
+	{
+		if (l > 0 && !CoopNetCouchOf(l))
+			continue;
+		if (s_szSaid[l] == m_szShownRaw[l] && fNow - s_fSaidAt[l] < 2.0f && fNow >= s_fSaidAt[l])
+			continue;
+		s_szSaid[l] = m_szShownRaw[l];
+		s_fSaidAt[l] = fNow;
+		STextIs t;
+		memset(&t, 0, sizeof(t));
+		t.nSlot = (unsigned char)NetSlot(l);
+		strncpy(t.szRaw, m_szShownRaw[l].c_str(), sizeof(t.szRaw) - 1);
+		strncpy(t.szShown, m_szShown[l].c_str(), sizeof(t.szShown) - 1);
+		strncpy(t.szButton, CoopButtonName(PadBind(l, COOP_ACT_WEAPON), PadTypeOf(l)), sizeof(t.szButton) - 1);
+		SOut o2;
+		nKind = eTText;
+		o2.Put(&nKind, 1);
+		o2.Put(&t, sizeof(t));
+		o2.Send(0);
+	}
 }
 
 // The host's test asks this PC for something.
@@ -483,6 +514,8 @@ struct SRepIn                                   // the last report of a PC
 	std::vector<SRepPerson> people;
 };
 
+static STextIs s_text[COOP_MAX_PLAYERS];        // the use text each joined player reads
+static float   s_fTextAt[COOP_MAX_PLAYERS];
 static SRepIn  s_rep[COOP_MAX_PLAYERS];         // by the slot of the PC's first player
 static DiffMap s_diff[COOP_MAX_PLAYERS];
 static std::vector<unsigned short> s_again[COOP_MAX_PLAYERS];   // things to look at again
@@ -838,6 +871,15 @@ static void OnTest(int nFrom, CStream &stm)
 	}
 	else if (nKind == eTCarIs)
 		OnCarIn(in);
+	else if (nKind == eTText)
+	{
+		STextIs t;
+		if (!in.Get(&t, sizeof(t)) || t.nSlot >= COOP_MAX_PLAYERS)
+			return;
+		t.szRaw[sizeof(t.szRaw) - 1] = t.szShown[sizeof(t.szShown) - 1] = t.szButton[sizeof(t.szButton) - 1] = 0;
+		s_text[t.nSlot] = t;
+		s_fTextAt[t.nSlot] = CoopSeconds();
+	}
 	else if (nKind == eTThings)
 	{
 		unsigned char n = 0;
@@ -863,6 +905,24 @@ static bool Answers(int nSlot)
 }
 
 bool CoopNetTestRemote(int nSlot) { return Answers(nSlot); }
+
+bool CoopNetTestText(int nSlot, string &szRaw, string &szShown, string &szButton)
+{
+	if (!Answers(nSlot) || s_fTextAt[nSlot] <= 0 || CoopSeconds() - s_fTextAt[nSlot] > 5.0f)
+		return false;
+	szRaw = s_text[nSlot].szRaw;
+	szShown = s_text[nSlot].szShown;
+	szButton = s_text[nSlot].szButton;
+	return true;
+}
+
+int CoopNetTestBinoc(int nSlot)
+{
+	if (!Answers(nSlot))
+		return -1;
+	const SRepPlayer &r = s_rep[PcOf(nSlot)].players[nSlot];
+	return (r.nFlags & RP_THERE) ? ((r.nFlags & RP_BINOC) ? 1 : 0) : -1;
+}
 
 struct SPadOut
 {
@@ -1096,12 +1156,14 @@ static struct SNetTest
 	bool  b1;
 	EntityId idVeh, idFoe;
 	string szWas;
+	Vec3  vHome[COOP_MAX_PLAYERS];            // the feature cases begin here, on land
+	int   nHomeLevel;
 	// as it was before
 	int   nPad0, nGod, nRestart;
 	float fBleed, fRespawn;
 	string szIgnore;
 	SNetTest() : bOn(false), bCampaign(false), bCars(false), nAt(0), nPhase(0), nStage(0), fPhase(0), fStage(0), fCase(0), fOk(0), fDo(0), nPass(0), nFail(0), nSkip(0), n(1),
-		nLevel(0), nSaveLevel(-1), bSaved(false), bSceneUsed(false), v1(0, 0, 0), f1(0), fYaw(0), i1(0), b1(false), idVeh(0), idFoe(0), nPad0(-1), nGod(0), nRestart(1), fBleed(25), fRespawn(60) {}
+		nLevel(0), nSaveLevel(-1), bSaved(false), bSceneUsed(false), v1(0, 0, 0), f1(0), fYaw(0), i1(0), b1(false), idVeh(0), idFoe(0), nHomeLevel(-1), nPad0(-1), nGod(0), nRestart(1), fBleed(25), fRespawn(60) {}
 } s_nt;
 
 static string s_szNetCase;                       // the vehicle test: which vehicle
@@ -1420,6 +1482,27 @@ int CCoopManager::NetTestCase(int c, int ph)
 		int nDone = CoopSelfTestDone(nP, nF, nS, bIdle);
 		if (ph == 0)
 		{
+			// Every one of them from the same place: both players had ended up in the sea (build 351).
+			if (fIn < 1.0f)
+			{
+				bool bFirst = s_nt.nHomeLevel != m_nLevelCounter;
+				for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+				{
+					CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+					if (!pi || !pi->GetEntity() || pi->m_pVehicle || m_players[i].idRide || m_players[i].bDowned)
+						continue;
+					Vec3 vAt = pi->GetEntity()->GetPos();
+					if (bFirst)
+						s_nt.vHome[i] = vAt;
+					else if (pi->IsSwimming() || (vAt - s_nt.vHome[i]).Length() > 15.0f)
+					{
+						CoopTrack("SELFTEST online: P%d back to where the first of these cases began%s", i + 1, pi->IsSwimming() ? " (swimming)" : "");
+						NetPut(i, s_nt.vHome[i] + Vec3(0, 0, 0.1f));
+					}
+				}
+				s_nt.nHomeLevel = m_nLevelCounter;
+				return 0;
+			}
 			s_nt.i1 = nDone;
 			s_nt.f1 = 0;
 			const char *szMode = s_cases[c].szName;

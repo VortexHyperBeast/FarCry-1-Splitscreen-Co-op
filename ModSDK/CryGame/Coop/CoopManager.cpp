@@ -2085,6 +2085,7 @@ static Vec3 s_stSwapPos[COOP_MAX_PLAYERS];
 static int s_placedW[COOP_MAX_PLAYERS];            // weapon id of the pickup the last place put in front of each player
 static EntityId s_lastTagId[COOP_MAX_PLAYERS];     // what each player tagged last (0 = nothing since their fetch)
 static std::map<EntityId, int> s_tagBy;             // who tagged an enemy last
+void CoopTagBy(EntityId id, int nSlot) { s_tagBy[id] = nSlot; }   // (a player on another PC)
 // self-test bookkeeping
 enum { CHK_TAG = 1, CHK_LOWER, CHK_KILL, CHK_KILLED, CHK_SUMMARY, CHK_DROP_PRE, CHK_DROP_POST, CHK_SWAP_PRE, CHK_SWAP_POST, CHK_BINDS_SET, CHK_BINDS_CHECK, CHK_MSG, CHK_SIGHT, CHK_HINT, CHK_SWAPW_POST, CHK_PICK_PRE, CHK_PICK_MOVE, CHK_PICK_POST, CHK_CTL_PRE, CHK_CTL_APPLIED, CHK_CTL_LEFT, CHK_CTL_SAVED, CHK_RM_SET, CHK_RM_RT, CHK_RM_X, CHK_RM_P1, CHK_RM_END, CHK_PICK_STAY,
 	CHK_TEAM = 100, CHK_HEAL, CHK_AMMO, CHK_HUD_SET, CHK_HUD, CHK_GUN_ON, CHK_GUN_DOWN, CHK_GUN_LYING, CHK_GUN_REVIVED, CHK_GUN_MOVE, CHK_GUN_MOVED,
@@ -2555,6 +2556,18 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		return;
 	}
 	float fChest = (bEnemy || IsTaggableEnemy(pBest)) ? 1.2f : (CoopContainsNoCase(pBest->GetEntityClassName(), "pickup") ? 0.1f : 0.5f);
+	if (strcmp(s_stMode, "weapons") == 0 && IsTaggableEnemy(pBest))
+	{
+		// (a crouched one is lower: the shots of a player on another PC, whose view is not put
+		// right here, went over their head or just hit it, build 351)
+		CPlayer *pE = GetPlayer(pBest->GetId());
+		Vec3 vHead;
+		if (pE)
+		{
+			pE->CoopGetHeadPos(vHead);
+			fChest = max(0.5f, min(1.2f, vHead.z - pBest->GetPos().z - 0.45f));
+		}
+	}
 	if (nMate >= 0)
 		fChest = (nMate < COOP_MAX_PLAYERS && m_players[nMate].bDowned) ? 0.3f : 1.2f;
 	Vec3 vTo = pBest->GetPos() + Vec3(0, 0, fChest) - vEye;
@@ -2713,7 +2726,16 @@ void CCoopManager::TestPlace(int nPlayer)
 		vPos = vMe + vDir * 4.0f;
 		vPos.z = vMe.z + 0.2f;
 		if (k == 8 || !pW)
-			break;      // (nothing better: straight ahead)
+		{
+			// (nothing better: straight ahead, if that is no water)
+			Vec3 vW = vPos;
+			if (m_pGame->GetSystem()->GetI3DEngine()->GetWaterLevel(&vW) <= vMe.z - 0.8f)
+				break;
+			s_plEnt[n] = 0;
+			s_placedW[n] = 0;
+			CoopTrack("place: player %d: only water around them, no pickup placed", nPlayer);
+			return;
+		}
 		const int nTypes = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
 		ray_hit hit;
 		if (pW->RayWorldIntersection(vectorf(vMe + Vec3(0, 0, 1.0f)), vectorf(vDir * 4.3f), nTypes, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics()))
@@ -2724,6 +2746,13 @@ void CCoopManager::TestPlace(int nPlayer)
 		if (!pW->RayWorldIntersection(vectorf(vPos + Vec3(0, 0, 0.8f)), vectorf(Vec3(0, 0, -2.0f)), nTypes, rwi_stop_at_pierceable, &hit, 1, pMe->GetPhysics()))
 			continue;
 		vPos.z = hit.pt.z + 0.2f;
+		{
+			// (not in the sea: build 351 laid it over the water at Fort's cabana, both players
+			// swam then and a swimmer swaps nothing)
+			Vec3 vW = vPos;
+			if (m_pGame->GetSystem()->GetI3DEngine()->GetWaterLevel(&vW) > hit.pt.z + 0.5f)
+				continue;
+		}
 		break;
 	}
 	{
@@ -3203,6 +3232,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		return;
 	}
 	bool bTag = strcmp(s_stMode, "tag") == 0, bDrop = strcmp(s_stMode, "drop") == 0;
+	bool bHome = bDrop || strcmp(s_stMode, "hint") == 0 || strcmp(s_stMode, "pickup") == 0;
 	if (strcmp(s_stMode, "remap") == 0)
 	{
 		if (GetPlayerCount() < 2)
@@ -3244,6 +3274,12 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		{
 			SelfAddStep(7, n, CHK_MSG, 0, 0.05f, bTag ? "tag" : "drop");   // "player not in the game" -> SKIPPED
 			continue;
+		}
+		if (bHome)
+		{
+			// (where they are now, on land: enemies and walks pushed both into the sea, build 351)
+			s_wpHome[n - 1] = GetPlayer(id)->GetEntity()->GetPos();
+			SelfAddStep(7, n, CHK_WPN_HOME, 0, 0.5f);
 		}
 		if (bTag)
 		{
@@ -3479,6 +3515,7 @@ void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
 			if (n == 0)
 				m_fNoFollowUntil = Now() + 2.0f;
 			pEnt->SetPos(s_tmPos[n] + Vec3(0, 0, 0.1f));
+			CoopNetTellPlace(n);
 		}
 		break;
 	case CHK_PAD_OUT:
@@ -3666,6 +3703,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 				CoopTrack("weapons: P%d is at %.1f %.1f %.1f%s, back to where the test began (%.1f %.1f %.1f)", nPlayer, vAt.x, vAt.y, vAt.z,
 					pMe->IsSwimming() ? ", swimming" : "", s_wpHome[n].x, s_wpHome[n].y, s_wpHome[n].z);
 				pMe->GetEntity()->SetPos(s_wpHome[n] + Vec3(0, 0, 0.1f));
+				CoopNetTellPlace(n);
 			}
 		}
 		break;
@@ -3728,6 +3766,8 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			// pushed off the cliff)
 			if (nShots > 0 && (!s_wpClear || (pMe->GetEntity()->GetPos() - s_wpHome[n]).len2() > 4.0f * 4.0f))
 				SelfResult("weapons", nPlayer, 2, "%s: fired, but %s", szW, s_wpClear ? "they were pushed away from the place" : "the enemy was not in line before the shot (somebody or something in between)");
+			else if (nShots > 0 && m_players[n].bRemote && !CoopWayBullet(pSystem->GetIPhysicalWorld(), pMe->m_vEyePos, pMe->m_vEyePos + vGun * 14.0f, pMe->GetEntity()->GetPhysics(), pE->GetEntity(), 0, 0))
+				SelfResult("weapons", nPlayer, 2, "%s: fired past the enemy (see the 'points at' line)", szW);
 			else
 				SelfResult("weapons", nPlayer, 1, "%s: no damage, %s", szW, nShots > 0 ? "though it fired" : "and it may not have fired (clip the same)");
 		}
@@ -3755,7 +3795,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			break;
 		}
 		bool bSolo = GetPlayerCount() < 2;
-		bool bUp = bSolo ? m_bGameBinoc : m_players[n].bBinoc;
+		bool bUp = bSolo ? m_bGameBinoc : m_players[n].bRemote ? CoopNetTestBinoc(n) == 1 : m_players[n].bBinoc;
 		std::map<EntityId, int>::iterator it = s_tagBy.find(id);
 		int nBy = (it != s_tagBy.end()) ? it->second : -1;
 		bool bOurs = std::find(m_binocTags.begin(), m_binocTags.end(), id) != m_binocTags.end();
@@ -3782,7 +3822,8 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		break;
 	}
 	case CHK_LOWER:
-		if (n >= 0 && (GetPlayerCount() < 2 ? m_bGameBinoc : m_players[n].bBinoc))
+		// (theirs stayed up on another PC: no weapon button and no shot after it, build 351)
+		if (n >= 0 && (GetPlayerCount() < 2 ? m_bGameBinoc : m_players[n].bRemote ? CoopNetTestBinoc(n) == 1 : m_players[n].bBinoc))
 		{
 			int nPad = m_players[n].nPad >= 0 ? m_players[n].nPad : n;
 			TestPad(n, nPad, PadBind(n, COOP_ACT_BINOCULARS), 0.15f, 0, true);
@@ -3800,12 +3841,20 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 			SelfResult("tag", 0, 2, "kill check: no tagged enemy from the steps above");
 			break;
 		}
-		// The game's own death check (IsAlive = health > 0) is what the tag list is pruned by.
-		pP->m_stats.health = 0;
-		char szCode[96];
-		_snprintf(szCode, sizeof(szCode), "local e = System:GetEntity(%d); if (e) then e:KillCharacter(0); end", (int)s_stTagged);
+		// A deadly hit by player 1 (health set to 0 by hand is no death for the game's scripts:
+		// other PCs never heard of it, build 351, CABANA_ALARMER).
+		char szCode[160];
+		_snprintf(szCode, sizeof(szCode), "local e = System:GetEntity(%d); if (e) then Coop_KillNamed(e, e:GetName(), 1); end", (int)s_stTagged);
+		szCode[sizeof(szCode) - 1] = 0;
 		RunScript(szCode);
-		CoopTrack("SELFTEST tag: killed %s (health set to 0)", pE->GetName());
+		if (pP->m_stats.health > 0)
+		{
+			pP->m_stats.health = 0;
+			_snprintf(szCode, sizeof(szCode), "local e = System:GetEntity(%d); if (e) then e:KillCharacter(0); end", (int)s_stTagged);
+			szCode[sizeof(szCode) - 1] = 0;
+			RunScript(szCode);
+		}
+		CoopTrack("SELFTEST tag: killed %s", pE->GetName());
 		break;
 	}
 	case CHK_KILLED:
@@ -3984,9 +4033,11 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		}
 		s_stBefore[n] = (int)pMe->GetSelectedWeaponId();
 		s_stSwapPos[n] = pMe->GetEntity()->GetPos();
-		const string &szRaw = m_szShownRaw[n], &szShown = m_szShown[n];
+		string szRaw = m_szShownRaw[n], szShown = m_szShown[n];
 		string szBtn = CoopButtonName(PadBind(n, COOP_ACT_WEAPON), PadTypeOf(n));
-		if (m_players[n].nPad < 0 || !m_input.GetPad(m_players[n].nPad).connected)
+		if (m_players[n].bRemote && !CoopNetTestText(n, szRaw, szShown, szBtn))
+			SelfResult("hint", nPlayer, 2, "their PC did not say what it shows");
+		else if (!m_players[n].bRemote && (m_players[n].nPad < 0 || !m_input.GetPad(m_players[n].nPad).connected))
 			SelfResult("hint", nPlayer, 2, "this player has no connected pad (the text only changes for pad players)");
 		else if (szRaw.empty())
 			SelfResult("hint", nPlayer, 1, "no use text on this view with the pickup in front (%d weapons carried, the limit is 4)", pMe->CountAvaliableWeapons());
@@ -4044,6 +4095,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		{
 			s_stPickBefore[n] = 1;
 			pMe->GetEntity()->SetPos(pBest->GetPos() + Vec3(0, 0, 0.1f));
+			CoopNetTellPlace(n);
 			CoopTrack("SELFTEST pickup: player %d walks onto %s", nPlayer, pBest->GetName());
 		}
 		break;
