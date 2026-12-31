@@ -52,6 +52,7 @@ enum ENetChannel
 	eNetWorld,         // vehicles, doors, objectives, cutscenes, levels
 	eNetWorld2,
 	eNetMenu,
+	eNetSkin,          // CoopSkin.cpp
 	eNetChannels = 16
 };
 typedef void (*CoopNetHandler)(int nFrom, CStream &stm);
@@ -83,6 +84,7 @@ bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szMo
 void CoopNetSlotGone(CXServerSlot *pSlot, const char *szCause);
 void CoopNetReadCmd(CXServerSlot *pSlot, CStream &stm);
 const char *CoopNetModel(int nSlot);               // skin of a player from another PC, 0 = a local player
+void CoopNetSetModel(int nSlot, const char *szModel);   // they picked another one
 void CoopNetHostFrame();                           // players' bodies to their connections
 bool CoopNetBuildCmd(int nSlot, CXEntityProcessingCmd &cmd, bool &bAiming);
 void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree);

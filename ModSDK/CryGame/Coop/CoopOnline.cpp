@@ -31,6 +31,7 @@
 #include "CoopNetWorld.h"
 #include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
+#include "CoopSkin.h"
 #include "CoopNetRoster.h"
 #include "Game.h"
 #include "GameShared.h"
@@ -227,6 +228,7 @@ void CoopNetInit(CXGame *pGame)
 	CoopNetMsgInit();
 	CoopNetWorldInit();
 	CoopNetPlayersInit();
+	CoopSkinNetInit();
 	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
 }
 
@@ -492,6 +494,14 @@ const char *CoopNetModel(int nSlot)
 	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed || s_remote[nSlot].szModel.empty())
 		return 0;
 	return s_remote[nSlot].szModel.c_str();
+}
+
+void CoopNetSetModel(int nSlot, const char *szModel)
+{
+	if (s_nMode != 1 || nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !s_remote[nSlot].bUsed)
+		return;
+	s_remote[nSlot].szModel = szModel;
+	CoopNetRosterJoined(nSlot);      // (kept with the player, also in the save)
 }
 
 static void NewPlace(int nSlot, IEntity *pEnt)

@@ -475,7 +475,8 @@ void CCoopManager::OpenMenu()
 		}
 		m_ctlRow[i] = 0;
 		m_ctlListen[i] = false;
-		m_menuSkin[i] = FindSkin(coop_model[i] ? coop_model[i]->GetString() : "");
+		// (a player on another PC picks there: shown, not changed here)
+		m_menuSkin[i] = FindSkin(m_players[i].bRemote ? CoopNetModel(i) : (coop_model[i] ? coop_model[i]->GetString() : ""));
 	}
 	if (m_nMenuCount < 2 && !CoopGameRunning())
 	{
@@ -648,7 +649,7 @@ void CCoopManager::CloseMenu(bool bApply)
 	if (coop_share_ammo) coop_share_ammo->Set(m_nMenuAmmo);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
-		if (coop_model[i] && m_menuSkin[i] >= 0)
+		if (coop_model[i] && m_menuSkin[i] >= 0 && !m_players[i].bRemote)
 			coop_model[i]->Set(CoopSkinModel(m_menuSkin[i]));
 		if (coop_look[i])   coop_look[i]->Set(m_menuLook[i]);
 		if (coop_invert[i]) coop_invert[i]->Set(m_menuInvert[i]);

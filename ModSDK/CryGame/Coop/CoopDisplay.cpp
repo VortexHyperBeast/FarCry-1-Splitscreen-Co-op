@@ -408,7 +408,7 @@ void CCoopManager::UpdateWarp()
 {
 	if (m_bGuest)
 	{
-		// Online, on a joined PC: only "view" is this PC's own business.
+		// Online, on a joined PC: only "view" and "skin:1" are this PC's own business.
 		if (coop_event && coop_event->GetString() && stricmp(coop_event->GetString(), "view") == 0)
 		{
 			coop_event->Set("");
@@ -418,6 +418,8 @@ void CCoopManager::UpdateWarp()
 		{
 			if (strnicmp(g_coopEvents.front().c_str(), "view", 4) == 0)
 				CoopNetTestView();
+			else if (strnicmp(g_coopEvents.front().c_str(), "skin:", 5) == 0)
+				TestSkin(g_coopEvents.front().c_str() + 5);
 			else
 				CoopTrack("event '%s': only the host can do that", g_coopEvents.front().c_str());
 			g_coopEvents.erase(g_coopEvents.begin());
@@ -524,6 +526,8 @@ void CCoopManager::UpdateWarp()
 				CoopTrack("event '%s': player %d downed for a test", szEv, n + 1);
 			}
 		}
+		else if (!pSp && strnicmp(szEv, "skin:", 5) == 0)
+			TestSkin(szEv + 5);
 		else if (!pSp && strnicmp(szEv, "option:", 7) == 0)
 			TestMenuOption(szEv + 7);
 		else if (!pSp && (stricmp(szEv, "load") == 0 || strnicmp(szEv, "load:", 5) == 0))

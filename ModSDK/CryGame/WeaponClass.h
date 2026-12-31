@@ -182,6 +182,7 @@ public:
 	// it was put on, and other players see a third-person flash on the shooter.
 	void								OnCoopMuzzleFlashAttached(ULONG_PTR nHandle);
 	bool								CoopDetachMuzzleFlash(ULONG_PTR nHandle);
+	void								CoopBodyChanged(EntityId id);	// this shooter has a new model: flashes on the old one are gone with it
 #endif
 	IStatObj*						GetMuzzleFlash() const{	return m_pMuzzleFlash;	}
 	const string&				GetBindBone() const		{	return m_sBindBone;	}

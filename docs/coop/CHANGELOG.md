@@ -1,5 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
+## v1.87, test build (skins change at once), UNTESTED
+- NEW: a skin picked during the game shows right away, for everybody, in splitscreen and online. Before, it waited for the next level or load. Only the model of the body is swapped: weapon, ammo, health, seat and stance stay.
+- Somebody who is down keeps the old look until they are up again; in a cutscene the change comes right after it. In a vehicle, at a mounted gun, scoped in, or several players at once: at once.
+- NEW: YOUR SKIN on the ONLINE CO-OP page (bottom left, the picture shows the character): a joined player can pick theirs before joining and during the game; it counts when the page is closed. The host keeps it with the player, also in saves.
+- A checkpoint from before the change brings back the players, not their old skins.
+- FIX: saving the SPLITSCREEN CO-OP screen while a player from another PC is in cannot change this PC's own saved skin for that place.
+- Code: `Coop/CoopSkin.cpp` (`UpdateSkins`, `CPlayer::CoopChangeModel`), network channel `eNetSkin`. Tester: `cvar.coop_selftest=skins`, `cvar.coop_event=skin:N[:K]` (on a joined PC `skin:1`), log lines "skin of Pn", "skin check Pn".
+
 ## Next (after v1.85), test build (online co-op: joined players drive), UNTESTED
 - NEW: a joined player drives cars, boats and gliders. Their own PC steers (no waiting for the host), the host's vehicle follows it softly, and everybody else sees the host's. Damage, seats and who gets in stay the host's; when the level itself moves the vehicle, the driver's PC is told.
 - NEW: mounted guns on the ground for joined players (their PC did not know they stood at one).

@@ -35,6 +35,8 @@ enum
 	ON_BACK,
 	ON_CONTINUE,                  // a co-op save, open to others
 	ON_SAVE_NEXT,
+	ON_SKIN_PREV,                 // this PC's player, also during a game
+	ON_SKIN,
 	ON_COUNT
 };
 
@@ -47,6 +49,7 @@ static const float s_rc[ON_COUNT][4] =
 	{ 420, 248, 110, 34 }, { 535, 248, 110, 34 }, { 650, 248, 110, 34 },
 	{ 420, 322, 340, 40 }, { 325, 540, 150, 36 },
 	{  40, 368, 304, 30 }, { 350, 368,  30, 30 },
+	{  40, 540,  30, 36 }, {  74, 540, 236, 36 },
 };
 static const char *s_keys[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "DEL" };
 static const char *s_difficulty[5] = { "EASY", "MEDIUM", "CHALLENGING", "VETERAN", "REALISTIC" };
@@ -158,6 +161,7 @@ void CCoopManager::OnlineMenuOpen()
 	m_bCountListOpen = false;
 	ScanLevels();
 	ScanCoopSaves();
+	m_menuSkin[0] = FindSkin(coop_model[0] ? coop_model[0]->GetString() : "");
 	s_on.szMessage = "";
 	s_on.nDifficulty = CLAMP(coop_difficulty->GetIVal(), 0, 4);
 	s_on.szAddresses = LocalAddresses();
@@ -166,8 +170,19 @@ void CCoopManager::OnlineMenuOpen()
 	CoopTrack("online screen opened");
 }
 
+// The skin shown on the page becomes this player's: in a running game it shows at once.
+void CCoopManager::OnlineSkinCommit()
+{
+	if (!coop_model[0] || m_menuSkin[0] < 0 || stricmp(coop_model[0]->GetString(), CoopSkinModel(m_menuSkin[0])) == 0)
+		return;
+	coop_model[0]->Set(CoopSkinModel(m_menuSkin[0]));
+	SaveCoopSettings();
+	CoopTrack("online screen: skin %s", CoopSkinName(m_menuSkin[0]));
+}
+
 void CCoopManager::OnlineMenuClose()
 {
+	OnlineSkinCommit();
 	m_bMenuOpen = false;
 	m_nMenuPage = 0;
 	m_nMenuCloseFrame = m_nFrame;
@@ -255,10 +270,15 @@ void CCoopManager::OnlineMenuPress(int nItem)
 					pIP->Set(s_on.szIP.c_str());
 				SaveCoopSettings();
 				s_on.szSeenReason = "";
+				OnlineSkinCommit();      // (told to the host while joining)
 				CoopTrack("online screen: join %s", s_on.szIP.c_str());
 				pJoin->Set(s_on.szIP.c_str());
 			}
 		}
+		break;
+	case ON_SKIN_PREV:
+	case ON_SKIN:
+		m_menuSkin[0] = m_menuSkin[0] < 0 ? 0 : (m_menuSkin[0] + (nItem == ON_SKIN ? 1 : CoopSkinCount() - 1)) % CoopSkinCount();
 		break;
 	case ON_SAVE_NEXT:
 		if (!m_saves.empty())
@@ -440,7 +460,23 @@ void CCoopManager::OnlineMenuDraw()
 
 	string szLevel = m_levels.empty() ? string() : m_levels[m_nMenuLevel];
 	int nTex = szLevel.empty() ? 0 : MenuTexture("Levels/" + szLevel + "/loadscreen_" + szLevel + ".dds");
-	DrawPicture(40, 126, 340, 150, nTex, szLevel.c_str());
+	if (s_on.nSel == ON_SKIN || s_on.nSel == ON_SKIN_PREV)
+	{
+		// The character, turning, while the skin is being picked.
+		static float s_fLast = 0;
+		float fNow = UiNow(m_pGame);
+		m_fSkinAngle = fmodf(m_fSkinAngle + ((s_fLast > 0 && fNow > s_fLast) ? min(fNow - s_fLast, 0.1f) : 0.0f) * 40.0f, 360.0f);
+		s_fLast = fNow;
+		MenuRect(40, 126, 340, 150, 0, 0, 0, 0.6f);
+		MenuOutline(40, 126, 340, 150, 1, gold[0], gold[1], gold[2], 0.55f);
+		DrawSkinPreview(0, 150, 128, 120, 146);
+		// Back to flat drawing after the 3D picture.
+		pRenderer->Set2DMode(0, 0, 0);
+		pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
+		pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
+	}
+	else
+		DrawPicture(40, 126, 340, 150, nTex, szLevel.c_str());
 
 	MenuRect(420, 90, 340, 30, 0.02f, 0.03f, 0.02f, 0.9f);
 	MenuOutline(420, 90, 340, 30, 1, gold[0], gold[1], gold[2], 0.55f);
@@ -454,14 +490,14 @@ void CCoopManager::OnlineMenuDraw()
 		const float *rc = s_rc[i];
 		bool bSel = i == s_on.nSel;
 		bool bMain = i == ON_HOST || i == ON_JOIN;
-		bool bOff = (i <= ON_HOST && (bGame || st.nState != NET_IDLE)) || (i >= ON_CONTINUE && (bGame || st.nState != NET_IDLE || m_saves.empty())) || (i >= ON_KEY_1 && i <= ON_KEY_DEL && (bGame || bLinked));
+		bool bOff = (i <= ON_HOST && (bGame || st.nState != NET_IDLE)) || ((i == ON_CONTINUE || i == ON_SAVE_NEXT) && (bGame || st.nState != NET_IDLE || m_saves.empty())) || (i >= ON_KEY_1 && i <= ON_KEY_DEL && (bGame || bLinked));
 		float fBg = bMain ? 0.3f : 0.18f;
 		MenuRect(rc[0], rc[1], rc[2], rc[3], fBg, fBg * 0.9f, fBg * 0.6f, bSel ? 1.0f : 0.88f);
 		MenuOutline(rc[0], rc[1], rc[2], rc[3], bSel ? 3.0f : 1.0f, gold[0], gold[1], gold[2], bSel ? 1.0f : 0.55f);
 		char szLabel[96];
 		if (i >= ON_KEY_1 && i <= ON_KEY_DEL)
 			strcpy(szLabel, s_keys[i - ON_KEY_1]);
-		else if (i == ON_LEVEL_PREV)
+		else if (i == ON_LEVEL_PREV || i == ON_SKIN_PREV)
 			strcpy(szLabel, "<");
 		else if (i == ON_LEVEL)
 			_snprintf(szLabel, sizeof(szLabel), "LEVEL: %s  >", szLevel.c_str());
@@ -471,6 +507,8 @@ void CCoopManager::OnlineMenuDraw()
 			strcpy(szLabel, "HOST GAME");
 		else if (i == ON_CONTINUE)
 			_snprintf(szLabel, sizeof(szLabel), "CONTINUE: %s", m_saves.empty() ? "no save yet" : m_saves[m_nMenuSave].szLabel.c_str());
+		else if (i == ON_SKIN)
+			_snprintf(szLabel, sizeof(szLabel), "YOUR SKIN: %s  >", CoopSkinName(m_menuSkin[0]));
 		else if (i == ON_SAVE_NEXT)
 			strcpy(szLabel, ">");
 		else if (i == ON_JOIN)

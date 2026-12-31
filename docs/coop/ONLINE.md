@@ -66,3 +66,7 @@ ONLINE CO-OP in the main and pause menu, below SPLITSCREEN CO-OP: host (level, d
 - Seat changes are the host's: the key goes with the command, the engine's bind messages bring the result.
 - Silent for 3 s: `CCoopManager::NetDriverGone`.
 - Log: "online: Pn stopped driving: at most N m off here, put right at once N times".
+
+## Skins (CoopSkin.cpp)
+- A joined PC sends its skin as one number on `eNetSkin` (when it changes); the host puts it into `s_remote` and the roster (`CoopNetSetModel`) and swaps the model of that body.
+- The host sends how its four players look (4 numbers, 255 = nobody or a custom model) at a change and when somebody joins; each joined PC swaps the models of its copies. Down or in a cutscene: later, each PC by itself.

@@ -1622,6 +1622,13 @@ void CWeaponClass::AddAnimationKeyEvent(const char *szAnimation, int nFrameID, v
 
 #ifdef FC_LOCAL_COOP
 //////////////////////////////////////////////////////////////////////
+void CWeaponClass::CoopBodyChanged(EntityId id)
+{
+	for (size_t i = 0; i < m_vCoopFlashes.size(); i++)
+		if (m_vCoopFlashes[i].idShooter == id)
+			m_vCoopFlashes[i].nTPHandle = 0;
+}
+
 void CWeaponClass::OnCoopMuzzleFlashAttached(ULONG_PTR nHandle)
 {
 	if (!g_pCoop || !g_pCoop->IsSplitActive() || !nHandle)

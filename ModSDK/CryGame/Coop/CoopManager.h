@@ -520,6 +520,18 @@ public:
 	void RunScript(const char *szCode);
 private:
 	int  FindSkin(const char *szModel) const;
+	// A skin picked during the game shows at once (CoopSkin.cpp).
+	void        UpdateSkins();
+	const char *SkinWanted(int nSlot);
+	const char *SkinBlocked(int nSlot, CPlayer *pPlayer);   // why the body cannot change now, 0 = it can
+	void        ApplySkin(int nSlot, CPlayer *pPlayer, const char *szModel);
+	string      SkinProblem(int nSlot, const char *szModel);
+	void        TestSkin(const char *szArgs);               // coop_event=skin:N[:K]
+	void        SkinTestStart();                            // coop_selftest=skins
+	void        SkinTestTick();
+	void        SkinTestPick(int nSlot, int nAdd);
+	void        SkinTestLook(int nSlot, const char *szWhen, bool bWeapon);
+	void        OnlineSkinCommit();
 	void MenuOutline(float x, float y, float w, float h, float t, float r, float g, float b, float a);
 	void MenuRect(float x, float y, float w, float h, float r, float g, float b, float a);
 	void MenuText(float x, float y, float w, float h, const char *szText, float fSize, float r, float g, float b, float a, int nAlign);

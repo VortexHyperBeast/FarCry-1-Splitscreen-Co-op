@@ -680,6 +680,9 @@ public:
 	string m_strModel;					//!< Name of player model.
 #ifdef FC_LOCAL_COOP
 	float m_fCoopHealthScale;				//!< enemy health scale already applied (co-op difficulty)
+	bool CoopChangeModel(const string &model);	//!< another look for the same body (CoopSkin.cpp); false: not loaded
+	const string &CoopModel() const { return m_strModel; }
+	int CoopWeaponOnBody();
 	bool CoopForceStand();					//!< standing stance, sizes and camera height again (after a revive)
 	bool CoopGetHeadPos(Vec3 &vPos);		//!< head bone in the world (camera of a downed player)
 #endif
