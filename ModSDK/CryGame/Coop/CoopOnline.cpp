@@ -29,6 +29,7 @@
 #include "CoopOnline.h"
 #include "CoopNetDrive.h"
 #include "CoopNetCouch.h"
+#include "CoopNetTest.h"
 #include "CoopNetWorld.h"
 #include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
@@ -255,6 +256,7 @@ void CoopNetInit(CXGame *pGame)
 	CoopNetPlayersInit();
 	CoopSkinNetInit();
 	CoopNetHandle(eNetCouch, OnCouch);
+	CoopNetTestInit();
 	coop_online_start = pConsole->CreateVariable("coop_online_start", "", 0, "Test: level name: starts a co-op game there from the main menu that others can join; cleared after");
 }
 
@@ -1370,6 +1372,7 @@ void CoopNetFrame()
 	CoopNetWorldFrame();
 	CoopNetWaitFrame();
 	CoopNetPlayersFrame();
+	CoopNetTestFrame();
 	if (s_nMode)
 		NetReport();
 }

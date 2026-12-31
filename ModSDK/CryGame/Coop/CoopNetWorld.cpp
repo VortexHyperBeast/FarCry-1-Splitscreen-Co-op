@@ -260,6 +260,39 @@ static void SequenceEntities(std::vector<IEntity *> &list)
 	}
 }
 
+int CoopNetLevelCount() { return s_bMatch ? (int)s_ents.size() : 0; }
+
+void CoopNetLevelLook(const unsigned short *pIdx, int n, SCoopLevelLook *pOut)
+{
+	std::vector<IEntity *> seqEnts;
+	SequenceEntities(seqEnts);
+	for (int k = 0; k < n; k++)
+	{
+		SCoopLevelLook &o = pOut[k];
+		memset(&o, 0, sizeof(o));
+		o.szName = o.szState = "";
+		if (!s_bMatch || pIdx[k] >= s_ents.size())
+			continue;
+		SWorldEnt &e = s_ents[pIdx[k]];
+		LookUp(e);
+		IEntity *pEnt = WorldEntity(e.id);
+		if (pEnt && InSequence(pEnt, seqEnts))
+			continue;
+		o.szClass = e.szClass.c_str();
+		o.bPickup = e.bPickup;
+		o.bDoor = e.bDoor;
+		o.bGone = pEnt == 0;
+		if (!pEnt)
+			continue;
+		o.szName = pEnt->GetName() ? pEnt->GetName() : "";
+		o.szState = pEnt->GetState() ? pEnt->GetState() : "";
+		o.bPerson = WorldPlayer(pEnt) != 0;
+		o.bHidden = pEnt->IsHidden();
+		o.bPlaced = Placed(e, pEnt);
+		o.v = pEnt->GetPos();
+	}
+}
+
 struct SMoveOut
 {
 	CStream stm;

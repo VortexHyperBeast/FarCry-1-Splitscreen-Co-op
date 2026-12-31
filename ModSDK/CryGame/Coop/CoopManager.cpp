@@ -40,6 +40,7 @@
 #include "CoopNetSave.h"
 #include "CoopNetPlayers.h"
 #include "CoopNetRoster.h"
+#include "CoopNetTest.h"
 
 CCoopManager *g_pCoop = 0;
 
@@ -2566,6 +2567,8 @@ void CCoopManager::TestLookAt(int nPlayer, const char *szTarget)
 		m_pGame->m_pClient->m_PlayerProcessingCmd.SetDeltaAngles(vAng);
 	else if (nSlot > 0)
 		m_players[nSlot].cmd.SetDeltaAngles(vAng);
+	if (nSlot > 0 && m_players[nSlot].bRemote)
+		CoopNetTestLook(nSlot, vAng);
 	Vec3 vEnt = pMe->GetAngles();
 	vEnt.x = fPitch;
 	vEnt.z = fYaw;
@@ -2926,6 +2929,11 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	if (szMode && strnicmp(szMode, "route", 5) == 0 && (!szMode[5] || szMode[5] == ':'))
 	{
 		RouteStart(szMode[5] ? szMode + 6 : "");
+		return;
+	}
+	if (szMode && strnicmp(szMode, "online", 6) == 0 && (!szMode[6] || szMode[6] == ':' || szMode[6] == ' '))
+	{
+		NetTestStart(szMode[6] == ':' ? szMode + 7 : "");
 		return;
 	}
 	if (SelfTestWait(szMode))
@@ -3757,7 +3765,7 @@ void CCoopManager::SelfTestCheck(int nCheck, int nPlayer)
 		if (n >= 0 && (GetPlayerCount() < 2 ? m_bGameBinoc : m_players[n].bBinoc))
 		{
 			int nPad = m_players[n].nPad >= 0 ? m_players[n].nPad : n;
-			m_input.Simulate(nPad, PadBind(n, COOP_ACT_BINOCULARS), 0.15f, 0);
+			TestPad(n, nPad, PadBind(n, COOP_ACT_BINOCULARS), 0.15f, 0, true);
 		}
 		break;
 	case CHK_KILL:
@@ -4187,7 +4195,7 @@ void CCoopManager::HandleConsoleCommands()
 		}
 		float st[4] = { 0, 0.6f, 0, 0 };   // left stick forward, a walk
 		int nPad = m_players[k].nPad >= 0 ? m_players[k].nPad : k;
-		m_input.Simulate(nPad, 0, 0.12f, st);
+		TestPad(k, nPad, 0, 0.12f, st, false);
 	}
 	if (s_lookLogSlot >= 0 && CoopSeconds() >= s_lookLogAt)
 	{
@@ -4342,7 +4350,7 @@ void CCoopManager::HandleConsoleCommands()
 					nPad = n;
 				int nAct = (int)st.nMask & 0xff;
 				bool bAimToo = (st.nMask & 0x100) != 0;      // with the aim button held
-				m_input.Simulate(nPad, PadBind(n, nAct) | (bAimToo ? PadBind(n, COOP_ACT_AIM) : 0), st.fSec, 0);
+				TestPad(n, nPad, PadBind(n, nAct) | (bAimToo ? PadBind(n, COOP_ACT_AIM) : 0), st.fSec, 0, true);
 				CoopTrack("pad sim: player %d (pad %d) presses %s (%s)%s for %.2f s", st.nPlayer, nPad + 1, CoopActionName(nAct),
 					CoopButtonName(PadBind(n, nAct), PadTypeOf(n)), bAimToo ? " while aiming" : "", st.fSec);
 			}
@@ -4368,7 +4376,7 @@ void CCoopManager::HandleConsoleCommands()
 				int nPad = m_bMenuOpen ? m_menuPads[st.nPlayer - 1] : m_players[st.nPlayer - 1].nPad;
 				if (nPad < 0 || nPad >= COOP_MAX_PADS)
 					nPad = st.nPlayer - 1;
-				m_input.Simulate(nPad, st.nMask, st.fSec, st.st);
+				TestPad(st.nPlayer - 1, nPad, st.nMask, st.fSec, st.st, false);
 				CoopTrack("pad sim: player %d (pad %d) holds %x for %.2f s%s", st.nPlayer, nPad + 1, st.nMask, st.fSec,
 					(st.st[0] || st.st[1] || st.st[2] || st.st[3]) ? " with stick" : "");
 			}
