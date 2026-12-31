@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.90 (next build), UNTESTED
+- NEW (online): the end of the campaign shows the credits on every PC. Before, joined players got "you were taken out of the game".
+- NEW (online): a story video skipped on any PC ends on all of them; a PC that cannot play it holds nobody up.
+- NEW (online): the co-op screen (F2, BACK + START) opens on a joined PC during a game: controllers, buttons, skins, look speed, another player at this PC. The host's options stay the host's.
+- NEW (online): stealth meter and the music that goes by it work for joined players; the camera shakes for them in level events; pickup messages of a second player on a joined PC show there.
+- FIX: on the host's co-op screen a controller could be put on a player who plays on another PC, and online players counted as players of the next splitscreen game.
 - NEW (online, for a VPN between two homes): a lost packet is sent again at once. The engine's own way made everything stand still for 0.6 s plus the ping each time a packet with a reliable message was lost. In a model of the engine's network code (60 s, 60 ms each way, 2% lost): 33 standstills over 250 ms before, none now. Off with `coop_net_link 0`.
 - NEW (tester): a bad connection on one PC: `coop_net_lag` (ms each way), `coop_net_jitter` (ms), `coop_net_loss` (percent). "link:" lines every 5 s in the log.
 - FIX (online): whoever is put out of a vehicle (on its roof, wrecked) in a rock, below the ground or inside another player is moved to a free place beside it, and their own PC is told.
