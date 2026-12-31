@@ -65,7 +65,7 @@ static const float kStall        = 2.0f;    // a frame of this length: this game
 static const float kNoStart      = 25.0f;   // seconds from "connecting" to the host's "load this level" (the engine waits for ever)
 static const float kHalfIn       = 180.0f;  // seconds a connection may take to load the level
 static const float kMaxDrift     = 0.15f;   // metres the host's body may be off
-static const float kJump         = 3.0f;    // metres in a frame: somebody moved them
+static const float kJump         = 3.0f;    // metres in a frame: somebody moved them (less in a short frame, see CoopNetAfterMove)
 
 static CXGame *s_pGame = 0;
 static ICVar *coop_online = 0, *coop_online_join = 0, *coop_online_start = 0;
@@ -165,6 +165,7 @@ struct SRemote
 	bool          bLast, bFirstTp;
 	bool          bRegroup;       // was away while the others played on
 	Vec3          vLast;
+	float         fLastAt;        // when vLast was taken
 	float         fMaxDrift;
 	int           nPutRight;
 	bool          bQuiet;         // said: not answering
@@ -183,6 +184,7 @@ struct SRemote
 		fLean = fRecv = fHeard = 0;
 		nGot = 0;
 		nTpSeq = nTpAck = 0;
+		fLastAt = 0;
 		fMaxDrift = 0;
 		nPutRight = 0;
 		bQuiet = false;
@@ -1226,9 +1228,13 @@ void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
 		return;
 	}
 	Vec3 vNow = pEnt->GetPos();
-	if (!r.bLast || (vNow - r.vLast).Length() > kJump)
+	// Moved by the host (beside a vehicle, out of the scenery: often only 1 to 2 m), not by
+	// walking or falling: told, or their next command puts them back (run 366, Humvee14).
+	float fStep = min(max(NetNow() - r.fLastAt, 0.0f), 1.0f);
+	if (!r.bLast || (vNow - r.vLast).Length() > min(kJump, 0.8f + 25.0f * fStep))
 		NewPlace(nSlot, pEnt);
 	r.bLast = true;
+	r.fLastAt = NetNow();
 	float fAge = NetNow() - r.fRecv;
 	if (r.bPos && r.nTpAck == r.nTpSeq && fAge >= 0 && fAge < 1.0f)
 	{

@@ -16,6 +16,7 @@
 #include "CoopManager.h"
 #include "CoopWatchdog.h"
 #include "CoopNetWorld.h"
+#include "CoopOnline.h"
 #include <map>
 #include "Game.h"
 #include "XClient.h"
@@ -1002,6 +1003,7 @@ void CCoopManager::CheckVehicleExits()
 		if (n >= 0)
 		{
 			pMe->SetPos(vTo);
+			CoopNetTellPlace(i);
 			CoopTrack("P%d got out onto %s: put beside it (place %d) at %.2f %.2f %.2f", i + 1, pV->GetName(), n, vTo.x, vTo.y, vTo.z);
 		}
 		else

@@ -1514,6 +1514,28 @@ function Coop_PatchVC()
 		end
 	end
 	if (type(VC.InitLeaving) == "function") then VC.InitLeaving = Coop_MakeAs(VC.InitLeaving, -2); end
+	-- the level hands a car to its crew (GoChase, GoPath ...) while a player drives it: the
+	-- player was thrown out (Pier: drivetopier in AreaTrigger36). The check is in the game's
+	-- own script, but commented out.
+	if (type(VC.FreeToUse) == "function") then
+		Coop_VC_OrigFreeToUse = VC.FreeToUse;
+		VC.FreeToUse = function(self)
+			if (g_CoopOn == 1 and type(self) == "table" and type(self.driverT) == "table" and self.driverT.entity and Coop_Slot(self.driverT.entity)) then
+				Coop_Log("the level wants "..tostring(self:GetName()).." for its crew: P"..Coop_Slot(self.driverT.entity).." drives it and keeps it");
+				return 0;
+			end
+			return Coop_VC_OrigFreeToUse(self);
+		end
+	end
+	if (type(VC.DropPeople) == "function") then
+		Coop_VC_OrigDrop = VC.DropPeople;
+		VC.DropPeople = function(self)
+			g_CoopOutWhy = "the level or the vehicle's crew puts everybody out";
+			local r = Coop_VC_OrigDrop(self);
+			g_CoopOutWhy = nil;
+			return r;
+		end
+	end
 	if (type(VC.AllowedToDrive) == "function") then VC.AllowedToDrive = Coop_MakeAs(VC.AllowedToDrive, 2); end
 	-- "Press USE to drive / ride" and "vehicle damaged" texts for players 2-4
 	if (type(VC.OnContactClientT) == "function") then VC.OnContactClientT = Coop_MakeAs(VC.OnContactClientT, 2); end

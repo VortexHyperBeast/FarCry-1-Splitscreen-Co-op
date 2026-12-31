@@ -739,6 +739,8 @@ void CoopNetFreeze(bool bOn)
 }
 
 static const int kSolid = ent_terrain | ent_static;
+// (leaves and other things a player walks through do not count)
+static const int kSolidRay = rwi_stop_at_pierceable | rwi_ignore_noncolliding;
 
 // Inside the scenery, below the ground, or with a wall between them and the vehicle?
 bool CCoopManager::NetBadSpot(int nSlot, IEntity *pMe, IEntity *pVeh, const char *&szWhy)
@@ -765,8 +767,8 @@ bool CCoopManager::NetBadSpot(int nSlot, IEntity *pMe, IEntity *pVeh, const char
 	float fNear = 0.5f * max(vHi.x - vLo.x, vHi.y - vLo.y) + 3.5f;
 	Vec3 vHead = v + Vec3(0, 0, 1.6f);
 	if ((vChest - vMid).Length() < fNear
-		&& pWorld->RayWorldIntersection(vectorf(vMid), vectorf(vChest - vMid), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2)
-		&& pWorld->RayWorldIntersection(vectorf(vTop), vectorf(vHead - vTop), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+		&& pWorld->RayWorldIntersection(vectorf(vMid), vectorf(vChest - vMid), kSolid, kSolidRay, &hit, 1, pSkip1, pSkip2)
+		&& pWorld->RayWorldIntersection(vectorf(vTop), vectorf(vHead - vTop), kSolid, kSolidRay, &hit, 1, pSkip1, pSkip2))
 	{
 		static char s_szHit[96];
 		_snprintf(s_szHit, sizeof(s_szHit), "behind something solid (%s, %.1f of %.1f m on the way)", hit.bTerrain ? "the ground" : "scenery", hit.dist, (vHead - vTop).Length());
@@ -774,14 +776,22 @@ bool CCoopManager::NetBadSpot(int nSlot, IEntity *pMe, IEntity *pVeh, const char
 		szWhy = s_szHit;
 		return true;
 	}
+	// (leaning on a rock is fine, solid on two sides facing each other or in the body is not)
+	int nSides = 0;
+	bool bIn = false;
 	for (int k = 0; k < 8; k++)
 	{
 		float a = (k & 3) * gf_PI * 0.5f;
-		if (pWorld->RayWorldIntersection(vectorf(v + Vec3(0, 0, k < 4 ? 0.7f : 1.5f)), vectorf(Vec3(0.3f * cry_cosf(a), 0.3f * cry_sinf(a), 0)), kSolid, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))
+		if (pWorld->RayWorldIntersection(vectorf(v + Vec3(0, 0, k < 4 ? 0.7f : 1.5f)), vectorf(Vec3(0.3f * cry_cosf(a), 0.3f * cry_sinf(a), 0)), kSolid, kSolidRay, &hit, 1, pSkip1, pSkip2))
 		{
-			szWhy = "against something solid";
-			return true;
+			nSides |= 1 << (k & 3);
+			bIn = bIn || hit.dist < 0.12f;
 		}
+	}
+	if (nSides)
+	{
+		szWhy = (bIn || (nSides & 5) == 5 || (nSides & 10) == 10) ? "stuck in something solid" : "against something solid";
+		return true;
 	}
 	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
 	{

@@ -678,7 +678,7 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		{
 			const char *szWhy = "";
 			// (what lies between counts from where it was: it may have rolled on)
-			if (!pMe->IsSwimming() && NetBadSpot(n, pEnt, pV, szWhy) && (strncmp(szWhy, "behind", 6) || (pV->GetPos() - s_cars.vOut).Length() < 1.0f))
+			if (!pMe->IsSwimming() && NetBadSpot(n, pEnt, pV, szWhy) && strncmp(szWhy, "against", 7) && (strncmp(szWhy, "behind", 6) || (pV->GetPos() - s_cars.vOut).Length() < 1.0f))
 				NetResult(1, "P%d got out into a bad place: %s", n + 1, szWhy);
 			float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
 			if (fOff > 1.5f)
@@ -883,7 +883,7 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 			float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length(), fSurface = 0;
 			const char *szWhy = "";
 			bool bBad = !pMe->IsSwimming() && !OverWater(pEnt->GetPos(), pEnt, fSurface) && NetBadSpot(n, pEnt, pV, szWhy) &&
-				(strncmp(szWhy, "behind", 6) || (pV->GetPos() - s_cars.vOut).Length() < 1.0f);
+				strncmp(szWhy, "against", 7) && (strncmp(szWhy, "behind", 6) || (pV->GetPos() - s_cars.vOut).Length() < 1.0f);
 			bool bUp = pMe->IsAlive() && !p.bDowned && !(rn.nFlags & RP_DOWN);
 			if (bBad || !bUp || fOff > 1.5f || bSitsThere)
 				NetResult(1, "P%d got out at %.1f m/s: %s, %.1f m between the two PCs%s%s%s", n + 1, s_cars.d1, bUp ? "up" : "DOWN", fOff, bBad ? ", " : "", bBad ? szWhy : "", bSitsThere ? ", STILL seated there" : "");
