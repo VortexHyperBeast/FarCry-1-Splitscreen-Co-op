@@ -844,7 +844,7 @@ struct SWorldBind
 	Vec3 vLocal;                            // where on it (not compared: they climb in)
 	bool operator==(const SWorldBind &o) const { return idIn == o.idIn && id == o.id && n == o.n && bSeat == o.bSeat; }
 };
-static const size_t kBinds = 60;
+static const size_t kBinds = 52;           // (17 bytes each, a message takes 900)
 static std::vector<SWorldBind> s_binds;     // as told last
 static float s_fBindsAt = 0;
 
