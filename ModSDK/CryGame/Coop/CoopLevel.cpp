@@ -430,6 +430,21 @@ int CCoopManager::PrepareSave()
 	// (player 1 riding along: saved with the weapon they had, it is put away again after)
 	if (m_players[0].idRide && m_players[0].nRideWeapon >= 0 && GetPlayer(GetP1Id()))
 		GetPlayer(GetP1Id())->SelectWeapon(m_players[0].nRideWeapon, false);
+	// (players 2-4 too, also one revived by this checkpoint: they came back from the load with
+	// empty hands, or with whatever they had held last before it)
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		CPlayer *pPlayer = (IsCoopOn() && p.bActive && (p.idRide || p.fWeaponRefreshAt > 0)) ? GetPlayer(p.id) : 0;
+		int nWeapon = p.idRide && p.nRideWeapon >= 0 ? p.nRideWeapon : p.nLastWeapon;
+		m_bSaveArmed[i] = false;
+		if (!pPlayer || nWeapon < 0 || !pPlayer->IsAlive() || pPlayer->m_pVehicle || pPlayer->GetSelectedWeaponId() >= 0)
+			continue;
+		EntityId idWas = m_pGame->m_pClient->m_wPlayerID;
+		SetActiveLocalPlayer(p.id);
+		m_bSaveArmed[i] = pPlayer->SelectWeapon(nWeapon);
+		SetActiveLocalPlayer(idWas);
+	}
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		m_nSaveHealth[i] = -1;
@@ -454,8 +469,25 @@ int CCoopManager::PrepareSave()
 	return nChanged;
 }
 
+void CCoopManager::SayNotSaved()
+{
+	strncpy(m_szNotice, "Checkpoint NOT saved - is the disk full?", sizeof(m_szNotice) - 1);
+	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+}
+
 void CCoopManager::FinishSave(int nChanged)
 {
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pPlayer = nChanged != -2 && m_bSaveArmed[i] ? GetPlayer(m_players[i].id) : 0;
+		m_bSaveArmed[i] = false;
+		if (!pPlayer || !m_players[i].idRide)
+			continue;
+		EntityId idWas = m_pGame->m_pClient->m_wPlayerID;
+		SetActiveLocalPlayer(m_players[i].id);
+		pPlayer->SelectWeapon(-1, false);      // (hands free on a ride)
+		SetActiveLocalPlayer(idWas);
+	}
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		if (m_nSaveHealth[i] < 0)

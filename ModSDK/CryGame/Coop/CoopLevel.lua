@@ -1250,7 +1250,30 @@ function Coop_MakePickLog(f, ev)
 	end
 end
 
+-- A seat in a save, for a body the load did not bring back under that number (players get a new
+-- one, a dead crew member none), saved while climbing out: the game's script stopped with an
+-- error there, the vehicle's other seats stayed unread and the rest of the save was read from
+-- the wrong place. Both numbers are read, the seat is left as the load made it.
+function Coop_VC_LoadTable(self, func, tbl, stm)
+	local id = stm:ReadInt();
+	local st = stm:ReadInt();
+	if (id ~= 0 and (st == 1 or st == 5)) then
+		local e = System:GetEntity(id);
+		if (type(e) ~= "table" or not e.cnt or e.driverT) then
+			Coop_Log("load: who was getting in or out of "..tostring(self.GetName and self:GetName()).." (entity "..id..") is not there by that number, seat left alone");
+			return;
+		end
+	end
+	local v = { id, st; n = 2, at = 0 };
+	v.ReadInt = function(s) s.at = s.at + 1; return s[s.at]; end;
+	return Coop_VC_LoadTableOrig(self, func, tbl, v);
+end
+
 function Coop_PatchClass(name)
+	if (type(VC) == "table" and type(VC.LoadTable) == "function" and VC.LoadTable ~= Coop_VC_LoadTable) then
+		Coop_VC_LoadTableOrig = VC.LoadTable;
+		VC.LoadTable = Coop_VC_LoadTable;
+	end
 	if (Game and type(Game.SendMessage) == "function" and Game.SendMessage ~= Coop_SendMessage) then
 		Coop_SendMessageOrig = Game.SendMessage;
 		Game.SendMessage = Coop_SendMessage;
