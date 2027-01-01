@@ -8,6 +8,9 @@
 - FIX (online), found on 399 (`leavegunseat`, Training and Pier): a player who came back while the team sat in a vehicle had a seat on the host but stood inside the car, 1.3 m off, on their own PC (seated in the moment their body was made, before that PC knew the body). The host now tells the players' seats again, and a joined PC that has one of them on foot for 1.5 s puts them in (log "on foot here: put in", `ClientMates` in CoopNetWorld.cpp).
 - FIX (splitscreen too), found on 399 (`loadgunseat`): a partner who was at the wheel in a checkpoint came back as a passenger and nobody drove. They get the seat they were saved in, whichever it was (`Coop_NoteSeat` / `Coop_TakeSavedSeat`).
 - Tests, 399: "the gunner has none" (7 of the 9 FAILs in each level) was the test: it looked weapons up by their place in the level's list instead of their id. The log of both PCs shows the minigun (34) with the gunner and nothing with the driver, and the shots passed. All online self-tests used that lookup. `loadgunseat` now wants the host at the gun and P2 at the wheel after the load.
+- Buggy gun seat: the gunner sat on top of the gun frame (399); 0.6 m lower now. `coop_selftest=gunseat` ends with pictures of six candidates (two poses, three heights) to choose the final look.
+- Both copies need this build (protocol 11).
+- Notes: CLAUDE.md is short again, its history is in HISTORY.md, the tester commands in TESTING.md.
 
 ## v2.00 = coop-run399 (protocol 10), UNTESTED
 - Tests, 381 (Regulator, steps 21 and 35 FORCED; 21 also in splitscreen on 283): both were the test, no player gets stuck there. At the card slot it pushed P2 into the corner beside the locked door, 1.5 m away, and pressed there five times; at the explosion console it put P2 on top of the console. It now looks for a free place on the floor in front of the button (`RouteStandAt`).

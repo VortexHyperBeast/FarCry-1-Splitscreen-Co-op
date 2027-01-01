@@ -3190,6 +3190,8 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		}
 		GUN_STEP(nLast, 12, 3.0f);             // down at the gun
 		GUN_STEP(nLast, 15, 0.5f);             // the gun is free, the driver has it; revived
+		for (int k = 0; k < 18; k++)           // the look of the seat: 6 candidates, 3 calls each (player 1 takes the pictures)
+			GUN_STEP(nLast, 11, 1.8f);
 		GUN_STEP(1, 10, 2.5f);                 // everybody out
 		GUN_STEP(1, 13, 0.5f);                 // settings and places as they were
 		#undef GUN_STEP

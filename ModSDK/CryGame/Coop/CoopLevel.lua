@@ -1524,6 +1524,14 @@ function Coop_PatchVC()
 			return Coop_VC_OrigAddUserT(self, tbl);
 		end
 	end
+	if (type(VC.UserEntered) == "function") then
+		Coop_VC_OrigEntered = VC.UserEntered;
+		VC.UserEntered = function(self, tbl)
+			local r = Coop_VC_OrigEntered(self, tbl);
+			Coop_GunPlace(self, tbl);
+			return r;
+		end
+	end
 	if (type(VC.CyclePosition) == "function") then
 		Coop_VC_OrigCycle = VC.CyclePosition;
 		VC.CyclePosition = function(self, user)
@@ -1628,6 +1636,8 @@ function Coop_GunSeat(v)
 	g.exitPos = nil;
 	g.type = PVS_GUNNER;
 	g.in_helper = "gun";
+	g.CoopGun = 1;
+	if (g_CoopGunAnim) then g.sit_anim = g_CoopGunAnim; g.animations = nil; end
 	g.out_ang = 180;
 	g.message = "@gunnerhumvee";
 	g.entity = nil;
@@ -1640,6 +1650,45 @@ function Coop_GunSeat(v)
 	v.cnt:SetWeaponName("VehicleMountedAutoMG", "VehicleMountedAutoMG");
 	Coop_Log("vehicle "..tostring(v:GetName()).." gets its gun seat");
 	return g;
+end
+
+-- The body sat on top of the gun frame (399): the seat's place is the gun's helper, lowered.
+-- g_CoopGunDZ (metres, negative = down) and g_CoopGunAnim are for the tests that find the look.
+g_CoopGunDZ = -0.6;
+function Coop_GunPlace(self, tbl)
+	if (type(tbl) == "table" and tbl.CoopGun and type(tbl.entity) == "table" and tbl.in_helper) then
+		local h = self:GetHelperPos(tbl.in_helper, 1);
+		if (type(h) == "table") then
+			tbl.entity:SetPos({ x = h.x, y = h.y, z = h.z + g_CoopGunDZ });
+		end
+	end
+end
+
+-- Self-test "gunseat": the gunner of this Buggy sits with pose k (1 seated, 2 standing) at the
+-- height dz; (re)seats player pid there; the pose is the seat's own from then on.
+function Coop_TestGunSit(vid, pid, k, dz)
+	local v, p = System:GetEntity(vid), System:GetEntity(pid);
+	if (type(v) ~= "table" or type(p) ~= "table" or (not Coop_IsGunCar(v))) then g_CoopSeatResult = 0; return; end
+	local g = Coop_GunSeat(v);
+	if (not g) then g_CoopSeatResult = 0; return; end
+	if (type(g.entity) == "table") then VC.ReleaseUser(v, g); end
+	g_CoopGunDZ = dz;
+	if (k == 2) then
+		g_CoopGunAnim = "humvee_gunner_sit";
+		g.sit_anim = "humvee_gunner_sit";
+		g.animations = nil;
+	else
+		g_CoopGunAnim = nil;
+		g.sit_anim = v.passengersTT[1].sit_anim;
+		g.animations = v.passengersTT[1].animations;
+	end
+	if (p.theVehicle) then g_CoopSeatResult = 0; return; end
+	if (p.cnt) then p.cnt.use_pressed = nil; end
+	p.lasttouchedvehicle = nil;
+	g.exittime = 0;
+	g.entity = p;
+	VC.AddUserT(v, g);
+	g_CoopSeatResult = 1;
 end
 
 -- Somebody is put at the gun from outside (a checkpoint that was saved with them there):
