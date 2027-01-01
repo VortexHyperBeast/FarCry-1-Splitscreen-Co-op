@@ -4,7 +4,7 @@
 - Pause menu, checkpoints: no standstill on the first opening (458: 465 ms): level and time come from the file's name and date instead of unpacking every save
   (`LevelOfSave`, CoopMenu.cpp; `GetSaveGameList`). Each row starts with the checkpoint's number (1 = start of the level). The save format is unchanged.
 
-## v2.10 (coop-run461, 2027-01-01), UNTESTED
+## v2.10 (coop-run461, 2027-01-01), SEEN WORKING (co-op screen without a stutter; 2.4 s at the first start ever, 0.4 s later)
 - The characters of the co-op screen are loaded right after the start of the game (`EarlySkins`, CoopMenu.cpp), so the screen opens without the last 0.2 to 0.3 s
   (458), and the one long wait for new shaders on a PC (2.4 s for SCOUT, once) falls there too. `coop_early_skins 0` = when the screen is opened.
   Shaders of enemies: on 458 43 of them were made while Pier loaded, 6 s of its loading time, gone at the next load. The log stopped at 60 lines; now 400 and
