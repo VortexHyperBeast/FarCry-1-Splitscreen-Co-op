@@ -13,13 +13,12 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## State (2027-01-01)
 - Published release: v1.78 = coop-run286 (splitscreen), `main`.
-- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.01 = coop-run405 (pre-release); v2.00 = coop-run399 is in test.
-- v2.00 on the test PC so far: chat works (ESC also opened the pause menu: fixed in v2.01), Buggy gun seat passes in splitscreen with 4, failed online (fixed in v2.01), gunner sat too high (lowered in v2.01, look not chosen yet).
-- v2.01 (protocol 11, UNTESTED): script stack crash, chat ESC, gun seat online, saved seat after a load. List: `/mnt/project-files/coop-tests/v2.01-online-checklist.md`.
-- v2.02 in work (source only): a partner saved in a vehicle keeps their own weapons and health after a load; third code review (waiting screen, helicopters, log file stutter); "stutter:" lines name the slow part of a frame.
+- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.02, see CHANGELOG.md.
+- v2.01 on the test PC (405): script stack check, other vehicles and the splitscreen gun seat pass; gun seat online 30 PASS / 4 FAIL; ESC in chat still opened the menu; a killed host left the joiner without a message. All answered in v2.02.
+- v2.02 (protocol 11, UNTESTED, run number in CHANGELOG.md): those fixes, own weapons of a partner saved in a vehicle, standing gunner, third code review, "stutter:" lines, `online:rare` tests. List: `/mnt/project-files/coop-tests/v2.02-online-checklist.md`.
 
 ## Next steps
-1. Fix what the v2.00 / v2.01 lists find, then a whole campaign online in one go on the newest build (watch "script stack:", "freeze:", "error" lines).
+1. Fix what the v2.02 list finds, then a whole campaign online in one go on the newest build (watch "script stack:", "freeze:", "error" lines).
 2. `online-untested-situations.md` (in coop-tests), in its order. Splitscreen regression with 2 and 4 players on the newest build (v1.78 was the last full one).
 3. Frame rate and loading online and in splitscreen; then native feel (menus, prompts, texts).
 4. Needs Vortex: real controllers, two real PCs over a VPN, Steam invites, publishing.
