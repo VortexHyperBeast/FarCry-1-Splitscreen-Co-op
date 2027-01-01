@@ -13,9 +13,9 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## State (2027-01-01)
 - Published release: v1.78 = coop-run286 (splitscreen), `main`.
-- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.02, see CHANGELOG.md.
+- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.02 = coop-run416 (pre-release).
 - v2.01 on the test PC (405): script stack check, other vehicles and the splitscreen gun seat pass; gun seat online 30 PASS / 4 FAIL; ESC in chat still opened the menu; a killed host left the joiner without a message. All answered in v2.02.
-- v2.02 (protocol 11, UNTESTED, run number in CHANGELOG.md): those fixes, own weapons of a partner saved in a vehicle, standing gunner, third code review, "stutter:" lines, `online:rare` tests. List: `/mnt/project-files/coop-tests/v2.02-online-checklist.md`.
+- v2.02 (protocol 11, coop-run416, UNTESTED): those fixes, own weapons of a partner saved in a vehicle, standing gunner, third code review, "stutter:" lines, `online:rare` tests. List: `/mnt/project-files/coop-tests/v2.02-online-checklist.md`.
 
 ## Next steps
 1. Fix what the v2.02 list finds, then a whole campaign online in one go on the newest build (watch "script stack:", "freeze:", "error" lines).

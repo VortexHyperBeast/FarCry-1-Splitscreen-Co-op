@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.02 (in work), UNTESTED
+## v2.02 = coop-run416 (protocol 11), UNTESTED
 - FIX (splitscreen too), by reading: a partner who sat in a vehicle when a checkpoint was saved came back with a copy of player 1's weapons and full health after the load. They have their own weapons, ammo, armor and health now (`KeepSeated` / `GiveSeated`; log "was saved in a vehicle: their own n weapon(s)").
 - Third code review (lobby, waiting, profiles, chat, seats, lifts, helicopters), all found by reading, UNTESTED:
   - FIX (online): when either game stood still for more than 5 s in the lobby or on the waiting screen (ALT+TAB, a long load), the joined player's screen went away and their game ran on alone, scenes included. It stays now as long as the host is only silent, and ends when the host talks again without a word about a wait (`HeldFrame`, `CoopNetHostQuiet`), or after 45 s as any lost connection.
