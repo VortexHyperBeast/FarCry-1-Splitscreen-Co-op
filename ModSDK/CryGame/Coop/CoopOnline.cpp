@@ -57,7 +57,7 @@ static const int   kProtocol     = 11;      // both PCs need the same
 static const BYTE  kCmdMagic     = 0xC5;
 static const float kComeBackLoad = 150.0f;  // seconds a player's place is kept over a level load
 static const float kHostLoads = 90.0f;      // the host's game ended while I came in: a load, or for good after this long
-static const float kHostAway = 600.0f;      // ... and how long a client waits for a host who quit
+static const float kHostAway = 300.0f;      // ... and how long a client waits for a host who quit
 static const float kComeBackLost = 45.0f;   // ... and after a lost connection
 static const float kSilent       = 45.0f;   // seconds without a word: the other PC is gone (ALT+TAB in fullscreen stops a game)
 static const float kQuiet        = 3.0f;    // ... they are away: nothing hurts them
@@ -1340,6 +1340,54 @@ const char *CoopNetHello()
 	return s_sz;
 }
 
+// While the host does not answer: the game's own "Connecting to ..." window says what is going
+// on, how long we still wait, and that CANCEL leads back to the menu. (405: only "Connecting to
+// Server" for minutes after the host's game was killed.)
+static bool  s_bHostBox = false;
+static float s_fHostBoxAt = 0;
+
+static void HostBoxDone()
+{
+	if (s_bHostBox)
+		NetScript("if (UI and UI.ProgressBoxDone) then UI.ProgressBoxDone(); UI.bConnectingProgress = nil; end");
+	s_bHostBox = false;
+}
+
+static void HostBox()
+{
+	float fNow = NetNow();
+	bool bShow = s_pGame->m_bMenuOverlay && !s_cl.bIn && (!s_pGame->m_pClient || s_cl.fTryAt > 0) && (s_cl.bWasIn || s_cl.nTries >= 2) &&
+		!s_pGame->IsLoadingLevelFromFile() && !(g_pCoop && g_pCoop->IsMenuOpen());
+	if (!bShow)
+	{
+		// (answered: the game closes the window itself)
+		if (s_bHostBox && s_pGame->m_pClient && s_cl.fTryAt > 0)
+			HostBoxDone();
+		s_bHostBox = false;
+		return;
+	}
+	if (s_bHostBox && fNow >= s_fHostBoxAt && fNow - s_fHostBoxAt < 1.0f)
+		return;
+	if (!s_bHostBox)
+		CoopTrack("online: told the player that the host does not answer (%s, try %d)", s_cl.bWasIn ? "was in the game" : "never in", s_cl.nTries);
+	s_bHostBox = true;
+	s_fHostBoxAt = fNow;
+	char szText[400], sz[900];
+	if (!s_cl.bWasIn)
+		_snprintf(szText, sizeof(szText), "No answer from the host yet (try %d).\\n\\nIs the address right, and does the host's game run?\\n\\nCANCEL: back to the menu.", s_cl.nTries);
+	else if (s_cl.fWaitUntil > 0)
+		_snprintf(szText, sizeof(szText), "The connection to the host was lost, or the host's game has ended.\\n\\nYou are back in by yourself when it runs again (waiting %d s more).\\n\\nCANCEL: back to the menu.",
+			(int)max(0.0f, s_cl.fWaitUntil - fNow));
+	else
+		_snprintf(szText, sizeof(szText), "The host's game loads.\\n\\nYou are back in by yourself.\\n\\nCANCEL: back to the menu.");
+	szText[sizeof(szText) - 1] = 0;
+	_snprintf(sz, sizeof(sz), "if (UI and UI.ProgressBox and CancelConnectProc) then local t = \"%s\"; local g = UI.PageProgressDialog.GUI; "
+		"if (UI:IsScreenActive(\"ProgressDialog\") == 1 and g.border01 and g.border01.Label) then g.border01.Title:SetText(\"Waiting for the host\"); g.border01.Label:SetText(t); UI.PageProgressDialog.OnCancel = CancelConnectProc; "
+		"else UI:DeactivateScreen(\"MessageDialog\"); UI.ProgressBox(\"Waiting for the host\", t, CancelConnectProc); end; UI.bConnectingProgress = 1; end", szText);
+	sz[sizeof(sz) - 1] = 0;
+	NetScript(sz);
+}
+
 static void ClientOff(const char *szWhy)
 {
 	if (s_nMode != 2)
@@ -1359,6 +1407,7 @@ static void ClientOff(const char *szWhy)
 	if (s_cl.bAI && pAI)
 		pAI->ForceSet(s_cl.szAI.c_str());
 	s_cl.bAI = false;
+	HostBoxDone();
 	CoopTrack("online: not in the other game any more (%s)", szWhy);
 }
 
@@ -1387,8 +1436,12 @@ void CoopNetDisconnected(const char *szCause)
 	// has enough of it (LEAVE THE GAME on the online page).
 	if (s_cl.bWasIn && !strstr(szCause, "CoopLevel"))
 	{
-		s_cl.nTries = 0;
-		s_cl.fWaitUntil = NetNow() + kHostAway;
+		// (each try that fails comes here too: the time counts from the first)
+		if (s_cl.fWaitUntil <= 0)
+		{
+			s_cl.nTries = 0;
+			s_cl.fWaitUntil = NetNow() + kHostAway;
+		}
 	}
 	bool bEnd = strstr(szCause, "CoopVersion") || strstr(szCause, "CoopFull") || strstr(szCause, "CoopLeft") || strstr(szCause, "CoopOver") ||
 		strstr(szCause, "Kicked") || strstr(szCause, "VersionError");
@@ -1522,6 +1575,7 @@ static void ClientFrame()
 	float fNow = NetNow();
 	if (s_pGame->m_pServer)
 		return;
+	HostBox();
 	if (!s_pGame->m_pClient)
 	{
 		if (!s_cl.bWant || fNow < s_cl.fNextTry)
@@ -1531,9 +1585,9 @@ static void ClientFrame()
 			ClientOff("@ServerShutdown");
 			return;
 		}
-		if (s_cl.nTries >= 40 && fNow > s_cl.fWaitUntil)
+		if (s_cl.fWaitUntil > 0 ? fNow > s_cl.fWaitUntil : s_cl.nTries >= 40)
 		{
-			ClientOff("no answer from the host");
+			ClientOff(s_cl.bWasIn ? "@ServerTimeout" : "no answer from the host");
 			return;
 		}
 		s_cl.fNextTry = fNow + 5.0f;

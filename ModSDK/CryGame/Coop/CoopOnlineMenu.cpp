@@ -67,12 +67,11 @@ static struct SOnlineMenu
 	int    nSel;
 	int    nDifficulty;
 	bool   bStick;
-	bool   bWaitShown;           // the screen came up by itself while we wait for the host
 	// the banner over the game
 	int    nLastState, nLastPlayers;
 	float  fBannerUntil;
 	string szBanner;
-	SOnlineMenu() : nSel(ON_HOST), nDifficulty(1), bStick(false), bWaitShown(false), nLastState(0), nLastPlayers(0), fBannerUntil(0) {}
+	SOnlineMenu() : nSel(ON_HOST), nDifficulty(1), bStick(false), nLastState(0), nLastPlayers(0), fBannerUntil(0) {}
 } s_on;
 
 static float UiNow(CXGame *pGame)
@@ -612,15 +611,7 @@ void CCoopManager::OnlineMenuFrame()
 	}
 	// (who joins, leaves or is lost is told by name, NetNotice. The count is no sign of it:
 	// over a level or checkpoint load nobody counts for a while.)
-	// Waiting for the host in the main menu: say so (once, it can be closed).
-	if (st.nState != NET_WAITING)
-		s_on.bWaitShown = false;
-	else if (!s_on.bWaitShown && !m_bMenuOpen && m_pGame->m_bMenuOverlay && !m_pGame->m_pServer && !m_pGame->m_pClient)
-	{
-		s_on.bWaitShown = true;
-		OnlineMenuOpen();
-		s_on.nSel = ON_JOIN;
-	}
+	// (waiting for the host in the main menu: HostBox in CoopOnline.cpp says so)
 	s_on.nLastState = st.nState;
 	s_on.nLastPlayers = st.nState == NET_HOSTING ? st.nPlayers : 0;
 

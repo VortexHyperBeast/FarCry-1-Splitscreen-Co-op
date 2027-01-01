@@ -358,7 +358,8 @@ void CXClient::OnXClientDisconnect(const char *szCause)
 	// (the campaign is over: no message box about a lost connection)
 	bool bOver = CoopNetClient() && CoopNetCampaignOver(szCause);
 	CoopNetDisconnected(szCause);
-	if (bOver)
+	// (... nor while we try again by ourselves, the window "Waiting for the host" says it)
+	if (bOver || (CoopNetClient() && szCause && !strstr(szCause, "Password")))
 		szCause = "@ClientHasQuit";
 #endif
 	SetPlayerID(0);
