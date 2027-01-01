@@ -571,7 +571,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	coop_markers = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		m_players[i].bRemote = false;
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_flicker_log = coop_ground_lock = coop_body_room = coop_keep_gun = coop_keep_seen = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_flicker_log = coop_ground_lock = coop_body_room = coop_near_draw = coop_keep_seen = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -651,7 +651,7 @@ void CCoopManager::Init()
 	coop_light_scissor = pConsole->CreateVariable("coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the renderer's scissor (r_Scissor): it clips lamp light to the top-left view's rectangle in every view");
 	coop_light_feed    = pConsole->CreateVariable("coop_light_feed", "0", 0, "1 = splitscreen: each view gets its own lights (0, as the engine does it = every lamp of the level at once, for tests: in big levels there can be no place left for the sun)");
 	coop_keep_seen     = pConsole->CreateVariable("coop_keep_seen", "1", 0, "1 = splitscreen: lamps and characters seen in any view stay lit and animated (0 = the engine's count, for tests: player 1's rooms can flicker)");
-	coop_keep_gun      = pConsole->CreateVariable("coop_keep_gun", "1", 0, "1 = splitscreen: the gun of a player who stands still stays on the screen (0 = as before, for tests: it can vanish while the players are far apart)");
+	coop_near_draw     = pConsole->CreateVariable("coop_near_draw", "3", 0, "splitscreen: what is near a player stays in their view while another player looks there from far away: 1 = their own gun and arms, 2 = people, vehicles and things, 3 = both, 0 = as before (for tests)");
 	coop_body_room     = pConsole->CreateVariable("coop_body_room", "1", 0, "1 = splitscreen: a teammate's body is drawn and lit in the room it stands in (0 = as before, for tests: in the room of whoever looks)");
 	coop_ground_lock   = pConsole->CreateVariable("coop_ground_lock", "1", 0, "1 = splitscreen: ground close to one player and far from another keeps its sharp texture (0 = the engine changes it back and forth between the views; what is kept stays kept until the level is loaded again)");
 	coop_flicker_log   = pConsole->CreateVariable("coop_flicker_log", "1", 0, "1 = splitscreen: people and lights that drop out of a view for a few pictures are written to coop_tracker.log (lines \"flicker:\")");
@@ -7760,43 +7760,109 @@ static void RegisterByBody(I3DEngine *p3D, IEntity *pEnt)
 // that was current when the player moved, which for players 2-4 is player 1's.
 // Their own view then skipped them (and their weapon) when player 1's area was
 // out of sight. Before each view its player is filed again with its own camera.
+//
+// Outdoors a player goes into the ground square (64 m) they stand in, and that goes
+// wrong with more than one view: the engine draws a square's people and things BEFORE
+// it works out how far the square is from this camera, so it goes by the distance of
+// the last view that had the square in sight. With player 2 looking at player 1's place
+// from 200 m, everything there counted as 200 m away in player 1's own view too, too
+// far to be drawn: no gun, no arms (and see NearThings). The engine has one list
+// without a distance, for things drawn right at the camera; the view's own player
+// goes there.
 void CCoopManager::ReregisterForView(IEntity *pEnt, const CCamera &cam)
 {
 	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
 	if (!p3D || !pEnt)
 		return;
 	p3D->SetCamera(cam, false);
-	if (p3D->UnRegisterEntity(pEnt))
+	if (!p3D->UnRegisterEntity(pEnt))
+		return;
+	CPlayer *pP = GetPlayer(pEnt->GetId());
+	ICryCharInstance *pBody = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
+	if (pBody && pP && pP->m_bFirstPerson && !pP->m_pVehicle && (!coop_near_draw || (coop_near_draw->GetIVal() & 1)))
 	{
+		const int nFlags = pBody->GetFlags();
+		pBody->SetFlags(nFlags | CS_FLAG_DRAW_MODEL | CS_FLAG_DRAW_NEAR);
 		p3D->RegisterEntity(pEnt);
-		return;
+		pBody->SetFlags(nFlags);
 	}
-	// Not filed anywhere: this view would draw neither the player nor the gun. A
-	// first-person player is taken out of the world on every update (CPlayer::Update)
-	// and comes back only when their box is worked out again: when they move, or
-	// when their body is animated, which needs them to have been drawn just before.
-	// Somebody standing still, far from the others, dropped out and stayed out until
-	// something moved them (451, Pier: player 1's gun gone for 1 to 5 s at a time).
-	if (pEnt->IsHidden() || pEnt->IsGarbage())
+	else
+		p3D->RegisterEntity(pEnt);
+}
+
+// The same for everybody and everything else near this view's camera (see above):
+// enemies, teammates, vehicles and things flickered or were gone while another player
+// looked there from far away. For this one view, what is within its normal sight
+// distance may be seen from ten times as far, so the wrong distance does no harm.
+static std::vector<std::pair<EntityId, unsigned char> > s_nearThings;
+
+void CCoopManager::NearThings(int nSlot, const CCamera &cam)
+{
+	s_nearThings.clear();
+	if (coop_near_draw && !(coop_near_draw->GetIVal() & 2))
 		return;
-	const int nSlot = GetSlotOfEntity(pEnt->GetId());
-	static DWORD s_dwLogAt[COOP_MAX_PLAYERS];
-	static int s_nTimes[COOP_MAX_PLAYERS];
-	const bool bKeep = !coop_keep_gun || coop_keep_gun->GetIVal() != 0;
-	if (nSlot >= 0 && nSlot < COOP_MAX_PLAYERS)
+	// only with another player's camera (of the last second) somewhere else
+	Vec3 vFar[COOP_MAX_PLAYERS];
+	int nFar = 0;
+	const Vec3 vCam = cam.GetPos();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
-		s_nTimes[nSlot]++;
-		if (GetTickCount() - s_dwLogAt[nSlot] >= 10000)
+		if (i == nSlot || !m_players[i].bActive || !s_dwLastCamAt[i] || GetTickCount() - s_dwLastCamAt[i] > 1000)
+			continue;
+		Vec3 v = s_vLastCam[i] - vCam;
+		if (v.x * v.x + v.y * v.y > 20.0f * 20.0f)
+			vFar[nFar++] = s_vLastCam[i];
+	}
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	if (!nFar || !pES)
+		return;
+	const float fZoom = 0.05f + 0.95f * (RAD2DEG(cam.GetFov()) / 90.0f);   // (as the engine does it)
+	int nSaved = 0, nStill = 0;
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (!pE->m_pSector || pE->m_pVisArea || pE->ucViewDistRatio == 255 || pE->IsGarbage() || pE->IsHidden())
+			continue;
+		const Vec3 vAt = (pE->m_vWSBoxMin + pE->m_vWSBoxMax) * 0.5f;
+		const float dx = vAt.x - vCam.x, dy = vAt.y - vCam.y;
+		const float fMax = pE->GetMaxViewDist(), fNear = fMax * 0.83f;   // (beyond that the engine fades things out)
+		if ((dx * dx + dy * dy) * fZoom * fZoom > fNear * fNear)
+			continue;
+		s_nearThings.push_back(std::make_pair(pE->GetId(), pE->ucViewDistRatio));
+		pE->SetViewDistUnlimited();
+		for (int i = 0; i < nFar; i++)
 		{
-			s_dwLogAt[nSlot] = GetTickCount();
-			CoopTrack("gun: P%d was not filed for drawing before their own view (gun and arms missing), %d pictures so far: %s", nSlot + 1, s_nTimes[nSlot], bKeep ? "filed again" : "left as it is (coop_keep_gun 0)");
+			const float fx = vAt.x - vFar[i].x, fy = vAt.y - vFar[i].y;
+			const float fD = sqrtf(fx * fx + fy * fy);
+			if (fD > fMax)
+			{
+				nSaved++;
+				if (fD > pE->GetMaxViewDist())
+					nStill++;
+				break;
+			}
 		}
 	}
-	if (bKeep)
+	// Tracker, every 10 seconds
+	static DWORD s_dwLogAt[COOP_MAX_PLAYERS];
+	static int s_nMost[COOP_MAX_PLAYERS], s_nMostStill[COOP_MAX_PLAYERS];
+	s_nMost[nSlot] = max(s_nMost[nSlot], nSaved);
+	s_nMostStill[nSlot] = max(s_nMostStill[nSlot], nStill);
+	if (s_nMost[nSlot] && GetTickCount() - s_dwLogAt[nSlot] >= 10000)
 	{
-		pEnt->SetRegisterInSectors(false);   // (so that the next line files them, whatever the entity thinks)
-		pEnt->SetRegisterInSectors(true);
+		s_dwLogAt[nSlot] = GetTickCount();
+		CoopTrack("near: up to %d people and things near P%d could vanish when a player far away looks there; %d of them are too small for the cure at this distance", s_nMost[nSlot], nSlot + 1, s_nMostStill[nSlot]);
+		s_nMost[nSlot] = s_nMostStill[nSlot] = 0;
 	}
+}
+
+void CCoopManager::NearThingsBack()
+{
+	for (size_t i = 0; i < s_nearThings.size(); i++)
+		if (IEntity *pE = GetEntity(s_nearThings[i].first))
+			pE->ucViewDistRatio = s_nearThings[i].second;
+	s_nearThings.clear();
 }
 
 void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool bUpdateHud)
@@ -7956,7 +8022,9 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 	const bool bDeferLights = s_bLightDefer;
 	s_bLightDefer = false;        // (lights added while the view is drawn go to the engine at once)
 	const int nIdAtStart = pRenderer->GetFrameID();
+	NearThings(nSlot, s_camFinal[nSlot]);
 	pSystem->Render();
+	NearThingsBack();
 	s_bLightDefer = bDeferLights;
 	s_bSizeOverride = false;
 	// Tracker: was this view's own player drawn at all? If not, gun and arms are missing.

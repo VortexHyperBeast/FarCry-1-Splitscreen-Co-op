@@ -333,6 +333,8 @@ private:
 	int  UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel);   // players 2-4: use / find usable things they touch
 	float GetAimZoom(CPlayer *pPlayer); // players 2-4: zoom of their weapon when aiming
 	void ReregisterForView(IEntity *pEnt, const CCamera &cam);
+	void NearThings(int nSlot, const CCamera &cam);   // before a view: things near it can't be taken for far away
+	void NearThingsBack();                            // after it
 	string   m_szHudLabel;
 	bool     m_bHudLabel;
 	bool     m_bHudLabelShown;   // a view's HUD showed (and cleared) the use text this frame
@@ -915,7 +917,7 @@ private:
 	ICVar *coop_test_damage;       // test: damage multiplier for co-op players' hits on others
 	ICVar *coop_light_feed;        // 1 = each view gets its own lights (FeedLights)
 	ICVar *coop_flicker_log;       // 1 = log what drops out of a view for a moment (WatchDropouts)
-	ICVar *coop_keep_gun;          // 1 = a player standing still keeps their gun on the screen (ReregisterForView)
+	ICVar *coop_near_draw;         // what is near a player stays in their view: 1 = own gun (ReregisterForView), 2 = the rest (NearThings)
 	ICVar *coop_body_room;         // 1 = bodies are filed in the room they stand in, not the viewer's
 	ICVar *coop_ground_lock;       // 1 = KeepGroundSharp
 	ICVar *coop_keep_seen;         // 1 = what any view saw counts as seen (KeepSeenThings)

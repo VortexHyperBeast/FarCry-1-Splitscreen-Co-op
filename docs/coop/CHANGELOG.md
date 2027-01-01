@@ -6,9 +6,11 @@
   away, the near view must load it again, and only two may be loaded in 32 frame counts. Squares near one player and far from another now stay sharp
   (`KeepGroundSharp`, CoopDisplay.cpp, at most 48 MB a level). `cvar.coop_ground_lock=0` before the level starts = as before. Log: "ground: ...".
   Flickering people are not explained by this.
-- OPEN (splitscreen): player 1's gun and arms vanish from their own view while player 2 is far away and looks a certain way (451, Pier; moving, jumping and
-  firing do not bring them back). Cause not found yet. Each view now files its own player again if the engine had dropped them (`coop_keep_gun`; may not be
-  it), and log lines "gun: P1 NOT drawn in their own view ..." say how they were filed.
+- FIX (splitscreen, also in v1.78), by the engine's code, NOT seen in the game: a player's gun and arms, and the people, vehicles and things near them, vanished
+  or flickered in their own view while another player looked towards that place from far away (451 and v1.78, Pier). The engine draws the people of a ground
+  square before it works out the square's distance, so it used the distance of the last view that had it in sight, and left out what was "too far". The own
+  player is now filed in the engine's list without a distance; the rest may be seen from ten times as far during that one view (small things next to one
+  player can still drop out when the other is very far). `cvar.coop_near_draw`: 3 = both, 1 = gun only, 2 = the rest only, 0 = as before. Log: "near:", "gun:".
 - FIX (splitscreen), by the engine's code, NOT seen in the game: a teammate in first person was filed for drawing in the room of whoever looked, not where they
   stand, so seen from indoors they could be missing or lit like that room (`RegisterByBody`, `cvar.coop_body_room=0` = as before).
 - v2.08's "each view gets its own lights" is now OFF (`coop_light_feed` 0): no effect was seen in the game with it, and it changes the lighting. "Seen in any
