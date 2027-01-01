@@ -4584,6 +4584,50 @@ void CCoopManager::HandleConsoleCommands()
 	if (pStatus && pStatus->GetIVal())    { DumpStatus(); pStatus->Set(0); }
 }
 
+// This PC lost its own player after a load (416, online: joined while the host loads): their
+// body stood in the level, but the client knew no player, so nobody could join, be revived or
+// start again. Who it was says the server, else the only body that is nobody else's.
+void CCoopManager::CheckP1Lost()
+{
+	static float s_fSince = 0, s_fSaid = -100.0f;
+	CXClient *pClient = m_pGame->m_pClient;
+	if (!pClient || !m_pGame->m_pServer || m_bGuest || !IsCoopOn() || m_pGame->IsMultiplayer() || m_pGame->IsLoadingLevelFromFile() || GetPlayer(pClient->m_wPlayerID))
+	{
+		s_fSince = 0;
+		return;
+	}
+	float fNow = CoopSeconds();
+	if (s_fSince <= 0 || s_fSince > fNow)
+		s_fSince = fNow;
+	if (fNow - s_fSince < 0.5f)
+		return;
+	EntityId idSlot = INVALID_WID, idBody = INVALID_WID;
+	CXServer::XSlotMap &slots = m_pGame->m_pServer->GetSlotsMap();
+	for (CXServer::XSlotMap::iterator it = slots.begin(); it != slots.end(); ++it)
+		if (it->second && it->second->IsLocalHost() && !it->second->IsXServerSlotGarbage())
+			idSlot = it->second->GetPlayerId();
+	IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage() || strnicmp(pE->GetName(), "CoopPlayer", 10) == 0)
+			continue;
+		CPlayer *pP = GetPlayer(pE->GetId());
+		if (pP && !pP->IsAI() && (idBody == INVALID_WID || pE->GetId() == idSlot))
+			idBody = pE->GetId();
+	}
+	if (idBody != INVALID_WID || fNow > s_fSaid + 30.0f || fNow < s_fSaid)
+	{
+		s_fSaid = fNow;
+		IEntity *pWas = GetEntity(pClient->m_wPlayerID);
+		CoopTrack("error: player 1 lost their body: the client has %d (%s), the server %d, in the level %d%s", (int)pClient->m_wPlayerID,
+			pWas ? pWas->GetName() : "nothing", (int)idSlot, (int)idBody, idBody != INVALID_WID ? ", given back" : "");
+	}
+	s_fSince = 0;
+	if (idBody != INVALID_WID)
+		pClient->SetPlayerID(idBody);
+}
+
 //////////////////////////////////////////////////////////////////////
 // Per-frame update.
 //////////////////////////////////////////////////////////////////////
@@ -4594,10 +4638,12 @@ void CCoopManager::UpdateBeforeClient()
 	// Player 1 must be the client's player between frames.
 	if (m_bLocalSwapped)
 	{
-		if (GetEntity(m_idRealP1))
+		// (after a load the number can belong to some other thing)
+		if (GetPlayer(m_idRealP1))
 			SetActiveLocalPlayer(m_idRealP1);
 		m_bLocalSwapped = false;
 	}
+	CheckP1Lost();
 
 	if (!coop_enable->GetIVal())
 	{

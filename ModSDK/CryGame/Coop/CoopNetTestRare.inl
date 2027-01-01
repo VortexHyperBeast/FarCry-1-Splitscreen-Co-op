@@ -582,11 +582,13 @@ int CCoopManager::NetTestRare(int c, int ph)
 				return 0;
 			CoopTrack("net test: this PC stands still for %.0f s", f);
 			Sleep((DWORD)(f * 1000.0f));
+			s_nt.f1 = CoopSeconds();
 			return 1;
 		}
 		if (ph == 2)
 		{
-			if (fIn < 4.0f || (!bAnswers && fIn < 30.0f))
+			// (the step's own time holds the standstill: 416 looked 10 ms after it, at a report from before)
+			if (CoopSeconds() - s_nt.f1 < 4.0f || (!bAnswers && fIn < 30.0f))
 				return 0;
 			bool bSame = bAnswers && CoopNetSlotId(n) == s_ra.nLink && m_nLevelCounter == s_nt.i1;
 			NetResult(bSame ? 0 : 1, "%s stood still for %.0f s: the joined player %s", c == NC_STILLBOTH ? "both PCs" : "the host's PC", f, bSame ? "was never off" : bAnswers ? "was thrown out or the level was loaded" : "is GONE");

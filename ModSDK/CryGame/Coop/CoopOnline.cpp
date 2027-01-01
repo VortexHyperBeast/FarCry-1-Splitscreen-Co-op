@@ -623,6 +623,8 @@ void CoopNetLevelChange()
 }
 
 // "FCCOOP|protocol|key" in the place of the player's colour.
+static void NetStall();
+
 static bool ParseHello(const char *szColor, int &nProto, string &szKey)
 {
 	if (!szColor || strncmp(szColor, "FCCOOP|", 7) != 0)
@@ -892,6 +894,7 @@ void CoopNetHostFrame()
 {
 	if (s_nMode != 1 || !s_pGame->m_pServer || !g_pCoop)
 		return;
+	NetStall();                  // (first: 416 said "P2 is not answering" after its own standstill)
 	CoopNetHostVars();
 	float fNow = NetNow();
 	for (int i = 1; i < COOP_MAX_PLAYERS; i++)

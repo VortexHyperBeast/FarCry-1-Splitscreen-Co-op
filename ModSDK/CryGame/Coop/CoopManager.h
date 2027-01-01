@@ -457,6 +457,7 @@ public:
 private:
 	void GetViewRect(int nView, int nViews, SCoopRect &rc);
 	void SetActiveLocalPlayer(EntityId id);
+	void CheckP1Lost();
 	void RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool bUpdateHud);
 	void DrawCoopHud(int nSlot, const SCoopRect &rc);
 	void DrawNotice(const char *szText, float fY);

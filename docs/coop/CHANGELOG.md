@@ -1,6 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.03 (in work), UNTESTED
+- SAFETY NET (online, blocker), 416 `joinload`: after a checkpoint load during which somebody joined, the HOST's own client knew no
+  player any more (their body stood in the level); nobody could join, and nothing of the co-op game went on. What took it away is
+  not known yet. The host now gets their body back after 0.5 s (`CheckP1Lost`), old word about a body that is gone is ignored
+  (`OnServerMsgSetPlayer`), an entity number used again after a load is no longer taken for player 1, and "error: player 1 lost
+  their body" / "told to be entity" / "own body ... taken out" in the log name the cause.
+- FIX (online): after its own standstill the host said "P2 is not answering".
+- TEST fault, 416 `stillhost15`: the joined PC did say it; the test looked 10 ms after the standstill.
 - Stutter, from the "stutter:" lines of 416 in Fort (4 players splitscreen, and online):
   - FIX: opening the co-op screen froze the game (2.1 s on 416): every co-op save was unpacked to find its level. The name of the
     file says it. The game's own load lists (`GetSaveGameList`) remember what a file said while it stays the same.

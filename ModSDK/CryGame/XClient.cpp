@@ -2397,6 +2397,9 @@ bool CXClient::ParseIncomingStream(CStream &stm)
 // XSERVERMSG_SETPLAYER
 bool CXClient::OnServerMsgSetPlayer(CStream &stm)
 {
+#ifdef FC_LOCAL_COOP
+	EntityId idWas = m_wPlayerID;
+#endif
 	m_wPlayerID = INVALID_WID;
 
 	EntityId id;
@@ -2458,6 +2461,16 @@ bool CXClient::OnServerMsgSetPlayer(CStream &stm)
 		else m_pLog->Log("SET PLAYER [%d] failed1",id);
 	}
 	else m_pLog->Log("SET PLAYER [%d] failed2",id);
+#ifdef FC_LOCAL_COOP
+	// (word from before a load about a body that is gone: who we are now stays)
+	if (!pEntity && g_pCoop && g_pCoop->IsCoopSession() && m_bLocalHost)
+	{
+		IEntity *pWas = m_pISystem->GetEntity(idWas);
+		CoopTrack("error: this PC was told to be entity %d, which is not there; before it was %d (%s)", (int)id, (int)idWas, pWas ? pWas->GetName() : "nothing");
+		if (pWas)
+			SetPlayerID(idWas);
+	}
+#endif
 
 	return true;
 }
@@ -2873,6 +2886,17 @@ bool CXClient::OnServerMsgRemoveEntity(CStream &stm)
   NET_TRACE("<<NET>> XSERVERMSG_REMOVEENTITY %d",id);
 	if(id==m_wPlayerID)
 	{
+#ifdef FC_LOCAL_COOP
+		// (word from before a load about an old thing, whose number our new body has got)
+		IEntity *pMine = m_bLocalHost && g_pCoop && g_pCoop->IsCoopSession() ? m_pISystem->GetEntity(id) : 0;
+		if (pMine && !pMine->IsGarbage())
+		{
+			CoopTrack("error: old word that entity %d is gone; it is this PC's own body now and stays", (int)id);
+			return true;
+		}
+		if (g_pCoop && g_pCoop->IsCoopSession())
+			CoopTrack("this PC's own body, entity %d, is taken out of the game", (int)id);
+#endif
 		SetPlayerID(INVALID_WID);
 	}
 
