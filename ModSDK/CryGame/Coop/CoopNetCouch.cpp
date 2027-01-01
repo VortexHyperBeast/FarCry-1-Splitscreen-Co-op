@@ -392,6 +392,7 @@ void CCoopManager::UpdateCouch(float fFrameTime)
 		if (!pPlayer->IsAlive() || pPlayer->m_pVehicle || p.idRide)
 			p.bAiming = false;
 		UpdateGadgets(l, pPlayer, fFrameTime);
+		ScopeMoves(l, pPlayer);
 		const bool bScope = p.bAiming && !p.bBinoc && HasScope(pPlayer);
 		float fTarget = p.bAiming && (!bScope || IsScoped(l, pPlayer)) ? GetAimZoom(pPlayer) : 1.0f;
 		if (p.bBinoc)
@@ -400,7 +401,7 @@ void CCoopManager::UpdateCouch(float fFrameTime)
 		p.fZoom += (fTarget - p.fZoom) * (fStep > 1.0f ? 1.0f : fStep);
 		if (fabsf(p.fZoom - fTarget) < 0.01f)
 			p.fZoom = fTarget;
-		pPlayer->m_stats.aiming = p.bAiming;
+		AimState(l, pPlayer, bScope);
 	}
 }
 

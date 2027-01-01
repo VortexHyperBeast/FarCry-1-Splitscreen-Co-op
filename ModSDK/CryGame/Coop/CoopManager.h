@@ -337,6 +337,9 @@ private:
 	int  UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel);   // players 2-4: use / find usable things they touch
 	float GetAimZoom(CPlayer *pPlayer); // players 2-4: zoom of their weapon when aiming
 	void  DropViewLayers(CPlayer *pPlayer);     // own player down: game's scope and binoculars off
+	bool  CanAim(CPlayer *pPlayer, bool bScopeOnly);
+	void  ScopeMoves(int nSlot, CPlayer *pPlayer);              // walking takes the scope down, as in the original
+	void  AimState(int nSlot, CPlayer *pPlayer, bool bScope);   // aiming / no running while it lasts
 	bool  HasScope(CPlayer *pPlayer);   // the weapon in hand aims through a scope picture (not iron sights)
 	void  PadAimP1(CPlayer *pP1);      // player 1 on a controller: aim while the trigger is held
 	int   ScopeStep(int nSlot, CPlayer *pPlayer);  // the zoom step of their scope, from 1

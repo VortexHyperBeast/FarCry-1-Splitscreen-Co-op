@@ -5576,6 +5576,7 @@ void CCoopManager::UpdateAfterClient()
 		if (!pPlayer->IsAlive() || p.bDowned || pPlayer->m_pVehicle || p.idRide)
 			p.bAiming = false;
 		UpdateGadgets(i, pPlayer, fFrameTime);
+		ScopeMoves(i, pPlayer);
 		const bool bScope = p.bAiming && !p.bBinoc && HasScope(pPlayer);
 		float fTarget = p.bAiming && (!bScope || IsScoped(i, pPlayer)) ? GetAimZoom(pPlayer) : 1.0f;
 		if (p.bBinoc)
@@ -5584,7 +5585,7 @@ void CCoopManager::UpdateAfterClient()
 		p.fZoom += (fTarget - p.fZoom) * (fStep > 1.0f ? 1.0f : fStep);
 		if (fabsf(p.fZoom - fTarget) < 0.01f)
 			p.fZoom = fTarget;
-		pPlayer->m_stats.aiming = p.bAiming;
+		AimState(i, pPlayer, bScope);
 
 		if (bHud)
 		{
@@ -9539,6 +9540,12 @@ float CCoopManager::GetAimZoom(CPlayer *pPlayer)
 // fire mode in use allows it.
 bool CCoopManager::HasScope(CPlayer *pPlayer)
 {
+	return CanAim(pPlayer, true);
+}
+
+// The weapon in hand can aim at all (bScopeOnly: through a scope picture).
+bool CCoopManager::CanAim(CPlayer *pPlayer, bool bScopeOnly)
+{
 	CWeaponClass *pWeapon = pPlayer->GetSelectedWeapon();
 	IScriptObject *pSO = pWeapon ? pWeapon->GetScriptObject() : 0;
 	if (!pSO)
@@ -9546,7 +9553,7 @@ bool CCoopManager::HasScope(CPlayer *pPlayer)
 	bool bFlag = false;
 	if (CoopScriptFlag(pSO, "NoZoom", bFlag) && bFlag)
 		return false;
-	if (CoopScriptFlag(pSO, "AimMode", bFlag) && bFlag)
+	if (bScopeOnly && CoopScriptFlag(pSO, "AimMode", bFlag) && bFlag)
 		return false;
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	_SmartScriptObject soParams(pSS, true);
@@ -9558,6 +9565,7 @@ bool CCoopManager::HasScope(CPlayer *pPlayer)
 
 // The zoom step of this player's scope (from 1); another weapon starts at the first.
 static int s_nScopeStep[COOP_MAX_PLAYERS];
+static bool s_bScopeWalked[COOP_MAX_PLAYERS];      // the scope came down because they moved (ScopeMoves)
 static int s_nScopeWeapon[COOP_MAX_PLAYERS];
 int CCoopManager::ScopeStep(int nSlot, CPlayer *pPlayer)
 {
@@ -9582,13 +9590,13 @@ void CCoopManager::ScopeButtons(int nSlot, CPlayer *pPlayer, SCoopPadState &pad,
 		s_nScopeStep[nSlot] = 1;      // (each look through it starts at the first step, as player 1's does)
 	if (!((pad.buttons | pad.pressed) & nMask) || !p.bAiming || p.bBinoc || !pPlayer)
 		return;
-	if (nSlot > 0 ? !IsScoped(nSlot, pPlayer) : (p.bDowned || pPlayer->m_pVehicle || !pPlayer->IsAlive() || !HasScope(pPlayer)))
+	if (p.bDowned || p.idRide || pPlayer->m_pVehicle || !pPlayer->IsAlive() || !HasScope(pPlayer))
 		return;
 	int nDir = (pad.pressed & nMask & COOP_PAD_UP) ? 1 : (pad.pressed & nMask & COOP_PAD_DOWN) ? -1 : 0;
 	pad.buttons &= ~nMask;
 	pad.pressed &= ~nMask;
-	if (!nDir)
-		return;
+	if (!nDir || (nSlot > 0 && !IsScoped(nSlot, pPlayer)))
+		return;            // (trigger held, scope down because they walk: still not the flashlight)
 	if (nSlot == 0)
 	{
 		// (player 1 has the game's own scope)
@@ -9617,7 +9625,44 @@ bool CCoopManager::IsScoped(int nSlot, CPlayer *pPlayer)
 	const SCoopPlayer &p = m_players[nSlot];
 	return p.bAiming && !p.bBinoc && !p.bDowned && !p.idRide && pPlayer->IsAlive() && !pPlayer->m_pVehicle
 		&& !pPlayer->m_pMountedWeapon && !pPlayer->m_stats.reloading && !pPlayer->IsSwimming() && !IsCutscene()
-		&& HasScope(pPlayer);
+		&& !s_bScopeWalked[nSlot] && HasScope(pPlayer);
+}
+
+// As the original game does with its scope (BasicWeapon.lua, outOfScopeTime): half a second of moving on
+// foot takes it down, and it does not come up while running. With the trigger still held it is back
+// when they stand (player 1: PadAimP1).
+void CCoopManager::ScopeMoves(int nSlot, CPlayer *pPlayer)
+{
+	static float s_fMovesSince[COOP_MAX_PLAYERS];
+	if (nSlot <= 0 || nSlot >= COOP_MAX_PLAYERS)
+		return;
+	const SCoopPlayer &p = m_players[nSlot];
+	const float fNow = CoopSeconds();
+	if (!p.bAiming || p.bBinoc || !(pPlayer->m_stats.moving || pPlayer->m_stats.running))
+	{
+		s_fMovesSince[nSlot] = 0;
+		s_bScopeWalked[nSlot] = !p.bAiming && pPlayer->m_stats.running;      // (pressed while running: not yet)
+		return;
+	}
+	if (s_fMovesSince[nSlot] <= 0 || fNow < s_fMovesSince[nSlot])
+		s_fMovesSince[nSlot] = fNow;
+	if (fNow - s_fMovesSince[nSlot] > 0.5f)
+	{
+		s_bScopeWalked[nSlot] = true;
+		s_nScopeStep[nSlot] = 1;
+	}
+}
+
+// What the original game sets while somebody aims: "aiming", and no running (iron sights too).
+void CCoopManager::AimState(int nSlot, CPlayer *pPlayer, bool bScope)
+{
+	const SCoopPlayer &p = m_players[nSlot];
+	pPlayer->m_stats.aiming = p.bAiming;
+	if (p.bRemote)
+		return;            // (their own PC does this and sends where they are)
+	if (bScope && !IsScoped(nSlot, pPlayer))
+		pPlayer->m_stats.aiming = false;
+	pPlayer->m_stats.bForceWalk = pPlayer->m_stats.aiming && !p.bBinoc && !pPlayer->m_stats.reloading && CanAim(pPlayer, false);
 }
 
 void CCoopManager::DropViewLayers(CPlayer *pPlayer)

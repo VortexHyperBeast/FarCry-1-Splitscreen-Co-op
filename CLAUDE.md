@@ -32,6 +32,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 - Chat key Y (T = heat goggles), only online. Leaving = hold BACK 3 s. Revived players have 60% health.
 - A mounted gun is free for the next player only when nobody stands in the gunner's place any more (the original script's check for room, splitscreen and online alike).
 - An exploding vehicle hurts teammates even with friendly fire off (as in the original game).
+- Aiming on a controller = hold LT, for all four (mouse as in the original). Moving 0.5 s takes a scope down and nobody runs while aiming, as in the original game.
 
 ## Open bugs
 - All pads drive player 1 when Steam Input is on: Steam > Far Cry > Properties > Controller > disable it.
