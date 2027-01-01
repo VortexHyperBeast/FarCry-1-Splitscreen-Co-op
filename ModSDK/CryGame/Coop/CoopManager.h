@@ -782,6 +782,14 @@ private:
 	int  NetTestLight(int ph);
 	int  NetTestLadder(int c, int ph);
 	int  NetTestGunSeat(int c, int ph);
+	int  NetTestRare(int c, int ph);      // CoopNetTestRare.inl
+	int  NetTestThree(int ph);
+	static bool RareCarries(CPlayer *pi, int nWeapon);
+	int  RareUp(float fIn, float fLimit, const char *szWhat, bool bAnyNumber);
+	int  RareSound(const char *szWhat, float fTook);
+public:
+	void NetTestOwn();
+private:
 	void NetLook(int nSlot, float fPitch, float fYaw);
 	int  NetTestWalk(int nStep, const char *szWhat);
 	int  NetTestLong(int c, int ph, float fIn);

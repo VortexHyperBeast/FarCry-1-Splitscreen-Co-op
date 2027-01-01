@@ -46,6 +46,7 @@
 
 void CoopTrack(const char *szFormat, ...);
 EntityId CoopFetchedEnemy(int nSlot, int &nHealthBefore);   // CoopManager.cpp
+EntityId CoopPlacedPickup(int nSlot, int &nWeapon);
 extern std::vector<string> g_coopEvents;
 
 static ICVar *coop_net_test = 0;
@@ -53,9 +54,9 @@ static ICVar *coop_net_test = 0;
 enum
 {
 	// host to the joined PC
-	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk, eTCar, eTCarPic,
+	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk, eTCar, eTCarPic, eTVar, eTOwn, eTWatch,
 	// joined PC to the host
-	eTState = 20, eTThings, eTCarIs, eTText
+	eTState = 20, eTThings, eTCarIs, eTText, eTNote
 };
 
 static const float kStateEvery  = 0.25f;     // seconds between two reports
@@ -71,7 +72,7 @@ struct SRepHead
 	char szLevel[20];
 	unsigned char nFlags, nFps, nPlayers, nPeople, nNades;      // (nNades: grenades lying or flying within 45 m)
 	unsigned int nGoals;
-	short nHealth, nArmor, nClip;
+	short nHealth, nArmor, nClip, nMem;                         // (nMem: MB of address space in use)
 };
 struct SRepPlayer
 {
@@ -100,7 +101,7 @@ struct SRepThing
 	unsigned short v[3];
 };
 #pragma pack(pop)
-enum { RH_MENU = 1, RH_CUT = 2, RH_VIDEO = 4, RH_COOPMENU = 8, RH_IN = 16 };
+enum { RH_MENU = 1, RH_CUT = 2, RH_VIDEO = 4, RH_COOPMENU = 8, RH_IN = 16, RH_QUIET = 32 };
 enum { RP_DOWN = 1, RP_LIMP = 2, RP_ALIVE = 4, RP_HIDDEN = 8, RP_THERE = 16, RP_CROUCH = 32, RP_BINOC = 64, RP_LIGHT = 128, RP_HEAT = 256, RP_LADDER = 512 };
 enum { RT_GONE = 1, RT_HIDDEN = 2, RT_PLACED = 4, RT_PICKUP = 8, RT_DOOR = 16 };
 
@@ -235,6 +236,17 @@ struct SRepCar;
 static void OnCar(const SRepCar &c);
 static void OnCarIn(SIn &in);
 static void CarPicHere(int nStep, const char *szName);
+// CoopNetTestRare.inl
+static int   MemUsed();
+static void  NotesSend();
+static void  OnNote(SIn &in);
+static void  RareVarHere(int i, float f);
+static void  RareRestore();
+static void  OwnStart(int nWho);
+static bool  OwnRuns();
+static void  WatchStart(float f);
+static void  WatchFrame();
+static float s_fQuietAt = -100.0f;    // this PC said "the host's game is not answering"
 
 static void SendThings(const unsigned short *pIdx, int n)
 {
@@ -270,7 +282,10 @@ void CCoopManager::NetTestReport()
 	strncpy(h.szLevel, szLevel ? szLevel : "", sizeof(h.szLevel) - 1);
 	CPlayer *pMe = GetPlayer(GetP1Id());
 	h.nFlags = (m_pGame->m_bMenuOverlay ? RH_MENU : 0) | (IsCutscene() ? RH_CUT : 0) | (IsVideoUp() ? RH_VIDEO : 0) | (m_bMenuOpen ? RH_COOPMENU : 0) |
-		(pMe && m_bGuest && CoopNetMySlot() >= 0 ? RH_IN : 0);
+		(pMe && m_bGuest && CoopNetMySlot() >= 0 ? RH_IN : 0) | (CoopSeconds() - s_fQuietAt < 20.0f ? RH_QUIET : 0);
+	h.nMem = (short)MemUsed();
+	if (h.nFlags & RH_IN)
+		NotesSend();
 	h.nFps = (unsigned char)CLAMP(m_pGame->GetSystem()->GetITimer()->GetFrameRate(), 0.0f, 255.0f);
 	h.nGoals = TGoals();
 	Vec3 vMe(0, 0, 0);
@@ -452,7 +467,7 @@ void CCoopManager::NetTestDo(int nWhat, const void *pData, int nSize)
 		float f = 0;
 		if (!in.Get(&f, 4))
 			return;
-		f = CLAMP(f, 0.0f, 60.0f);
+		f = CLAMP(f, 0.0f, 90.0f);
 		CoopTrack("net test: this PC stands still for %.0f s", f);
 		Sleep((DWORD)(f * 1000.0f));
 		break;
@@ -470,6 +485,32 @@ void CCoopManager::NetTestDo(int nWhat, const void *pData, int nSize)
 		unsigned int id = 0;
 		if (in.Get(&id, 4))
 			CarAnswer((EntityId)id);
+		break;
+	}
+	case eTVar:
+	{
+		float a[2];
+		if (in.Get(a, sizeof(a)))
+			RareVarHere((int)a[0], a[1]);
+		break;
+	}
+	case eTOwn:
+	case eTWatch:
+	{
+		float f = 0;
+		SCoopNetStatus st;
+		CoopNetGetStatus(st);
+		if (!in.Get(&f, 4) || !st.szHost[0])
+			return;
+		s_szBackTo = st.szHost;
+		s_fLeaveAt = CoopSeconds() + 0.2f;
+		if (nWhat == eTOwn)
+			OwnStart(1);
+		else
+		{
+			s_fBackAt = CoopSeconds() + 1.5f;
+			WatchStart(CLAMP(f, 10.0f, 600.0f));
+		}
 		break;
 	}
 	case eTCarPic:
@@ -505,6 +546,13 @@ static void ClientFrame()
 		s_fBackAt = 0;
 		CoopTrack("net test: joins %s again", s_szBackTo.c_str());
 		pJoin->Set(s_szBackTo.c_str());
+	}
+	WatchFrame();
+	{
+		SCoopNetStatus st;
+		CoopNetGetStatus(st);
+		if (st.nState == 3 && st.fSilent > 4.0f)     // (as CCoopManager::OnlineBanner)
+			s_fQuietAt = fNow;
 	}
 	if (!CoopNetClient() || !g_pCoop || !TGame()->m_pClient || !TGame()->m_pClient->IsConnected() || TGame()->IsLoadingLevelFromFile())
 		return;
@@ -922,6 +970,8 @@ static void OnTest(int nFrom, CStream &stm)
 	}
 	else if (nKind == eTCarIs)
 		OnCarIn(in);
+	else if (nKind == eTNote)
+		OnNote(in);
 	else if (nKind == eTText)
 	{
 		STextIs t;
@@ -1134,6 +1184,9 @@ enum
 	NC_STILLHOST, NC_ALLDOWN, NC_LOADTWICE, NC_LOADRIDE, NC_LEAVERIDE, NC_LEAVEREVIVE, NC_NEXTDOWN, NC_NEXTDRIVE,
 	NC_NADE, NC_LIGHT, NC_LADDER, NC_LEAVELADDER, NC_LEAVESCENE,
 	NC_GUNSEAT, NC_LEAVEGUNSEAT, NC_LOADGUNSEAT,
+	// "online:rare" (CoopNetTestRare.inl); those that change the level last
+	NC_RARE_FIRST, NC_STILL15 = NC_RARE_FIRST, NC_STILLH15, NC_STILLBOTH, NC_STILL80, NC_STILLDRIVE, NC_STILLRIDE, NC_LEAVEWATER, NC_LEAVEREVIVED, NC_SAMEITEM, NC_SAMEKILL, NC_FPS, NC_CHEATSJ,
+	NC_LEAVEHOSTDOWN, NC_JOINLOAD, NC_LOADFAST, NC_THREE, NC_TENLOADS, NC_NEXTSCREEN, NC_JOINLEVEL, NC_TENLEVELS, NC_OWNJ, NC_JOINQUIT, NC_OWNH, NC_RARE_LAST = NC_OWNH,
 	NC_ST_FIRST, NC_ST_TAG = NC_ST_FIRST, NC_ST_DROP, NC_ST_HINT, NC_ST_PICKUP, NC_ST_AMMO, NC_ST_HEAL, NC_ST_FF, NC_ST_GUN, NC_ST_WEAPONS, NC_ST_BODIES, NC_ST_RESPAWN, NC_ST_SEATS, NC_ST_GUNSEAT, NC_ST_MIX, NC_COUNT
 };
 static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT] =
@@ -1178,6 +1231,30 @@ static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT
 	{ "gunseat", "the Buggy's gun seat: host and joined player in turn, goes down at it", false },
 	{ "leavegunseat", "leaves at the Buggy's gun while the host drives, comes back", false },
 	{ "loadgunseat", "a checkpoint is loaded that was saved with the host at the Buggy's gun", false },
+	// "online:rare"
+	{ "still15", "the joined PC stands still for 15 s: nothing hurts them, they play on without a load", false },
+	{ "stillhost15", "the host's PC stands still for 15 s, the joined PC says so", false },
+	{ "stillboth", "both PCs stand still for 30 s, 5 s apart", false },
+	{ "still80", "the joined PC stands still for 80 s: taken out, comes back by itself as it was", false },
+	{ "stilldrive", "the joined player drives with the host aboard, their PC stands still for 10 s", false },
+	{ "stillride", "the host drives with the joined player aboard, whose PC stands still for 10 s", false },
+	{ "leavewater", "leaves while swimming, comes back", false },
+	{ "leaverevived", "leaves while the host revives them, comes back", false },
+	{ "sameitem", "both on the same weapon pickup at the same moment", false },
+	{ "samekill", "both shoot the same enemy", false },
+	{ "fps", "slow and fast PCs: walking and fire rate stay the same", false },
+	{ "cheatsj", "god mode, endless ammo and friendly fire set on the joined PC do nothing", false },
+	{ "leavehostdown", "leaves while the host is down: the host starts again alone, they join again", false },
+	{ "joinload", "joins while the host loads a checkpoint", false },
+	{ "loadfast", "two more loads while the host's game waits for them", false },
+	{ "three", "three PCs: one leaves, revive, drive, load, both join in the same second", false },
+	{ "tenloads", "ten checkpoint loads in a row, memory", false },
+	{ "nextscreen", "the level ends while their co-op screen is open", false },
+	{ "joinlevel", "joins while the host loads the next level", false },
+	{ "tenlevels", "ten level changes in a row, memory", false },
+	{ "ownj", "the joined PC leaves for a splitscreen game of its own, then comes back", false },
+	{ "joinquit", "the host goes to the main menu while they load the level, then hosts again", false },
+	{ "ownh", "the host plays a splitscreen game of its own, then hosts again", false },
 	// the splitscreen self-tests with the joined player as player 2 ("online:features" = all of them)
 	{ "tag", "splitscreen self-test: binocular tags", false },
 	{ "drop", "splitscreen self-test: drop and swap weapons", false },
@@ -1272,7 +1349,7 @@ static void HoldAi(bool bHold)
 	s_bAiHeld = bHold;
 }
 
-// coop_selftest=online | online:CASE,CASE,... | online:from:CASE | online:features (the splitscreen self-tests) | online:campaign[:LEVEL[:one]] | online:vehicles... (CoopNetTestCars.inl) | online:stop
+// coop_selftest=online | online:CASE,CASE,... | online:from:CASE | online:features (the splitscreen self-tests) | online:rare (CoopNetTestRare.inl) | online:campaign[:LEVEL[:one]] | online:vehicles... (CoopNetTestCars.inl) | online:stop
 void CCoopManager::NetTestStart(const char *szArg)
 {
 	string sz = szArg ? szArg : "";
@@ -1311,7 +1388,8 @@ void CCoopManager::NetTestStart(const char *szArg)
 		}
 		string szList = "," + sz + ",";
 		for (int c = 0; c < NC_COUNT; c++)
-			if (sz.empty() ? s_cases[c].bAll : nFrom >= 0 ? (c >= nFrom && s_cases[c].bAll) : (strstr(szList.c_str(), (string(",") + s_cases[c].szName + ",").c_str()) != 0 || (c >= NC_ST_FIRST && strstr(szList.c_str(), ",features,"))))
+			if (sz.empty() ? s_cases[c].bAll : nFrom >= 0 ? (c >= nFrom && s_cases[c].bAll) : (strstr(szList.c_str(), (string(",") + s_cases[c].szName + ",").c_str()) != 0 || (c >= NC_ST_FIRST && strstr(szList.c_str(), ",features,")) ||
+				(c >= NC_RARE_FIRST && c <= NC_RARE_LAST && strstr(szList.c_str(), ",rare,"))))
 				s_nt.cases.push_back(c);
 		if (s_nt.cases.empty())
 		{
@@ -1341,6 +1419,7 @@ void CCoopManager::NetTestEnd()
 		return;
 	s_nt.bOn = false;
 	HoldAi(false);
+	RareRestore();
 	if (s_nt.nStage >= 0 && !s_nt.bCampaign)
 	{
 		coop_god->Set(s_nt.nGod);
@@ -2107,6 +2186,8 @@ int CCoopManager::NetTestCase(int c, int ph)
 	case NC_LOADGUNSEAT:
 		return NetTestGunSeat(c, ph);
 	}
+	if (c >= NC_RARE_FIRST && c <= NC_RARE_LAST)
+		return NetTestRare(c, ph);
 	return 2;
 }
 
@@ -2430,12 +2511,23 @@ int CCoopManager::NetTestLadder(int c, int ph)
 }
 
 // Gone (bGoing), then back with a body.
+static unsigned int s_nOthers = 0;            // joined PCs beside the one that leaves
+static unsigned int OthersNow(int n)
+{
+	unsigned int m = 0;
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (i != n && CoopNetSlot(i))
+			m |= 1u << i;
+	return m;
+}
+
 int CCoopManager::NetTestAway(bool bGoing, const char *szWhat)
 {
 	int n = s_nt.n;
 	float fNow = CoopSeconds(), fIn = fNow - s_nt.fPhase;
 	if (bGoing)
 	{
+		s_nOthers = OthersNow(n);
 		if (!CoopNetSlot(n))
 		{
 			s_nt.i1 = m_nLevelCounter;
@@ -2452,7 +2544,7 @@ int CCoopManager::NetTestAway(bool bGoing, const char *szWhat)
 	if (!bBack)
 	{
 		for (int i = 1; i < COOP_MAX_PLAYERS && fIn > 5.0f; i++)
-			if (i != n && m_players[i].bRemote && Answers(i))
+			if (i != n && !(s_nOthers & (1u << i)) && m_players[i].bRemote && Answers(i))
 			{
 				s_nt.n = i;
 				FAILED("%s: came back as player %d, not as %d", szWhat, i + 1, n + 1);
@@ -3066,6 +3158,11 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 	FAILED("error in the test: phase %d", ph);
 }
 
+static float CaseLimit(int c)
+{
+	return c == NC_TENLOADS || c == NC_TENLEVELS ? 3600.0f : c >= NC_ST_FIRST || c == NC_THREE || c == NC_OWNJ || c == NC_OWNH || c == NC_JOINQUIT ? 900.0f : 420.0f;
+}
+
 void CCoopManager::NetTestTick()
 {
 	if (!s_nt.bOn)
@@ -3103,9 +3200,9 @@ void CCoopManager::NetTestTick()
 		s_nt.fOk = 0;
 	}
 	ICVar *pIgnore = TVar("ai_ignoreplayer");
-	if (pIgnore && pIgnore->GetIVal() != 1)
+	if (pIgnore && pIgnore->GetIVal() != 1 && !OwnRuns())
 		pIgnore->ForceSet("1");
-	if (coop_god->GetIVal() != 1)
+	if (coop_god->GetIVal() != 1 && !OwnRuns())
 		coop_god->Set(1);
 	if (s_nt.bCars)
 	{
@@ -3154,16 +3251,18 @@ void CCoopManager::NetTestTick()
 		else if (nR == 2)
 		{
 			HoldAi(false);
+			RareRestore();
 			s_nt.nStage = 2;
 			s_nt.fStage = fNow;
 			coop_death_restart->Set(s_nt.nRestart);
 			coop_bleedout_time->Set(s_nt.fBleed);
 			coop_respawn_time->Set(s_nt.fRespawn);
 		}
-		else if (fNow - s_nt.fCase > (c >= NC_ST_FIRST ? 900.0f : 420.0f))
+		else if (fNow - s_nt.fCase > CaseLimit(c))
 		{
-			NetResult(1, "stopped after %d minutes in phase %d", c >= NC_ST_FIRST ? 15 : 7, s_nt.nPhase);
+			NetResult(1, "stopped after %.0f minutes in phase %d", CaseLimit(c) / 60.0f, s_nt.nPhase);
 			HoldAi(false);
+			RareRestore();
 			s_nt.nStage = 2;
 			s_nt.fStage = fNow;
 		}
@@ -3186,6 +3285,7 @@ void CCoopManager::NetTestTick()
 }
 
 #include "CoopNetTestCars.inl"
+#include "CoopNetTestRare.inl"
 
 // The Buggy's gun seat: whoever sits there has the gun, the driver has none meanwhile, on
 // both PCs. s_nt.v1 = the shots before (x = player 1, y = the joined player).
@@ -3435,6 +3535,7 @@ void CoopNetTestFrame()
 		ClientFrame();
 	if (CoopNetHosting())
 		HostFrame();
+	g_pCoop->NetTestOwn();
 	g_pCoop->NetTestTick();
 }
 
