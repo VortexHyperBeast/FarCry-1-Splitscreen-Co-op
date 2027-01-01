@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## after v2.08 (compiles, UNTESTED)
+- TEST TOOL (splitscreen): log lines `flicker:` name everybody who is missing in a view for 1 to 40 pictures and then drawn again, with place,
+  distance, how far camera and person moved, rooms and update level, and say when lights at a view's camera go out for a moment (`WatchDropouts`,
+  CoopDisplay.cpp). Small movement = real flicker; large = walked behind something. `cvar.coop_flicker_log=0` = off. The line "lights near
+  each view's camera" also gives each camera's place and direction. Reason: on 451 the reported flicker did not show on Pier with
+  both fixes off, so neither cause in v2.08 is proven.
+
 ## v2.08 = coop-run451 (protocol 11), UNTESTED
 - FIX (splitscreen), the same report: textures and people outdoors (443, Pier, player 1's view). Likely cause, by code and log, NOT yet seen in the
   game: the engine's list holds 128 lights and refuses all after that, the sun too, which it adds last. Since the exact light test is off in splitscreen

@@ -533,6 +533,7 @@ private:
 	bool VehicleSunk(IEntity *pVehicle);
 	bool IsNextToDowned(int nSlot) const;   // a downed teammate's helper or reviver
 	void KeepSeenThings(int nFirstId);   // after the last view: what any view saw counts as seen (lamps, characters)
+	void WatchDropouts(int nSlot, int nIdBefore, bool bFirst);   // log: people and lights missing in a view for a few pictures
 	void KeepPartnersAwake();        // wake entities near players 2-4 (the engine wakes only what is drawn)
 	void CheckVehicleExits();        // got out onto the vehicle itself (a beached boat): put beside it
 	void CheckSpawnPlaces();         // players 2-4 hidden while a cutscene plays
@@ -912,6 +913,7 @@ private:
 	ICVar *coop_test_ammo;         // test: co-op players never run out of ammo
 	ICVar *coop_test_damage;       // test: damage multiplier for co-op players' hits on others
 	ICVar *coop_light_feed;        // 1 = each view gets its own lights (FeedLights)
+	ICVar *coop_flicker_log;       // 1 = log what drops out of a view for a moment (WatchDropouts)
 	ICVar *coop_keep_seen;         // 1 = what any view saw counts as seen (KeepSeenThings)
 	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)
 	ICVar *coop_light_vis;         // 1 = split views: lights are not dropped by the engine's 'seen last frame' test
