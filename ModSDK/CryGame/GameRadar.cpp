@@ -326,6 +326,7 @@ void CXGame::DrawRadar(float x, float y, float w, float h, float fRange, INT_PTR
   {
     if(sscanf(pRadarObjective, "%f %f %f", &pObjectivePos.x, &pObjectivePos.y, &pObjectivePos.z)!=3)
     {
+      (*pEntities)->EndIteration();
       return;
     }
 

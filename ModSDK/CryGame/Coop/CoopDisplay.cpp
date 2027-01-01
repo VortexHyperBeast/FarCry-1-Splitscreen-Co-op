@@ -409,7 +409,7 @@ void CCoopManager::UpdateWarp()
 {
 	if (m_bGuest)
 	{
-		// Online, on a joined PC: only "view", "skin:1", "freeze:N" and "displaylost:N" are this PC's own business.
+		// Online, on a joined PC: only "view", "skin:1", "freeze:N", "stackleak:N" and "displaylost:N" are this PC's own business.
 		if (coop_event && coop_event->GetString() && stricmp(coop_event->GetString(), "view") == 0)
 		{
 			coop_event->Set("");
@@ -427,6 +427,8 @@ void CCoopManager::UpdateWarp()
 				CoopTrack("event 'freeze': the game stands still for %d s", n);
 				Sleep(n * 1000);
 			}
+			else if (strnicmp(g_coopEvents.front().c_str(), "stackleak:", 10) == 0)
+				CoopStackTestLeak(atoi(g_coopEvents.front().c_str() + 10));
 			else if (strnicmp(g_coopEvents.front().c_str(), "displaylost:", 12) == 0)
 				CoopDisplayTestLost(atoi(g_coopEvents.front().c_str() + 12));
 			else
@@ -551,6 +553,8 @@ void CCoopManager::UpdateWarp()
 		}
 		else if (!pSp && strnicmp(szEv, "displaylost:", 12) == 0)
 			CoopDisplayTestLost(atoi(szEv + 12));
+		else if (!pSp && strnicmp(szEv, "stackleak:", 10) == 0)
+			CoopStackTestLeak(atoi(szEv + 10));
 		else if (!pSp && strnicmp(szEv, "gammahang:", 10) == 0)
 			CoopGammaTestHang(atoi(szEv + 10));
 		else if (!pSp && strnicmp(szEv, "freeze:", 7) == 0)

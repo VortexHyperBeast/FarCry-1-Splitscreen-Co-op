@@ -54,31 +54,46 @@ end
 ---------------------------------------------------------------------------
 -- Wrapping.
 ---------------------------------------------------------------------------
+-- How many functions of ours lie around one of the game's: one or two is right. A number
+-- that grows from level to level means that something is wrapped again and again.
+if (not g_CoopDepth) then g_CoopDepth = {}; end
+function Coop_Wrapped(f, w)
+	local n = (g_CoopDepth[f] or 0) + 1;
+	g_CoopDepth[w] = n;
+	return w;
+end
+
+function Coop_WrapReport(text)
+	local most, n = 0, 0;
+	for f, d in g_CoopDepth do n = n + 1; if (d > most) then most = d; end end
+	Game:CoopTrack("scripts: "..text.."; "..n.." functions wrapped, at most "..most.." around one");
+end
+
 function Coop_NW_Mute(f)
-	return function(a, b, c, d)
+	return Coop_Wrapped(f, function(a, b, c, d)
 		if (g_CoopNetRole == 2) then return; end
 		return %f(a, b, c, d);
-	end
+	end);
 end
 
 -- (music also changes where each player walks: that stays on every PC)
 Coop_NW_Own = { MusicMoodSelector = 1, MusicThemeSelector = 1, PlaceableGeneric = 1 };
 
 function Coop_NW_WrapEvent(f, k, own)
-	return function(self, a, b)
+	return Coop_Wrapped(f, function(self, a, b)
 		if (g_CoopNetRole == 2 and not g_NWReplay and not %own) then return; end
 		local r = %f(self, a, b);
 		if (g_CoopNetRole == 1) then Coop_NW_Note(self, %k); end
 		return r;
-	end
+	end);
 end
 
 function Coop_NW_WrapBoom(f)
-	return function(self, a, b)
+	return Coop_Wrapped(f, function(self, a, b)
 		if (g_CoopNetRole == 2) then return; end
 		if (g_CoopNetRole == 1 and type(self) == "table" and self.id) then Coop_NW_Say("Boom", self.id); end
 		return %f(self, a, b);
-	end
+	end);
 end
 
 function Coop_NW_PatchClass(name)
@@ -456,13 +471,13 @@ function Coop_NW_Broadcast(sender, ev)
 end
 
 function Coop_NW_WrapMission(f)
-	return function(a, b, c, d)
+	return Coop_Wrapped(f, function(a, b, c, d)
 		if (g_CoopNetRole ~= 1) then return %f(a, b, c, d); end
 		g_NWDepth = g_NWDepth + 1;
 		local r = %f(a, b, c, d);
 		g_NWDepth = g_NWDepth - 1;
 		return r;
-	end
+	end);
 end
 
 function Coop_NW_AddMessage(h, text, life, beep, kill)
