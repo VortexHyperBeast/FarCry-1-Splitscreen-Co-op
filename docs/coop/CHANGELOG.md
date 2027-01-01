@@ -8,6 +8,9 @@
   every player (splitscreen too): speed and smoothed stick to zero, back to the last good place (out of a car: on the car), new physics if
   that does not hold (`CPlayer::CoopSoundBody`). The host does not follow a joined PC more than 100 m away, but tells it the place again.
   NOT known: what makes the speed no number; log line "error: ... body broken (at ..., speed ...)" names the values.
+- FIX, 434 R1 (Carrier, splitscreen 2P): a partner saved at a mounted gun more than 12 m from player 1 was put back at it by the load, then
+  taken off and put next to player 1 by the "team together after a load" rule. Whoever holds a gun they stand at stays there
+  (`at the mounted gun ... as saved: stays there`); everybody else far off still comes to the team, as before.
 - Campaign on 429, the 9 SKIPPED steps hide nothing a player needs: 3 waits after the level had already ended, 3 optional walks to places with
   no free ground, 3 optional drives in which the test's driver gets stuck or falls into a gorge (the same in splitscreen runs before).
 - Tester: `cvar.coop_event=breakbody:N` breaks player N's speed like that.
