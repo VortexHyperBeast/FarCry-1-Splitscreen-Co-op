@@ -845,6 +845,7 @@ void CCoopManager::SceneTestCamera(bool bOn)
 }
 
 void CoopVoteState(int &nKind, int &nHave, int &nNeed, bool &bDecided);
+int CoopVoteSkips();
 
 // coop_selftest=vote: the scene's skip vote with the players of this PC (a level, 2-4 players,
 // each with a controller; player 1 votes with the skip key). The test scene is a camera
@@ -895,10 +896,12 @@ int CCoopManager::VoteTestStep()
 		return 20;
 	case 503:
 		JoinTestResult(nHave == nAct - 1 && !bDone && IsCutscene() ? 0 : 1, "all but one hold A: 0.8 s later %d of %d, the scene plays on (decided %d)", nHave, nAct, bDone ? 1 : 0);
+		s_jt.nA = CoopVoteSkips();
 		Leave(s_jt.nSlot);               // the one who did not vote leaves: the rest decide
 		return 8;
 	case 504:
-		JoinTestResult(bDone && nNeed == nAct - 1 ? 0 : 1, "that one leaves: %d of %d agree, decided %d", nHave, nNeed, bDone ? 1 : 0);
+		// (nAct counts those still here: one less than at the start)
+		JoinTestResult(CoopVoteSkips() > s_jt.nA && nAct == s_jt.nCount - 1 && (nNeed == nAct || nAct < 2) ? 0 : 1, "that one leaves: %d of %d agree, skipped %d time(s), %d player(s) left", nHave, nNeed, CoopVoteSkips() - s_jt.nA, nAct);
 		SceneTestCamera(false);
 		return 10;
 	case 505:
@@ -907,11 +910,13 @@ int CCoopManager::VoteTestStep()
 		return 6;
 	case 506:
 		JoinTestResult(nKind == 1 && nHave == 0 && !bDone ? 0 : 1, "new scene: votes start fresh (have %d, decided %d)", nHave, bDone ? 1 : 0);
+		s_jt.nA = CoopVoteSkips();
 		SkipKey();
 		HOLDA(0);
 		return 20;
 	case 507:
-		JoinTestResult(bDone ? 0 : 1, "everybody now (%d): skipped (have %d of %d)", nAct - 1, nHave, nNeed);
+		// (one player left watching: the key skips at once, no vote; else the vote is won)
+		JoinTestResult(CoopVoteSkips() > s_jt.nA ? 0 : 1, "everybody now (%d player(s)): skipped %d time(s) (have %d of %d)", nAct, CoopVoteSkips() - s_jt.nA, nHave, nNeed);
 		SceneTestCamera(false);
 		m_input.Simulate(s_jt.nPad, COOP_PAD_START, 0.2f, 0);      // the one who left comes back
 		return 60;

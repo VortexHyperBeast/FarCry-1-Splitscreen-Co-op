@@ -32,6 +32,7 @@
 
 static const float kHoldTime = 0.8f;
 
+static int      s_nSkips = 0;        // times a scene was skipped (a won vote, or one player watches)
 static int      s_nKind = 0;         // 0 no scene, 1 cutscene, 2 story video
 static unsigned s_nStart = 0;        // host: who watched when it began (bits = units)
 static unsigned s_nVoted = 0;        // host: who voted
@@ -93,6 +94,7 @@ bool CCoopManager::VoteNeeded() const
 // The scene ends, for everybody on the host (the joined PCs follow the host's own scene).
 void CCoopManager::SkipNow()
 {
+	s_nSkips++;
 	int nKind = s_nKind;
 	if (!nKind)
 		nKind = IsCutscene() ? 1 : 2;
@@ -167,6 +169,8 @@ void CoopVoteNetMsg(int nFrom, CStream &stm)
 }
 
 // For the self-test (CoopJoin.cpp, coop_selftest=vote).
+int CoopVoteSkips() { return s_nSkips; }
+
 void CoopVoteState(int &nKind, int &nHave, int &nNeed, bool &bDecided)
 {
 	nKind = s_nKind;
