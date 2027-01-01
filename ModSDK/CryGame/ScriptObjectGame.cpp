@@ -372,8 +372,6 @@ int CScriptObjectGame::CoopSkipKey(IFunctionHandler *pH)
 {
 	if (g_pCoop)
 		g_pCoop->SkipKey();
-	else if (m_pGame->GetSystem()->GetIMovieSystem())
-		m_pGame->GetSystem()->GetIMovieSystem()->StopAllCutScenes();
 	return pH->EndFunction();
 }
 
