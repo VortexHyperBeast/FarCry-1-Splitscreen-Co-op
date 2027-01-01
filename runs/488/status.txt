@@ -1,0 +1,7 @@
+run=488
+sha=920ea4d3c6156f6f1c089c576d795f36101d43cd
+ref=claude/v1.78-view-fixes
+outcome=success
+error_lines=0
+release=success
+package=success
