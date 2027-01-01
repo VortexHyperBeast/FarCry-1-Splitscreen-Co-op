@@ -434,6 +434,8 @@ void CCoopManager::UpdateWarp()
 				CoopStackTestLeak(atoi(g_coopEvents.front().c_str() + 10));
 			else if (strnicmp(g_coopEvents.front().c_str(), "displaylost:", 12) == 0)
 				CoopDisplayTestLost(atoi(g_coopEvents.front().c_str() + 12));
+			else if (stricmp(g_coopEvents.front().c_str(), "breakbody:1") == 0)
+				BreakBody(0);                    // (their own)
 			else
 				CoopTrack("event '%s': only the host can do that", g_coopEvents.front().c_str());
 			g_coopEvents.erase(g_coopEvents.begin());

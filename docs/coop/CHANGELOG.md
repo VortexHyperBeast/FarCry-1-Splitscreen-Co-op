@@ -1,6 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.07 (in work), UNTESTED
+- TESTS (online, `CoopWaterTest.inl`): `watercar` = joined player and player 1 get out of a car in shallow, chest-high and deep water and out of a
+  moving one, 16 rounds, each at the wheel in turn; `brokenbody` = breaks the joined player's body on their own PC, on the host's, and player 1's.
+  Both PCs look at every body on every frame (real place, distance from the car, jumps). `breakbody:1` now also works on a joined PC.
 - Standstill of 2.4 s when the co-op screen opens the first time (416, 425, 434): very likely the characters in the skin pictures, all loaded
   in the very first picture of the screen (no other part of it loads anything big; the pictures log stayed empty on 434). Now the screen
   is there first ("loading..." in the skin boxes), then one character at a time. Log: `skin picture NAME: N ms to load, N ms to draw`.
