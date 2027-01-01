@@ -2925,8 +2925,9 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 			s_nt.fPhase = fNow;
 			return 0;
 		}
-		if (c == NC_LEAVESCENE)
+		if (c == NC_LEAVESCENE || c == NC_SCENENOVOTE || c == NC_SCENELATE)
 		{
+			// (nobody is put down here: the vote cases watch the scene as it is)
 			s_nt.nPhase = 60;
 			s_nt.fPhase = fNow;
 			return 0;
@@ -3253,6 +3254,13 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 		}
 		return NetTestWalk(ph - 67, "left in the middle of a cutscene");
 	}
+	if ((c == NC_SCENENOVOTE || c == NC_SCENELATE) && ph >= 61 && ph <= 64)
+	{
+		// Nobody is hurt while a scene plays (no damage, CoopManager.cpp): one who goes down now is a fault.
+		for (int k = 0; k < COOP_MAX_PLAYERS; k++)
+			if (m_players[k].bActive && m_players[k].bDowned)
+				FAILED("P%d went down during the scene, nobody put them down", k + 1);
+	}
 	if (c == NC_SCENELATE && (ph == 63 || ph == 64))
 	{
 		// The joined PC stands still just before the end (a slow PC): the host's cutscene waits for it.
@@ -3319,7 +3327,7 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 		if (!pEnt || !pP1Ent)
 			FAILED("after the cutscene: a player is gone");
 		float d = (pEnt->GetPos() - pP1Ent->GetPos()).Length();
-		bool bOk = pMe->IsAlive() && (c != NC_SCENEDOWN || !p.bDowned) && (d < 40.0f || (c == NC_SCENEDRIVE && pMe->m_pVehicle && d < s_nt.v1.x + 40.0f));
+		bool bOk = pMe->IsAlive() && !p.bDowned && (d < 40.0f || (c == NC_SCENEDRIVE && pMe->m_pVehicle && d < s_nt.v1.x + 40.0f));
 		PASS_OR(bOk, "after the cutscene: P%d is %s, %.0f m from player 1 (%.0f m before)%s", n + 1, p.bDowned ? "down" : "up", d, s_nt.v1.x, pMe->m_pVehicle ? ", still at the wheel" : "");
 		return 2;
 	}
