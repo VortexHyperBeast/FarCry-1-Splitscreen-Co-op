@@ -1902,6 +1902,22 @@ int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, i
 		coop_bleedout_time->Set(3.0f);
 		coop_respawn_time->Set(6.0f);
 	}
+	if (nKind == 2)
+	{
+		// (the Buggy's gun seat: its own steps, the settings and the places are shared)
+		if (nStep == 1)
+		{
+			s_bSeatsOk = s_bSeatsOn && s_nLevel == m_nLevelCounter && pEnt;
+			if (!s_bSeatsOk)
+			{
+				_snprintf(szText, nText, "the player is gone or the level was loaded again meanwhile");
+				return 1;
+			}
+		}
+		if (!s_bSeatsOk || !s_bSeatsOn || !pEnt || s_nLevel != m_nLevelCounter)
+			return -1;
+		return GunSeatTestStep(nStep, nSlot, szText, nText);
+	}
 	if (nStep == 1 || nStep == 5)
 	{
 		s_bSeatsOk = s_bSeatsOn && s_nLevel == m_nLevelCounter && pEnt;
@@ -2057,6 +2073,186 @@ int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, i
 		bool bSwims = pMe->IsSwimming();
 		_snprintf(szText, nText, "out of the %s after that: weapon %d in hand, %s", szKind, nW, bShot ? "fires" : (bSwims ? "does not fire: swimming (the game's rule)" : "does NOT fire"));
 		return !IsHandWeapon(nW) ? 1 : (bShot ? 0 : (bSwims ? 2 : 1));
+	}
+	}
+	return -1;
+}
+
+// ---- Self-test "gunseat" ----------------------------------------------------------------------
+int CCoopManager::GunSeatGunner(IEntity *pV)
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		if (pi && pV && pi->m_pVehicle && pi->m_pVehicle->GetEntity() == pV && pi->m_stats.inVehicleState == CPlayer::PVS_GUNNER)
+			return i;
+	}
+	return -1;
+}
+
+static bool GunShot(CPlayer *pPl, float fLast, int nClip)
+{
+	return pPl && pPl->GetSelectedWeaponId() >= 0 && (pPl->GetWeaponInfo().fireLastShot > fLast || (int)pPl->m_stats.ammo_in_clip < nClip);
+}
+
+// Steps: 1 everyone beside a free Buggy, 2 player 1 drives, 3 the others get in, 4 who sits where,
+// 5 baseline, 6 the driver's fire, 7 at the gun, 8 baseline, 9 the fire of both, 12 down at the gun,
+// 14 back from the gun, 15 free gun and revive.
+int CCoopManager::GunSeatTestStep(int nStep, int nSlot, char *szText, int nText)
+{
+	static float s_fLast[COOP_MAX_PLAYERS];
+	static int s_nClip[COOP_MAX_PLAYERS], s_nPic = 0;
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	SCoopPlayer &p = m_players[nSlot];
+	CPlayer *pMe = p.bActive ? GetPlayer(nSlot == 0 ? GetP1Id() : p.id) : 0;
+	CPlayer *pP1 = GetPlayer(GetP1Id());
+	IEntity *pEnt = pMe ? pMe->GetEntity() : 0;
+	IEntity *pV = s_idSeats ? GetEntity(s_idSeats) : 0;
+	char szCode[256];
+	int nActive = 0;
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		if (m_players[j].bActive)
+			nActive++;
+	if (!pMe || !pEnt || !pP1)
+		return -1;
+	if (nStep != 1 && !pV)
+		return -1;
+	switch (nStep)
+	{
+	case 1:
+	{
+		pSS->SetGlobalValue("g_CoopTestVeh", 0);
+		_snprintf(szCode, sizeof(szCode), "Coop_TestBuggy(%d);", (int)GetP1Id());
+		RunScript(szCode);
+		int nId = 0;
+		CoopGetNumber(pSS, "g_CoopTestVeh", nId);
+		s_idSeats = (EntityId)nId;
+		pV = nId > 0 ? GetEntity(s_idSeats) : 0;
+		if (!pV)
+		{
+			s_bSeatsOk = false;
+			_snprintf(szText, nText, "no free Buggy in this level now (Fort, Boat and Rebellion have one)");
+			return 2;
+		}
+		Vec3 vV = pV->GetPos();
+		CoopTrack("gunseat test: Buggy '%s' at %.1f %.1f %.1f, %d players", pV->GetName(), vV.x, vV.y, vV.z, nActive);
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 3.0f;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		{
+			IEntity *pi = m_players[i].bActive ? GetEntity(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+			if (!pi || m_players[i].bDowned)
+				continue;
+			Vec3 vTo;
+			if (FindFreeSpot(pV, pi, i & 1 ? 90.0f : -90.0f, i < 2 ? 2.6f : 4.0f, vTo) < 0)
+			{
+				float fA = (float)i * gf_PI * 0.5f;
+				vTo = vV + Vec3(3.5f * cry_cosf(fA), 3.5f * cry_sinf(fA), 1.0f);
+			}
+			pi->SetPos(vTo);
+			CoopNetTellPlace(i);
+		}
+		return -1;
+	}
+	case 2:
+		_snprintf(szCode, sizeof(szCode), "Coop_TestDrive(%d, %d);", (int)s_idSeats, (int)pEnt->GetId());
+		RunScript(szCode);
+		return -1;
+	case 3:
+		for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+			if (CPlayer *pi = m_players[i].bActive ? GetPlayer(m_players[i].id) : 0)
+				StartRide(i, pi, pV, "self-test");
+		return -1;
+	case 4:
+	{
+		int nG = GunSeatGunner(pV);
+		bool bDriver = pP1->m_pVehicle && pP1->m_pVehicle->GetEntity() == pV && pP1->m_stats.inVehicleState == CPlayer::PVS_DRIVER;
+		CPlayer *pG = nG >= 0 ? GetPlayer(nG == 0 ? GetP1Id() : m_players[nG].id) : 0;
+		bool bWeapon = pG && pG->m_pVehicle && pG->m_pVehicle->GetWeaponUser() == pG;
+		bool bDrvNone = pP1->GetSelectedWeaponId() < 0 || !pP1->m_pVehicle || pP1->m_pVehicle->GetWeaponUser() != pP1;
+		// (the 4th player aboard is put at the gun, with fewer the driver keeps it)
+		bool bOk = bDriver && (nActive >= 4 ? (nG == 3 && bWeapon && bDrvNone) : nG < 0);
+		char szGun[48];
+		if (nG >= 0)
+			_snprintf(szGun, sizeof(szGun), "taken by P%d, %s", nG + 1, bWeapon ? "has the weapon" : "has NO weapon");
+		else
+			_snprintf(szGun, sizeof(szGun), "free%s", nActive >= 4 ? " (the 4th player should sit there)" : "");
+		_snprintf(szText, nText, "%d players, Buggy: driver %s, gun seat %s", nActive, bDriver ? "P1" : "NOBODY", szGun);
+		if (!bOk)
+			s_bSeatsOk = false;
+		{
+			char szPic[64];
+			_snprintf(szPic, sizeof(szPic), "coop_pic_gunseat-%d-%dplayers.jpg", ++s_nPic, nActive);
+			if (IRenderer *pR = m_pGame->GetSystem()->GetIRenderer())
+				pR->ScreenShot(szPic);
+			CoopTrack("gunseat test: picture %s", szPic);
+		}
+		return bOk ? 0 : 1;
+	}
+	case 5:
+	case 8:
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (CPlayer *pi = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0)
+			{
+				s_fLast[i] = pi->GetSelectedWeaponId() >= 0 ? pi->GetWeaponInfo().fireLastShot : 0;
+				s_nClip[i] = (int)pi->m_stats.ammo_in_clip;
+			}
+		return -1;
+	case 6:
+	{
+		int nG = GunSeatGunner(pV);
+		bool bShot = GunShot(pP1, s_fLast[0], s_nClip[0]);
+		_snprintf(szText, nText, "the driver holds FIRE with %s at the gun: %s", nG >= 0 ? "a gunner" : "nobody", bShot ? "the gun fires" : "no shot");
+		return bShot == (nG < 0) ? 0 : 1;
+	}
+	case 7:
+	{
+		int nG = GunSeatGunner(pV);
+		CPlayer *pG = nG >= 0 ? GetPlayer(nG == 0 ? GetP1Id() : m_players[nG].id) : 0;
+		bool bWeapon = pG && pG->m_pVehicle->GetWeaponUser() == pG && pG->GetSelectedWeaponId() >= 0;
+		bool bDrvNone = pP1->GetSelectedWeaponId() < 0 || !pP1->m_pVehicle || pP1->m_pVehicle->GetWeaponUser() != pP1;
+		bool bDrvSits = pP1->m_pVehicle && pP1->m_stats.inVehicleState == CPlayer::PVS_DRIVER;
+		bool bOk = nG == nSlot && bWeapon && bDrvNone && bDrvSits;
+		_snprintf(szText, nText, "P%d at the gun seat: %s, gunner %s the weapon, driver %s, P1 %s the wheel", nSlot + 1, nG == nSlot ? "in it" : "NOT in it",
+			bWeapon ? "has" : "has NOT", bDrvNone ? "has no weapon and no crosshair" : "STILL HAS THE WEAPON", bDrvSits ? "keeps" : "LOST");
+		{
+			char szPic[64];
+			_snprintf(szPic, sizeof(szPic), "coop_pic_gunseat-%d-at-the-gun.jpg", ++s_nPic);
+			if (IRenderer *pR = m_pGame->GetSystem()->GetIRenderer())
+				pR->ScreenShot(szPic);
+			CoopTrack("gunseat test: picture %s", szPic);
+		}
+		if (!bOk)
+			s_bSeatsOk = false;
+		return bOk ? 0 : 1;
+	}
+	case 9:
+	{
+		bool bDrv = GunShot(pP1, s_fLast[0], s_nClip[0]);
+		bool bGun = GunShot(pMe, s_fLast[nSlot], s_nClip[nSlot]);
+		_snprintf(szText, nText, "both hold FIRE: the gunner %s, the driver %s", bGun ? "fires" : "does NOT fire", bDrv ? "FIRES TOO" : "does not");
+		return bGun && !bDrv ? 0 : 1;
+	}
+	case 12:
+		BodyTestDown(nSlot);
+		return -1;
+	case 14:
+	{
+		bool bGone = GunSeatGunner(pV) != nSlot;
+		bool bDrv = pP1->m_pVehicle && pP1->m_pVehicle->GetWeaponUser() == pP1 && pP1->GetSelectedWeaponId() >= 0;
+		_snprintf(szText, nText, "P%d changed seats again: %s the gun seat, the driver %s the weapon", nSlot + 1, bGone ? "left" : "STILL in", bDrv ? "has" : "has NOT");
+		return bGone && bDrv ? 0 : 1;
+	}
+	case 15:
+	{
+		int nG = GunSeatGunner(pV);
+		bool bDrv = pP1->m_pVehicle && pP1->m_pVehicle->GetWeaponUser() == pP1 && pP1->GetSelectedWeaponId() >= 0;
+		bool bLeft = nG != nSlot;
+		bool bOk = bLeft && bDrv;
+		_snprintf(szText, nText, "P%d went down at the gun: %s the gun seat, the driver %s the weapon", nSlot + 1, bLeft ? "out of" : "STILL at", bDrv ? "has" : "has NOT");
+		if (p.bDowned)
+			ReviveSlot(nSlot, pMe, "self-test");
+		return bOk ? 0 : 1;
 	}
 	}
 	return -1;

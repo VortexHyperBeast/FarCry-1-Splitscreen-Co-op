@@ -369,6 +369,8 @@ private:
 	Vec3 DownedPlace(int nSlot, IEntity *pEnt);
 	void BodyTestDown(int nSlot);                // self-test "bodies"
 	int  RespawnTestStep(int nStep, int nSlot, char *szText, int nText);
+	int  GunSeatTestStep(int nStep, int nSlot, char *szText, int nText);   // self-test "gunseat" (kind 2 of "seats")
+	int  GunSeatGunner(IEntity *pV);   // slot of the player at the vehicle's gun seat, -1 = nobody
 	int  SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, int nText);   // self-test "seats"
 	void SeatsEverybodyOut();
 	void TestLineUp();                       // tester coop_event=lineup
@@ -408,7 +410,8 @@ private:
 	bool StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy, bool bAlong = false);   // bAlong: none of the game's own seats
 	Vec3 &RideLook(int nSlot);
 	Vec3 m_vP1Ride;                  // where player 1 was put while riding along (online)
-	int  TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy);   // the vehicle's own free seat (1 gunner, 2 passenger, 0 none)
+	int  TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy, bool bGun = false);
+	bool RideToGunSeat(int nSlot, CPlayer *pPlayer);   // seat change button of a rider along: to the Buggy's gun seat   // the vehicle's own free seat (1 gunner, 2 passenger, 0 none)
 	bool StartRideAnim(int nSlot, CPlayer *pPlayer, IEntity *pVehicle);   // sitting pose: the vehicle's own, else a crouch
 	void EndRide(int nSlot, CPlayer *pPlayer, const char *szWhy, bool bPlaceOutside = true);
 	void UpdateRide(int nSlot, CPlayer *pPlayer);

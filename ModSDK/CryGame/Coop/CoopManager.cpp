@@ -3006,9 +3006,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	}
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
-		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
+		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "gunseat") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared, scene, skins, profiles, results)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, gunseat, mix, dropin, slots, pictures, shared, scene, skins, profiles, results)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -3134,6 +3134,51 @@ void CCoopManager::StartSelfTest(const char *szMode)
 			}
 		SEATS_STEP(1, 13, 0, 0.5f);            // settings and places as they were
 		#undef SEATS_STEP
+		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
+		return;
+	}
+	if (strcmp(s_stMode, "gunseat") == 0)
+	{
+		// the Buggy's minigun seat (needs a Buggy in the level: Fort, Boat, Rebellion; 2 players or more)
+		int nLast = 0;
+		for (int n = 2; n <= COOP_MAX_PLAYERS; n++)
+			if (m_players[n - 1].bActive)
+				nLast = n;
+		if (!nLast)
+		{
+			SelfResult("gunseat", 0, 2, "needs two players or more");
+			return;
+		}
+		#define GUN_STEP(n, nStep, fWait) SelfAddStep(7, n, CHK_SEATS | ((nStep) << 16) | (2 << 20), 0, fWait)
+		SelfAddStep(9, 1, 0, 0, 1.0f, "MP5");
+		GUN_STEP(1, 10, 2.5f);                 // everybody out
+		GUN_STEP(nLast, 0, 0.3f);              // settings, places
+		GUN_STEP(1, 1, 3.0f);                  // everyone beside the Buggy
+		GUN_STEP(1, 2, 2.5f);                  // player 1 drives
+		GUN_STEP(1, 3, 2.5f);                  // the others get in (the 4th one takes the gun seat)
+		GUN_STEP(1, 4, 1.0f);                  // who sits where, picture
+		GUN_STEP(1, 5, 0.1f);
+		SelfAddStep(6, 1, COOP_ACT_FIRE, 0.6f, 1.2f);
+		GUN_STEP(1, 6, 0.3f);                  // the driver fires only without a gunner
+		if (nLast < 4)
+			SelfAddStep(6, nLast, COOP_ACT_SPRINT, 0.15f, 1.5f);    // the seat change button
+		GUN_STEP(nLast, 7, 1.0f);              // at the gun: the gunner has the weapon, the driver none; picture
+		GUN_STEP(nLast, 8, 0.1f);
+		SelfAddStep(6, 1, COOP_ACT_FIRE, 0.6f, 1.2f);
+		SelfAddStep(6, nLast, COOP_ACT_FIRE, 0.6f, 1.2f);
+		GUN_STEP(nLast, 9, 0.3f);              // only the gunner fired
+		if (nLast == 2)
+		{
+			SelfAddStep(6, nLast, COOP_ACT_SPRINT, 0.15f, 1.5f);    // and back
+			GUN_STEP(nLast, 14, 0.3f);
+			SelfAddStep(6, nLast, COOP_ACT_SPRINT, 0.15f, 1.5f);    // to the gun again
+			GUN_STEP(nLast, 7, 0.5f);
+		}
+		GUN_STEP(nLast, 12, 3.0f);             // down at the gun
+		GUN_STEP(nLast, 15, 0.5f);             // the gun is free, the driver has it; revived
+		GUN_STEP(1, 10, 2.5f);                 // everybody out
+		GUN_STEP(1, 13, 0.5f);                 // settings and places as they were
+		#undef GUN_STEP
 		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
 		return;
 	}
@@ -4741,6 +4786,8 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 			cmd.AddAction(ACTION_RUNSPRINT);
 		p.bSprint = false;
 	}
+	else if (pad.Pressed(bnd[COOP_ACT_SPRINT]) && IsRiding(pPlayer->GetEntity()->GetId()))
+		RideToGunSeat(nSlot, pPlayer);   // (riding along: the gun seat of a Buggy, if free)
 	else if (pad.Pressed(bnd[COOP_ACT_SPRINT]))
 		p.bSprint = !p.bSprint;
 	if (fMove < kMoveThreshold)

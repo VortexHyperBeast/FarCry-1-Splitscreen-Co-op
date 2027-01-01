@@ -1616,6 +1616,12 @@ end
 -- gun seat of a car whose gun only the driver fires (Buggy; only the 4th player
 -- aboard is put there), 0 = none.
 -- nAboard = team members already in or riding the vehicle, nActive = team size.
+function Coop_GunSeatFree(vid)
+	local v = System:GetEntity(vid);
+	if (Coop_IsGunCar(v) and v.bExploded ~= 1 and v.driverT.entity and ((not v.gunnerT) or not v.gunnerT.entity)) then return 1; end
+	return 0;
+end
+
 function Coop_TakeSeat(vid, pid, nAboard, nActive)
 	local v = System:GetEntity(vid);
 	local p = System:GetEntity(pid);
@@ -3810,6 +3816,28 @@ function Coop_TestVehicle(id, boat)
 			if (isb == boat and free and VC.VehicleUsable(v)) then
 				local vp = v:GetPos();
 				local d = (vp.x - x) * (vp.x - x) + (vp.y - y) * (vp.y - y);
+				if (not bd or d < bd) then bd = d; g_CoopTestVeh = v.id; end
+			end
+		end
+	end
+end
+-- the nearest free Buggy (the self-test "gunseat")
+function Coop_TestBuggy(id)
+	local p = System:GetEntity(id);
+	g_CoopTestVeh = 0;
+	if (type(p) ~= "table" or type(VC) ~= "table") then return; end
+	local p0 = p:GetPos();
+	local bd = nil;
+	for i, v in System:GetEntities() do
+		if (Coop_IsGunCar(v) and v.GetPos and v.bExploded ~= 1 and not v.driverT.entity and not (v.gunnerT and v.gunnerT.entity)
+			and VC.VehicleUsable(v)) then
+			local free = 1;
+			for k, s in v.passengersTT do
+				if (type(s) == "table" and s.entity) then free = nil; end
+			end
+			if (free) then
+				local vp = v:GetPos();
+				local d = (vp.x - p0.x) * (vp.x - p0.x) + (vp.y - p0.y) * (vp.y - p0.y);
 				if (not bd or d < bd) then bd = d; g_CoopTestVeh = v.id; end
 			end
 		end

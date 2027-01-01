@@ -1186,6 +1186,7 @@ static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT
 	{ "bodies", "splitscreen self-test: downed bodies, revive, weapon and shot after it", false },
 	{ "st-respawn", "splitscreen self-test: bleeding out and coming back", false },
 	{ "seats", "splitscreen self-test: seats, bleeding out in them", false },
+	{ "gunseat", "splitscreen self-test: the Buggy's minigun seat", false },
 	{ "mix", "splitscreen self-test: features against each other", false },
 };
 
