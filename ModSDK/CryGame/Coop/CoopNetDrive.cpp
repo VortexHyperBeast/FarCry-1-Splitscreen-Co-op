@@ -17,6 +17,7 @@
 #include "CoopOnline.h"
 #include "CoopNetDrive.h"
 #include "CoopNetCouch.h"
+#include "CoopNetSave.h"
 #include "Game.h"
 #include "XServer.h"
 #include "XClient.h"

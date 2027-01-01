@@ -1342,6 +1342,15 @@ void CXGame::ProcessPMessages(const char *szMsg)
 		else 
 		if (m_pUISystem->GetScriptObjectUI()->CanSwitch(1))
 		{
+#ifdef FC_LOCAL_COOP
+			// Every way into the menu ends here. While a chat line is written ESC only closes the
+			// line, whoever asked for the menu (run 405: still opened). A lost connection may.
+			if (CoopChatTyping() && m_pClient && m_pClient->IsConnected())
+			{
+				CoopTrack("chat: the menu stays closed, a line is being written");
+				return;
+			}
+#endif
       // quit if menu disabled (useful during development)
 			ICVar * pCvarNoMenu = m_pSystem->GetIConsole()->CreateVariable("g_NoMenu","0",0);
 
