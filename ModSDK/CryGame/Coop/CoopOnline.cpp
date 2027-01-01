@@ -1819,11 +1819,19 @@ void CoopNetFrame()
 		}
 		else if (s_nMenuFrames > 120 || (s_nMode == 2 && !s_pGame->m_pClient))
 		{
-			s_cl.szIP = "";
-			for (const char *p = szJoin; *p && s_cl.szIP.size() < 63; p++)
+			string szIP;
+			for (const char *p = szJoin; *p && szIP.size() < 63; p++)
 				if (isalnum((unsigned char)*p) || *p == '.' || *p == ':' || *p == '-')
-					s_cl.szIP += *p;
+					szIP += *p;
 			coop_online_join->Set("");
+			// (the address of the host we wait for anyway, e.g. from a settings file read again at
+			// a level start: 416 forgot that we had been in, and asked whether the address is right)
+			bool bSame = s_nMode == 2 && s_cl.bWasIn && s_cl.bWant && szIP == s_cl.szIP;
+			if (bSame)
+				CoopTrack("online: the same host again, still waiting for them");
+			else
+			{
+			s_cl.szIP = szIP;
 			s_nMode = 2;
 			s_cl.bWant = true;
 			s_cl.nTries = 0;
@@ -1834,6 +1842,7 @@ void CoopNetFrame()
 			s_cl.bPortOk = false;
 			CoopNetCouchClear();
 			s_cl.szStop = "";
+			}
 		}
 	}
 	const char *szStart = coop_online_start->GetString();

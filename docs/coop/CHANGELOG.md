@@ -1,5 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.03 (in work), UNTESTED
+- Lost host (416): with the host's address still in `coop_online_join` (a settings file read again at a level start) the PC forgot
+  that it had been in: no seconds in the window, "Is the address right" instead. The same address now only keeps waiting.
+- 416 PASS: ESC in chat, chat self-test, back in by itself after a lost host, CANCEL, the end after 5 minutes, other vehicles 11/0,
+  splitscreen gun seat 17/0. FAIL: gunner 1.20 m apart between the PCs online.
+
 ## v2.02 = coop-run416 (protocol 11), UNTESTED
 - FIX (splitscreen too), by reading: a partner who sat in a vehicle when a checkpoint was saved came back with a copy of player 1's weapons and full health after the load. They have their own weapons, ammo, armor and health now (`KeepSeated` / `GiveSeated`; log "was saved in a vehicle: their own n weapon(s)").
 - Third code review (lobby, waiting, profiles, chat, seats, lifts, helicopters), all found by reading, UNTESTED:
