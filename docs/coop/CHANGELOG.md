@@ -5,7 +5,7 @@
   the release does nothing), and an aim pressed while reloading was lost. It comes back after a reload while LT is still held. Mouse and keyboard as in the original game.
 - Test tool: step `hold N BUTTONS SECONDS` keeps buttons down while other steps run (497: LT was let go by the next step, so D-pad up was the flashlight and not the zoom).
 
-## v2.18 (coop-run497, 2027-01-01, protocol 12), sniper scope for every player, UNTESTED
+## v2.18 (coop-run497, 2027-01-01, protocol 12), sniper scope for every player, list PASS (4 players aiming: about 100 fps at 3x, 67 without aiming)
 - FIX: players 2-4 (splitscreen, and further players on a joining PC) got only a magnified picture when aiming a scoped weapon: no scope ring, crosshair or distance. It was never built for them: the game's scope is one screen layer belonging to the local player. Now their view draws the game's own scope picture (sniper rifle, rocket launcher, AG36, OICW) at the first zoom step with the game's magnification, without their gun and plain crosshair; gone on reload, swimming, going down, vehicle, mounted gun, cutscene (`IsScoped`, `Coop_DrawScope`).
 - FIX: player 1 (and a joined PC's own player) kept the scope picture up when hit down; their HUD crosshair no longer shows through their binoculars.
 - FIX: "scope / binoculars up?" asked by the game's scripts during a partner's turn meant player 1's: a partner's reload, move or swim could close player 1's scope, and player 1 scoping took the partners' crosshair away.
