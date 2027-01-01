@@ -225,9 +225,9 @@ static struct SOwn
 	EntityId idFoe;
 	Vec3  vFoe, v1;
 	bool  bFired, bMoved, bWay;
-	int   nClip[2], nGod, nPads[2];
+	int   nClip[2], nGod, nPads[2], nPlace;
 	float fYaw;
-	SOwn() : bOn(false), nWho(0), nStep(0), fAt(0), fDo(0), idFoe(0), vFoe(0, 0, 0), v1(0, 0, 0), bFired(false), bMoved(false), bWay(false), nGod(0), fYaw(0) { nClip[0] = nClip[1] = 0; nPads[0] = nPads[1] = -1; }
+	SOwn() : bOn(false), nWho(0), nStep(0), fAt(0), fDo(0), idFoe(0), vFoe(0, 0, 0), v1(0, 0, 0), bFired(false), bMoved(false), bWay(false), nGod(0), nPlace(0), fYaw(0) { nClip[0] = nClip[1] = 0; nPads[0] = nPads[1] = -1; }
 } s_own;
 static int s_nOwnBad = 0;
 static bool OwnRuns() { return s_own.bOn; }
@@ -355,6 +355,19 @@ void CCoopManager::NetTestOwn()
 			OwnSay(1, "player 2 has no body after 30 s");
 			OWN_END
 		}
+		// Out of the boat Fort begins in and onto dry land: a rider's weapon is put away, no enemy and no way to walk there.
+		if (s_own.nPlace < 2)
+		{
+			if (s_own.nPlace == 0)
+				SeatsEverybodyOut();
+			else if (!NetGround(1, 1) && !NetGround(1, 2))
+				CoopTrack("SELFTEST own: no better ground found, they stay where they are");
+			s_own.nPlace++;
+			s_own.fAt = fNow - 2.0f;                 // (2 s more)
+			return;
+		}
+		if (p1->m_pVehicle || p2->m_pVehicle || m_players[1].idRide)
+			OwnSay(1, "still in the vehicle after getting out");
 		for (int i = 0; i < 2; i++)
 		{
 			if (m_players[i].nPad < 0)
@@ -525,7 +538,8 @@ int CCoopManager::RareSound(const char *szWhat, float fTook)
 	if (!pMe || !pP1)
 		FAILED("%s: a player is gone again", szWhat);
 	float d = (pMe->GetEntity()->GetPos() - pP1->GetEntity()->GetPos()).Length();
-	bool bArmed = pMe->m_pVehicle || (IsHandWeapon(pMe->GetSelectedWeaponId()) && s_rep[n].players[n].nWeapon) || !IsHandWeapon(pP1->GetSelectedWeaponId());
+	// (riding along: the weapon is put away, known for when they get out; Fort starts in a boat)
+	bool bArmed = pMe->m_pVehicle || (m_players[n].idRide && IsHandWeapon(m_players[n].nRideWeapon)) || (IsHandWeapon(pMe->GetSelectedWeaponId()) && s_rep[n].players[n].nWeapon) || !IsHandWeapon(pP1->GetSelectedWeaponId());
 	NetResult(d < 30.0f && bArmed ? 0 : 1, "%s: everybody up after %.0f s, %.0f m apart, P%d has %s in hand (there %s)", szWhat, fTook, d, n + 1, TWeaponName(TWeapon(pMe)), TWeaponName(s_rep[n].players[n].nWeapon));
 	return 1;
 }

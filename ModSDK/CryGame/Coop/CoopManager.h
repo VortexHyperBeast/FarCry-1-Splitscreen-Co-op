@@ -777,6 +777,7 @@ private:
 	void TestPad(int nSlot, int nPad, unsigned int nButtons, float fSec, const float *pSticks, bool bActions);
 	void NetAct(int nSlot, int nAction, float fSec);
 	void NetPut(int nSlot, const Vec3 &v);
+	bool NetGround(int nSlot, int nKind);
 	bool NetFreeWay(int nSlot, float fDist, float &fYaw);
 	bool NetTestReady(string &szWhy);
 	int  NetTestWheel(int nSlot);
