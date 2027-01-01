@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.15 (in work), UNTESTED
+## v2.15 (coop-run487, 2027-01-01, protocol 12), UNTESTED
 - The keyboard votes to skip by a hold too: SPACE 0.8 s (in a video also ESC), a tap does nothing; text "Hold SPACE to skip 1/4". Alone a tap skips as before. F7 no longer votes, its snapshot
   for coop_tracker.log is read apart from that and works in a scene. Self-test `vote` casts player 1's vote directly (the key needs a hand).
 
