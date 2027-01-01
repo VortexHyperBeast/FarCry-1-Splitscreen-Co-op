@@ -799,6 +799,9 @@ public:
 	void NetTestOwn();
 	void LoadTestStart();                 // coop_selftest=loads (CoopLoadTest.inl)
 	void LoadTest();
+	void BodyWatchFrame();                // CoopWaterTest.inl
+	void BreakBody(int nSlot);
+	int  NetTestWater(int nCase, int nPhase);
 private:
 	void NetLook(int nSlot, float fPitch, float fYaw);
 	int  NetTestWalk(int nStep, const char *szWhat);

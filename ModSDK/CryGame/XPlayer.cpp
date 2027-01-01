@@ -99,6 +99,7 @@ void CPlayer::CoopBreakBody()
 		pPhys->Action(&am);
 }
 
+int g_nCoopBroken = 0;                   // (the self-tests look at it)
 bool CPlayer::CoopSoundBody(bool bRenew)
 {
 	IPhysicalEntity *pPhys = m_pEntity ? m_pEntity->GetPhysics() : 0;
@@ -125,6 +126,7 @@ bool CPlayer::CoopSoundBody(bool bRenew)
 		m_nCoopGood = 1;
 		return true;
 	}
+	g_nCoopBroken++;
 	static int s_nSaid = 0;
 	if (s_nSaid++ < 40)
 		CoopTrack("error: %s: body broken (at %.1f %.1f %.1f, speed %.1f %.1f %.1f, wanted %.1f %.1f %.1f, stick %.1f %.1f %.1f, %s%s), %s at %.1f %.1f %.1f", m_pEntity->GetName(), v.x, v.y, v.z,

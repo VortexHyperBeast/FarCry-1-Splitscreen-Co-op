@@ -26,6 +26,7 @@
 #include "CoopNetCouch.h"
 #include "CoopNetSave.h"
 #include "CoopNetTest.h"
+#include "CoopNetPlayers.h"
 #include "Game.h"
 #include "XServer.h"
 #include "XServerSlot.h"
@@ -54,7 +55,7 @@ static ICVar *coop_net_test = 0;
 enum
 {
 	// host to the joined PC
-	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk, eTCar, eTCarPic, eTVar, eTOwn, eTWatch, eTKeep,
+	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk, eTCar, eTCarPic, eTVar, eTOwn, eTWatch, eTKeep, eTBody, eTBreak,
 	// joined PC to the host
 	eTState = 20, eTThings, eTCarIs, eTText, eTNote
 };
@@ -247,6 +248,7 @@ static bool  OwnRuns();
 static void  WatchStart(float f);
 static void  WatchFrame();
 static void  KeepFrame();
+static void  BodyWatchHere(float f);
 static string s_szKept;                // host: what a joined PC said about that
 static float s_fKeepUntil = 0;        // a test runs on the host: join again by itself till then
 static float s_fQuietAt = -100.0f;    // this PC said "the host's game is not answering"
@@ -509,6 +511,16 @@ void CCoopManager::NetTestDo(int nWhat, const void *pData, int nSize)
 			RareVarHere((int)a[0], a[1]);
 		break;
 	}
+	case eTBody:
+	{
+		float f = 0;
+		if (in.Get(&f, 4))
+			BodyWatchHere(f);
+		break;
+	}
+	case eTBreak:
+		g_pCoop->BreakBody(0);
+		break;
 	case eTOwn:
 	case eTWatch:
 	{
@@ -1202,7 +1214,7 @@ enum
 	NC_GUNSEAT, NC_LEAVEGUNSEAT, NC_LOADGUNSEAT,
 	// "online:rare" (CoopNetTestRare.inl); those that change the level last
 	NC_RARE_FIRST, NC_STILL15 = NC_RARE_FIRST, NC_STILLH15, NC_STILLBOTH, NC_STILL80, NC_STILLDRIVE, NC_STILLRIDE, NC_LEAVEWATER, NC_LEAVEREVIVED, NC_SAMEITEM, NC_SAMEKILL, NC_FPS, NC_CHEATSJ,
-	NC_LEAVEHOSTDOWN, NC_JOINLOAD, NC_LOADFAST, NC_THREE, NC_TENLOADS, NC_NEXTSCREEN, NC_JOINLEVEL, NC_TENLEVELS, NC_OWNJ, NC_JOINQUIT, NC_OWNH, NC_RARE_LAST = NC_OWNH,
+	NC_LEAVEHOSTDOWN, NC_JOINLOAD, NC_LOADFAST, NC_THREE, NC_TENLOADS, NC_NEXTSCREEN, NC_JOINLEVEL, NC_TENLEVELS, NC_OWNJ, NC_JOINQUIT, NC_OWNH, NC_RARE_LAST = NC_OWNH, NC_WATERCAR, NC_BROKENBODY,
 	NC_ST_FIRST, NC_ST_TAG = NC_ST_FIRST, NC_ST_DROP, NC_ST_HINT, NC_ST_PICKUP, NC_ST_AMMO, NC_ST_HEAL, NC_ST_FF, NC_ST_GUN, NC_ST_WEAPONS, NC_ST_BODIES, NC_ST_RESPAWN, NC_ST_SEATS, NC_ST_GUNSEAT, NC_ST_MIX, NC_COUNT
 };
 static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT] =
@@ -1271,6 +1283,8 @@ static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT
 	{ "ownj", "the joined PC leaves for a splitscreen game of its own, then comes back", false },
 	{ "joinquit", "the host goes to the main menu while they load the level, then hosts again", false },
 	{ "ownh", "the host plays a splitscreen game of its own, then hosts again", false },
+	{ "watercar", "out of a car in shallow and deep water and out of a moving one, the joined player at the wheel and beside player 1", false },
+	{ "brokenbody", "a body whose speed is no number is put right, on both PCs", false },
 	// the splitscreen self-tests with the joined player as player 2 ("online:features" = all of them)
 	{ "tag", "splitscreen self-test: binocular tags", false },
 	{ "drop", "splitscreen self-test: drop and swap weapons", false },
@@ -2296,6 +2310,8 @@ int CCoopManager::NetTestCase(int c, int ph)
 	case NC_LOADGUNSEAT:
 		return NetTestGunSeat(c, ph);
 	}
+	if (c == NC_WATERCAR || c == NC_BROKENBODY)
+		return NetTestWater(c, ph);
 	if (c >= NC_RARE_FIRST && c <= NC_RARE_LAST)
 		return NetTestRare(c, ph);
 	return 2;
@@ -3303,7 +3319,7 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 
 static float CaseLimit(int c)
 {
-	return c == NC_TENLOADS || c == NC_TENLEVELS ? 3600.0f : c >= NC_ST_FIRST || c == NC_THREE || c == NC_OWNJ || c == NC_OWNH || c == NC_JOINQUIT ? 900.0f : 420.0f;
+	return c == NC_TENLOADS || c == NC_TENLEVELS ? 3600.0f : c >= NC_ST_FIRST || c == NC_THREE || c == NC_WATERCAR || c == NC_OWNJ || c == NC_OWNH || c == NC_JOINQUIT ? 900.0f : 420.0f;
 }
 
 void CCoopManager::NetTestTick()
@@ -3460,6 +3476,7 @@ void CCoopManager::NetTestTick()
 #include "CoopNetTestCars.inl"
 #include "CoopNetTestRare.inl"
 #include "CoopLoadTest.inl"
+#include "CoopWaterTest.inl"
 
 // The Buggy's gun seat: whoever sits there has the gun, the driver has none meanwhile, on
 // both PCs. s_nt.v1 = the shots before (x = player 1, y = the joined player).
@@ -3711,6 +3728,7 @@ void CoopNetTestFrame()
 		HostFrame();
 	g_pCoop->NetTestOwn();
 	g_pCoop->LoadTest();
+	g_pCoop->BodyWatchFrame();
 	g_pCoop->NetTestTick();
 }
 
