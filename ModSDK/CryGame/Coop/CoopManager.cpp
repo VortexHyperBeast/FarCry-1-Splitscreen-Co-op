@@ -5534,7 +5534,8 @@ void CCoopManager::UpdateAfterClient()
 		if (!pPlayer->IsAlive() || p.bDowned || pPlayer->m_pVehicle || p.idRide)
 			p.bAiming = false;
 		UpdateGadgets(i, pPlayer, fFrameTime);
-		float fTarget = p.bAiming ? GetAimZoom(pPlayer) : 1.0f;
+		const bool bScope = p.bAiming && !p.bBinoc && HasScope(pPlayer);
+		float fTarget = p.bAiming && (!bScope || IsScoped(i, pPlayer)) ? GetAimZoom(pPlayer) : 1.0f;
 		if (p.bBinoc)
 			fTarget = p.bAiming ? 8.0f : 4.0f;   // binoculars: 4x, 8x with LT held
 		float fStep = fFrameTime * 8.0f;
@@ -7654,6 +7655,7 @@ void CCoopManager::SetActiveLocalPlayer(EntityId id)
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	if (pEnt)
 		pSS->SetGlobalValue("_localplayer", pEnt->GetScriptObject());
+	pSS->SetGlobalValue("g_CoopLocalSlot", nSlot + 1);   // (scope and binocular questions, CoopLevel.lua)
 }
 
 EntityId CCoopManager::GetActivePlayerId() const
@@ -7907,6 +7909,25 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 			pEnt->DrawCharacter(1, pP->m_stats.drawfpweapon ? CS_FLAG_DRAW_NEAR : 0);
 	}
 
+	// Players 2-4 looking through a scope: their view's weapon and arms are not
+	// drawn, and the scripts know it (the scope picture, no crosshair).
+	CPlayer *pScoped = GetPlayer(id);
+	const bool bScoped = IsScoped(nSlot, pScoped);
+	const bool bGunShown = bScoped && pScoped->m_stats.drawfpweapon;
+	if (bGunShown)
+	{
+		pScoped->m_stats.drawfpweapon = false;
+		pEnt->DrawCharacter(1, 0);
+	}
+	if (nSlot > 0)
+	{
+		char szLayers[240];
+		_snprintf(szLayers, sizeof(szLayers), "if (Coop_SetViewLayers) then Coop_SetViewLayers(%d, %d, %d); end",
+			nSlot + 1, bScoped ? 1 : 0, m_players[nSlot].bBinoc ? 1 : 0);
+		szLayers[sizeof(szLayers) - 1] = 0;
+		RunScript(szLayers);
+	}
+
 	// A new frame id for each extra view, so the engine draws everything again.
 	if (!bFirst)
 		pSystem->RenderBegin();
@@ -7962,7 +7983,9 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		}
 		if (coop_fov_fix->GetIVal())
 			cam.SetFov(CoopViewFov(cam.GetFov(), ScreenWidth(pRenderer), ScreenHeight(pRenderer), rc.w, rc.h, coop_fov_max->GetFVal()));
-		if ((nSlot > 0 || m_players[nSlot].bBinoc) && m_players[nSlot].fZoom > 1.001f)
+		if (bScoped)
+			cam.SetFov(cam.GetFov() / m_players[nSlot].fZoom);   // (the game's scope divides the angle)
+		else if ((nSlot > 0 || m_players[nSlot].bBinoc) && m_players[nSlot].fZoom > 1.001f)
 			cam.SetFov(2.0f * atanf(tanf(cam.GetFov() * 0.5f) / m_players[nSlot].fZoom));
 		// A camera right at the water surface (swimming) drew a black band and a
 		// broken water line in a split view (build 129, P3 at Pier): the camera is
@@ -8055,6 +8078,8 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 	}
 	if (bHeatBodies)
 		RunScript("if (Coop_HeatBodies) then Coop_HeatBodies(0, 0); end");
+	if (bGunShown)
+		pScoped->m_stats.drawfpweapon = true;
 
 	// HUD for this view, drawn inside its rectangle.
 	if (bUpdateHud)
@@ -9449,6 +9474,40 @@ float CCoopManager::GetAimZoom(CPlayer *pPlayer)
 	if (fZoom > 8.0f)
 		fZoom = 8.0f;
 	return fZoom;
+}
+
+// Weapons whose zoom is a scope picture in the original game (sniper rifle,
+// launcher, AG36, OICW): the weapon can zoom, has no iron-sight mode, and its
+// fire mode in use allows it.
+bool CCoopManager::HasScope(CPlayer *pPlayer)
+{
+	CWeaponClass *pWeapon = pPlayer->GetSelectedWeapon();
+	IScriptObject *pSO = pWeapon ? pWeapon->GetScriptObject() : 0;
+	if (!pSO)
+		return false;
+	bool bFlag = false;
+	if (CoopScriptFlag(pSO, "NoZoom", bFlag) && bFlag)
+		return false;
+	if (CoopScriptFlag(pSO, "AimMode", bFlag) && bFlag)
+		return false;
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	_SmartScriptObject soParams(pSS, true);
+	IScriptObject *pPlayerSO = pPlayer->GetEntity()->GetScriptObject();
+	if (pPlayerSO && pPlayerSO->GetValue("fireparams", soParams) && CoopScriptFlag(soParams, "no_zoom", bFlag) && bFlag)
+		return false;
+	return true;
+}
+
+// Players 2-4 holding aim with such a weapon: not while down, riding, at a
+// mounted gun, reloading, swimming or in a cutscene (as player 1's scope).
+bool CCoopManager::IsScoped(int nSlot, CPlayer *pPlayer)
+{
+	if (nSlot <= 0 || !pPlayer)
+		return false;
+	const SCoopPlayer &p = m_players[nSlot];
+	return p.bAiming && !p.bBinoc && !p.bDowned && !p.idRide && pPlayer->IsAlive() && !pPlayer->m_pVehicle
+		&& !pPlayer->m_pMountedWeapon && !pPlayer->m_stats.reloading && !pPlayer->IsSwimming() && !IsCutscene()
+		&& HasScope(pPlayer);
 }
 
 bool CCoopManager::IsInMenuOverlay() const

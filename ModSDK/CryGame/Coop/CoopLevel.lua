@@ -639,8 +639,80 @@ end
 -- the one shared HUD, so they showed in every view. The views of players 2-4
 -- (g_CoopHudSlot, set per view by CoopManager) skip them; their own zoom and
 -- goggles are drawn per view by the C++ side.
+-- Players 2-4 have no layers of their own in the game's scripts: these two say
+-- what their view shows (set by CoopManager as each view is drawn).
+g_CoopScoped = {};
+g_CoopBinocUp = {};
+g_CoopScopeState = {};
+function Coop_SetViewLayers(slot, scope, binoc)
+	if (scope == 1) then
+		g_CoopScoped[slot] = 1;
+	else
+		g_CoopScoped[slot] = nil;
+		g_CoopScopeState[slot] = nil;
+	end
+	if (binoc == 1) then g_CoopBinocUp[slot] = 1; else g_CoopBinocUp[slot] = nil; end
+end
+
+-- The game's scope picture for the player whose view is being drawn: the weapon's
+-- own (sniper rifle, launcher) or the default one (AG36, OICW), at the first zoom step.
+function Coop_DrawScope(slot)
+	local p = _localplayer;
+	if (type(p) ~= "table" or (not p.cnt)) then return; end
+	local w = p.cnt.weapon;
+	if (type(w) ~= "table" or w.NoZoom or w.AimMode) then return; end
+	local s = g_CoopScopeState[slot];
+	if (not s) then s = {}; g_CoopScopeState[slot] = s; end   -- (zoom sound once)
+	if (w.ZoomOverlayFunc) then
+		w.ZoomOverlayFunc(s, 1);
+	elseif (DefaultZoomHUD and ZoomView) then
+		local mask, steps, step = DefaultZoomHUD.MulMask, ZoomView.ZoomSteps, ZoomView.CurrZoomStep;
+		DefaultZoomHUD.MulMask = nil;
+		if (type(p.fireparams) == "table") then DefaultZoomHUD.MulMask = p.fireparams.ScopeTexId; end
+		ZoomView.ZoomSteps = w.ZoomSteps or { 2, 4, 6 };
+		ZoomView.CurrZoomStep = 1;
+		DefaultZoomHUD.DrawHUD(s, 1);
+		DefaultZoomHUD.MulMask, ZoomView.ZoomSteps, ZoomView.CurrZoomStep = mask, steps, step;
+	end
+end
+
+-- While the scripts work for players 2-4 (their weapon's turn, their view's HUD),
+-- "is the scope / are the binoculars up" is about them, and their reload or swim
+-- does not take player 1's scope down.
+function Coop_ViewSlot()
+	if (g_CoopOn == 1 and g_CoopLocalSlot and g_CoopLocalSlot > 1) then return g_CoopLocalSlot; end
+	return nil;
+end
+function Coop_OwnLayer(name)
+	return name == "WeaponScope" or name == "Binoculars";
+end
+function Coop_VLIsActive(self, name)
+	local slot = Coop_ViewSlot();
+	if (slot and Coop_OwnLayer(name)) then
+		if (name == "WeaponScope") then return g_CoopScoped[slot]; end
+		return g_CoopBinocUp[slot];
+	end
+	return self.CoopIsActive(self, name);
+end
+function Coop_VLIsFading(self, name)
+	if (Coop_ViewSlot() and Coop_OwnLayer(name)) then return nil; end
+	return self.CoopIsFading(self, name);
+end
+function Coop_VLActivate(self, name)
+	if (Coop_ViewSlot() and Coop_OwnLayer(name)) then return; end
+	return self.CoopActivate(self, name);
+end
+function Coop_VLDeactivate(self, name, nofade)
+	if (Coop_ViewSlot() and Coop_OwnLayer(name)) then return; end
+	return self.CoopDeactivate(self, name, nofade);
+end
+
 function Coop_VLDraw(self)
-	if (g_CoopOn == 1 and g_CoopHudSlot and g_CoopHudSlot > 1) then return; end
+	local slot = Coop_ViewSlot();
+	if (slot) then
+		if (g_CoopScoped[slot]) then Coop_DrawScope(slot); end
+		return;
+	end
 	if (Coop_VLDrawOrig) then return Coop_VLDrawOrig(self); end
 end
 function Coop_PatchVLayers()
@@ -648,6 +720,15 @@ function Coop_PatchVLayers()
 		and ClientStuff.vlayers.DrawOverlay ~= Coop_VLDraw) then
 		Coop_VLDrawOrig = ClientStuff.vlayers.DrawOverlay;
 		ClientStuff.vlayers.DrawOverlay = Coop_VLDraw;
+		local v = ClientStuff.vlayers;
+		if (not v.CoopIsActive) then v.CoopIsActive = v.IsActive; end
+		v.IsActive = Coop_VLIsActive;
+		if (not v.CoopIsFading) then v.CoopIsFading = v.IsFading; end
+		v.IsFading = Coop_VLIsFading;
+		if (not v.CoopActivate) then v.CoopActivate = v.ActivateLayer; end
+		v.ActivateLayer = Coop_VLActivate;
+		if (not v.CoopDeactivate) then v.CoopDeactivate = v.DeactivateLayer; end
+		v.DeactivateLayer = Coop_VLDeactivate;
 		Coop_Log("screen layers (scope, binoculars) of player 1 drawn in player 1's view only");
 	end
 end
