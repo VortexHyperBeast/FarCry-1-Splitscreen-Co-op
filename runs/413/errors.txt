@@ -1,0 +1,1 @@
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\Coop\CoopNetDrive.cpp(619,9): error C3861: 'CoopNetWaiting': identifier not found [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]

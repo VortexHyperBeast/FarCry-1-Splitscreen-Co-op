@@ -1,0 +1,7 @@
+run=413
+sha=fab7f43ae18325326cffb2aa9013495c8d79ae9c
+ref=claude/project-thread-mr76v4
+outcome=failure
+error_lines=1
+release=skipped
+package=skipped
