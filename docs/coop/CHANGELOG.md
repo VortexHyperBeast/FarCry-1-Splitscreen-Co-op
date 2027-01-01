@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.04 (in work), UNTESTED
+## v2.04 = coop-run429 (protocol 11), UNTESTED
 - FIX (splitscreen and online, blocker; also in the published v1.78): after the second checkpoint load without a level change in between,
   player 1 could get a PARTNER's body: both then played one body, and player 1's own stood there. Cause: players 2-4 are saved with the
   number 0 ("this PC's own player") like player 1, and the loader took the last one read; the order turns round with the numbers each
