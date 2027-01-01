@@ -316,7 +316,18 @@ bool CXGame::SaveToStream(CStream &stm, Vec3d *pos, Vec3d *angles,string sFilena
 	CCVarSerializeGameSave tCount(&stm,false);
 	m_pSystem->GetIConsole()->DumpCVars(&tCount,VF_SAVEGAME);
 	int nCount=tCount.GetCount(); // get the number of cvars to save
+#ifdef FC_LOCAL_COOP
+	// (one more in a co-op save, no real variable: a game that does not know it goes past it)
+	bool bCoopWeapons = g_pCoop && g_pCoop->UseCoopSaves();
+	stm.Write(nCount + (bCoopWeapons ? 1 : 0));
+	if (bCoopWeapons)
+	{
+		stm.Write("coop_saved_weapons");
+		stm.Write(g_pCoop->SavedWeapons().c_str());
+	}
+#else
 	stm.Write(nCount);  
+#endif
 	CCVarSerializeGameSave t(&stm,true); 
 	m_pSystem->GetIConsole()->DumpCVars(&t,VF_SAVEGAME); // save them
 	ASSERT(t.GetCount()==nCount);
@@ -960,11 +971,23 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 	int nCount,i;
 	stm.Read(nCount);
 	IConsole *pCon=m_pSystem->GetIConsole();	
+#ifdef FC_LOCAL_COOP
+	if (g_pCoop)
+		g_pCoop->SavedWeapons((const char *)0);
+#endif
 	for (i=0;i<nCount;i++)
 	{
 		if(stm.Read(varname))
 		if(stm.Read(val))
 		{
+#ifdef FC_LOCAL_COOP
+			if (varname == "coop_saved_weapons")
+			{
+				if (g_pCoop)
+					g_pCoop->SavedWeapons(val.c_str());
+				continue;
+			}
+#endif
 			ICVar *pCVar=m_pSystem->GetIConsole()->GetCVar(varname.c_str());
 			if (!pCVar)
 			{

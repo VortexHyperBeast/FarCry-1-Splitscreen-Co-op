@@ -351,7 +351,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 {
 	for (int h = 0; h < COOP_MAX_PLAYERS; h++)
 	{
-		m_nSaveHealth[h] = -1, m_bSaveArmed[h] = false;
+		m_nSaveHealth[h] = -1, m_bSaveArmed[h] = false, m_nSavedWeapon[h] = -1;
 		m_fTagScanAt[h] = 0;
 		m_bGameBinoc = false;
 		m_fGameBinocAt = 0;
@@ -1486,6 +1486,47 @@ bool CCoopManager::IsHandWeapon(int nWeapon) const
 	return true;
 }
 
+int CCoopManager::OwnWeapon(int nSlot, CPlayer *pPlayer)
+{
+	const SCoopPlayer &p = m_players[nSlot];
+	int nWant[5] = { pPlayer->GetSelectedWeaponId(), p.idRide ? p.nRideWeapon : -1, pPlayer->m_pVehicle || pPlayer->m_stats.onLadder ? pPlayer->m_PrevWeaponID : -1, p.nFootWeapon, p.nLastWeapon };
+	int nFirst = -1;
+	for (int n = 0; n < 5; n++)
+		for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
+		{
+			int w = pPlayer->m_vWeaponSlots[k];
+			if (!IsHandWeapon(w))
+				continue;
+			if (w == nWant[n])
+				return w;
+			if (nFirst < 0)
+				nFirst = w;
+		}
+	return nFirst;
+}
+
+string CCoopManager::SavedWeapons()
+{
+	string sz;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		CPlayer *pP = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+		char szNum[16];
+		_snprintf(szNum, sizeof(szNum), "%d ", pP ? OwnWeapon(i, pP) : -1);
+		sz += szNum;
+	}
+	return sz;
+}
+
+void CCoopManager::SavedWeapons(const char *sz)
+{
+	int n[4] = { -1, -1, -1, -1 };
+	if (sz)
+		sscanf(sz, "%d %d %d %d", &n[0], &n[1], &n[2], &n[3]);
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		m_nSavedWeapon[i] = i < 4 ? n[i] : -1;
+}
+
 int CCoopManager::CountHandWeapons(CPlayer *pP) const
 {
 	int n = 0;
@@ -1762,6 +1803,9 @@ void CCoopManager::CheckPlayers()
 		if (!pNear)
 			continue;
 
+		if (m_nSavedWeapon[i] >= 0)
+			p.nFootWeapon = p.nLastWeapon = m_nSavedWeapon[i];
+		m_nSavedWeapon[i] = -1;
 		bool bBroughtBack = false;
 		IEntity *pEnt = SpawnPlayerEntity(i, pNear, &bBroughtBack);
 		if (!pEnt)
@@ -6847,8 +6891,25 @@ void CCoopManager::LogModules()
 void CCoopManager::UpdateDowned(int nSlot, CPlayer *pPlayer, float fFrameTime)
 {
 	SCoopPlayer &p = m_players[nSlot];
-	if (!p.bDowned && pPlayer->IsAlive() && !pPlayer->m_pVehicle && !p.idRide && pPlayer->GetSelectedWeaponId() >= 0)
+	if (m_nSavedWeapon[nSlot] >= 0)          // (player 1 after a load)
+	{
+		p.nFootWeapon = m_nSavedWeapon[nSlot];
+		m_nSavedWeapon[nSlot] = -1;
+	}
+	if (!p.bDowned && pPlayer->IsAlive() && !pPlayer->m_pVehicle && !p.idRide && IsHandWeapon(pPlayer->GetSelectedWeaponId()))
 		p.nFootWeapon = pPlayer->GetSelectedWeaponId();
+	// In a seat or on a ladder the game remembers the weapon for afterwards, but not in a save:
+	// after a load they got out with empty hands (438, Buggy driver with somebody at the gun), or
+	// with their first weapon instead of the last. Not for who holds their own weapon in the seat.
+	if (pPlayer->IsAlive() && (pPlayer->m_pVehicle || pPlayer->m_stats.onLadder) && !IsHandWeapon(pPlayer->GetSelectedWeaponId()) && !IsHandWeapon(pPlayer->m_PrevWeaponID))
+	{
+		int nOwn = OwnWeapon(nSlot, pPlayer);
+		if (nOwn >= 0)
+		{
+			CoopTrack("P%d %s without a weapon for afterwards (%d): %d", nSlot + 1, pPlayer->m_pVehicle ? "in a seat" : "on a ladder", pPlayer->m_PrevWeaponID, nOwn);
+			pPlayer->m_PrevWeaponID = nOwn;
+		}
+	}
 	if (!p.bDowned && p.fStandUntil > 0)
 	{
 		// Revived but there was no room or the new body was not ready: stand up
