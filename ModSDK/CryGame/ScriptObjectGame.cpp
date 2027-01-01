@@ -49,6 +49,7 @@
 
 #include "GameMods.h"
 #ifdef FC_LOCAL_COOP
+#include <time.h>
 #include "Coop/CoopManager.h"
 #include "Coop/CoopOnline.h"
 #include "Coop/CoopChat.h"
