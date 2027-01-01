@@ -191,7 +191,7 @@ struct SWaitShow
 };
 static SWaitShow s_show;
 static bool  s_bHeld = false;        // joined PC: the host's game stands
-static float s_fHeldAt = 0;
+static float s_fHeldQuiet = 0;       // ... seconds the host talked since without a word about it
 
 // Connections the host did not want to wait for.
 static std::vector<unsigned int> s_gone;
@@ -358,7 +358,7 @@ void CoopNetWaitMsg(CStream &stm)
 		}
 	}
 	s_show = show;
-	s_fHeldAt = CoopSeconds();
+	s_fHeldQuiet = 0;
 	if (bOn == s_bHeld)
 		return;
 	s_bHeld = bOn;
@@ -410,8 +410,15 @@ static void HeldFrame()
 	CXGame *pGame = CoopNetGame();
 	if (!s_bHeld)
 		return;
-	// (told again every second: silence means the host is gone or loads)
-	if (!CoopNetClient() || !pGame->m_pClient || !pGame->m_pClient->IsConnected() || fabsf(CoopSeconds() - s_fHeldAt) > 5.0f)
+	// Told again every second. A host who talks but says no more of it plays on. One who says
+	// nothing at all (ALT+TAB, a long load) still waits: CoopOnline.cpp ends that after kSilent.
+	// Frames count 0.25 s at most: after a standstill here the host's words are still unread.
+	static float s_fLast = 0;
+	float fNow = CoopSeconds(), fStep = CLAMP(fNow - s_fLast, 0.0f, 0.25f);
+	s_fLast = fNow;
+	if (CoopNetHostQuiet() < 1.5f)
+		s_fHeldQuiet += fStep;
+	if (!CoopNetClient() || !pGame->m_pClient || !pGame->m_pClient->IsConnected() || s_fHeldQuiet > 5.0f)
 	{
 		s_bHeld = false;
 		s_show = SWaitShow();

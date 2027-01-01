@@ -84,6 +84,7 @@ void CoopNetMsgInit();
 CXServerSlot *CoopNetSlot(int nSlot);              // host: the connection of a player, 0 = none ready
 int  CoopNetFromSlot(CXServerSlot *pSlot);
 bool CoopNetWho(int nSlot, string *pKey, string *pName, string *pModel);   // host: a player from another PC, also while they are away
+float CoopNetHostQuiet();                          // joined PC: seconds since the host's last word, 1000 = none yet
 bool CoopNetAway(int nSlot);                       // host: their place is kept, nobody plays it now
 float CoopNetSilence(int nSlot);                   // host: seconds since this player's PC was heard
 int  CoopNetMySlot();                              // client: which player I am (0-3), -1 = not known yet

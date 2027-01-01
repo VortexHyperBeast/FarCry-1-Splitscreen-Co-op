@@ -1457,6 +1457,11 @@ static void OnAlive(int nFrom, CStream &stm)
 	CoopNetSend(nFrom, eNetAlive, out);
 }
 
+float CoopNetHostQuiet()
+{
+	return s_cl.fHeard > 0 ? max(0.0f, NetNow() - s_cl.fHeard) : 1000.0f;
+}
+
 // This game stood still (ALT+TAB in fullscreen, the PC slept, a long load). What the
 // others sent meanwhile is not read yet: that time does not count as their silence.
 static void NetStall()
@@ -1483,6 +1488,10 @@ static void NetStall()
 			s_cl.fHeard += fGap;
 		if (s_cl.fNoBody > 0)
 			s_cl.fNoBody += fGap;
+		if (s_cl.fTryAt > 0)
+			s_cl.fTryAt += fGap;
+		if (s_cl.fHostGone > 0)
+			s_cl.fHostGone += fGap;
 	}
 }
 
