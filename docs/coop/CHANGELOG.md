@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## Chat for keyboard players (online), UNTESTED
+- NEW (online): text chat. Y opens a line (the game's own chat key; T is heat goggles and "to the teammate"), ENTER sends, ESC cancels. The lines show in every view, see-through, at the bottom left above the radar (or another corner), with the sender's profile name in the player's colour. While a line is written the game's keys are off (no walking, no pause menu). Controllers have no chat button but see the lines. Works for the host and for joined PCs; the host names the sender, cleans the text (plain characters, 96 at most) and limits 4 lines in 5 s per player.
+- NEW: CHAT SETTINGS page (ONLINE CO-OP screen): chat key (only keys the game does not use), placement (4 corners), opacity 20-100 %, auto-hide (6 s after the last line, fades, a new line brings it back; also stays while writing). A game picture with a sample chat shows every change at once. Saved in coop_settings.cfg (`coop_chat_key`, `coop_chat_pos`, `coop_chat_opacity`, `coop_chat_autohide`). Mouse, keyboard and controller.
+- Tests: `cvar.coop_chat_say=TEXT` (player 1 says it), `cvar.coop_selftest=chat` (host or joined PC).
+
 ## v1.99 (in work), UNTESTED
 - FIX (online), found on 381 (Fort): the crews of the two gunships stayed where they had climbed in on the joined PC, 240 m away, and the helicopters fired with nobody aboard. The engine leaves people asleep whom that PC has never drawn. Whoever sits in a vehicle is awake now, and is put to their seat if they still do not move along (log "did not move along with").
 - FIX (online), by reading: a lift that was up when somebody joined, or in a loaded checkpoint, fell to its lower stop at once on the joined PC when it was sent down. It sets off from where it is now.

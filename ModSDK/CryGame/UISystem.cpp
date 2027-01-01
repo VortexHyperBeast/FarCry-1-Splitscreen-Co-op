@@ -27,6 +27,7 @@
 #include "UIScreen.h"
 #include "ScriptObjectUI.h"
 #include "Coop/CoopManager.h"
+#include "Coop/CoopChat.h"
 
 //////////////////////////////////////////////////////////////////////
 #define UI_MOUSE_VISIBLE				(1 << 0)
@@ -328,6 +329,13 @@ void CUISystem::Update()
 	const float fTime = m_pSystem->GetITimer()->GetCurrTime();
 
 	// if console is open, don't update anything
+#ifdef FC_LOCAL_COOP
+	if (CoopChatTyping())      // a line of the co-op chat is being written: ESC is its own
+	{
+		ResetKeyRepeat();
+		return;
+	}
+#endif
 	if ((m_pSystem->GetIConsole()->IsOpened()) || !IsEnabled())
 	{
 		ResetKeyRepeat();
@@ -3130,6 +3138,10 @@ bool CUISystem::OnInputEvent(const SInputEvent &event)
 #endif
 
 	// if console is open, don't update anything
+#ifdef FC_LOCAL_COOP
+	if (CoopChatTyping())
+		return false;
+#endif
 	if ((m_pSystem->GetIConsole()->IsOpened()) || (!IsEnabled()))
 	{
 		ResetKeyRepeat();

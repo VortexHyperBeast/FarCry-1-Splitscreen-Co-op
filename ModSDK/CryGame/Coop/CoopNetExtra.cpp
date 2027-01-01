@@ -13,6 +13,7 @@
 #include "CoopInput.h"
 #include "CoopOnline.h"
 #include "CoopNetExtra.h"
+#include "CoopChat.h"
 #include "Game.h"
 #include "XClient.h"
 #include "XPlayer.h"
@@ -79,7 +80,14 @@ float CoopNetStealth(int idPlayer)
 static void OnExtra(int nFrom, CStream &stm)
 {
 	unsigned char nWhat = 0;
-	if (!CoopNetClient() || !stm.Read(nWhat))
+	if (!stm.Read(nWhat))
+		return;
+	if (nWhat == eXChat || nWhat == eXSay)
+	{
+		CoopChatOnNet(nFrom, nWhat, stm);
+		return;
+	}
+	if (!CoopNetClient())
 		return;
 	if (nWhat == eXEnd)
 	{
@@ -132,6 +140,7 @@ void CCoopManager::NetStealth()
 void CoopNetExtraFrame()
 {
 	CXGame *pGame = CoopNetGame();
+	CoopChatFrame();
 	if (!CoopNetHosting())
 		s_fEndSaid = 0;
 	else if (g_pCoop && CoopNetRemoteCount() > 0)
@@ -168,6 +177,7 @@ void CoopNetExtraFrame()
 void CoopNetExtraInit()
 {
 	CoopNetHandle(eNetExtra, OnExtra);
+	CoopChatInit();
 	CoopNetGame()->GetSystem()->GetIConsole()->CreateVariable("coop_no_video", "0", 0, "Test: 1 = this PC cannot play story videos (as if the files were missing)");
 }
 

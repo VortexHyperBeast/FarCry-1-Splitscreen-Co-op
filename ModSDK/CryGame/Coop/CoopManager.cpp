@@ -10,6 +10,7 @@
 
 #ifdef FC_LOCAL_COOP
 
+#include "CoopChat.h"
 #include "CoopManager.h"
 #include "CoopMarks.h"
 #include "CoopWatchdog.h"
@@ -657,7 +658,7 @@ void CCoopManager::CheckSettingsFile()
 static void CoopSettingNames(std::vector<string> &names)
 {
 	static const char *s_fixed[] = { "coop_settings_version", "coop_online_ip", "coop_count", "coop_level", "coop_difficulty", "coop_autobalance", "coop_layout",
-		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_revive_protect", "coop_bleedout_time", "coop_text_size", "coop_share_ammo", "coop_share_health", "coop_stats", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", 0 };
+		"coop_enemy_health", "coop_death_restart", "coop_respawn_time", "coop_revive_time", "coop_revive_protect", "coop_bleedout_time", "coop_text_size", "coop_share_ammo", "coop_share_health", "coop_stats", "coop_markers", "coop_dropin", "coop_p1_pad", "coop_friendly_fire", "coop_view_lights", "coop_view_first", "coop_light_vis", "coop_light_scissor", "coop_god", "coop_split_unfocused", "coop_test_cheats", "coop_test_ammo", "coop_test_damage", "coop_drop_hold", "coop_seat_edge", "coop_seat_height", "coop_seat_back", "coop_seat1", "coop_seat2", "coop_seat3", "coop_chat_key", "coop_chat_pos", "coop_chat_opacity", "coop_chat_autohide", 0 };
 	for (int i = 0; s_fixed[i]; i++)
 		names.push_back(s_fixed[i]);
 	for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
@@ -686,7 +687,7 @@ static const char *CoopCheckedValue(const char *szName, const char *szVal, char 
 		{ "coop_share_ammo", 0, 1, "1" }, { "coop_share_health", 0, 1, "0" }, { "coop_stats", 0, 1, "1" },
 		{ "coop_markers", 0, 1, "1" }, { "coop_dropin", 0, 1, "1" }, { "coop_p1_pad", 0, 1, "1" }, { "coop_friendly_fire", 0, 1, "1" },
 		{ "coop_view_lights", 0, 1, "1" }, { "coop_view_first", 0, 3, "0" }, { "coop_light_vis", 0, 1, "1" }, { "coop_light_scissor", 0, 1, "1" },
-		{ "coop_split_unfocused", 0, 1, "0" }, { "coop_drop_hold", 0.2f, 3, "0.6" },
+		{ "coop_split_unfocused", 0, 1, "0" }, { "coop_drop_hold", 0.2f, 3, "0.6" }, { "coop_chat_pos", 0, 3, "0" }, { "coop_chat_opacity", 20, 100, "70" }, { "coop_chat_autohide", 0, 1, "1" },
 		{ "coop_seat_edge", -3, 3, "0.15" }, { "coop_seat_height", -3, 3, "-0.15" }, { "coop_seat_back", -3, 5, "0.85" },
 		{ "coop_p1_look", 40, 400, "160" }, { "coop_p2_look", 40, 400, "160" }, { "coop_p3_look", 40, 400, "160" }, { "coop_p4_look", 40, 400, "160" },
 		{ "coop_pad_p1", 0, 4, "1" }, { "coop_pad_p2", 0, 4, "2" }, { "coop_pad_p3", 0, 4, "3" }, { "coop_pad_p4", 0, 4, "4" },
@@ -2994,6 +2995,11 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		JoinTestStart(s_stMode);
 		return;
 	}
+	if (strcmp(s_stMode, "chat") == 0)
+	{
+		CoopChatTestStart();
+		return;
+	}
 	if (strcmp(s_stMode, "skins") == 0)
 	{
 		SkinTestStart();
@@ -3008,7 +3014,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
 		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared, scene, skins, profiles, results)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, mix, dropin, slots, pictures, shared, scene, skins, profiles, results, chat)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -4935,7 +4941,7 @@ void CCoopManager::UpdateAfterClient()
 				IInput *pIn = m_pGame->GetSystem()->GetIInput();
 				IConsole *pCon = m_pGame->GetSystem()->GetIConsole();
 				if (pIn && GetPlayerCount() > 1 && !m_bMenuOpen && !m_pGame->m_bMenuOverlay && !(pCon && pCon->IsOpened()) &&
-					pIn->KeyPressed(XKEY_T))
+					pIn->KeyPressed(XKEY_T) && !CoopChatTyping())
 					TeleportP1ToTeammate();
 			}
 			FollowP1Teleport(pPlayer);
@@ -7567,6 +7573,8 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 			DrawGadgets(nSlot, id);
 		if (GetPlayerCount() > 1 && !m_players[nSlot].bBinoc && !IsCutscene())
 			DrawMates(nSlot, id);
+		if (GetPlayerCount() > 1)
+			DrawChat(nSlot, false);     // (one player: BeforeSoloHud's place, Game.cpp)
 		if (nSlot == 0 || coop_hud->GetIVal())
 		{
 			if (m_pGame->m_pCurrentUI && m_pGame->m_pClient->m_bDisplayHud)
@@ -8562,6 +8570,13 @@ void CCoopManager::DrawGadgets(int nSlot, EntityId idSelf)
 // tag over each teammate's head in their colour with their number and the
 // distance, faded when close; a downed teammate's tag is red with DOWN and
 // stays on the view's edge, pointing the way, when they are out of sight.
+bool CCoopManager::SetSizeOverride(bool bOn)
+{
+	bool bOld = s_bSizeOverride;
+	s_bSizeOverride = bOn;
+	return bOld;
+}
+
 void CCoopManager::DrawMates(int nSlot, EntityId idSelf)
 {
 	// (PLAYER MARKERS off: only who is down is shown, a teammate has to find them)
