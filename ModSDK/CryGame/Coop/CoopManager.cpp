@@ -2196,7 +2196,7 @@ static bool CoopMaterialIsVegetation(int nSurface, char *szOut, int nOut, bool &
 	return false;
 }
 
-static bool CoopSightClear(IPhysicalWorld *pWorld, const Vec3 &vFrom, const Vec3 &vTo, IPhysicalEntity *pSkip1, IPhysicalEntity *pSkip2, char *szWhy, int nWhy)
+bool CoopSightClear(IPhysicalWorld *pWorld, const Vec3 &vFrom, const Vec3 &vTo, IPhysicalEntity *pSkip1, IPhysicalEntity *pSkip2, char *szWhy, int nWhy)
 {
 	if (szWhy)
 		szWhy[0] = 0;

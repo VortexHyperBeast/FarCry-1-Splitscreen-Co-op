@@ -1118,10 +1118,12 @@ void CCoopManager::KeepGroundSharp(const Vec3 *pCams, int nCams, float fSight)
 // with everything that could explain it; the same for lights that stop reaching the
 // view's camera and come back. Screenshots miss such short gaps. A person behind a
 // wall for a moment looks the same, so the line says how far the camera and the
-// person moved meanwhile: next to nothing = a real flicker.
+// person moved meanwhile, and in how many of those pictures nothing solid stood between
+// the camera and their head or chest: none = hidden behind something, not a flicker.
 // nIdBefore: the frame count before this view was drawn.
 int CoopLightCallCount();       // (CoopManager.cpp)
-struct SDropout { int nSeen, nMissing; DWORD dwSeenAt, dwLogAt; Vec3 vCam, vAng, vAt; };
+bool CoopSightClear(IPhysicalWorld *pWorld, const Vec3 &vFrom, const Vec3 &vTo, IPhysicalEntity *pSkip1, IPhysicalEntity *pSkip2, char *szWhy, int nWhy);   // (CoopManager.cpp)
+struct SDropout { int nSeen, nMissing, nClear; DWORD dwSeenAt, dwLogAt; Vec3 vCam, vAng, vAt; };
 static const int kDropMost = 40;       // pictures; longer = simply out of sight
 
 void CCoopManager::WatchDropouts(int nSlot, int nIdBefore, bool bFirst)
@@ -1197,6 +1199,10 @@ void CCoopManager::WatchDropouts(int nSlot, int nIdBefore, bool bFirst)
 		SDropout &d = it->second;
 		if (!bDrawn)
 		{
+			IPhysicalWorld *pW = pSystem->GetIPhysicalWorld();
+			IPhysicalEntity *pMyRide = pRide ? pRide->GetPhysics() : 0;
+			if (d.nSeen >= 5 && (CoopSightClear(pW, vCam, vAt + Vec3(0, 0, 1.6f), pE->GetPhysics(), pMyRide, 0, 0) || CoopSightClear(pW, vCam, vChest, pE->GetPhysics(), pMyRide, 0, 0)))
+				d.nClear++;
 			if (++d.nMissing > kDropMost)
 				people.erase(it);
 			continue;
@@ -1208,8 +1214,8 @@ void CCoopManager::WatchDropouts(int nSlot, int nIdBefore, bool bFirst)
 			{
 				d.dwLogAt = dwNow;
 				IVisArea *pHis = pE->GetEntityVisArea(), *pMine = p3D->GetVisAreaFromPos(vCam);
-				CoopTrack("flicker: %s missing in P%d's view for %d pictures (%d ms), %.1f m away at %.1f %.1f %.1f; meanwhile the camera moved %.2f m and turned %.1f deg, they moved %.2f m; rooms %s / %s, update level %d, frame counts of this view %d",
-					pE->GetName(), nSlot + 1, d.nMissing, (int)(dwNow - d.dwSeenAt), fDist, vAt.x, vAt.y, vAt.z,
+				CoopTrack("flicker: %s missing in P%d's view for %d pictures (%d ms; in %d of them nothing solid was in the way), %.1f m away at %.1f %.1f %.1f; meanwhile the camera moved %.2f m and turned %.1f deg, they moved %.2f m; rooms %s / %s, update level %d, frame counts of this view %d",
+					pE->GetName(), nSlot + 1, d.nMissing, (int)(dwNow - d.dwSeenAt), d.nClear, fDist, vAt.x, vAt.y, vAt.z,
 					(vCam - d.vCam).Length(), fabsf(CoopAngle180(vAng.z - d.vAng.z)) + fabsf(CoopAngle180(vAng.x - d.vAng.x)), (vAt - d.vAt).Length(),
 					pMine ? "camera inside" : "camera outside", pHis ? (pHis == pMine ? "the same one" : "another one") : "them outside",
 					(int)pE->GetUpdateVisLevel(), nIds + 1);
@@ -1217,7 +1223,7 @@ void CCoopManager::WatchDropouts(int nSlot, int nIdBefore, bool bFirst)
 			d.nSeen = 0;
 		}
 		d.nSeen++;
-		d.nMissing = 0;
+		d.nMissing = d.nClear = 0;
 		d.dwSeenAt = dwNow;
 		d.vCam = vCam;
 		d.vAng = vAng;
