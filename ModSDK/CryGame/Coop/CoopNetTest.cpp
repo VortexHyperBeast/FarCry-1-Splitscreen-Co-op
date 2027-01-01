@@ -2300,6 +2300,8 @@ int CCoopManager::NetTestCase(int c, int ph)
 	case NC_BLEED:
 	case NC_RESPAWN:
 	case NC_SCENEDOWN:
+	case NC_SCENENOVOTE:
+	case NC_SCENELATE:
 	case NC_SCENEJOIN:
 	case NC_LEAVESCENE:
 	case NC_NEXTDOWN:
