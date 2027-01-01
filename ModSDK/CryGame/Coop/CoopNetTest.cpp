@@ -2211,6 +2211,8 @@ int CCoopManager::NetTestCase(int c, int ph)
 			TestPad(0, 0, COOP_PAD_A, 1.4f, 0, false);
 			if (c == NC_VIDEO && (r.h.nFlags & RH_VIDEO))
 				TestPad(n, n, COOP_PAD_A, 1.4f, 0, false);
+			if (c == NC_VIDEOHOST)
+				m_pGame->SendMessage("Switch");     // (and a tap of ESC: the engine's console sends this)
 			s_nt.f2 = fNow;
 			return 1;
 		}

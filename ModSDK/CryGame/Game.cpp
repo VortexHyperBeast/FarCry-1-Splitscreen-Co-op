@@ -1334,6 +1334,11 @@ void CXGame::ProcessPMessages(const char *szMsg)
 			return; // we are probably in the editor?
 #ifdef FC_LOCAL_COOP
 		CoopChatEatsEscVia("Switch message handled (menu <> game)");
+		// The engine's console sends "Switch" by itself for every ESC. During a story video that
+		// took the video away and opened the pause menu (491). GotoMenu / GotoGame are the game's own.
+		bool bOwnSwitch = CoopOwnSwitch(false);
+		if (!bOwnSwitch && g_pCoop && g_pCoop->VideoEatsSwitch())
+			return;
 #endif
 
 		if (m_bMenuOverlay)				// we're in menu-mode; switch to game
@@ -1839,6 +1844,9 @@ void CXGame::GotoMenu(bool bTriggerOnSwitch)
 	if (!IsInMenu())
 	{
 		DeleteMessage("Switch");
+#ifdef FC_LOCAL_COOP
+		CoopOwnSwitch(true);
+#endif
 		SendMessage("Switch");
 	}
 	else if (bTriggerOnSwitch)
@@ -1858,6 +1866,9 @@ void CXGame::GotoGame(bool bTriggerOnSwitch)
 	if (IsInMenu())
 	{
 		DeleteMessage("Switch");
+#ifdef FC_LOCAL_COOP
+		CoopOwnSwitch(true);
+#endif
 		SendMessage("Switch");
 	}
 	else if (bTriggerOnSwitch)
@@ -1960,6 +1971,10 @@ void CXGame::MenuOff()
 //////////////////////////////////////////////////////////////////////////
 void CXGame::DeleteMessage(const char *szMessage)
 {
+#ifdef FC_LOCAL_COOP
+	if (stricmp(szMessage, "Switch") == 0)
+		CoopOwnSwitch(false);
+#endif
 	StringQueue NewQueue;
 
 	while(!m_qMessages.empty())

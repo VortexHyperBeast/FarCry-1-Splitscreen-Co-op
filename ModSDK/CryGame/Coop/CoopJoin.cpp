@@ -937,16 +937,17 @@ int CCoopManager::VoteTestStep()
 		// (what a key does: the video page calls the game's own stop)
 		RunScript("UI:StopCutScene();");
 		RunScript("Game:CoopSkipKey();");          // SPACE / F7 as the game binds them
+		m_pGame->SendMessage("Switch");            // ESC: the engine's console sends this by itself
 		return 15;
 	case 510:
-		JoinTestResult(IsVideoUp() && CoopVoteSkips() == s_jt.nA ? 0 : 1, "one tap (the page's stop, the skip key) during a video with %d players: the video plays on (video %s, skips %d)", GetPlayerCount(), IsVideoUp() ? "on" : "OVER", CoopVoteSkips() - s_jt.nA);
+		JoinTestResult(IsVideoUp() && CoopVoteSkips() == s_jt.nA ? 0 : 1, "one tap (the page's stop, the skip key, ESC) during a video with %d players: the video plays on (video %s, skips %d)", GetPlayerCount(), IsVideoUp() ? "on" : "OVER", CoopVoteSkips() - s_jt.nA);
 		VoteCast(0);
 		for (int k = 1; k < COOP_MAX_PLAYERS; k++)
 			if (m_players[k].bActive && !m_players[k].bRemote && m_players[k].nPad >= 0)
 				m_input.Simulate(m_players[k].nPad, COOP_PAD_A, 1.4f, 0);
 		return 25;
 	case 511:
-		JoinTestResult(!IsVideoUp() ? 0 : 1, "everybody voted: the video is %s", IsVideoUp() ? "STILL ON" : "over");
+		JoinTestResult(!IsVideoUp() && !m_pGame->m_bMenuOverlay ? 0 : 1, "everybody voted: the video is %s, the menu is %s", IsVideoUp() ? "STILL ON" : "over", m_pGame->m_bMenuOverlay ? "OPEN" : "closed");
 		return -1;
 	}
 	#undef HOLDA

@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.17 (in work), UNTESTED
+- FIX: a tap of ESC ended a story video for everybody and opened the pause menu (491). The engine's console sends "Switch" (menu <> game) by itself for every ESC: the menu overlay went off with the
+  video in it, the video page then asked for its own "Switch", which opened the menu. Before v2.16 the page's stop hid it. Now "Switch" does nothing while a story video or the credits are up, for 0.5 s after
+  and while ESC is still held from it, unless it comes from `GotoMenu` / `GotoGame` (`CoopOwnSwitch`, `VideoEatsSwitch`; log "vote: ESC in a video: no menu"). Self-tests `vote` and `videohost` send the same message; `vote` also checks that no menu is open at the end.
+
 ## v2.16 (coop-run491, 2027-01-01, protocol 12), UNTESTED
 - FIX, splitscreen: one tap of SPACE or ESC ended a story video for everybody (487). The replacement of the page's `UI:StopCutScene`, which makes a skip a vote, stood in CoopNetWorld.lua, and
   that script is only loaded for an online game. It is in CoopLevel.lua now (`Coop_PatchStop`, log "videos: a skip is a vote now"); tried in a Lua 4 shell, not in the game.

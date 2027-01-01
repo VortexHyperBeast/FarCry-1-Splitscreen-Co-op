@@ -236,6 +236,31 @@ int CCoopManager::VoteVideo()
 	return 1;        // (swallowed: the keyboard votes by holding SPACE / ESC, VotePads)
 }
 
+// "Switch" (menu <> game) asked for by the game itself: GotoMenu / GotoGame, for example at the
+// end of a video. Gives back what was noted before.
+bool CoopOwnSwitch(bool bOwn)
+{
+	static bool s_bOwn = false;
+	bool bWas = s_bOwn;
+	s_bOwn = bOwn;
+	return bWas;
+}
+
+static float s_fVideoSeen = -100.0f;    // a story video was up at this time
+static bool  s_bVideoEsc = false;       // ESC has been down since the video
+
+// ESC (the engine's console sends "Switch" for it) while a story video is up, or still held / pressed
+// just as it ended: the page reads the key itself (one player: it skips, several: it is a vote).
+bool CCoopManager::VideoEatsSwitch()
+{
+	float fAgo = CoopSeconds() - s_fVideoSeen;
+	bool bUp = IsVideoUp();
+	if (!bUp && !(fAgo >= 0 && fAgo < 0.5f) && !s_bVideoEsc)
+		return false;
+	CoopTrack("vote: ESC %s: no menu", bUp ? "in a video" : "right after a video");
+	return true;
+}
+
 // Hold A on a controller = that player's vote. Cutscenes always (alone it skips at once),
 // videos when several watch (alone, VideoSkip does it).
 void CCoopManager::VotePads(int nKind, bool bNew)
@@ -315,6 +340,14 @@ void CCoopManager::VoteTick()
 	else if (IsVideoUp(&bCredits) && !bCredits)
 		nKind = 2;
 	float fNow = CoopSeconds();
+	bool bEscDown = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+	if (nKind == 2)
+	{
+		s_fVideoSeen = fNow;
+		s_bVideoEsc = bEscDown;
+	}
+	else if (!bEscDown)
+		s_bVideoEsc = false;
 	bool bNew = false;
 	if (nKind != s_nKind)
 	{

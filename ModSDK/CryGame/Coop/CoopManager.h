@@ -533,6 +533,7 @@ private:
 	void SkipNow();                // the vote is won (or nobody else watches): end the scene
 public:
 	void SkipKey();                // the game's skip key (space bar, F7)
+	bool VideoEatsSwitch();        // ESC during a story video (or just after it): no menu, no end of the video
 	int  VoteVideo();              // a video skip from the game's page: 1 = it is a vote now
 	void DrawVote();               // "SKIP: 2 of 3" on the screen
 	bool VoteNeeded() const;       // more than one PC or player watches
@@ -971,6 +972,7 @@ private:
 };
 
 extern CCoopManager *g_pCoop;
+bool CoopOwnSwitch(bool bOwn);     // the next "Switch" message comes from GotoMenu / GotoGame (CoopVote.cpp)
 
 // Guest: this local player is the game's local player meanwhile (CoopNetCouch.cpp).
 struct SCoopLocalAs
