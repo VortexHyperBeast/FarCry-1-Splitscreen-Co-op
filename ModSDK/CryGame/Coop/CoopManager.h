@@ -848,6 +848,8 @@ private:
 	bool         m_bSkinModelTried[16];
 	ICryCharInstance *m_pSkinKeep[16];      // skins worn once: kept, so that the next level does not load them again
 	void KeepSkin(const char *szModel);
+	void LoadSkinModel(int nSkin);      // the character for the skin pictures
+	void EarlySkins();                  // the same for the four chosen skins, when the game starts
 	float        m_fSkinAngle;
 	struct SCoopTex { string szName; int nId; };
 	std::vector<SCoopTex> m_textures;            // pictures on the co-op game page

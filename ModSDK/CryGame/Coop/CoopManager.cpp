@@ -696,6 +696,7 @@ void CCoopManager::Init()
 	}
 	g_pCoopShaderKeep = pConsole->CreateVariable("coop_shader_keep", "1", 0, "1 = what the game's shader compiler makes is kept in Shaders/Cache/Coop, so that it runs only once for each shader (0 = at every start, as the original game)");
 	CoopShaderKeepStart();
+	pConsole->CreateVariable("coop_early_skins", "1", VF_DUMPTODISK, "1 = the characters on the co-op screen are loaded when the game starts, so the screen opens without a wait (0 = when it is opened)");
 	pConsole->CreateVariable("coop_model_times", "0", 0, "Tester: 1 = the next opening of the co-op screen loads every skin once and writes how long each takes");
 	pConsole->CreateVariable("coop_fast_save", "1", 0, "1 = co-op checkpoints are written without packing them (shorter standstill, bigger files), 0 = as the original game does");
 	pConsole->CreateVariable("coop_window", "", 0, "Test: \"x y\": with r_Fullscreen 0 a normal window with its corner there (two copies of the game on one screen)");

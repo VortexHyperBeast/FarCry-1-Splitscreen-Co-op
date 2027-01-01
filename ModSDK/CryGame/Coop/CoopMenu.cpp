@@ -221,6 +221,7 @@ void CCoopManager::PreUpdate()
 	HandleConsoleCommands();
 	CheckSettingsFile();
 	UpdateProfiles();
+	EarlySkins();
 
 	ISystem *pSystem = m_pGame->GetSystem();
 	IConsole *pConsole = pSystem->GetIConsole();
@@ -2699,7 +2700,7 @@ static void ModelTimes(ICryCharManager *pAnim)
 		sz[0] = CoopSkinModel(n);
 		int nLen = (int)sz[0].size();
 		if (nLen > 7 && stricmp(sz[0].c_str() + nLen - 7, "_mp.cgf") == 0)
-			sz[1] = sz[0].substr(0, nLen - 7) + ".cgf";
+			sz[1] = sz[0].substr(0, nLen - 7) + (strstr(sz[0].c_str(), "mertz") ? "_ingame.cgf" : ".cgf");
 		for (int k = 0; k < 2; k++)
 		{
 			if (sz[k].empty())
@@ -2729,6 +2730,47 @@ void CCoopManager::KeepSkin(const char *szModel)
 		CoopTrack("skin %s stays loaded (%d ms)", CoopSkinName(n), (int)(GetTickCount() - nStart));
 }
 
+void CCoopManager::LoadSkinModel(int nSkin)
+{
+	ICryCharManager *pAnim = m_pGame->GetSystem()->GetIAnimationSystem();
+	if (nSkin < 0 || nSkin >= CoopSkinCount() || nSkin >= 16 || !pAnim || m_pSkinModel[nSkin] || m_bSkinModelTried[nSkin])
+		return;
+	m_bSkinModelTried[nSkin] = true;
+	SModelLoad load;
+	load.Start();
+	m_pSkinModel[nSkin] = pAnim->MakeCharacter(CoopSkinModel(nSkin));
+	load.End(CoopSkinModel(nSkin), m_pSkinModel[nSkin] != 0);
+	if (!m_pSkinModel[nSkin])
+	{
+		CryLogAlways("[Coop] skin preview: could not load %s", CoopSkinModel(nSkin));
+		return;
+	}
+	CryCharAnimationParams ccap;
+	ccap.fBlendInTime = ccap.fBlendOutTime = 0.f;
+	ccap.nLayerID = 0;
+	if (!m_pSkinModel[nSkin]->StartAnimation("swalkfwd", ccap))
+		CoopTrack("skin picture %s: does not know the walk", CoopSkinName(nSkin));
+	m_pSkinModel[nSkin]->Update();
+}
+
+// Right after the start of the game, where nobody notices: the characters of the co-op
+// screen. Some bring shaders that have to be made the very first time (SCOUT: 2.4 s, once
+// per PC, see CoopGamma.cpp), and 0.2 to 0.3 s at every start after that (458).
+void CCoopManager::EarlySkins()
+{
+	static bool s_bDone = false;
+	if (s_bDone || m_nFrame < 2)
+		return;
+	s_bDone = true;
+	ICVar *pEarly = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_early_skins");
+	if (!pEarly || !pEarly->GetIVal())
+		return;
+	DWORD nStart = GetTickCount();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		LoadSkinModel(FindSkin(coop_model[i] ? coop_model[i]->GetString() : ""));
+	CoopTrack("skins of the co-op screen loaded at the start of the game: %d ms", (int)(GetTickCount() - nStart));
+}
+
 // A skin's character, drawn into the given part of the screen (800x600 units)
 // the way the game's own menu shows the multiplayer model.
 void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h)
@@ -2743,7 +2785,7 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 		return;
 	// One character at a time, and the screen is on the display before the first: all of them in
 	// the very first picture was a standstill of 2.4 s after the press of the button (434).
-	LARGE_INTEGER nT0, nTM, nT1, nT2, nTF;
+	LARGE_INTEGER nT0, nT1, nT2, nTF;
 	bool bLoaded = false;
 	if (!m_pSkinModel[nSkin] && !m_bSkinModelTried[nSkin])
 	{
@@ -2764,30 +2806,14 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 		}
 		s_nSkinWait = 0;
 		bLoaded = true;
-		m_bSkinModelTried[nSkin] = true;
 		ICVar *pTimes = pSystem->GetIConsole()->GetCVar("coop_model_times");
 		if (pTimes && pTimes->GetIVal())
 		{
 			pTimes->Set(0);
 			ModelTimes(pAnim);
 		}
-		SModelLoad load;
-		load.Start();
 		QueryPerformanceCounter(&nT0);
-		m_pSkinModel[nSkin] = pAnim->MakeCharacter(CoopSkinModel(nSkin));
-		load.End(CoopSkinModel(nSkin), m_pSkinModel[nSkin] != 0);
-		QueryPerformanceCounter(&nTM);
-		if (m_pSkinModel[nSkin])
-		{
-			CryCharAnimationParams ccap;
-			ccap.fBlendInTime = ccap.fBlendOutTime = 0.f;
-			ccap.nLayerID = 0;
-			if (!m_pSkinModel[nSkin]->StartAnimation("swalkfwd", ccap))
-				CoopTrack("skin picture %s: does not know the walk", CoopSkinName(nSkin));
-			m_pSkinModel[nSkin]->Update();
-		}
-		else
-			CryLogAlways("[Coop] skin preview: could not load %s", CoopSkinModel(nSkin));
+		LoadSkinModel(nSkin);
 		QueryPerformanceCounter(&nT1);
 	}
 	ICryCharInstance *pModel = m_pSkinModel[nSkin];
@@ -2845,8 +2871,8 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 	{
 		QueryPerformanceCounter(&nT2);
 		if (QueryPerformanceFrequency(&nTF) && nTF.QuadPart)
-			CoopTrack("skin picture %s: %d ms to load, %d ms to start walking, %d ms to draw the first time, %d animations", CoopSkinName(nSkin),
-				(int)((nTM.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart), (int)((nT1.QuadPart - nTM.QuadPart) * 1000 / nTF.QuadPart), (int)((nT2.QuadPart - nT1.QuadPart) * 1000 / nTF.QuadPart),
+			CoopTrack("skin picture %s: %d ms to load, %d ms to draw the first time, %d animations", CoopSkinName(nSkin),
+				(int)((nT1.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart), (int)((nT2.QuadPart - nT1.QuadPart) * 1000 / nTF.QuadPart),
 				pModel->GetModel() && pModel->GetModel()->GetAnimationSet() ? pModel->GetModel()->GetAnimationSet()->Count() : -1);
 	}
 }

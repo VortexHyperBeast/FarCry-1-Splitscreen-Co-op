@@ -168,6 +168,8 @@ static void WatchClose()
 		s_nWritten = 0;
 	}
 	DWORD nMs = GetTickCount() - (DWORD)nAt;
+	if ((LONG)nMs < 0)                          // (its start has the lowest bit set: up to 1 ms ahead of the clock)
+		return;
 	if (s_nWritten >= 6 || nMs < 200 + (DWORD)s_nWritten * 400)
 		return;
 	s_nWritten++;

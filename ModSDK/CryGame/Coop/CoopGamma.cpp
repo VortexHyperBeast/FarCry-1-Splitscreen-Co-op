@@ -473,7 +473,7 @@ static BOOL WINAPI CoopCreateProcess(LPCSTR szApp, LPSTR szCmd, LPSECURITY_ATTRI
 	g_nCoopShaderRuns++;
 	if (!bOk)
 	{
-		if (g_nCoopShaderRuns <= 60)
+		if (g_nCoopShaderRuns <= 400)
 			CoopTrack("shader compiler: \"%s\" could not be started (Windows error %u)", szWhat, (unsigned)nError);
 		SetLastError(nError);
 		return bOk;
@@ -496,7 +496,7 @@ static BOOL WINAPI CoopCreateProcess(LPCSTR szApp, LPSTR szCmd, LPSECURITY_ATTRI
 		bKept = WriteWhole(szNew, szHead, pOut ? pOut : "", nOut) && MoveFileExA(szNew, szFile, MOVEFILE_REPLACE_EXISTING);
 	}
 	delete [] pOut;
-	if (g_nCoopShaderRuns <= 60)
+	if (g_nCoopShaderRuns <= 400)
 		CoopTrack("shader compiler: \"%s\" ran %u ms, %s %u, %u bytes came out, %s", szWhat, (unsigned)(GetTickCount() - nAt), bEnded ? "exit code" : "NOT ended,",
 			(unsigned)nExit, (unsigned)nOut, bKept ? "kept" : (bKeep ? "could NOT be kept" : "not kept"));
 	return bOk;

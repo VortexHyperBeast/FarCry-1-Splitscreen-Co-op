@@ -638,6 +638,8 @@ void CCoopManager::UpdateWarp()
 			// 2-4 can spawn after the intro, 15 s later (b132 logged it twice).
 			bool bNewStart = m_nLevelCounter != s_nStartLevel || fReal < s_fStartAt;
 			if (bNewStart)
+				CoopTrack("shader compiler: ran %d times since the game was started, %d results kept from before", g_nCoopShaderRuns, g_nCoopShaderKept);
+			if (bNewStart)
 			CoopTrack("level start: %d players, friendly fire %s, enemy health x%.2f, test cheats %s (god %s, ammo %s, damage x%s, as in effect)", GetPlayerCount(),
 				(coop_friendly_fire && coop_friendly_fire->GetIVal()) ? "ON" : "OFF", GetEnemyHealthScale(),
 				(coop_test_cheats && coop_test_cheats->GetIVal()) ? "ON" : "OFF",

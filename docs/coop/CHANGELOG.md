@@ -1,12 +1,19 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.09 (coop-run458, 2027-01-01), UNTESTED
-- FIX (splitscreen): the ground around player 1 changed its texture for single pictures (seen on 451, Pier, recording of the tester, same with both switches of
-  v2.08). Likely cause, by the engine's code: each 64 m square of ground has ONE texture, sharp for a near camera, coarse for a far one. The far view throws the sharp one
+## v2.10 (in work), UNTESTED
+- The characters of the co-op screen are loaded right after the start of the game (`EarlySkins`, CoopMenu.cpp), so the screen opens without the last 0.2 to 0.3 s
+  (458), and the one long wait for new shaders on a PC (2.4 s for SCOUT, once) falls there too. `coop_early_skins 0` = when the screen is opened.
+  Shaders of enemies: on 458 43 of them were made while Pier loaded, 6 s of its loading time, gone at the next load. The log stopped at 60 lines; now 400 and
+  a sum at each level start ("shader compiler: ran N times ...").
+- "slow:" lines no longer say 4294967295 ms (a start time 1 ms ahead of the clock).
+
+## v2.09 (coop-run458, 2027-01-01)
+- FIX (splitscreen), SEEN WORKING on 458 (wrong pictures in 20 s: 80 before, 0 now): the ground around player 1 changed its texture for single pictures (seen on 451, Pier, recording of the tester, same with both switches of
+  v2.08). Cause, by the engine's code and proven by that: each 64 m square of ground has ONE texture, sharp for a near camera, coarse for a far one. The far view throws the sharp one
   away, the near view must load it again, and only two may be loaded in 32 frame counts. Squares near one player and far from another now stay sharp
   (`KeepGroundSharp`, CoopDisplay.cpp, at most 48 MB a level). `cvar.coop_ground_lock=0` before the level starts = as before. Log: "ground: ...".
   Flickering people are not explained by this.
-- FIX (splitscreen, also in v1.78), by the engine's code, NOT seen in the game: a player's gun and arms, and the people, vehicles and things near them, vanished
+- FIX (splitscreen, fault also in v1.78), SEEN WORKING on 458 (gun, enemies, vehicles, walls; not checked: scope, long drives): a player's gun and arms, and the people, vehicles and things near them, vanished
   or flickered in their own view while another player looked towards that place from far away (451 and v1.78, Pier). The engine draws the people of a ground
   square before it works out the square's distance, so it used the distance of the last view that had it in sight, and left out what was "too far". The own
   player is now filed in the engine's list without a distance; the rest may be seen from ten times as far during that one view (small things next to one
@@ -15,7 +22,7 @@
   stand, so seen from indoors they could be missing or lit like that room (`RegisterByBody`, `cvar.coop_body_room=0` = as before).
 - v2.08's "each view gets its own lights" is now OFF (`coop_light_feed` 0): no effect was seen in the game with it, and it changes the lighting. "Seen in any
   view stays lit and animated" (`coop_keep_seen`) stays on: it did nothing on Pier and indoors is not tested.
-- FIX (also stutters in new places and loading), UNTESTED: standstill of 2.2 s for SCOUT. 451's log: 47 ms of work in the game, the rest waiting in
+- FIX (also stutters in new places and loading), SEEN WORKING on 458 (2394 ms before, 238 to 270 now): standstill of 2.2 s for SCOUT. 451's log: 47 ms of work in the game, the rest waiting in
   the renderer, by the engine's source for the shader compilers in Bin32 (cgc.exe, fxc.exe), at every start of the game. The cache folders exist and
   get no new file, so the result (or that nothing came out) is lost; why is not known. The renderer's call now goes through the mod (`CoopGamma.cpp`):
   each result is kept in `Shaders/Cache/Coop` under source and command, and the program is not started again for the same. Only the first start ever
