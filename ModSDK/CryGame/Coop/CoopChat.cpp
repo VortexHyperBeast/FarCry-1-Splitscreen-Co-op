@@ -50,7 +50,11 @@ struct SChatLine
 static std::deque<SChatLine> s_lines;
 static bool   s_bTyping = false;
 static string s_szInput;
-static int    s_nHold = 0;                 // frames the keys stay off after typing ended
+static float  s_fHoldUntil = 0;            // CoopSeconds: the keys stay off a moment after typing ended
+static float  s_fTick = 0;                 // CoopSeconds of the last frame of this file (stale = never stuck)
+static int    s_nOpenFrames = 0;           // frames since the line opened (the opening key is not typed)
+static int    s_nReleased = 0;             // (test) how often the keys were let go
+static bool   s_bTestBlock = false;        // (test) pretend the chat may not be open
 static float  s_fClock = 0;                // runs while the chat can be seen
 static float  s_fLastReal = 0;
 static float  s_fAct = -100;               // s_fClock of the last line or key
@@ -327,8 +331,26 @@ static char CharOf(int k, bool bShift)
 	return (char)c;
 }
 
+// Every key and button the game holds is let go (walking, firing, driving), the keys' own
+// state too, so nothing runs on by itself while a line is written or after it.
+static void ReleaseKeys()
+{
+	CXGame *pGame = CoopNetGame();
+	if (!pGame)
+		return;
+	s_nReleased++;
+	IActionMapManager *pMaps = pGame->GetActionMapManager();
+	if (pMaps)
+		pMaps->Reset();
+	IInput *pIn = pGame->GetSystem()->GetIInput();
+	if (pIn)
+		pIn->ClearKeyState();
+}
+
 static void Open()
 {
+	ReleaseKeys();
+	s_nOpenFrames = 0;
 	s_bTyping = true;
 	s_szInput.clear();
 	s_fAct = s_fClock;
@@ -339,7 +361,8 @@ static void Close(bool bSend)
 	if (!s_bTyping)
 		return;
 	s_bTyping = false;
-	s_nHold = 3;
+	s_fHoldUntil = CoopSeconds() + 0.15f;
+	ReleaseKeys();
 	if (bSend)
 		Send(s_szInput.c_str());
 	s_szInput.clear();
@@ -348,7 +371,14 @@ static void Close(bool bSend)
 
 bool CoopChatTyping()
 {
-	return s_bTyping || s_nHold > 0;
+	float fNow = CoopSeconds();
+	// (the frame of this file did not run for a while: never keep the game's keys off then)
+	if (fNow - s_fTick > 1.0f)
+	{
+		s_bTyping = false;
+		return false;
+	}
+	return s_bTyping || fNow < s_fHoldUntil;
 }
 
 const char *CoopChatTypedText()
@@ -360,7 +390,7 @@ const char *CoopChatTypedText()
 static bool MayType()
 {
 	CXGame *pGame = CoopNetGame();
-	if (!g_pCoop || !pGame || !CoopNetOn() || !g_pCoop->IsCoopSession())
+	if (s_bTestBlock || !g_pCoop || !pGame || !CoopNetOn() || !g_pCoop->IsCoopSession())
 		return false;
 	if (pGame->m_bMenuOverlay || g_pCoop->IsMenuOpen() || pGame->IsLoadingLevelFromFile() || !pGame->m_pClient)
 		return false;
@@ -394,14 +424,39 @@ void CoopChatFrame()
 	s_fLastReal = fReal;
 	if (!(fDt > 0) || fDt > 0.1f)
 		fDt = fDt > 0 ? 0.1f : 0;
-	if (s_nHold > 0)
-		s_nHold--;
+	float fTickGap = CoopSeconds() - s_fTick;
+	s_fTick = CoopSeconds();
+	s_nOpenFrames++;
 	if (!CoopNetOn())
 	{
+		// (connection lost, game left: nothing stays open, the keys are the game's again)
 		s_lines.clear();
 		s_bTyping = false;
+		s_fHoldUntil = 0;
 		s_fVis = 0;
 		return;
+	}
+	// ALT+TAB (or a stall): the window is not the front one, or the game stood still for a while.
+	if (s_bTyping)
+	{
+		IRenderer *pR = pSystem->GetIRenderer();
+		HWND hw = pR ? (HWND)pR->GetHWND() : 0;
+		if ((hw && GetForegroundWindow() != hw) || fTickGap > 1.0f)
+		{
+			CoopTrack("chat: the line was closed (window left or stall %.1f s)", fTickGap);
+			Close(false);
+		}
+	}
+	// A new connection, level or checkpoint load: a new client object.
+	static void *s_pClientSeen = 0;
+	if (s_pClientSeen != (void *)pGame->m_pClient)
+	{
+		s_pClientSeen = (void *)pGame->m_pClient;
+		if (s_bTyping)
+		{
+			CoopTrack("chat: the line was closed (new game or level)");
+			Close(false);
+		}
 	}
 	bool bShown = ChatShown();
 	if (bShown)
@@ -436,7 +491,7 @@ void CoopChatFrame()
 				Close(false);
 			else if (pIn->KeyPressed(XKEY_RETURN) || pIn->KeyPressed(XKEY_NUMPADENTER))
 				Close(true);
-			else
+			else if (s_nOpenFrames > 1)     // (not the frame of the opening key)
 			{
 				bool bShift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
 				for (int k = 0; k < kTypeKeys; k++)
@@ -711,7 +766,7 @@ static void TestFrame()
 			s_szInput = "  Hello   WORLD  ok  ";
 			Close(false);
 			TestResult(!CoopChatTypedText(), "ESC leaves without sending");
-			TestResult(CoopChatTyping(), "keys stay off 2 more frames after the line closed");
+			TestResult(CoopChatTyping(), "keys stay off a moment (0.15 s) after the line closed");
 		}
 		break;
 	case 2:
@@ -788,6 +843,21 @@ static void TestFrame()
 			CoopTrack("SELFTEST chat: the joined PC must log 'chat: <host name>: TEST host says hello'");
 		}
 		break;
+	case 10:
+		{
+			// the line closes by itself when the chat may not be open (lost connection, load, window left)
+			Open();
+			TestResult(s_nReleased >= 2, "opening and closing let every key go (%d times)", s_nReleased);
+			s_bTestBlock = true;
+		}
+		break;
+	case 11:
+		TestResult(!s_bTyping, "the line closes when the chat may not be open any more");
+		s_bTestBlock = false;
+		break;
+	case 12:
+		TestResult(!CoopChatTyping(), "the game's keys are back 0.3 s after the line closed");
+		break;
 	case 9:
 		if (CoopNetClient())
 		{
@@ -801,7 +871,7 @@ static void TestFrame()
 		}
 		break;
 	default:
-		if (s_ct.nStep > 12)
+		if (s_ct.nStep > 14)
 		{
 			CoopTrack("SELFTEST chat: DONE - %d PASS, %d FAIL, 0 SKIPPED", s_ct.nPass, s_ct.nFail);
 			s_bTestActive = false;
