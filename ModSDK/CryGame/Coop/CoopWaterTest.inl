@@ -316,7 +316,7 @@ int CCoopManager::NetTestWater(int c, int ph)
 			return 0;
 		}
 		if (s_water[nKind].bDrive && bDrv)
-			TestPad(nDrv, nDrv ? nDrv : m_players[0].nPad, 0, 2.2f, s_stFwd, false);
+			TestPad(nDrv, m_players[nDrv].nPad >= 0 ? m_players[nDrv].nPad : nDrv, 0, 2.2f, s_stFwd, false);
 		WT_GO(5)
 	case 5:
 		if (fIn < (s_water[nKind].bDrive ? 1.5f : 0.1f))
