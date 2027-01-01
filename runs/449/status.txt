@@ -1,0 +1,7 @@
+run=449
+sha=1884d0d38b970ac0478f52093ad481dbda6217da
+ref=claude/project-thread-or27qx
+outcome=failure
+error_lines=1
+release=skipped
+package=skipped
