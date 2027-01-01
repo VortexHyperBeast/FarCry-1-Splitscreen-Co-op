@@ -180,6 +180,8 @@ CCoopInput::CCoopInput()
 		m_nMissed[i] = 0;
 		m_fLostAt[i] = -100.0f;
 		m_nSimButtons[i] = 0;
+		m_nHoldButtons[i] = 0;
+		m_fHoldUntil[i] = 0.0f;
 		m_fSimUntil[i] = 0.0f;
 		m_bSimUsed[i] = false;
 		m_bUnplugged[i] = false;
@@ -197,6 +199,15 @@ void CCoopInput::Simulate(int nPad, unsigned int nButtons, float fSeconds, const
 		m_fSimSticks[nPad][k] = pSticks ? pSticks[k] : 0.0f;
 	m_nSimButtons[nPad] = nButtons;
 	m_fSimUntil[nPad] = CoopSeconds() + fSeconds;
+}
+
+void CCoopInput::SimulateHold(int nPad, unsigned int nButtons, float fSeconds)
+{
+	if (nPad < 0 || nPad >= COOP_MAX_PADS)
+		return;
+	m_bSimUsed[nPad] = true;
+	m_nHoldButtons[nPad] = nButtons;
+	m_fHoldUntil[nPad] = CoopSeconds() + fSeconds;
 }
 
 CCoopInput::~CCoopInput()
@@ -286,7 +297,7 @@ unsigned long CCoopInput::FakeRead(int nPad, void *pState)
 	// no list in the file: all four idle pads are plugged in; with a list only those in it (and sim-used ones)
 	if (!m_bSimUsed[nPad] && !m_bFilePad[nPad] && m_bFileAny)
 		return 1;   // ERROR_DEVICE_NOT_CONNECTED
-	unsigned int b = (m_bFilePad[nPad] ? m_nFileButtons[nPad] : 0) | (bSimOn ? m_nSimButtons[nPad] : 0);
+	unsigned int b = (m_bFilePad[nPad] ? m_nFileButtons[nPad] : 0) | (bSimOn ? m_nSimButtons[nPad] : 0) | (fNow < m_fHoldUntil[nPad] ? m_nHoldButtons[nPad] : 0);
 	float ax[6];
 	for (int j = 0; j < 6; j++)
 		ax[j] = m_bFilePad[nPad] ? m_fFileAxes[nPad][j] : 0.0f;
@@ -326,6 +337,8 @@ void CCoopInput::Update()
 		bool bSim = !bFake && m_bSimUsed[i];
 		bool bSimOn = bSim && fNow < m_fSimUntil[i];
 		unsigned int nSim = bSimOn ? m_nSimButtons[i] : 0;
+		if (bSim && fNow < m_fHoldUntil[i])
+			nSim |= m_nHoldButtons[i];
 		if (!m_pfnGetState && !bSim && !bFake)
 			continue;
 

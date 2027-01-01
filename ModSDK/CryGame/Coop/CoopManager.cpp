@@ -2272,6 +2272,7 @@ bool CoopSightClear(IPhysicalWorld *pWorld, const Vec3 &vFrom, const Vec3 &vTo, 
 }
 
 static unsigned int CoopButtonFromName(const char *sz);
+static bool s_bPadAim = false;      // player 1 aims by the controller (PadAimP1)
 struct SSimStep { float fAt; int nKind; int nPlayer; unsigned int nMask; float fSec; float st[4]; char szTarget[64]; };
 static std::vector<SSimStep> s_sim;
 static float s_fSimEnd = 0;
@@ -2428,6 +2429,10 @@ static void QueueTestSteps(const string &szAll)
 			s_fSimEnd = fAt + 0.1f + 0.25f;
 			continue;
 		}
+		// "hold N BUTTON[+BUTTON] SECONDS": kept down while the next steps go on (aim + D-pad)
+		const bool bHoldStep = strnicmp(p, "hold", 4) == 0 && (p[4] == ' ' || p[4] == '\t');
+		if (bHoldStep)
+			p += 5;
 		char szBtns[120] = "";
 		if (sscanf(p, "%d %119s %f", &nPlayer, szBtns, &fSec) >= 2 && nPlayer >= 1 && nPlayer <= COOP_MAX_PLAYERS && fSec > 0.0f)
 		{
@@ -2452,9 +2457,9 @@ static void QueueTestSteps(const string &szAll)
 			}
 			if (bOk && (st.nMask || st.st[0] || st.st[1] || st.st[2] || st.st[3]))
 			{
-				st.nKind = 0; st.nPlayer = nPlayer; st.fSec = fSec;
+				st.nKind = bHoldStep ? 17 : 0; st.nPlayer = nPlayer; st.fSec = fSec;
 				s_sim.push_back(st);
-				s_fSimEnd = fAt + fSec + 0.25f;
+				s_fSimEnd = fAt + (bHoldStep ? 0.5f : fSec) + 0.25f;
 				continue;
 			}
 		}
@@ -4685,6 +4690,14 @@ void CCoopManager::HandleConsoleCommands()
 				RunScript(szCode);
 				CoopTrack("test: player %d has heat goggles and energy now", st.nPlayer);
 			}
+			else if (st.nKind == 17)
+			{
+				int nPad = m_players[st.nPlayer - 1].nPad;
+				if (nPad < 0 || nPad >= COOP_MAX_PADS)
+					nPad = st.nPlayer - 1;
+				m_input.SimulateHold(nPad, st.nMask, st.fSec);
+				CoopTrack("test: player %d holds buttons %x for %.1f s (pad %d)", st.nPlayer, st.nMask, st.fSec, nPad + 1);
+			}
 			else if (st.nKind == 10)
 				TestFill(st.nPlayer);
 			else if (st.nKind == 11)
@@ -4953,11 +4966,8 @@ void CCoopManager::UpdateBeforeClient()
 			}
 			if (m_players[0].bBinoc)
 				m_players[0].nZoomEvent = -1;   // LT steps the binocular zoom instead
-			if (m_players[0].nZoomEvent >= 0)
-			{
-				pP1->GetEntity()->SendScriptEvent(ScriptEvent_ZoomToggle, m_players[0].nZoomEvent);
-				m_players[0].nZoomEvent = -1;
-			}
+			if (m_players[0].nZoomEvent >= 0 || m_players[0].bAiming || s_bPadAim)
+				PadAimP1(pP1);
 		}
 	}
 }
@@ -5221,6 +5231,37 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 			p.nZoomEvent = bAim ? 1 : 0;
 		p.bAiming = bAim;
 	}
+}
+
+// Player 1's aim on a controller: on while the trigger is held, off when it is let go, like
+// players 2-4. The game's own event is a switch for the sniper rifle and the launcher (press = on,
+// press = off, the release does nothing) and is lost while reloading; with the mouse it stays so.
+void CCoopManager::PadAimP1(CPlayer *pP1)
+{
+	static float s_fNext = 0;
+	SCoopPlayer &p = m_players[0];
+	const int nEvent = p.nZoomEvent;
+	p.nZoomEvent = -1;
+	const float fNow = CoopSeconds();
+	const bool bEdge = nEvent >= 0;
+	if (!bEdge && fNow < s_fNext && s_fNext - fNow < 1.0f)
+		return;
+	s_fNext = fNow + 0.3f;
+	IEntity *pEnt = pP1->GetEntity();
+	const bool bUp = pP1->m_stats.aiming;
+	if (p.bAiming)
+	{
+		// (again later only when the game took the aim away, for example after a reload, and they stand)
+		if (!bUp && (bEdge || (!p.bDowned && !p.bBinoc && !p.idRide && !pP1->m_pVehicle && !pP1->m_pMountedWeapon && pP1->IsAlive()
+			&& !pP1->m_stats.moving && !pP1->m_stats.running && !pP1->m_stats.reloading && !IsCutscene())))
+			pEnt->SendScriptEvent(ScriptEvent_ZoomToggle, 1);
+		s_bPadAim = true;
+		return;
+	}
+	if (bUp)
+		pEnt->SendScriptEvent(ScriptEvent_ZoomToggle, 2);      // (2 = off for every weapon)
+	else
+		s_bPadAim = false;
 }
 
 static DWORD s_dwUseAsk[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };

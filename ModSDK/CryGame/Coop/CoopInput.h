@@ -98,6 +98,8 @@ public:
 	// A pad used this way stays "connected" (no input) for the rest of the run.
 	// pSticks: lx, ly, rx, ry (or none).
 	void Simulate(int nPad, unsigned int nButtons, float fSeconds, const float *pSticks = 0);
+	// The same, kept down under whatever Simulate presses meanwhile (aim held + D-pad).
+	void SimulateHold(int nPad, unsigned int nButtons, float fSeconds);
 	// Test tool (cvar coop_fakepad 1): the controllers are read from a stand-in for XInput
 	// instead of the DLL: the buttons and sticks of Simulate() and of the optional file
 	// coop_fakepads.txt ("N hexButtons lx ly rx ry lt rt" per line, pad N = 1..4) arrive as
@@ -120,6 +122,8 @@ private:
 	int   m_nMissed[COOP_MAX_PADS];     // reads a connected pad did not answer
 	float   m_fLostAt[COOP_MAX_PADS];     // when a controller stopped answering
 	unsigned int m_nSimButtons[COOP_MAX_PADS];
+	unsigned int m_nHoldButtons[COOP_MAX_PADS];
+	float m_fHoldUntil[COOP_MAX_PADS];
 	float m_fSimUntil[COOP_MAX_PADS];   // seconds (GetTickCount time), 0 = none
 	float m_fSimSticks[COOP_MAX_PADS][4];
 	bool  m_bSimUsed[COOP_MAX_PADS];

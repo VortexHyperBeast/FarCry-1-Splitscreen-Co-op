@@ -338,6 +338,7 @@ private:
 	float GetAimZoom(CPlayer *pPlayer); // players 2-4: zoom of their weapon when aiming
 	void  DropViewLayers(CPlayer *pPlayer);     // own player down: game's scope and binoculars off
 	bool  HasScope(CPlayer *pPlayer);   // the weapon in hand aims through a scope picture (not iron sights)
+	void  PadAimP1(CPlayer *pP1);      // player 1 on a controller: aim while the trigger is held
 	int   ScopeStep(int nSlot, CPlayer *pPlayer);  // the zoom step of their scope, from 1
 	void  ScopeButtons(int nSlot, CPlayer *pPlayer, SCoopPadState &pad, unsigned int nKeep);   // D-pad up / down zooms in a scope
 	bool  IsScoped(int nSlot, CPlayer *pPlayer);   // players 2-4: looking through it now

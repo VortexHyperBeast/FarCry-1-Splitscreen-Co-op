@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.19 (in work), UNTESTED
+- Player 1's aim on a controller works as for players 2-4: on while LT is held, off when it is let go (`PadAimP1`). Before, in every version, the sniper rifle and the launcher were a switch for player 1 (the original game's `ZoomDeadSwitch`:
+  the release does nothing), and an aim pressed while reloading was lost. It comes back after a reload while LT is still held. Mouse and keyboard as in the original game.
+- Test tool: step `hold N BUTTONS SECONDS` keeps buttons down while other steps run (497: LT was let go by the next step, so D-pad up was the flashlight and not the zoom).
+
 ## v2.18 (coop-run497, 2027-01-01, protocol 12), sniper scope for every player, UNTESTED
 - FIX: players 2-4 (splitscreen, and further players on a joining PC) got only a magnified picture when aiming a scoped weapon: no scope ring, crosshair or distance. It was never built for them: the game's scope is one screen layer belonging to the local player. Now their view draws the game's own scope picture (sniper rifle, rocket launcher, AG36, OICW) at the first zoom step with the game's magnification, without their gun and plain crosshair; gone on reload, swimming, going down, vehicle, mounted gun, cutscene (`IsScoped`, `Coop_DrawScope`).
 - FIX: player 1 (and a joined PC's own player) kept the scope picture up when hit down; their HUD crosshair no longer shows through their binoculars.
