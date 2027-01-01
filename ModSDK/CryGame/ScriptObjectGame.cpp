@@ -51,6 +51,7 @@
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopManager.h"
 #include "Coop/CoopOnline.h"
+#include "Coop/CoopChat.h"
 #include "Coop/CoopBink.h"
 #endif
 
@@ -2891,6 +2892,10 @@ int CScriptObjectGame::GetSaveGameList(IFunctionHandler *pH)
 //////////////////////////////////////////////////////////////////////
 int CScriptObjectGame::ToggleMenu(IFunctionHandler *pH)
 {
+#ifdef FC_LOCAL_COOP
+	if (CoopChatTyping())      // ESC closes the co-op chat line, nothing else
+		return pH->EndFunctionNull();
+#endif
 	CHECK_PARAMETERS(0);
 	m_pGame->SendMessage("Switch");
 	return pH->EndFunction();
@@ -2899,6 +2904,10 @@ int CScriptObjectGame::ToggleMenu(IFunctionHandler *pH)
 ////////////////////////////////////////////////////////////////////// 
 int CScriptObjectGame::ShowMenu(IFunctionHandler *pH)
 {
+#ifdef FC_LOCAL_COOP
+	if (CoopChatTyping())
+		return pH->EndFunctionNull();
+#endif
 	CHECK_PARAMETERS(0);
 
 	m_pGame->GotoMenu();

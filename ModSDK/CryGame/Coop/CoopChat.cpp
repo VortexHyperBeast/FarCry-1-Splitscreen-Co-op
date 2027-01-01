@@ -54,6 +54,7 @@ static float  s_fHoldUntil = 0;            // CoopSeconds: the keys stay off a m
 static float  s_fTick = 0;                 // CoopSeconds of the last frame of this file (stale = never stuck)
 static int    s_nOpenFrames = 0;           // frames since the line opened (the opening key is not typed)
 static int    s_nReleased = 0;             // (test) how often the keys were let go
+static int    s_nDrawnMask = 0;            // (test) views that drew chat lines
 static bool   s_bTestBlock = false;        // (test) pretend the chat may not be open
 static float  s_fClock = 0;                // runs while the chat can be seen
 static float  s_fLastReal = 0;
@@ -499,7 +500,7 @@ void CoopChatFrame()
 	TestFrame();
 
 	IInput *pIn = pSystem->GetIInput();
-	if (s_bTyping && !MayType())
+	if (s_bTyping && !MayType() && (!s_bTestActive || s_bTestBlock))
 		Close(false);
 	if (pIn && MayType() && !s_bTestActive)
 	{
@@ -607,6 +608,16 @@ void CCoopManager::ChatWrap(const string &szText, float fMaxW, float fSize, floa
 	}
 }
 
+// Top left of the block for a placement and its height (view units). Bottom left: the radar's top is at
+// about 0.74 of the view; bottom right: the health and ammo bars.
+static void ChatBlockPlace(int nPos, float fH, float fW, float &fX0, float &fY0)
+{
+	bool bRight = nPos == 1 || nPos == 3;
+	bool bTop = nPos >= 2;
+	fX0 = bRight ? 792.0f - fW : 8.0f;
+	fY0 = bTop ? 38.0f : (nPos == 0 ? 0.715f * 600.0f - fH : 0.885f * 600.0f - fH);
+}
+
 void CCoopManager::DrawChatCanvas(const SChatCanvas &c, const SChatShow *pLines, int nLines, const char *szTyping)
 {
 	if (c.fVis <= 0.001f || (nLines <= 0 && !szTyping))
@@ -648,11 +659,8 @@ void CCoopManager::DrawChatCanvas(const SChatCanvas &c, const SChatShow *pLines,
 	if (nRows <= 0)
 		return;
 	float fH = nRows * fRowH + fPad * 2.0f;
-	bool bRight = c.nPos == 1 || c.nPos == 3;
-	bool bTop = c.nPos >= 2;
-	float fX0 = bRight ? 792.0f - fW : 8.0f;
-	// (bottom left: the radar's top is at about 0.74 of the view; bottom right: the health and ammo bars)
-	float fY0 = bTop ? 38.0f : (c.nPos == 0 ? 0.715f * 600.0f - fH : 0.885f * 600.0f - fH);
+	float fX0, fY0;
+	ChatBlockPlace(c.nPos, fH, fW, fX0, fY0);
 
 	float fOp = c.fOpacity * c.fVis;
 	MenuRect(c.ox + fX0 * c.sx, c.oy + fY0 * c.sy, fW * c.sx, fH * c.sy, 0, 0, 0, 0.45f * fOp);
@@ -721,6 +729,8 @@ void CCoopManager::DrawChat(int nSlot, bool bWhole)
 		pRenderer->SetState(GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA | GS_NODEPTHTEST);
 	}
 	DrawChatCanvas(c, lines, n, szTyping);
+	if (nSlot >= 0 && nSlot < 4 && n > 0)
+		s_nDrawnMask |= 1 << nSlot;
 	if (bWhole)
 		pRenderer->Set2DMode(0, 0, 0);
 	SetSizeOverride(bOldSize);
@@ -737,9 +747,9 @@ static struct SChatTest
 	int   nStep;
 	float fNext;
 	int   nPass, nFail;
-	int   nSeen;
+	int   nSeen, nWait;
 	int   oldKey, oldPos, oldOp, oldAuto;
-	SChatTest() : nStep(0), fNext(0), nPass(0), nFail(0), nSeen(0), oldKey(0), oldPos(0), oldOp(0), oldAuto(0) {}
+	SChatTest() : nStep(0), fNext(0), nPass(0), nFail(0), nSeen(0), nWait(0), oldKey(0), oldPos(0), oldOp(0), oldAuto(0) {}
 } s_ct;
 
 static void TestResult(bool bOk, const char *szFormat, ...)
@@ -855,9 +865,17 @@ static void TestFrame()
 		}
 	case 7:
 		TestResult(CoopChatVisible() < 0.01f, "auto-hide: hidden %.0f s after the last line (visible %.2f)", kHold + kFade + 1.0f, CoopChatVisible());
+		s_ct.nSeen = (int)s_lines.size();
+		s_ct.nWait = 0;
 		Send("back again");
 		break;
 	case 8:
+		// (a joined PC sees its own line when the host's answer is here)
+		if (CoopNetClient() && (int)s_lines.size() == s_ct.nSeen && s_ct.nWait++ < 10)
+		{
+			s_ct.nStep--;
+			break;
+		}
 		TestResult(CoopChatVisible() > 0.5f, "auto-hide: a new line brings it back (visible %.2f)", CoopChatVisible());
 		CoopChatSetAutoHide(s_ct.oldAuto != 0);
 		if (CoopNetHosting() && CoopNetRemoteCount() > 0)
@@ -880,6 +898,43 @@ static void TestFrame()
 		break;
 	case 12:
 		TestResult(!CoopChatTyping(), "the game's keys are back 0.3 s after the line closed");
+		{
+			// all four corners, 4-7 rows: inside the view, clear of the radar / bars / name
+			bool bOk = true;
+			for (int nPos = 0; nPos < 4; nPos++)
+				for (int nRows = 1; nRows <= 8; nRows++)
+				{
+					float fH = nRows * (11.0f * 1.35f / 1.0f * 1.3f) + 10.0f, fX, fY;     // (largest text size, full view)
+					ChatBlockPlace(nPos, fH, 340.0f, fX, fY);
+					float fBottom = fY + fH;
+					bool bIn = fX >= 0 && fX + 340 <= 800 && fY >= 30 && fBottom <= 600;
+					bool bClear = nPos == 0 ? fBottom <= 0.74f * 600.0f : (nPos == 1 ? fBottom <= 0.9f * 600.0f : true);
+					if (nPos >= 2 && nRows <= 7)
+						bClear = fBottom <= 0.6f * 600.0f;
+					if (!bIn || !bClear)
+					{
+						bOk = false;
+						CoopTrack("SELFTEST chat: corner %d, %d rows: x %.0f y %.0f bottom %.0f", nPos, nRows, fX, fY, fBottom);
+					}
+				}
+			TestResult(bOk, "all 4 corners with up to 8 rows stay inside the view and clear of the radar / bars");
+		}
+		// every view draws the lines: send one with auto-hide off and look which views did
+		CoopChatSetAutoHide(false);
+		s_nDrawnMask = 0;
+		s_ct.nSeen = (int)s_lines.size();
+		Send("views");
+		break;
+	case 13:
+		{
+			int nViews = g_pCoop ? g_pCoop->GetPlayerCount() : 1;
+			int nWant = (1 << nViews) - 1;
+			if (nViews < 2)
+				CoopTrack("SELFTEST chat: SKIPPED - only one player here, the views cannot be compared (%s)", (s_nDrawnMask & 1) ? "its view drew the lines" : "NOT drawn");
+			else
+				TestResult((s_nDrawnMask & nWant) == nWant, "every view draws the lines (views that did: mask %d, %d players here)", s_nDrawnMask, nViews);
+			CoopChatSetAutoHide(s_ct.oldAuto != 0);
+		}
 		break;
 	case 9:
 		if (CoopNetClient())
@@ -894,7 +949,7 @@ static void TestFrame()
 		}
 		break;
 	default:
-		if (s_ct.nStep > 14)
+		if (s_ct.nStep > 16)
 		{
 			CoopTrack("SELFTEST chat: DONE - %d PASS, %d FAIL, 0 SKIPPED", s_ct.nPass, s_ct.nFail);
 			s_bTestActive = false;
