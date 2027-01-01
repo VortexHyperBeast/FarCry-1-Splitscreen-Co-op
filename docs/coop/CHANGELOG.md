@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.11 (in work), UNTESTED
+## v2.11 (coop-run464, 2027-01-01), UNTESTED
 - Pause menu, checkpoints: no standstill on the first opening (458: 465 ms): level and time come from the file's name and date instead of unpacking every save
   (`LevelOfSave`, CoopMenu.cpp; `GetSaveGameList`). Each row starts with the checkpoint's number (1 = start of the level). The save format is unchanged.
 
