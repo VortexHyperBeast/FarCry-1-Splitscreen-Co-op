@@ -461,7 +461,7 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 			RunScript(sz);
 			CoopGetNumber(pSS, "g_NTSeats", s_cars.nSeats);
 			CoopGetNumber(pSS, "g_NTGun", s_cars.nGun);
-			if (stricmp(c.szClass.c_str(), "Buggy") == 0)
+			if (stricmp(c.szClass.c_str(), "Buggy") == 0 && s_cars.nGun != 3)
 				s_cars.nGun = 2;
 			s_cars.nStart = 1;
 		}
@@ -586,7 +586,7 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 		if (!c.bFull)
 			return CarGo(CP_OUT);
 		s_cars.nTries = 0;
-		if (s_cars.nGun == 2)
+		if (s_cars.nGun >= 2)
 		{
 			s_cars.fShot = pMe->GetWeaponInfo().fireLastShot;
 			NetAct(n, COOP_ACT_FIRE, 1.0f);
@@ -605,10 +605,10 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 	// The button for another seat (sprint), there and back.
 	case CP_CYCLE:
 	{
-		if (s_cars.nSeats <= 2 && s_cars.nGun != 1)
+		if (s_cars.nSeats <= 2 && !(s_cars.nGun & 1))
 			return CarGo(CP_OUT);
 		// (free seats besides the wheel?)
-		int nFree = s_cars.nSeats - 2 + (s_cars.nGun == 1 ? 1 : 0) - (bHostSits && !m_players[0].idRide ? 1 : 0);
+		int nFree = s_cars.nSeats - 2 + ((s_cars.nGun & 1) ? 1 : 0) - (bHostSits && !m_players[0].idRide ? 1 : 0);
 		if (nFree < 1)
 			return CarGo(CP_OUT);
 		s_cars.nSeat = nState;
@@ -731,7 +731,7 @@ int CCoopManager::CarStep(SCar &c, int ph, float fIn)
 			return 0;
 		s_cars.nSeat = 1;
 		s_cars.nBadSeats = 0;
-		return CarGo(s_cars.nGun == 1 ? CP_GUNSEAT : CP_SEAT);
+		return CarGo((s_cars.nGun & 1) ? CP_GUNSEAT : CP_SEAT);
 	case CP_GUNSEAT:
 		if (SEATS_TR(pEnt, 2) != 0)
 		{

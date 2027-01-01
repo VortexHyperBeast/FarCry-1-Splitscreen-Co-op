@@ -59,7 +59,33 @@ function Coop_NT_Seats(id)
 	g_NTSeats = 2 + (v.passengerLimit or 0);
 	if (v.IsCar) then g_NTCar = 1; end
 	if (v.bParaglider) then return; end
+	-- (the Buggy: the driver's gun until somebody takes the gun seat)
+	if (type(Coop_IsGunCar) == "function" and Coop_IsGunCar(v) and Coop_GunSeat(v)) then g_NTGun = 3; return; end
 	if (type(Coop_NT_SeatOf(v, 2)) == "table") then g_NTGun = 1; end
+end
+
+-- g_CoopTestVeh = the nearest free car whose gun the driver fires and that can have a gun
+-- seat (the Buggy), its seat made; 0 = none.
+function Coop_NT_GunCar(pid)
+	g_CoopTestVeh = 0;
+	local p = System:GetEntity(pid);
+	local list = System:GetEntities();
+	if (type(p) ~= "table" or type(list) ~= "table" or type(Coop_IsGunCar) ~= "function") then return; end
+	local a = p:GetPos();
+	a = { x = a.x, y = a.y, z = a.z };
+	local best, bestD;
+	for i, v in list do
+		if (type(v) == "table" and v.GetPos and v.id and v.cnt and Coop_IsGunCar(v) and v.bExploded ~= 1
+			and not (type(v.Properties) == "table" and (v.Properties.bUsable == 0 or v.Properties.bLockUser == 1))) then
+			Coop_NT_Look(v.id);
+			if (g_NTS == "") then
+				local b = v:GetPos();
+				local d = (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z);
+				if (not bestD or d < bestD) then best = v; bestD = d; end
+			end
+		end
+	end
+	if (best and Coop_GunSeat(best)) then g_CoopTestVeh = best.id; end
 end
 
 -- The crew the level put there gets out.

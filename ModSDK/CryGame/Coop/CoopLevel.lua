@@ -1258,6 +1258,7 @@ function Coop_PatchClass(name)
 			if (type(st) == "table") then Coop_PatchVehicleDamage(st); end
 		end
 	end
+	if (Coop_IsGunCar(c)) then Coop_PatchGunBinds(c); end
 	-- helicopters (the Gunship at the end of Boat): the test damage counts, the
 	-- tracker says who hit it and how much is left
 	if (c.hely and type(c.Server) == "table") then Coop_PatchHeliDamage(c); end
@@ -1454,7 +1455,17 @@ function Coop_VC_UpdateServerCommonT(self, dt)
 end
 
 function Coop_VC_GetAvailablePosition(self, player)
-	local t = Coop_VC_OrigGAP(self, player);
+	local t;
+	local g = self.CoopGunSeat and self.gunnerT;
+	if (g and (not g.entity)) then
+		-- (the Buggy's gun seat, once made: USE gives a place beside the driver, the gun
+		-- is for the 4th player and for whoever changes seats to it)
+		self.gunnerT = nil;
+		t = Coop_VC_OrigGAP(self, player);
+		self.gunnerT = g;
+	else
+		t = Coop_VC_OrigGAP(self, player);
+	end
 	if (type(t) ~= "table" or type(self.passengersTT) ~= "table" or (not t.sit_anim) or (not self.passengerLimit)) then return t; end
 	local isPass = nil;
 	local used = {};
@@ -1495,6 +1506,14 @@ function Coop_PatchVC()
 				Coop_Log("seat: "..tostring(tbl.entity:GetName()).." takes "..tostring(self:GetName()).." seat "..idx.." (helper "..tostring(tbl.helper)..", pose "..tostring(tbl.sit_anim)..")");
 			end
 			return Coop_VC_OrigAddUserT(self, tbl);
+		end
+	end
+	if (type(VC.CyclePosition) == "function") then
+		Coop_VC_OrigCycle = VC.CyclePosition;
+		VC.CyclePosition = function(self, user)
+			-- the sprint button: the gun seat is one of the places to change to
+			if (g_CoopOn == 1 and Coop_Slot(user) and Coop_IsGunCar(self)) then Coop_GunSeat(self); end
+			return Coop_VC_OrigCycle(self, user);
 		end
 	end
 	if (type(VC.ReleaseUser) == "function") then VC.ReleaseUser = Coop_MakeAs(VC.ReleaseUser, -2); end
@@ -1573,9 +1592,82 @@ function Coop_PatchVC()
 	Coop_Log("level scripts: vehicles - players 2-4 get in and out as player 1, enemies hear them drive");
 end
 
+-- A car whose gun only the driver fires (the Buggy's minigun).
+function Coop_IsGunCar(v)
+	return type(v) == "table" and v.fileGunModel == "Objects/Vehicles/Mounted_gun/mounted_gun_buggy.cga"
+		and type(v.driverT) == "table" and type(v.passengersTT) == "table" and (v.gunnerT == nil or v.CoopGunSeat == 1);
+end
+
+-- Its gun seat (made on first use, from the passenger seat's pose): the game gives
+-- the weapon to whoever sits there and takes it, and the crosshair, from the
+-- driver; when the gunner leaves, the driver has both again.
+function Coop_GunSeat(v)
+	if ((not v.cnt) or (not v.cnt.SetWeaponName)) then return nil; end
+	if (v.gunnerT) then return v.gunnerT; end
+	local src = v.passengersTT[1];
+	if (type(src) ~= "table") then return nil; end
+	-- (not new(): it copies whoever sits there too, and the vehicle with them, without end)
+	local g = {};
+	for k, f in src do g[k] = f; end
+	g.exitPos = nil;
+	g.type = PVS_GUNNER;
+	g.in_helper = "gun";
+	g.out_ang = 180;
+	g.message = "@gunnerhumvee";
+	g.entity = nil;
+	g.state = 0;
+	g.time = 0;
+	g.exittime = 0;
+	g.entertime = 0;
+	v.gunnerT = g;
+	v.CoopGunSeat = 1;
+	v.cnt:SetWeaponName("VehicleMountedAutoMG", "VehicleMountedAutoMG");
+	Coop_Log("vehicle "..tostring(v:GetName()).." gets its gun seat");
+	return g;
+end
+
+-- Somebody is put at the gun from outside (a checkpoint that was saved with them there):
+-- the vehicle is new and has no such seat yet, the game's script stopped with an error.
+function Coop_PatchGunBinds(c)
+	local tabs = { c.Client, c.Server };
+	for i = 1, 2 do
+		if (type(tabs[i]) == "table") then
+			for k, s in tabs[i] do
+				if (type(s) == "table" and not s.CoopGunBind) then
+					if (type(s.OnBind) == "function") then
+						s.CoopGunBind = 1;
+						local f = s.OnBind;
+						s.OnBind = function(self, player, n)
+							if (n == 1 and (not self.gunnerT) and Coop_IsGunCar(self)) then Coop_GunSeat(self); end
+							return %f(self, player, n);
+						end
+					end
+					if (type(s.OnUnBind) == "function") then
+						s.CoopGunBind = 1;
+						local f = s.OnUnBind;
+						s.OnUnBind = function(self, player, n)
+							if (n == 1 and not self.gunnerT) then return; end
+							return %f(self, player, n);
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
 -- A co-op partner takes a free seat of the vehicle's own: the gunner's,
--- then a passenger's (never the driver's). 1 = gunner, 2 = passenger, 0 = none.
-function Coop_TakeSeat(vid, pid)
+-- then a passenger's (never the driver's). 1 = gunner, 2 = passenger, 3 = the
+-- gun seat of a car whose gun only the driver fires (Buggy; only the 4th player
+-- aboard is put there), 0 = none.
+-- nAboard = team members already in or riding the vehicle, nActive = team size.
+function Coop_GunSeatFree(vid)
+	local v = System:GetEntity(vid);
+	if (Coop_IsGunCar(v) and v.bExploded ~= 1 and v.driverT.entity and ((not v.gunnerT) or not v.gunnerT.entity)) then return 1; end
+	return 0;
+end
+
+function Coop_TakeSeat(vid, pid, nAboard, nActive)
 	local v = System:GetEntity(vid);
 	local p = System:GetEntity(pid);
 	if (type(v) ~= "table" or type(p) ~= "table" or p.theVehicle or type(VC) ~= "table") then return 0; end
@@ -1584,7 +1676,18 @@ function Coop_TakeSeat(vid, pid)
 	if (VC.VehicleUsable and VC.VehicleUsable(v) == nil) then return 0; end
 	local t = nil;
 	local kind = 0;
-	if (type(v.gunnerT) == "table" and (not v.gunnerT.entity) and v.gunnerT ~= v.driverT) then
+	-- The Buggy's minigun belongs to the driver. Its own seat (the 4th place) is
+	-- given to the 4th player aboard; with fewer players the driver keeps the gun
+	-- until somebody changes seats (sprint button, see Coop_GunSeat).
+	if (Coop_IsGunCar(v) and v.driverT.entity and type(nAboard) == "number" and type(nActive) == "number"
+		and nActive >= 4 and nAboard >= 3) then
+		local g = Coop_GunSeat(v);
+		if (g and (not g.entity)) then
+			t = g;
+			kind = 3;
+		end
+	end
+	if ((not t) and type(v.gunnerT) == "table" and (not v.gunnerT.entity) and v.gunnerT ~= v.driverT and not v.CoopGunSeat) then
 		t = v.gunnerT;
 		kind = 1;
 	end
@@ -3758,6 +3861,28 @@ function Coop_TestVehicle(id, boat)
 			if (isb == boat and free and VC.VehicleUsable(v)) then
 				local vp = v:GetPos();
 				local d = (vp.x - x) * (vp.x - x) + (vp.y - y) * (vp.y - y);
+				if (not bd or d < bd) then bd = d; g_CoopTestVeh = v.id; end
+			end
+		end
+	end
+end
+-- the nearest free Buggy (the self-test "gunseat")
+function Coop_TestBuggy(id)
+	local p = System:GetEntity(id);
+	g_CoopTestVeh = 0;
+	if (type(p) ~= "table" or type(VC) ~= "table") then return; end
+	local p0 = p:GetPos();
+	local bd = nil;
+	for i, v in System:GetEntities() do
+		if (Coop_IsGunCar(v) and v.GetPos and v.bExploded ~= 1 and not v.driverT.entity and not (v.gunnerT and v.gunnerT.entity)
+			and VC.VehicleUsable(v)) then
+			local free = 1;
+			for k, s in v.passengersTT do
+				if (type(s) == "table" and s.entity) then free = nil; end
+			end
+			if (free) then
+				local vp = v:GetPos();
+				local d = (vp.x - p0.x) * (vp.x - p0.x) + (vp.y - p0.y) * (vp.y - p0.y);
 				if (not bd or d < bd) then bd = d; g_CoopTestVeh = v.id; end
 			end
 		end

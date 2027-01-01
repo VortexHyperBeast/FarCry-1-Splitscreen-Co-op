@@ -1487,6 +1487,10 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 {
 	FUNCTION_PROFILER( GetISystem(),PROFILE_GAME );
 
+#ifdef FC_LOCAL_COOP
+	if (g_pCoop && CoopNetHosting())
+		g_pCoop->NoteSeatKey(m_pEntity->GetId(), cmd.CheckAction(ACTION_RUNSPRINT));
+#endif
 	IPhysicalEntity *pPhysEnt = (IPhysicalEntity *)m_pEntity->GetPhysics();
 
 	if(!pPhysEnt)
