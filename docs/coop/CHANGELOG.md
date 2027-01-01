@@ -1,9 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.14 (in work), UNTESTED
-- OPEN: on 476 P2 was still down after scenenovote's natural end, though a scene's end gets everybody up (`OnCutscene(false)`; by the code the bleeding clock cannot run out during the scene,
-  and a skipped scene does get them up). Cause unknown. New online case `scenedownend` and a log line "after the cutscene: P2 is down (...)" (cutscene-votes3).
-  The vote cases no longer put anybody down.
+- Tests only: new online case `scenedownend`, log line "after the cutscene: P2 is down (...)", the vote cases put nobody down (cutscene-votes3). P2 "still down after scenenovote" on 476 was
+  the test looking too early: "P2 BACK UP (after the cutscene)" stands in the same second.
 
 ## v2.13 (coop-run476, 2027-01-01, protocol 12), SEEN WORKING (its list, River's end with one and with all votes)
 - Pause menu, checkpoint numbers (471: still none): the function that writes the rows, and the mark that a co-op game runs, were only made while a menu is already open, so they were
