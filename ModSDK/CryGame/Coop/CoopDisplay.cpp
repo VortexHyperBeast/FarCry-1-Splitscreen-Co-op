@@ -1025,6 +1025,169 @@ void CCoopManager::KeepSeenThings(int nFirstId)
 	s_nFrames = s_nLampFrames = s_nLampMost = s_nBodyFrames = s_nBodyMost = s_nIdsMost = s_nChanges = 0;
 }
 
+// Tracker: what flickers in a view. Somebody who stands inside a view's picture, was
+// drawn in it, is missing for a few pictures and then drawn again, is written down
+// with everything that could explain it; the same for lights that stop reaching the
+// view's camera and come back. Screenshots miss such short gaps. A person behind a
+// wall for a moment looks the same, so the line says how far the camera and the
+// person moved meanwhile: next to nothing = a real flicker.
+// nIdBefore: the frame count before this view was drawn.
+int CoopLightCallCount();       // (CoopManager.cpp)
+struct SDropout { int nSeen, nMissing; DWORD dwSeenAt, dwLogAt; Vec3 vCam, vAng, vAt; };
+static const int kDropMost = 40;       // pictures; longer = simply out of sight
+
+void CCoopManager::WatchDropouts(int nSlot, int nIdBefore, bool bFirst)
+{
+	static std::map<EntityId, SDropout> s_people[COOP_MAX_PLAYERS];
+	static SDropout s_light[COOP_MAX_PLAYERS];
+	static int s_nLights[COOP_MAX_PLAYERS], s_nLightsLow[COOP_MAX_PLAYERS];
+	static int s_nLevel = -1, s_nGaps[COOP_MAX_PLAYERS], s_nLightGaps[COOP_MAX_PLAYERS];
+	static DWORD s_dwSumAt = 0;
+	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS)
+		return;
+	if (s_nLevel != m_nLevelCounter)
+	{
+		s_nLevel = m_nLevelCounter;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			s_people[i].clear();
+		memset(s_nGaps, 0, sizeof(s_nGaps));
+		memset(s_nLightGaps, 0, sizeof(s_nLightGaps));
+		memset(s_nLights, 0, sizeof(s_nLights));
+	}
+	ISystem *pSystem = m_pGame->GetSystem();
+	IEntitySystem *pES = pSystem->GetIEntitySystem();
+	I3DEngine *p3D = pSystem->GetI3DEngine();
+	if (!pES || !p3D || (coop_flicker_log && !coop_flicker_log->GetIVal()))
+		return;
+	// (the first view has the count the frame began with, each later one starts its own)
+	const int nFrom = bFirst ? nIdBefore : nIdBefore + 1;
+	const int nIds = pSystem->GetIRenderer()->GetFrameID() - nIdBefore;
+	CCamera &cam = pSystem->GetViewCamera();
+	const Vec3 vCam = cam.GetPos(), vAng = cam.GetAngles();
+	const DWORD dwNow = GetTickCount();
+	EntityId idMe = m_players[nSlot].id;
+	CPlayer *pMe = GetPlayer(idMe);
+	IEntity *pRide = pMe && pMe->m_pVehicle ? pMe->m_pVehicle->GetEntity() : 0;
+	std::map<EntityId, SDropout> &people = s_people[nSlot];
+
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage() || pE->GetId() == idMe || pE == pRide || !pE->GetCharInterface() || !pE->GetCharInterface()->GetCharacter(0))
+			continue;
+		std::map<EntityId, SDropout>::iterator it = people.find(pE->GetId());
+		const bool bDrawn = pE->GetDrawFrame(0) >= nFrom;
+		if (it == people.end() && !bDrawn)
+			continue;
+		const Vec3 vAt = pE->GetPos();
+		const Vec3 vChest = vAt + Vec3(0, 0, 1.0f);
+		const float fDist = (vChest - vCam).Length();
+		int nFlags = pE->GetCharInterface()->GetCharacter(0)->GetFlags();
+		// (only while the whole chest is inside the picture, and the game wants them drawn)
+		bool bInside = fDist < 120.0f && (nFlags & CS_FLAG_DRAW_MODEL) != 0;
+		if (bInside)
+		{
+			float fHalfH = 0.5f * cam.GetFov();
+			float fHalfV = atanf(tanf(fHalfH) * cam.GetProjRatio());
+			Vec3 vDir = ConvertToRadAngles(vAng), vTo = (vChest - vCam) * (1.0f / max(fDist, 0.01f));
+			// (inside the smaller half angle: in the picture whichever way it is turned)
+			bInside = vDir.Dot(vTo) > cry_cosf(0.9f * min(fHalfH, fHalfV));
+		}
+		if (!bInside)
+		{
+			if (it != people.end())
+				people.erase(it);
+			continue;
+		}
+		if (it == people.end())
+		{
+			SDropout d;
+			memset(&d, 0, sizeof(d));
+			it = people.insert(std::make_pair(pE->GetId(), d)).first;
+		}
+		SDropout &d = it->second;
+		if (!bDrawn)
+		{
+			if (++d.nMissing > kDropMost)
+				people.erase(it);
+			continue;
+		}
+		if (d.nMissing > 0 && d.nSeen >= 5)
+		{
+			s_nGaps[nSlot]++;
+			if (dwNow - d.dwLogAt > 2000)
+			{
+				d.dwLogAt = dwNow;
+				IVisArea *pHis = pE->GetEntityVisArea(), *pMine = p3D->GetVisAreaFromPos(vCam);
+				CoopTrack("flicker: %s missing in P%d's view for %d pictures (%d ms), %.1f m away at %.1f %.1f %.1f; meanwhile the camera moved %.2f m and turned %.1f deg, they moved %.2f m; rooms %s / %s, update level %d, frame counts of this view %d",
+					pE->GetName(), nSlot + 1, d.nMissing, (int)(dwNow - d.dwSeenAt), fDist, vAt.x, vAt.y, vAt.z,
+					(vCam - d.vCam).Length(), fabsf(CoopAngle180(vAng.z - d.vAng.z)) + fabsf(CoopAngle180(vAng.x - d.vAng.x)), (vAt - d.vAt).Length(),
+					pMine ? "camera inside" : "camera outside", pHis ? (pHis == pMine ? "the same one" : "another one") : "them outside",
+					(int)pE->GetUpdateVisLevel(), nIds + 1);
+			}
+			d.nSeen = 0;
+		}
+		d.nSeen++;
+		d.nMissing = 0;
+		d.dwSeenAt = dwNow;
+		d.vCam = vCam;
+		d.vAng = vAng;
+		d.vAt = vAt;
+	}
+
+	// The lights at the camera (the sun is one of them): fewer for a few pictures, then back.
+	{
+		unsigned int nMask = p3D->GetLightMaskFromPosition(vCam, 10.0f);
+		int nBits = 0;
+		for (unsigned int m = nMask; m; m >>= 1)
+			nBits += m & 1;
+		SDropout &d = s_light[nSlot];
+		if (nBits >= s_nLights[nSlot])
+		{
+			if (d.nMissing > 0 && d.nSeen >= 5 && (vCam - d.vCam).Length() < 1.0f)
+			{
+				s_nLightGaps[nSlot]++;
+				if (dwNow - d.dwLogAt > 2000)
+				{
+					d.dwLogAt = dwNow;
+					CoopTrack("flicker: lights at P%d's camera %d, then %d for %d pictures (%d ms), then %d again; %d lamps in this picture, camera %.1f %.1f %.1f moved %.2f m",
+						nSlot + 1, s_nLights[nSlot], s_nLightsLow[nSlot], d.nMissing, (int)(dwNow - d.dwSeenAt), nBits, CoopLightCallCount(), vCam.x, vCam.y, vCam.z, (vCam - d.vCam).Length());
+				}
+			}
+			d.nSeen = (nBits == s_nLights[nSlot] && !d.nMissing) ? d.nSeen + 1 : 1;
+			d.nMissing = 0;
+			s_nLights[nSlot] = s_nLightsLow[nSlot] = nBits;
+			d.vCam = vCam;
+			d.dwSeenAt = dwNow;
+		}
+		else
+		{
+			s_nLightsLow[nSlot] = min(s_nLightsLow[nSlot], nBits);
+			if (++d.nMissing > kDropMost)
+			{
+				s_nLights[nSlot] = s_nLightsLow[nSlot] = nBits;
+				d.nMissing = d.nSeen = 0;
+				d.vCam = vCam;
+				d.dwSeenAt = dwNow;
+			}
+		}
+	}
+
+	if (bFirst && dwNow - s_dwSumAt >= 10000)
+	{
+		s_dwSumAt = dwNow;
+		int nAll = 0;
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			nAll += s_nGaps[i] + s_nLightGaps[i];
+		if (nAll)
+			CoopTrack("flicker: in the last 10 s, people / lights missing for a moment: P1 %d / %d, P2 %d / %d, P3 %d / %d, P4 %d / %d",
+				s_nGaps[0], s_nLightGaps[0], s_nGaps[1], s_nLightGaps[1], s_nGaps[2], s_nLightGaps[2], s_nGaps[3], s_nLightGaps[3]);
+		memset(s_nGaps, 0, sizeof(s_nGaps));
+		memset(s_nLightGaps, 0, sizeof(s_nLightGaps));
+	}
+}
+
 // The engine starts every entity asleep in single player and wakes it the
 // first time it is drawn (CEntity::DrawEntity); a sleeping entity gets no
 // update at all: no script OnUpdate, so a vehicle never lets its driver out

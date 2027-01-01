@@ -571,7 +571,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	coop_markers = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		m_players[i].bRemote = false;
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_keep_seen = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_flicker_log = coop_keep_seen = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -651,6 +651,7 @@ void CCoopManager::Init()
 	coop_light_scissor = pConsole->CreateVariable("coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the renderer's scissor (r_Scissor): it clips lamp light to the top-left view's rectangle in every view");
 	coop_light_feed    = pConsole->CreateVariable("coop_light_feed", "1", 0, "1 = splitscreen: each view gets its own lights (0 = every lamp of the level at once, for tests: in big levels there can be no place left for the sun)");
 	coop_keep_seen     = pConsole->CreateVariable("coop_keep_seen", "1", 0, "1 = splitscreen: lamps and characters seen in any view stay lit and animated (0 = the engine's count, for tests: player 1's rooms can flicker)");
+	coop_flicker_log   = pConsole->CreateVariable("coop_flicker_log", "1", 0, "1 = splitscreen: people and lights that drop out of a view for a few pictures are written to coop_tracker.log (lines \"flicker:\")");
 	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
 	coop_split_effects = pConsole->CreateVariable("coop_split_effects", "0", VF_DUMPTODISK, "1 = keep motion blur, glare, heat haze and image enhance in splitscreen (they leave ghost images)");
 	coop_layout        = pConsole->CreateVariable("coop_layout", "0", VF_DUMPTODISK, "2 players: 0 = top/bottom, 1 = side by side");
@@ -8101,11 +8102,14 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 		GetViewRect(v, nViews, rc);
 		if (bRenderFrame)
 		{
+			const int nIdBefore = pRenderer->GetFrameID();
 			RenderView(slots[v], rc, n == 0, bUpdateHud);
+			if (nViews > 1)
+				WatchDropouts(slots[v], nIdBefore, n == 0);
 			// Tracker, every 10 seconds: how many lights reach each view's camera
 			// (rooms looked darker in the views of players 2-4).
 			static float s_fNextLightLog = 0;
-			static char s_szLightLog[160];
+			static char s_szLightLog[320];
 			float fT = Now();
 			if (n == 0)
 				s_szLightLog[0] = 0;
@@ -8116,8 +8120,10 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 				int nBits = 0;
 				for (unsigned int m = nMask; m; m >>= 1)
 					nBits += m & 1;
-				char sz[40];
-				_snprintf(sz, sizeof(sz), " P%d %d (%08x)", slots[v] + 1, nBits, nMask);
+				char sz[72];
+				const Vec3 &vC = s_vLastCam[slots[v]];
+				_snprintf(sz, sizeof(sz), " P%d %d (%08x) at %.0f %.0f %.0f facing %.0f", slots[v] + 1, nBits, nMask, vC.x, vC.y, vC.z, s_vLastCamAng[slots[v]].z);
+				sz[sizeof(sz) - 1] = 0;
 				strncat(s_szLightLog, sz, sizeof(s_szLightLog) - strlen(s_szLightLog) - 1);
 				if (n == nViews - 1)
 				{
