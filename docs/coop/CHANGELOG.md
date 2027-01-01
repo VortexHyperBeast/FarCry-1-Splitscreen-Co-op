@@ -1,5 +1,17 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.06 (in work), UNTESTED
+- FIX (online, blocker), 429 Swamp (5 FORCED steps, "1047 m away"): P2 got out of Valerie's car in the water, and on the joined PC their speed
+  was no number from then on. The physics keeps such a value for ever, so no place they were put at held; the game's swimming check turned it
+  into 0, so it looked like a real place (y = 0), the host followed it, and the level killed the team outside the map (god mode hid that).
+  Also in 405 (Buggy gun seat, "P2 was at 0 0"), 416 and 429 Steam (player 1's body on the joined PC). Every frame now, before that check, for
+  every player (splitscreen too): speed and smoothed stick to zero, back to the last good place (out of a car: on the car), new physics if
+  that does not hold (`CPlayer::CoopSoundBody`). The host does not follow a joined PC more than 100 m away, but tells it the place again.
+  NOT known: what makes the speed no number; log line "error: ... body broken (at ..., speed ...)" names the values.
+- Campaign on 429, the 9 SKIPPED steps hide nothing a player needs: 3 waits after the level had already ended, 3 optional walks to places with
+  no free ground, 3 optional drives in which the test's driver gets stuck or falls into a gorge (the same in splitscreen runs before).
+- Tester: `cvar.coop_event=breakbody:N` breaks player N's speed like that.
+
 ## v2.05 = coop-run434 (protocol 11), UNTESTED
 - TEST (new, splitscreen): `coop_selftest=loads` (`CoopLoadTest.inl`): one new save loaded three times in the level, with 2 and then 4 players;
   after each load everybody has their own body, walks and looks with their own controller, and no other body or view follows.

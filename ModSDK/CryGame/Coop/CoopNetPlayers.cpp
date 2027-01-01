@@ -1423,6 +1423,12 @@ static void CheckPlace(IEntity *pE, CPlayer *pPlayer)
 	pE->SetPos(vTo);
 	if (!pPlayer->IsAlive() || pPlayer->GetVehicle())
 		return;
+	CoopNetNewBody(pE, vTo);
+}
+
+// New physics for somebody alive and on foot (also for players, in splitscreen too: CPlayer::CoopSoundBody).
+void CoopNetNewBody(IEntity *pE, const Vec3 &vTo)
+{
 	char szCode[1024];
 	_snprintf(szCode, sizeof(szCode),
 		"local e = System:GetEntity(%d);"
@@ -1438,7 +1444,7 @@ static void CheckPlace(IEntity *pE, CPlayer *pPlayer)
 		" if (e.PlayerDimProne) then e.cnt:SetDimProne(e.PlayerDimProne); end;"
 		" if (e.DynProp) then e.cnt:SetDynamicsProperties(e.DynProp); end;"
 		" e.isPhysicalized = 1; e:EnablePhysics(%d);"
-		"end;", nId, pE->IsHidden() ? 0 : 1);
+		"end;", (int)pE->GetId(), pE->IsHidden() ? 0 : 1);
 	szCode[sizeof(szCode) - 1] = 0;
 	g_pCoop->RunScript(szCode);
 	pE->SetPos(vTo);
