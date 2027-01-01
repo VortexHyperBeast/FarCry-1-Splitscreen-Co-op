@@ -13,13 +13,14 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## State (2027-01-01)
 - Published release: v1.78 = coop-run286 (splitscreen), `main`. It has the partner-body-after-second-load fault (fixed in v2.04, tell Vortex).
-- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v2.04 = coop-run429 (whole campaign online in god mode in one go, all 20 real ends, 423 PASS, 0 FAIL, 5 FORCED in Swamp, no crash). Newest build: v2.06 = coop-run438 (pre-release, protocol 11, UNTESTED).
+- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v2.04 = coop-run429 (whole campaign online in god mode in one go, all 20 real ends, 423 PASS, 0 FAIL, 5 FORCED in Swamp, no crash). Newest build: v2.07 = coop-run443 (pre-release, protocol 11, UNTESTED).
 - v2.04 (429) on the test PC: own body after three loads (splitscreen 2P, 4P) PASS, rare cases of its steps 1 and 2 PASS (12/0, 20/0).
 - v2.05 (434) on the test PC: loads self-test 62/0, checkpoints written in 10 ms instead of 66, older saves load. R1 FAIL (partner taken off the mounted gun by the load), fixed in v2.06.
-- v2.06: that, and the blocker of Swamp (a joined player's place was no number after getting out of a car). Lists in coop-tests: `v2.06-broken-body.md` (B1, B5, B4 first), "R1 again" in `v2.05-online-checklist.md`, then the splitscreen campaign.
+- v2.06: that, and the blocker of Swamp (a joined player's place was no number after getting out of a car). Seen working on 438 (Swamp online 0 forced, R1, R4, R5). R2 (driver without a weapon after a load) FAIL, fixed in v2.07. Splitscreen campaign with 4 running on 438.
+- v2.07: list `v2.07-online-checklist.md` in coop-tests, then the splitscreen campaign with 2. In source for v2.08: self-test `saves`.
 
 ## Next steps
-1. Fix what the v2.06 lists find (watch "script stack:", "freeze:", "error" lines).
+1. Fix what the v2.07 list finds (watch "script stack:", "freeze:", "error" lines).
 2. `online-untested-situations.md` (in coop-tests), in its order. Splitscreen regression with 2 and 4 players on the newest build (v1.78 was the last full one).
 3. Frame rate and loading online and in splitscreen; then native feel (menus, prompts, texts).
 4. Needs Vortex: real controllers, two real PCs over a VPN, Steam invites, publishing.
