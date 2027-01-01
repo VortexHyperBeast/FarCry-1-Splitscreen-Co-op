@@ -1133,7 +1133,7 @@ enum
 	NC_STILLHOST, NC_ALLDOWN, NC_LOADTWICE, NC_LOADRIDE, NC_LEAVERIDE, NC_LEAVEREVIVE, NC_NEXTDOWN, NC_NEXTDRIVE,
 	NC_NADE, NC_LIGHT, NC_LADDER, NC_LEAVELADDER, NC_LEAVESCENE,
 	NC_GUNSEAT, NC_LEAVEGUNSEAT, NC_LOADGUNSEAT,
-	NC_ST_FIRST, NC_ST_TAG = NC_ST_FIRST, NC_ST_DROP, NC_ST_HINT, NC_ST_PICKUP, NC_ST_AMMO, NC_ST_HEAL, NC_ST_FF, NC_ST_GUN, NC_ST_WEAPONS, NC_ST_BODIES, NC_ST_RESPAWN, NC_ST_SEATS, NC_ST_MIX, NC_COUNT
+	NC_ST_FIRST, NC_ST_TAG = NC_ST_FIRST, NC_ST_DROP, NC_ST_HINT, NC_ST_PICKUP, NC_ST_AMMO, NC_ST_HEAL, NC_ST_FF, NC_ST_GUN, NC_ST_WEAPONS, NC_ST_BODIES, NC_ST_RESPAWN, NC_ST_SEATS, NC_ST_GUNSEAT, NC_ST_MIX, NC_COUNT
 };
 static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT] =
 {
@@ -1190,6 +1190,7 @@ static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT
 	{ "bodies", "splitscreen self-test: downed bodies, revive, weapon and shot after it", false },
 	{ "st-respawn", "splitscreen self-test: bleeding out and coming back", false },
 	{ "seats", "splitscreen self-test: seats, bleeding out in them", false },
+	{ "st-gunseat", "splitscreen self-test: the Buggy's minigun seat", false },
 	{ "mix", "splitscreen self-test: features against each other", false },
 };
 

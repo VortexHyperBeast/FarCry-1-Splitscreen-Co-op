@@ -189,8 +189,6 @@ function Coop_NW_FreeSeat(self, player)
 	self.gunnerT = nil;
 	local t = Coop_NW_FreeSeatOrig(self, player);
 	self.gunnerT = g;
-	local d = self.driverT and self.driverT.entity;
-	if (not t and not (d and d.ai) and VC:IsTableAvailable(g)) then return g; end
 	return t;
 end
 

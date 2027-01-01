@@ -337,7 +337,7 @@ IEntity *CCoopManager::FindRideVehicle(CPlayer *pPlayer, float fRange, bool bNee
 
 // A free seat of the vehicle's own (gunner, then passengers; never the
 // driver's): the game seats them as it seats player 1. 0 = none free.
-int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy)
+int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy, bool bGun)
 {
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
 	if (!pSS || !pVehicle || !pPlayer || pPlayer->m_pVehicle)
@@ -359,7 +359,7 @@ int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, c
 	}
 	char szCode[240];
 	_snprintf(szCode, sizeof(szCode), "if (Coop_TakeSeat) then g_CoopSeatResult = Coop_TakeSeat(%d, %d, %d, %d); end",
-		(int)pVehicle->GetId(), (int)pPlayer->GetEntity()->GetId(), nAboard, nActive);
+		(int)pVehicle->GetId(), (int)pPlayer->GetEntity()->GetId(), bGun ? 9 : nAboard, bGun ? 9 : nActive);
 	RunScript(szCode);
 	int nSeat = 0;
 	CoopGetNumber(pSS, "g_CoopSeatResult", nSeat);
@@ -370,6 +370,48 @@ int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, c
 			pVehicle->GetEntityClassName(), pVehicle->GetName(), szWhy);
 	}
 	return nSeat;
+}
+
+// Online the button arrives with the player's command (bit 0 = held, bit 1 = pressed just now).
+static unsigned char s_nSeatKey[COOP_MAX_PLAYERS];
+
+void CCoopManager::NoteSeatKey(EntityId id, bool bDown)
+{
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive && (i == 0 ? GetP1Id() : m_players[i].id) == id)
+		{
+			if (!m_players[i].idRide)
+				s_nSeatKey[i] = bDown ? 1 : 0;
+			else if (bDown && !(s_nSeatKey[i] & 1))
+				s_nSeatKey[i] = 3;
+			else if (!bDown)
+				s_nSeatKey[i] &= 2;
+			return;
+		}
+}
+
+// The seat change button for somebody riding along (no seat of the game's): a Buggy's free gun seat
+// is one of the places, as for a player in a seat of the game (the game's own cycling).
+bool CCoopManager::RideToGunSeat(int nSlot, CPlayer *pPlayer)
+{
+	SCoopPlayer &p = m_players[nSlot];
+	IEntity *pVehicle = p.idRide ? GetEntity(p.idRide) : 0;
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	if (!pVehicle || !pSS || !pPlayer || p.bDowned)
+		return false;
+	pSS->SetGlobalValue("g_CoopSeatResult", 0);
+	char szCode[160];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_GunSeatFree) then g_CoopSeatResult = Coop_GunSeatFree(%d); end", (int)pVehicle->GetId());
+	RunScript(szCode);
+	int nFree = 0;
+	CoopGetNumber(pSS, "g_CoopSeatResult", nFree);
+	if (!nFree)
+		return false;
+	EndRide(nSlot, pPlayer, "seat change to the gun", false);
+	if (TakeGameSeat(nSlot, pPlayer, pVehicle, "seat change", true) == 3)
+		return true;
+	StartRide(nSlot, pPlayer, pVehicle, "no gun seat after all", true);   // back where they were
+	return false;
 }
 
 bool CCoopManager::StartRide(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, const char *szWhy, bool bAlong)
@@ -574,6 +616,12 @@ void CCoopManager::UpdateRide(int nSlot, CPlayer *pPlayer)
 			EndRide(0, pPlayer, "not hosting any more");
 			return;
 		}
+	}
+	if (p.idRide && !pPlayer->m_pVehicle && (s_nSeatKey[nSlot] & 2))
+	{
+		s_nSeatKey[nSlot] &= 1;
+		if (RideToGunSeat(nSlot, pPlayer))
+			return;
 	}
 	if (p.idRide && pPlayer->m_pVehicle)
 	{
