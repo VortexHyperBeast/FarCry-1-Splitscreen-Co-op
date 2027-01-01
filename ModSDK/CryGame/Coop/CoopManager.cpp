@@ -5657,6 +5657,8 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	if (p.bBinoc || p.bHeat)
 		CoopTrack("P%d went down: binoculars and heat goggles off", nSlot + 1);
 	p.bBinoc = p.bHeat = false;
+	if (nSlot == 0)
+		DropViewLayers(pPlayer);
 	if (pPlayer->GetSelectedWeaponId() >= 0)
 		p.nLastWeapon = pPlayer->GetSelectedWeaponId();
 	// in a vehicle the selected weapon is none or the vehicle's gun: the one
@@ -7919,7 +7921,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		pScoped->m_stats.drawfpweapon = false;
 		pEnt->DrawCharacter(1, 0);
 	}
-	if (nSlot > 0)
+	if (GetPlayerCount() > 1)
 	{
 		char szLayers[240];
 		_snprintf(szLayers, sizeof(szLayers), "if (Coop_SetViewLayers) then Coop_SetViewLayers(%d, %d, %d); end",
@@ -9508,6 +9510,14 @@ bool CCoopManager::IsScoped(int nSlot, CPlayer *pPlayer)
 	return p.bAiming && !p.bBinoc && !p.bDowned && !p.idRide && pPlayer->IsAlive() && !pPlayer->m_pVehicle
 		&& !pPlayer->m_pMountedWeapon && !pPlayer->m_stats.reloading && !pPlayer->IsSwimming() && !IsCutscene()
 		&& HasScope(pPlayer);
+}
+
+void CCoopManager::DropViewLayers(CPlayer *pPlayer)
+{
+	char szDrop[96];
+	_snprintf(szDrop, sizeof(szDrop), "if (Coop_DropViewLayers) then Coop_DropViewLayers(%d); end", (int)pPlayer->GetEntity()->GetId());
+	szDrop[sizeof(szDrop) - 1] = 0;
+	RunScript(szDrop);
 }
 
 bool CCoopManager::IsInMenuOverlay() const
