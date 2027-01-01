@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.13 (in work), UNTESTED, tests only so far
+- Online self-tests: a case that nothing runs, that ends without checking anything, or a misspelled name is a FAIL now. `scenenovote` and `scenelate` had "passed" on 471 only by
+  the comparison afterwards (nothing started them; merged from cutscene-votes2, as the corrected splitscreen test `vote`). Every version of the case list since v1.90 was compared with
+  what it runs: no other case was ever missing.
+
 ## v2.12 (coop-run471, 2027-01-01), UNTESTED, protocol 12
 - Pause menu, checkpoints: the numbers in the rows, which v2.11 never showed: the engine keeps a page's open function from the start, so the changed one in the
   script table never ran (nor the log line "pause checkpoints:", since it was written). Now called from `CUIScreen::OnActivate` (`MenuPageOpened`).

@@ -1486,7 +1486,7 @@ int CCoopManager::NetTestRare(int c, int ph)
 	case NC_THREE:
 		return NetTestThree(ph);
 	}
-	return 2;
+	FAILED("error in the test: phase %d", ph);
 }
 
 // Three PCs: the host and two joined ones (s_nt.n and s_ra.n2).

@@ -1317,6 +1317,7 @@ static struct SNetTest
 	int   nAt, nPhase, nStage;                // stage: 0 waits for a normal state, 1 the case, 2 both PCs the same afterwards
 	float fPhase, fStage, fCase, fOk, fDo;
 	int   nPass, nFail, nSkip;
+	int   nBefore;                 // results in all when this case began
 	int   n;                                  // the joined player
 	string szArg;
 	int   nLevel, nSaveLevel;
@@ -1427,6 +1428,24 @@ void CCoopManager::NetTestStart(const char *szArg)
 			if (sz.empty() ? s_cases[c].bAll : nFrom >= 0 ? (c >= nFrom && s_cases[c].bAll) : (strstr(szList.c_str(), (string(",") + s_cases[c].szName + ",").c_str()) != 0 || (c >= NC_ST_FIRST && strstr(szList.c_str(), ",features,")) ||
 				(c >= NC_RARE_FIRST && c <= NC_RARE_LAST && strstr(szList.c_str(), ",rare,"))))
 				s_nt.cases.push_back(c);
+		// (a misspelled name among right ones)
+		for (size_t nAt = 0; nFrom < 0 && !sz.empty() && nAt < sz.size(); )
+		{
+			size_t nEnd = sz.find(',', nAt);
+			if (nEnd == string::npos)
+				nEnd = sz.size();
+			string szOne = sz.substr(nAt, nEnd - nAt);
+			bool bKnown = szOne.empty() || szOne == "features" || szOne == "rare";
+			for (int c = 0; c < NC_COUNT && !bKnown; c++)
+				bKnown = szOne == s_cases[c].szName;
+			if (!bKnown)
+			{
+				s_nt.nFail++;
+				s_szNetFails += string("; no such case ") + szOne;
+				CoopTrack("SELFTEST online %s: FAIL - there is no such case", szOne.c_str());
+			}
+			nAt = nEnd + 1;
+		}
 		if (s_nt.cases.empty())
 		{
 			string szAll;
@@ -2327,7 +2346,7 @@ int CCoopManager::NetTestCase(int c, int ph)
 		return NetTestWater(c, ph);
 	if (c >= NC_RARE_FIRST && c <= NC_RARE_LAST)
 		return NetTestRare(c, ph);
-	return 2;
+	FAILED("error in the test: nothing runs this case");
 }
 
 void CCoopManager::NetLook(int nSlot, float fPitch, float fYaw)
@@ -3439,6 +3458,7 @@ void CCoopManager::NetTestTick()
 			CoopTrack("SELFTEST online %s: begins (%s)", s_cases[c].szName, s_cases[c].szWhat);
 			s_nt.nStage = 1;
 			s_nt.nPhase = 0;
+			s_nt.nBefore = s_nt.nPass + s_nt.nFail + s_nt.nSkip;
 			s_nt.fPhase = s_nt.fCase = fNow;
 			s_nt.i1 = 0;
 			s_nt.nLevel = m_nLevelCounter;
@@ -3480,6 +3500,9 @@ void CCoopManager::NetTestTick()
 		}
 		else if (nR == 2)
 		{
+			// (the comparison afterwards alone is no proof: "scenenovote" passed by it and never ran)
+			if (s_nt.nPass + s_nt.nFail + s_nt.nSkip == s_nt.nBefore)
+				NetResult(1, "error in the test: the case ended in phase %d without checking anything", s_nt.nPhase);
 			HoldAi(false);
 			RareRestore();
 			s_nt.nStage = 2;
