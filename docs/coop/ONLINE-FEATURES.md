@@ -13,6 +13,7 @@ Case names: `coop_selftest=online:NAME` (`CoopNetTest.cpp`); "f:" = part of `onl
 | Binocular tags | PASS (313) | f:tag |
 | Kills, damage | PASS (313) | shoot |
 | Friendly fire off and on (host's option) | CODE | f:ff |
+| The Buggy's gun seat | AUTO, UNTESTED | gunseat, leavegunseat, loadgunseat, vehicle sweep |
 | Grenades, flashlight, goggles, ladders | AUTO, UNTESTED | nade, light, ladder, leaveladder |
 | Fire mode, swimming | swimming (revive in water) PASS (374), fire mode CODE | C2, C4 |
 | Down, revive both ways | PASS (321), AUTO (340) | downj, downh, f:bodies |

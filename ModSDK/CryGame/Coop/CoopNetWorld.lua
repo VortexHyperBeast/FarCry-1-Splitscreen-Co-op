@@ -108,6 +108,7 @@ function Coop_NW_PatchClass(name)
 		end
 	end
 	if (name == "Paraglider") then Coop_NW_PatchGlider(c); end
+	if (Coop_NW_IsGunCar(c)) then Coop_NW_PatchGunCar(c); end
 	if (name == "AutomaticElevator") then Coop_NW_PatchLift(c); end
 	if (name == "BreakableObject" and type(c.Dead) == "table" and type(c.Dead.OnBeginState) == "function") then
 		-- (which way it was hit stays on the host)
@@ -120,6 +121,77 @@ function Coop_NW_PatchClass(name)
 			return %f(self);
 		end
 	end
+end
+
+-- The Buggy's gun seat (Coop_GunSeat in CoopLevel.lua, which a joined PC does not have):
+-- the host's script makes it, here it is made when the host puts somebody there. The
+-- vehicle's weapon goes by the seat on every PC: to the gunner, away from the driver.
+function Coop_NW_IsGunCar(v)
+	return type(v) == "table" and v.fileGunModel == "Objects/Vehicles/Mounted_gun/mounted_gun_buggy.cga"
+		and type(v.driverT) == "table" and type(v.passengersTT) == "table" and (v.gunnerT == nil or v.CoopGunSeat == 1);
+end
+
+function Coop_NW_GunSeat(v)
+	if (type(Coop_GunSeat) == "function") then return Coop_GunSeat(v); end
+	local src = v.passengersTT[1];
+	if (v.gunnerT or type(src) ~= "table" or not v.cnt or not v.cnt.SetWeaponName) then return v.gunnerT; end
+	local g = {};
+	for k, f in src do g[k] = f; end
+	g.type = PVS_GUNNER;
+	g.in_helper = "gun";
+	g.out_ang = 180;
+	g.message = "@gunnerhumvee";
+	g.entity = nil;
+	g.exitPos = nil;
+	g.state = 0;
+	g.time = 0;
+	g.exittime = 0;
+	g.entertime = 0;
+	v.gunnerT = g;
+	v.CoopGunSeat = 1;
+	v.cnt:SetWeaponName("VehicleMountedAutoMG", "VehicleMountedAutoMG");
+	Game:CoopTrack("online: "..tostring(v:GetName()).." gets its gun seat here too");
+	return g;
+end
+
+function Coop_NW_PatchGunCar(c)
+	local tabs = { c.Client, c.Server };
+	for i = 1, 2 do
+		if (type(tabs[i]) == "table") then
+			for k, s in tabs[i] do
+				if (type(s) == "table" and not s.NWGunBind) then
+					if (type(s.OnBind) == "function") then
+						s.NWGunBind = 1;
+						local f = s.OnBind;
+						s.OnBind = function(self, player, n)
+							if (n == 1 and (not self.gunnerT) and Coop_NW_IsGunCar(self)) then Coop_NW_GunSeat(self); end
+							return %f(self, player, n);
+						end
+					end
+					if (type(s.OnUnBind) == "function") then
+						s.NWGunBind = 1;
+						local f = s.OnUnBind;
+						s.OnUnBind = function(self, player, n)
+							if (n == 1 and not self.gunnerT) then return; end
+							return %f(self, player, n);
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- (the text at the door: "gunner" only when the host would really give that seat)
+function Coop_NW_FreeSeat(self, player)
+	local g = self.CoopGunSeat and self.gunnerT;
+	if (g_CoopNetRole ~= 2 or not g or g.entity) then return Coop_NW_FreeSeatOrig(self, player); end
+	self.gunnerT = nil;
+	local t = Coop_NW_FreeSeatOrig(self, player);
+	self.gunnerT = g;
+	local d = self.driverT and self.driverT.entity;
+	if (not t and not (d and d.ai) and VC:IsTableAvailable(g)) then return g; end
+	return t;
 end
 
 -- The game ends a flight in a client function (OnCollide): on a joined PC only that PC
@@ -803,6 +875,10 @@ function Coop_NW_PatchSeats()
 	if (Input and Input.SetActionMap ~= Coop_NW_SetMap and Input.SetActionMap ~= Coop_NW_NoMap) then
 		Coop_NW_SetMapOrig = Input.SetActionMap;
 		Input.SetActionMap = Coop_NW_SetMap;
+	end
+	if (type(VC) == "table" and type(VC.GetAvailablePosition) == "function" and g_CoopNetRole == 2 and VC.GetAvailablePosition ~= Coop_NW_FreeSeat) then
+		Coop_NW_FreeSeatOrig = VC.GetAvailablePosition;
+		VC.GetAvailablePosition = Coop_NW_FreeSeat;
 	end
 	if (type(VC) == "table" and type(VC.AddUserT) == "function" and VC.AddUserT ~= Coop_NW_AddUser) then
 		Coop_NW_AddUserOrig = VC.AddUserT;

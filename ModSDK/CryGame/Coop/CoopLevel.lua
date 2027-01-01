@@ -1258,6 +1258,7 @@ function Coop_PatchClass(name)
 			if (type(st) == "table") then Coop_PatchVehicleDamage(st); end
 		end
 	end
+	if (Coop_IsGunCar(c)) then Coop_PatchGunBinds(c); end
 	-- helicopters (the Gunship at the end of Boat): the test damage counts, the
 	-- tracker says who hit it and how much is left
 	if (c.hely and type(c.Server) == "table") then Coop_PatchHeliDamage(c); end
@@ -1454,7 +1455,20 @@ function Coop_VC_UpdateServerCommonT(self, dt)
 end
 
 function Coop_VC_GetAvailablePosition(self, player)
-	local t = Coop_VC_OrigGAP(self, player);
+	local t;
+	local g = self.CoopGunSeat and self.gunnerT;
+	if (g and (not g.entity)) then
+		-- (the Buggy's gun seat, once made: USE gives a place beside the driver, the gun
+		-- is for the 4th player and for whoever changes seats to it)
+		self.gunnerT = nil;
+		t = Coop_VC_OrigGAP(self, player);
+		self.gunnerT = g;
+		-- (nothing else free; not beside an enemy driver)
+		local d = self.driverT and self.driverT.entity;
+		if ((not t) and Coop_Slot(player) and not (d and d.ai) and VC:IsTableAvailable(g)) then return g; end
+	else
+		t = Coop_VC_OrigGAP(self, player);
+	end
 	if (type(t) ~= "table" or type(self.passengersTT) ~= "table" or (not t.sit_anim) or (not self.passengerLimit)) then return t; end
 	local isPass = nil;
 	local used = {};
@@ -1591,10 +1605,14 @@ end
 -- the weapon to whoever sits there and takes it, and the crosshair, from the
 -- driver; when the gunner leaves, the driver has both again.
 function Coop_GunSeat(v)
+	if ((not v.cnt) or (not v.cnt.SetWeaponName)) then return nil; end
 	if (v.gunnerT) then return v.gunnerT; end
 	local src = v.passengersTT[1];
-	if (type(src) ~= "table" or type(new) ~= "function" or (not v.cnt) or (not v.cnt.SetWeaponName)) then return nil; end
-	local g = new(src);
+	if (type(src) ~= "table") then return nil; end
+	-- (not new(): it copies whoever sits there too, and the vehicle with them, without end)
+	local g = {};
+	for k, f in src do g[k] = f; end
+	g.exitPos = nil;
 	g.type = PVS_GUNNER;
 	g.in_helper = "gun";
 	g.out_ang = 180;
@@ -1609,6 +1627,36 @@ function Coop_GunSeat(v)
 	v.cnt:SetWeaponName("VehicleMountedAutoMG", "VehicleMountedAutoMG");
 	Coop_Log("vehicle "..tostring(v:GetName()).." gets its gun seat");
 	return g;
+end
+
+-- Somebody is put at the gun from outside (a checkpoint that was saved with them there):
+-- the vehicle is new and has no such seat yet, the game's script stopped with an error.
+function Coop_PatchGunBinds(c)
+	local tabs = { c.Client, c.Server };
+	for i = 1, 2 do
+		if (type(tabs[i]) == "table") then
+			for k, s in tabs[i] do
+				if (type(s) == "table" and not s.CoopGunBind) then
+					if (type(s.OnBind) == "function") then
+						s.CoopGunBind = 1;
+						local f = s.OnBind;
+						s.OnBind = function(self, player, n)
+							if (n == 1 and (not self.gunnerT) and Coop_IsGunCar(self)) then Coop_GunSeat(self); end
+							return %f(self, player, n);
+						end
+					end
+					if (type(s.OnUnBind) == "function") then
+						s.CoopGunBind = 1;
+						local f = s.OnUnBind;
+						s.OnUnBind = function(self, player, n)
+							if (n == 1 and not self.gunnerT) then return; end
+							return %f(self, player, n);
+						end
+					end
+				end
+			end
+		end
+	end
 end
 
 -- A co-op partner takes a free seat of the vehicle's own: the gunner's,

@@ -763,6 +763,7 @@ private:
 	int  NetTestNade(int ph);
 	int  NetTestLight(int ph);
 	int  NetTestLadder(int c, int ph);
+	int  NetTestGunSeat(int c, int ph);
 	void NetLook(int nSlot, float fPitch, float fYaw);
 	int  NetTestWalk(int nStep, const char *szWhat);
 	int  NetTestLong(int c, int ph, float fIn);

@@ -1132,6 +1132,7 @@ enum
 	NC_LOADDOWN, NC_LOADDRIVE, NC_LOADDOWNH, NC_LOADAWAY, NC_BLEED, NC_RESPAWN, NC_SCENEDOWN, NC_SCENEDRIVE, NC_SCENEJOIN, NC_VIDEO, NC_VIDEOHOST,
 	NC_STILLHOST, NC_ALLDOWN, NC_LOADTWICE, NC_LOADRIDE, NC_LEAVERIDE, NC_LEAVEREVIVE, NC_NEXTDOWN, NC_NEXTDRIVE,
 	NC_NADE, NC_LIGHT, NC_LADDER, NC_LEAVELADDER, NC_LEAVESCENE,
+	NC_GUNSEAT, NC_LEAVEGUNSEAT, NC_LOADGUNSEAT,
 	NC_ST_FIRST, NC_ST_TAG = NC_ST_FIRST, NC_ST_DROP, NC_ST_HINT, NC_ST_PICKUP, NC_ST_AMMO, NC_ST_HEAL, NC_ST_FF, NC_ST_GUN, NC_ST_WEAPONS, NC_ST_BODIES, NC_ST_RESPAWN, NC_ST_SEATS, NC_ST_MIX, NC_COUNT
 };
 static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT] =
@@ -1173,6 +1174,9 @@ static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT
 	{ "ladder", "either player climbs a ladder, jumps off, goes down on it", false },
 	{ "leaveladder", "leaves on a ladder, comes back", false },
 	{ "leavescene", "leaves in the middle of a cutscene, comes back", false },
+	{ "gunseat", "the Buggy's gun seat: host and joined player in turn, goes down at it", false },
+	{ "leavegunseat", "leaves at the Buggy's gun while the host drives, comes back", false },
+	{ "loadgunseat", "a checkpoint is loaded that was saved with the host at the Buggy's gun", false },
 	// the splitscreen self-tests with the joined player as player 2 ("online:features" = all of them)
 	{ "tag", "splitscreen self-test: binocular tags", false },
 	{ "drop", "splitscreen self-test: drop and swap weapons", false },
@@ -2096,6 +2100,10 @@ int CCoopManager::NetTestCase(int c, int ph)
 	case NC_LADDER:
 	case NC_LEAVELADDER:
 		return NetTestLadder(c, ph);
+	case NC_GUNSEAT:
+	case NC_LEAVEGUNSEAT:
+	case NC_LOADGUNSEAT:
+		return NetTestGunSeat(c, ph);
 	}
 	return 2;
 }
@@ -3176,6 +3184,229 @@ void CCoopManager::NetTestTick()
 }
 
 #include "CoopNetTestCars.inl"
+
+// The Buggy's gun seat: whoever sits there has the gun, the driver has none meanwhile, on
+// both PCs. s_nt.v1 = the shots before (x = player 1, y = the joined player).
+int CCoopManager::NetTestGunSeat(int c, int ph)
+{
+	float fNow = CoopSeconds(), fIn = fNow - s_nt.fPhase;
+	int n = s_nt.n;
+	SCoopPlayer &p = m_players[n];
+	SRepIn &r = s_rep[n];
+	SRepPlayer &rn = r.players[n], &r0 = r.players[0];
+	CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0, *pP1 = GetPlayer(GetP1Id());
+	IEntity *pEnt = pMe ? pMe->GetEntity() : 0, *pP1Ent = pP1 ? pP1->GetEntity() : 0;
+	IEntity *pV = ph ? GetEntity(s_nt.idVeh) : 0;
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	char sz[200];
+	bool bAway = (ph >= 42 && ph <= 44) || ph == 52;       // (a player or the car may be missing)
+	if (!bAway && (!pEnt || !pP1Ent || (ph && ph < 53 && !pV)))
+		FAILED("a player or the vehicle is gone");
+	#define GS_GO(k) (s_nt.nPhase = (k), s_nt.fPhase = fNow, 0)
+	#define GS_SEAT(e, k) (_snprintf(sz, sizeof(sz), "Coop_NT_Seat(%d, %d, %d);", (int)s_nt.idVeh, (int)(e)->GetId(), (k)), LuaTestResult("online", n + 1, sz, false))
+	#define GS_OUT(e) (_snprintf(sz, sizeof(sz), "Coop_LeaveVehicle(%d);", (int)(e)->GetId()), RunScript(sz))
+	#define GS_MARK() (s_nt.v1.x = pP1->GetWeaponInfo().fireLastShot, s_nt.v1.y = pMe->GetWeaponInfo().fireLastShot)
+	unsigned short idV = (unsigned short)s_nt.idVeh;
+	// both PCs: who sits in it, as here
+	bool bSame = pMe && pP1 && (rn.idSeat == idV) == (pMe->m_pVehicle != 0) && (r0.idSeat == idV) == (pP1->m_pVehicle != 0);
+	bool bMine = pMe && TWeapon(pMe) != 0, bHis = pP1 && TWeapon(pP1) != 0;
+	bool bShotMe = pMe && pMe->GetWeaponInfo().fireLastShot != s_nt.v1.y, bShotP1 = pP1 && pP1->GetWeaponInfo().fireLastShot != s_nt.v1.x;
+	switch (ph)
+	{
+	case 0:
+	{
+		CarScripts();
+		int nId = 0;
+		_snprintf(sz, sizeof(sz), "Coop_NT_GunCar(%d);", (int)pEnt->GetId());
+		RunScript(sz);
+		CoopGetNumber(pSS, "g_CoopTestVeh", nId);
+		pV = nId > 0 ? GetEntity((EntityId)nId) : 0;
+		if (!pV)
+			SKIP("no free Buggy with a gun in this level (Training, Fort, Pier and Boat have some)");
+		s_nt.idVeh = (EntityId)nId;
+		Vec3 vTo;
+		if (FindFreeSpot(pV, pEnt, 90.0f, 2.6f, vTo) < 0)
+			vTo = pV->GetPos() + Vec3(3.5f, 0, 1.0f);
+		NetPut(n, vTo);
+		return GS_GO(1);
+	}
+	case 1:
+	{
+		if (fIn < 1.5f)
+			return 0;
+		bool bHostGun = c != NC_LEAVEGUNSEAT;
+		int nA = GS_SEAT(bHostGun ? pEnt : pP1Ent, 1), nB = GS_SEAT(bHostGun ? pP1Ent : pEnt, 2);
+		if (nA != 0 || nB != 0)
+			FAILED("the driver %s, the gunner %s", nA ? "did NOT get in" : "sits", nB ? "did NOT get in" : "sits");
+		return GS_GO(bHostGun ? 2 : 40);
+	}
+
+	// The host at the gun, the joined player at the wheel.
+	case 2:
+		if (fIn < 2.0f || ((!bSame || rn.nWeapon) && fIn < 6.0f))
+			return 0;
+		PASS_OR(bSame && bHis && !bMine && !rn.nWeapon, "host at the gun, P%d at the wheel: the PCs %s who sits there, the gunner has %s, the driver has %s here and %s on their PC", n + 1,
+			bSame ? "agree" : "do NOT agree", TWeaponName(TWeapon(pP1)), TWeaponName(TWeapon(pMe)), TWeaponName(rn.nWeapon));
+		GS_MARK();
+		NetAct(0, COOP_ACT_FIRE, 1.0f);
+		NetAct(n, COOP_ACT_FIRE, 1.0f);
+		return GS_GO(3);
+	case 3:
+		if (fIn < 1.8f)
+			return 0;
+		PASS_OR(bShotP1 && !bShotMe, "both hold FIRE: the gunner (host) %s, the driver %s", bShotP1 ? "fires" : "does NOT fire", bShotMe ? "FIRES TOO" : "does not");
+		if (c == NC_LOADGUNSEAT)
+		{
+			NetTestSave();
+			return GS_GO(50);
+		}
+		GS_OUT(pP1Ent);
+		return GS_GO(4);
+	case 4:
+		if (fIn < 1.5f || (!(bMine && rn.nWeapon) && fIn < 5.0f))
+			return 0;
+		NetResult(bMine && rn.nWeapon ? 0 : 1, "the gunner got out: the driver has %s here, %s on their PC", TWeaponName(TWeapon(pMe)), TWeaponName(rn.nWeapon));
+		GS_MARK();
+		NetAct(n, COOP_ACT_FIRE, 1.0f);
+		return GS_GO(5);
+	case 5:
+		if (fIn < 1.8f)
+			return 0;
+		PASS_OR(bShotMe, "the driver alone holds FIRE: the gun %s", bShotMe ? "fires" : "does NOT fire");
+		s_nt.i1 = 0;
+		NetAct(n, COOP_ACT_SPRINT, 0.15f);
+		return GS_GO(6);
+
+	// The joined player changes to the gun by button, the host takes the wheel.
+	case 6:
+		if (fIn < 1.3f)
+			return 0;
+		if (!pMe->m_pVehicle)
+			FAILED("P%d pressed the button for another seat and is out of it", n + 1);
+		if (pMe->m_stats.inVehicleState != CPlayer::PVS_GUNNER)
+		{
+			if (++s_nt.i1 > 6)
+			{
+				NetResult(1, "P%d pressed the button for another seat %d times and never came to the gun", n + 1, s_nt.i1);
+				if (GS_SEAT(pEnt, 2) != 0)
+					return 2;
+				return GS_GO(7);
+			}
+			NetAct(n, COOP_ACT_SPRINT, 0.15f);
+			return GS_GO(6);
+		}
+		NetResult(0, "P%d came to the gun with the button for another seat", n + 1);
+		return GS_GO(7);
+	case 7:
+		if (GS_SEAT(pP1Ent, 1) != 0)
+			FAILED("the host does not get the wheel");
+		return GS_GO(8);
+	case 8:
+	case 40:
+	{
+		if (fIn < 2.0f || ((!bSame || !rn.nWeapon) && fIn < 6.0f))
+			return 0;
+		float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
+		PASS_OR(bSame && bMine && rn.nWeapon && !bHis && fOff < 0.7f, "P%d at the gun, host at the wheel: the PCs %s who sits there, %.2f m apart, the gunner has %s here and %s on their PC, the driver has %s", n + 1,
+			bSame ? "agree" : "do NOT agree", fOff, TWeaponName(TWeapon(pMe)), TWeaponName(rn.nWeapon), TWeaponName(TWeapon(pP1)));
+		GS_MARK();
+		NetAct(0, COOP_ACT_FIRE, 1.0f);
+		NetAct(n, COOP_ACT_FIRE, 1.0f);
+		return GS_GO(ph + 1);
+	}
+	case 9:
+	case 41:
+		if (fIn < 1.8f)
+			return 0;
+		PASS_OR(bShotMe && !bShotP1, "both hold FIRE: the gunner (P%d) %s, the driver %s", n + 1, bShotMe ? "fires" : "does NOT fire", bShotP1 ? "FIRES TOO" : "does not");
+		if (ph == 41)
+		{
+			Ask(n, eTLeave, 3.0f);
+			return GS_GO(42);
+		}
+		BodyTestDown(n);
+		return GS_GO(10);
+	case 10:
+		if (fIn < 3.0f || (!bHis && fIn < 6.0f))
+			return 0;
+		PASS_OR(p.bDowned && !pMe->m_pVehicle && rn.idSeat != idV && (rn.nFlags & RP_DOWN) && bHis, "went down at the gun: %s the car here, %s it there, %s there, the driver has %s", pMe->m_pVehicle ? "STILL in" : "out of",
+			rn.idSeat == idV ? "STILL in" : "out of", rn.nFlags & RP_DOWN ? "down" : "NOT down", TWeaponName(TWeapon(pP1)));
+		return 2;
+
+	// Leaves the game at the gun.
+	case 42:
+	{
+		int nR = NetTestAway(true, "left at the Buggy's gun");
+		return nR == 1 ? GS_GO(43) : nR;
+	}
+	case 43:
+	{
+		if (fIn < 2.5f)
+			return 0;
+		if (!pP1 || !pV)
+			FAILED("the host or the car is gone");
+		const char *szWho = 0;
+		_snprintf(sz, sizeof(sz), "Coop_NT_Look(%d);", (int)s_nt.idVeh);
+		RunScript(sz);
+		if (!pSS->GetGlobalValue("g_NTS", szWho) || !szWho)
+			szWho = "";
+		bool bFree = strstr(szWho, "2=") == 0;
+		PASS_OR(bFree && bHis && pP1->m_pVehicle, "left at the Buggy's gun: its seat is %s, the driver (host) is %s and has %s", bFree ? "free" : "STILL taken", pP1->m_pVehicle ? "at the wheel" : "OUT of it", TWeaponName(TWeapon(pP1)));
+		return GS_GO(44);
+	}
+	case 44:
+	{
+		int nR = NetTestAway(false, "left at the Buggy's gun");
+		return nR == 1 ? GS_GO(45) : nR;
+	}
+	case 45:
+	case 46:
+	case 47:
+		return NetTestWalk(ph - 45, "left at the Buggy's gun");
+
+	// The checkpoint that was saved with both aboard.
+	case 50:
+		if (fIn < 2.5f)
+			return 0;
+		s_nt.i1 = m_nLevelCounter;
+		g_coopEvents.push_back("load");
+		return GS_GO(52);
+	case 52:
+	{
+		bool bUp = m_nLevelCounter != s_nt.i1 && IsGameRunning() && !CoopNetWaiting() && pEnt && pP1Ent && pMe->IsAlive() && pP1->IsAlive() && CoopNetSlot(n) && Answers(n) && fNow - r.fAt < 1.5f && (r.h.nFlags & RH_IN);
+		if (bUp)
+			return GS_GO(53);
+		if (fIn > 180.0f)
+			FAILED("after the load: not everybody up in the game after 180 s");
+		return 0;
+	}
+	case 53:
+	{
+		if (fIn < 6.0f)
+			return 0;
+		s_nt.bSaved = false;                   // (the other cases save one on foot)
+		bool bGun = pP1->m_pVehicle && pP1->m_stats.inVehicleState == CPlayer::PVS_GUNNER;
+		bool bWheel = pMe->m_pVehicle && pMe->m_stats.inVehicleState == CPlayer::PVS_DRIVER;
+		float d = (pEnt->GetPos() - pP1Ent->GetPos()).Length();
+		PASS_OR(bHis && d < 30.0f && (pP1->m_pVehicle != 0) == (r0.idSeat != 0) && (pMe->m_pVehicle != 0) == (rn.idSeat != 0) && !(bGun && bWheel && (bMine || rn.nWeapon)),
+			"after the load: the host is %s (there %s) with %s, P%d is %s (there %s) with %s here and %s there, %.0f m apart", bGun ? "at the gun" : pP1->m_pVehicle ? "in another seat" : "on foot", r0.idSeat ? "seated" : "on foot",
+			TWeaponName(TWeapon(pP1)), n + 1, bWheel ? "at the wheel" : pMe->m_pVehicle ? "in another seat" : "on foot", rn.idSeat ? "seated" : "on foot", TWeaponName(TWeapon(pMe)), TWeaponName(rn.nWeapon), d);
+		GS_MARK();
+		NetAct(0, COOP_ACT_FIRE, 1.0f);
+		return GS_GO(54);
+	}
+	case 54:
+		if (fIn < 1.8f)
+			return 0;
+		PASS_OR(bShotP1, "after the load: the host %s", bShotP1 ? "fires" : "does NOT fire");
+		return 2;
+	}
+	#undef GS_GO
+	#undef GS_SEAT
+	#undef GS_OUT
+	#undef GS_MARK
+	return 2;
+}
 
 static void OnCarIn(SIn &in)
 {
