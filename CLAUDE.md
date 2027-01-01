@@ -22,7 +22,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 - v2.09 (458): three level changes + two loads without a crash, self-test `saves` 16/16 with 2 and 4. Water car 18/0, no visible flicker left in Pier. v2.10 (461): list PASS, Bunker and Pier make at most one shader while playing, once per PC. v2.11 (464): checkpoint page opens without a stutter, loads the picked row; numbers in its rows come with v2.12 (in source), `v2.12-online-checklist.md`.
 
 ## Next steps
-1. Fix what the v2.08 lists find (watch "script stack:", "freeze:", "error" lines).
+1. v2.12 waits for the skip votes for cutscenes (Vortex: everybody must agree, or the scene plays on; own branch, splitscreen and online). Fix what the lists find (watch "script stack:", "freeze:", "error" lines).
 2. `online-untested-situations.md` (in coop-tests), in its order. Splitscreen regression with 2 and 4 players on the newest build (v1.78 was the last full one).
 3. Native feel (menus, prompts, texts). Frame rate and loading measured (HISTORY "Speed"): fine, nothing big left but first-sight loads in drawing; look again at the splitscreen campaign with 4.
 4. Needs Vortex: real controllers, two real PCs over a VPN, Steam invites, publishing.
