@@ -1,0 +1,7 @@
+run=494
+sha=40994837a86b10fec0037533eccfd11a094d3b3f
+ref=claude/project-thread-olzmi6
+outcome=success
+error_lines=0
+release=cancelled
+package=success
