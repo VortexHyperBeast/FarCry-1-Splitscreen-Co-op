@@ -85,12 +85,6 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             [ "$WANT_DRAFT" = "true" ] || { echo "no draft release asked for"; exit 0; }
           else
-            # [draft]: an unpublished draft, only for people who can push here (to hand over a test build)
-            case "$HEAD_MSG" in *"[draft]"*)
-              N=${{ github.run_number }}
-              gh release create "coop-run$N" --draft --target "$GITHUB_SHA" --title "DRAFT, not for publishing (test build $N)" --notes "Draft." FarCry-Splitscreen-Coop-build$N.zip 2>&1 | tee release.log
-              exit 0;;
-            esac
             case "$HEAD_MSG" in *"[release]"*) ;; *) echo "no [release] in the commit message"; exit 0;; esac
           fi
           N=${{ github.run_number }}
