@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.12 (in work), UNTESTED
+## v2.12 (coop-run471, 2027-01-01), UNTESTED, protocol 12
 - Pause menu, checkpoints: the numbers in the rows, which v2.11 never showed: the engine keeps a page's open function from the start, so the changed one in the
   script table never ran (nor the log line "pause checkpoints:", since it was written). Now called from `CUIScreen::OnActivate` (`MenuPageOpened`).
   The empty picture beside some rows is the original's: it has pictures only for the levels' own checkpoints, not for numbers that tests make up.
