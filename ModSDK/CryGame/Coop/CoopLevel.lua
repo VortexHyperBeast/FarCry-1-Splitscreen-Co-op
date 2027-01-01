@@ -1654,7 +1654,8 @@ end
 
 -- The body sat on top of the gun frame (399): the seat's place is the gun's helper, lowered.
 -- g_CoopGunDZ (metres, negative = down) and g_CoopGunAnim are for the tests that find the look.
-g_CoopGunDZ = -0.6;
+g_CoopGunDZ = -1.2;
+g_CoopGunAnim = "humvee_gunner_sit";   -- standing at the gun as in the Humvee (pictures of 405: seated sits on the rail; standing at -1.0 has the boots at rail height)
 function Coop_GunPlace(self, tbl)
 	if (type(tbl) == "table" and tbl.CoopGun and type(tbl.entity) == "table" and tbl.in_helper) then
 		local h = self:GetHelperPos(tbl.in_helper, 1);
