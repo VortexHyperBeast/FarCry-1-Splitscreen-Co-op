@@ -1,0 +1,7 @@
+run=394
+sha=37da30d30c2d9e7ce422b81d1bf593c10a509f20
+ref=claude/project-thread-mr76v4
+outcome=cancelled
+error_lines=0
+release=skipped
+package=skipped
