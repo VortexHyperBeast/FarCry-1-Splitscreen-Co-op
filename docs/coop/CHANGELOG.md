@@ -6,10 +6,11 @@
   away, the near view must load it again, and only two may be loaded in 32 frame counts. Squares near one player and far from another now stay sharp
   (`KeepGroundSharp`, CoopDisplay.cpp, at most 48 MB a level). `cvar.coop_ground_lock=0` before the level starts = as before. Log: "ground: ...".
   Flickering people are not explained by this.
-- FIX (splitscreen): a player's gun and arms vanished from their own view for 1 to 5 s while they stood still and the others were far away (451, Pier, player 1,
-  6 times in 100 s). Cause, by the code: a first-person player is taken out of the engine's lists on every update and only comes back when they move or are
-  animated, and that needs them to have been drawn just before; each view now puts its own player back (`ReregisterForView`). `cvar.coop_keep_gun=0` = as
-  before. Log: "gun: P1 was not filed for drawing ...".
+- OPEN (splitscreen): player 1's gun and arms vanish from their own view while player 2 is far away and looks a certain way (451, Pier; moving, jumping and
+  firing do not bring them back). Cause not found yet. Each view now files its own player again if the engine had dropped them (`coop_keep_gun`; may not be
+  it), and log lines "gun: P1 NOT drawn in their own view ..." say how they were filed.
+- FIX (splitscreen), by the engine's code, NOT seen in the game: a teammate in first person was filed for drawing in the room of whoever looked, not where they
+  stand, so seen from indoors they could be missing or lit like that room (`RegisterByBody`, `cvar.coop_body_room=0` = as before).
 - v2.08's "each view gets its own lights" is now OFF (`coop_light_feed` 0): no effect was seen in the game with it, and it changes the lighting. "Seen in any
   view stays lit and animated" (`coop_keep_seen`) stays on: it did nothing on Pier and indoors is not tested.
 - FIX (also stutters in new places and loading), UNTESTED: standstill of 2.2 s for SCOUT. 451's log: 47 ms of work in the game, the rest waiting in

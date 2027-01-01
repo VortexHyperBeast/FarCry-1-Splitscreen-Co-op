@@ -916,6 +916,7 @@ private:
 	ICVar *coop_light_feed;        // 1 = each view gets its own lights (FeedLights)
 	ICVar *coop_flicker_log;       // 1 = log what drops out of a view for a moment (WatchDropouts)
 	ICVar *coop_keep_gun;          // 1 = a player standing still keeps their gun on the screen (ReregisterForView)
+	ICVar *coop_body_room;         // 1 = bodies are filed in the room they stand in, not the viewer's
 	ICVar *coop_ground_lock;       // 1 = KeepGroundSharp
 	ICVar *coop_keep_seen;         // 1 = what any view saw counts as seen (KeepSeenThings)
 	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)
