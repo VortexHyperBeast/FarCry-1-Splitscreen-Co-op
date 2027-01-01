@@ -1,0 +1,1 @@
+D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\ModSDK\CryGame\ScriptObjectGame.cpp(2824,10): error C3861: '_localtime64': identifier not found [D:\a\FarCry-1-Splitscreen-Co-op\FarCry-1-Splitscreen-Co-op\build\cmake\CryGame\CryGame.vcxproj]
