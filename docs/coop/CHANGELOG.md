@@ -1,6 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.08 (in work), UNTESTED
+- TEST (`watercar`, 443: rounds 7, 8, 15, 16 FAIL, 45 m off): the test's fault. It measured from the car, which the original game lets roll on
+  for 3 s without a driver before it brakes; the players stood where they got out, the same on both PCs. Now from the car until they are out,
+  then from where they got out; the line also says how far from the car they got out and how far it went on.
 - LOG, 443 point 1 (first opening of the co-op screen, 2218 ms in loading `merc_scout_mp.cgf`, hero 15, rear 40; not fixed by v2.07): `slow: main thread after N ms`
   lines with the code the game is in, load and first walk measured apart, number of animations. Cause not known yet.
 - "Checkpoint NOT saved" stays for 10 s instead of 4 (438 R4: gone before the picture was taken). By the code it is shown in every view and on the joined PCs.

@@ -9,9 +9,9 @@ static struct SBodyWatch
 	bool     bOn;
 	EntityId idCar;                             // 0 = by the place where each began
 	int      nBroken, nUnreal, nJump;
-	float    fFar, fStep;                       // worst distance (for 0.3 s or longer), worst step on foot
+	float    fFar, fStep, fOut;                 // worst distance (for 0.3 s or longer), worst step on foot, farthest from the car when they got out
 	string   szWho;
-	struct { bool bStart; Vec3 v0, vLast; float fFarAt, fFootAt; } p[COOP_MAX_PLAYERS];
+	struct { bool bStart, bOut; Vec3 v0, vLast; float fFarAt, fFootAt; } p[COOP_MAX_PLAYERS];
 } s_bw;
 
 static void BodyWatchStart(EntityId idCar)
@@ -20,11 +20,11 @@ static void BodyWatchStart(EntityId idCar)
 	s_bw.idCar = idCar;
 	s_bw.nBroken = g_nCoopBroken;
 	s_bw.nUnreal = s_bw.nJump = 0;
-	s_bw.fFar = s_bw.fStep = 0;
+	s_bw.fFar = s_bw.fStep = s_bw.fOut = 0;
 	s_bw.szWho = "";
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
-		s_bw.p[i].bStart = false;
+		s_bw.p[i].bStart = s_bw.p[i].bOut = false;
 		s_bw.p[i].fFarAt = s_bw.p[i].fFootAt = -1.0f;
 	}
 }
@@ -50,7 +50,18 @@ void CCoopManager::BodyWatchFrame()
 		bool bFoot = !pi->m_pVehicle && !m_players[i].idRide && !pi->GetEntity()->IsBound();
 		if (!s_bw.p[i].bStart)
 			s_bw.p[i].v0 = v;
-		float d = (v - (pCar ? pCar->GetPos() : s_bw.p[i].v0)).Length();
+		// (in the car and when they get out: from the car. After that from where they got out: without a driver the
+		// game lets a car roll on for 3 s before it brakes, 443: 45 m.)
+		bool bCar = pCar && !(bFoot && s_bw.p[i].bOut);
+		float d = (v - (bCar ? pCar->GetPos() : s_bw.p[i].v0)).Length();
+		if (!bFoot)
+			s_bw.p[i].bOut = false;
+		else if (bCar && d <= 25.0f)
+		{
+			s_bw.p[i].bOut = true;
+			s_bw.p[i].v0 = v;
+			s_bw.fOut = max(s_bw.fOut, d);
+		}
 		if (d <= 25.0f)
 			s_bw.p[i].fFarAt = -1.0f;
 		else if (s_bw.p[i].fFarAt < 0)
@@ -82,7 +93,7 @@ static bool BodyWatchEnd(string &szOut, bool bAsked)
 	int nBroken = g_nCoopBroken - s_bw.nBroken;
 	char sz[260];
 	bool bOk = s_bw.bOn && !s_bw.nUnreal && !s_bw.nJump && s_bw.fFar <= 25.0f && (bAsked ? nBroken > 0 : nBroken == 0);
-	_snprintf(sz, sizeof(sz), "%s at most %.1f m off, longest step on foot %.1f m%s%s, body broken %d times%s", s_bw.bOn ? "" : "NOT watched,", s_bw.fFar, s_bw.fStep,
+	_snprintf(sz, sizeof(sz), "%s at most %.1f m off, got out %.1f m from the car, longest step on foot %.1f m%s%s, body broken %d times%s", s_bw.bOn ? "" : "NOT watched,", s_bw.fFar, s_bw.fOut, s_bw.fStep,
 		s_bw.nUnreal ? ", NO real place: " : s_bw.nJump ? ", JUMPS: " : "", s_bw.szWho.c_str(), nBroken, bAsked && !nBroken ? " (the test's own break was NOT noticed)" : "");
 	sz[sizeof(sz) - 1] = 0;
 	s_bw.bOn = false;
@@ -154,7 +165,7 @@ static const struct { float fMin, fMax; bool bDrive; const char *szName; } s_wat
 {
 	{ 0.5f, 0.9f, false, "shallow water" }, { 1.3f, 1.9f, false, "water up to the chest" }, { 2.5f, 9.0f, false, "deep water" }, { 0.5f, 0.9f, true, "shallow water, the car still moving" },
 };
-static struct SWater { Vec3 vHome, aHome, vP[2], vBed; float fTop; int nRound, nSkip; bool bWorks, bThrown; EntityId idCar; } s_wt;
+static struct SWater { Vec3 vHome, aHome, vP[2], vBed, vOut; float fTop; int nRound, nSkip; bool bWorks, bThrown; EntityId idCar; } s_wt;
 enum { kWaterRounds = 16 };
 
 int CCoopManager::NetTestWater(int c, int ph)
@@ -329,6 +340,7 @@ int CCoopManager::NetTestWater(int c, int ph)
 			return 0;
 		if (bDrv)
 			NetAct(nDrv, COOP_ACT_USE, 0.2f);
+		s_wt.vOut = pV->GetPos();
 		WT_GO(7)
 	case 7:
 	{
@@ -347,8 +359,8 @@ int CCoopManager::NetTestWater(int c, int ph)
 		bool bHost = BodyWatchEnd(szHost, false), bThere = !s_notesIn.empty() && s_notesIn[0].nKind == 0;
 		float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
 		bool bUp = !m_players[0].bDowned && !m_players[n].bDowned && pP1->IsAlive() && pMe->IsAlive();
-		NetResult(bHost && bThere && s_wt.bWorks && bUp && fOff < 1.5f ? 0 : 1, "round %d, %s, %s drives: %s%s, %.2f m between the PCs; host:%s; %s", s_wt.nRound + 1, s_water[nKind].szName,
-			nDrv ? "the joined player" : "player 1", s_wt.bWorks ? (s_wt.bThrown ? "put out by the sunk car" : "both out with USE") : "NOT both out of the car", bUp ? "" : ", somebody is DOWN", fOff, szHost.c_str(),
+		NetResult(bHost && bThere && s_wt.bWorks && bUp && fOff < 1.5f ? 0 : 1, "round %d, %s, %s drives: %s%s, the car went on %.0f m, %.2f m between the PCs; host:%s; %s", s_wt.nRound + 1, s_water[nKind].szName,
+			nDrv ? "the joined player" : "player 1", s_wt.bWorks ? (s_wt.bThrown ? "put out by the sunk car" : "both out with USE") : "NOT both out of the car", bUp ? "" : ", somebody is DOWN", (s_wt.vP[0] - s_wt.vOut).Length(), fOff, szHost.c_str(),
 			s_notesIn.empty() ? "the joined PC said NOTHING" : s_notesIn[0].sz.c_str());
 		SeatsEverybodyOut();
 		s_wt.nRound++;
