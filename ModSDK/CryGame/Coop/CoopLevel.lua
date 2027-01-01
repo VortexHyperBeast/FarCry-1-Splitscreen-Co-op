@@ -1497,6 +1497,14 @@ function Coop_PatchVC()
 			return Coop_VC_OrigAddUserT(self, tbl);
 		end
 	end
+	if (type(VC.CyclePosition) == "function") then
+		Coop_VC_OrigCycle = VC.CyclePosition;
+		VC.CyclePosition = function(self, user)
+			-- the sprint button: the gun seat is one of the places to change to
+			if (g_CoopOn == 1 and Coop_Slot(user) and Coop_IsGunCar(self)) then Coop_GunSeat(self); end
+			return Coop_VC_OrigCycle(self, user);
+		end
+	end
 	if (type(VC.ReleaseUser) == "function") then VC.ReleaseUser = Coop_MakeAs(VC.ReleaseUser, -2); end
 	-- every way out of a seat is in the tracker, with the reason where it is known
 	if (type(VC.ReleaseUser) == "function") then
@@ -1573,9 +1581,40 @@ function Coop_PatchVC()
 	Coop_Log("level scripts: vehicles - players 2-4 get in and out as player 1, enemies hear them drive");
 end
 
+-- A car whose gun only the driver fires (the Buggy's minigun).
+function Coop_IsGunCar(v)
+	return type(v) == "table" and v.fileGunModel == "Objects/Vehicles/Mounted_gun/mounted_gun_buggy.cga"
+		and type(v.driverT) == "table" and type(v.passengersTT) == "table" and (v.gunnerT == nil or v.CoopGunSeat == 1);
+end
+
+-- Its gun seat (made on first use, from the passenger seat's pose): the game gives
+-- the weapon to whoever sits there and takes it, and the crosshair, from the
+-- driver; when the gunner leaves, the driver has both again.
+function Coop_GunSeat(v)
+	if (v.gunnerT) then return v.gunnerT; end
+	local src = v.passengersTT[1];
+	if (type(src) ~= "table" or type(new) ~= "function" or (not v.cnt) or (not v.cnt.SetWeaponName)) then return nil; end
+	local g = new(src);
+	g.type = PVS_GUNNER;
+	g.in_helper = "gun";
+	g.out_ang = 180;
+	g.message = "@gunnerhumvee";
+	g.entity = nil;
+	g.state = 0;
+	g.time = 0;
+	g.exittime = 0;
+	g.entertime = 0;
+	v.gunnerT = g;
+	v.CoopGunSeat = 1;
+	v.cnt:SetWeaponName("VehicleMountedAutoMG", "VehicleMountedAutoMG");
+	Coop_Log("vehicle "..tostring(v:GetName()).." gets its gun seat");
+	return g;
+end
+
 -- A co-op partner takes a free seat of the vehicle's own: the gunner's,
 -- then a passenger's (never the driver's). 1 = gunner, 2 = passenger, 3 = the
--- gun seat of a car whose gun only the driver fires (Buggy), 0 = none.
+-- gun seat of a car whose gun only the driver fires (Buggy; only the 4th player
+-- aboard is put there), 0 = none.
 -- nAboard = team members already in or riding the vehicle, nActive = team size.
 function Coop_TakeSeat(vid, pid, nAboard, nActive)
 	local v = System:GetEntity(vid);
@@ -1586,34 +1625,14 @@ function Coop_TakeSeat(vid, pid, nAboard, nActive)
 	if (VC.VehicleUsable and VC.VehicleUsable(v) == nil) then return 0; end
 	local t = nil;
 	local kind = 0;
-	-- The Buggy's minigun belongs to the driver; the last player of the team to
-	-- get in sits at the gun instead (behind the seats), and from then on only
-	-- they fire it: the game gives a gunner the weapon and takes it (and the
-	-- crosshair) from the driver, and back when the gunner leaves.
-	if (v.fileGunModel == "Objects/Vehicles/Mounted_gun/mounted_gun_buggy.cga" and type(v.driverT) == "table" and v.driverT.entity and type(v.passengersTT) == "table"
-		and (v.gunnerT == nil or v.CoopGunSeat) and type(nAboard) == "number" and type(nActive) == "number"
-		and nActive >= 3 and nAboard >= nActive - 1 and v.cnt and v.cnt.SetWeaponName) then
-		if (not v.gunnerT) then
-			local src = v.passengersTT[1];
-			if (type(src) == "table" and type(new) == "function") then
-				local g = new(src);
-				g.type = PVS_GUNNER;
-				g.in_helper = "gun";
-				g.out_ang = 180;
-				g.message = "@gunnerhumvee";
-				g.entity = nil;
-				g.state = 0;
-				g.time = 0;
-				g.exittime = 0;
-				g.entertime = 0;
-				v.gunnerT = g;
-				v.CoopGunSeat = 1;
-				v.cnt:SetWeaponName("VehicleMountedAutoMG", "VehicleMountedAutoMG");
-				Coop_Log("vehicle "..tostring(v:GetName()).." gets a gun seat for the last player");
-			end
-		end
-		if (v.gunnerT and (not v.gunnerT.entity)) then
-			t = v.gunnerT;
+	-- The Buggy's minigun belongs to the driver. Its own seat (the 4th place) is
+	-- given to the 4th player aboard; with fewer players the driver keeps the gun
+	-- until somebody changes seats (sprint button, see Coop_GunSeat).
+	if (Coop_IsGunCar(v) and v.driverT.entity and type(nAboard) == "number" and type(nActive) == "number"
+		and nActive >= 4 and nAboard >= 3) then
+		local g = Coop_GunSeat(v);
+		if (g and (not g.entity)) then
+			t = g;
 			kind = 3;
 		end
 	end

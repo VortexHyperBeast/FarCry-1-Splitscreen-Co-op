@@ -4733,9 +4733,10 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 		cmd.AddAction(ACTION_WALK);
 
 	// Sprint: click the left stick, lasts until the stick is let go.
-	if (CoopNetOn() && pPlayer->m_pVehicle)
+	if (pPlayer->m_pVehicle)
 	{
-		// (in a vehicle it changes seats: once per press, also with the stick let go)
+		// (in a vehicle it changes seats: once per press, also with the stick let go;
+		// a Buggy's gun seat is one of the places, splitscreen and online)
 		if (pad.Pressed(bnd[COOP_ACT_SPRINT]))
 			cmd.AddAction(ACTION_RUNSPRINT);
 		p.bSprint = false;
