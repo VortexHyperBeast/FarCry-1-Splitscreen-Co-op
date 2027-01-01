@@ -17,8 +17,8 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 - v2.04 (429) on the test PC: own body after three loads (splitscreen 2P, 4P) PASS, rare cases of its steps 1 and 2 PASS (12/0, 20/0).
 - v2.05 (434) on the test PC: loads self-test 62/0, checkpoints written in 10 ms instead of 66, older saves load. R1 FAIL (partner taken off the mounted gun by the load), fixed in v2.06.
 - v2.06: that, and the blocker of Swamp (a joined player's place was no number after getting out of a car). Seen working on 438 (Swamp online 0 forced, R1, R4, R5). R2 (driver without a weapon after a load) FAIL, fixed in v2.07. Splitscreen campaign with 4 on 438 PASS: all 20 levels, 428 PASS, 0 FAIL, 0 FORCED, no crash.
-- v2.07 (443): co-op screen still stands still 2.2 s on first opening, all of it loading merc_scout_mp.cgf (cause unknown, NOT a missing .ccg; v2.08 logs "model load" and "slow:" lines). Everything else of its list PASS. Splitscreen campaign with 2 running on 443.
-- Flicker of people and textures in player 1's view (splitscreen, Pier), seen by Vortex on 443: two likely causes fixed in v2.08, unproven (switches `coop_light_feed`, `coop_keep_seen`; list `v2.08-flicker-checklist.md`, first).
+- v2.07 (443): co-op screen still stands still 2.2 s on first opening, all of it loading merc_scout_mp.cgf (451: the engine starts the shader compiler each time; likely its folder Shaders/Cache is missing, v2.09 makes it). Everything else of its list PASS. Splitscreen campaign with 2 on 443 PASS: 428 steps, 0 FAIL, 0 FORCED.
+- Flicker of people and textures in player 1's view (splitscreen, Pier), seen by Vortex on 443: NOT reproduced on 451 even with both v2.08 fixes off, so cause open; v2.09 logs "flicker:" lines.
 - v2.08: then `v2.08-online-checklist.md` (self-test `saves`, measurements of the scout model).
 
 ## Next steps

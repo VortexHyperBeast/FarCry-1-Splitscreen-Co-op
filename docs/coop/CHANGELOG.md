@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
-## after v2.08 (compiles, UNTESTED)
+## v2.09 (in work), UNTESTED
+- Standstill of 2.2 s for SCOUT, 451's log: 47 ms of work in the game, 333 reads, the rest waiting inside XRenderD3D9 = it starts an outside shader
+  compiler. By the engine's source it keeps the result in `Shaders/Cache/CGPShaders` and `CGVShaders`, never makes these folders and says nothing when
+  it cannot write: compiled anew at each start. LIKELY cause, being checked. The mod now makes the folders at the start of the game. Log:
+  `shaders compiled by the game: N kept from before`, `model load ...: N new shaders kept`.
 - TEST TOOL (splitscreen): log lines `flicker:` name everybody who is missing in a view for 1 to 40 pictures and then drawn again, with place,
   distance, how far camera and person moved, rooms and update level, and say when lights at a view's camera go out for a moment (`WatchDropouts`,
   CoopDisplay.cpp). Small movement = real flicker; large = walked behind something. `cvar.coop_flicker_log=0` = off. The line "lights near

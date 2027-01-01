@@ -20,6 +20,8 @@ void CoopStackTestLeak(int nSlots);            // tester: leaves that much on it
 void CoopWatchdogFrame();                      // a new frame starts (the first call starts the watchdog)
 void CoopWatchdogLoading();                    // a level or save loads now: that may take long
 void CoopWatchdogScript(const char *szCode);   // the co-op script that runs now
+void CoopShaderFolders();                      // at the start: a place for the shaders the engine compiles itself
+int  CoopShaderFiles();                        // how many it has kept there
 void CoopWatchdogClose(bool bOn);              // something that is too slow starts / ends: "slow:" lines say what the main thread does in it
 void CoopWatchdogStop();                       // the game is shutting down
 

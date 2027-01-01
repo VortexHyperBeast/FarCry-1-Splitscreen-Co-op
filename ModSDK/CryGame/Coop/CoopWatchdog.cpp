@@ -177,6 +177,43 @@ static void WatchClose()
 	WriteMainStack(sz);
 }
 
+// The renderer compiles a shader the game did not bring by starting an outside compiler, and
+// keeps the result in these folders (451: 2.2 s for the first SCOUT, in that compiler, at each
+// start of the game). It does not make the folders, and says nothing when it cannot write.
+static const char *s_szShaderDirs[] = { "Shaders", "Shaders\\Cache", "Shaders\\Cache\\CGPShaders", "Shaders\\Cache\\CGVShaders" };
+
+int CoopShaderFiles()
+{
+	int n = 0;
+	for (int i = 2; i < 4; i++)
+	{
+		WIN32_FIND_DATAA fd;
+		char sz[80];
+		_snprintf(sz, sizeof(sz), "%s\\*.cg*", s_szShaderDirs[i]);
+		sz[sizeof(sz) - 1] = 0;
+		HANDLE h = FindFirstFileA(sz, &fd);
+		if (h == INVALID_HANDLE_VALUE)
+			continue;
+		do n++; while (FindNextFileA(h, &fd));
+		FindClose(h);
+	}
+	return n;
+}
+
+void CoopShaderFolders()
+{
+	int nMade = 0;
+	DWORD nError = 0;
+	for (int i = 0; i < 4; i++)
+	{
+		if (CreateDirectoryA(s_szShaderDirs[i], 0))
+			nMade++;
+		else if (GetLastError() != ERROR_ALREADY_EXISTS)
+			nError = GetLastError();
+	}
+	CoopTrack("shaders compiled by the game: %d kept from before; %d folders made%s", CoopShaderFiles(), nMade, nError ? ", NOT all: no right to write?" : "");
+}
+
 void CoopWatchdogClose(bool bOn)
 {
 	InterlockedExchange(&s_nCloseAt, bOn ? (LONG)(GetTickCount() | 1) : 0);
