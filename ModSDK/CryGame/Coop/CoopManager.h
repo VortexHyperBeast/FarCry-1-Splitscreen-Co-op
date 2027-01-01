@@ -194,6 +194,7 @@ public:
 	// screen. Single player (started from the SINGLEPLAYER menu) has no partners,
 	// no drop-in and its own saves; co-op saves go to savegames_coop.
 	bool IsCoopSession() const { return m_bCoopSession; }
+	int  GetViewFrameIds();        // render frame counts all split views of a frame used (0 = one view)
 	int  OwnWeapon(int nSlot, CPlayer *pPlayer);  // their own weapon for when they are on foot again (-1: none)
 	void SayNotSaved();                          // the checkpoint could not be written
 	string SavedWeapons();                       // for a save: the own weapon of whoever has a seat, a gun or a ladder
@@ -528,6 +529,7 @@ private:
 	bool VehicleWrecked(IEntity *pVehicle);
 	bool VehicleSunk(IEntity *pVehicle);
 	bool IsNextToDowned(int nSlot) const;   // a downed teammate's helper or reviver
+	void KeepSeenThings(int nFirstId);   // after the last view: what any view saw counts as seen (lamps, characters)
 	void KeepPartnersAwake();        // wake entities near players 2-4 (the engine wakes only what is drawn)
 	void CheckVehicleExits();        // got out onto the vehicle itself (a beached boat): put beside it
 	void CheckSpawnPlaces();         // players 2-4 hidden while a cutscene plays
@@ -906,6 +908,7 @@ private:
 	ICVar *coop_test_cheats;       // test: god mode + infinite ammo + 10x damage (menu, F6)
 	ICVar *coop_test_ammo;         // test: co-op players never run out of ammo
 	ICVar *coop_test_damage;       // test: damage multiplier for co-op players' hits on others
+	ICVar *coop_keep_seen;         // 1 = what any view saw counts as seen (KeepSeenThings)
 	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)
 	ICVar *coop_light_vis;         // 1 = split views: lights are not dropped by the engine's 'seen last frame' test
 	ICVar *coop_split_effects;     // 1 = keep motion blur, glare and image enhance in splitscreen

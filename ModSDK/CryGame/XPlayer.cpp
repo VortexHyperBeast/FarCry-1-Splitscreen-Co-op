@@ -6394,7 +6394,7 @@ bool CPlayer::IsVisible() const
 		// view only: enemies counted as unseen kept a stale body turn (shooting
 		// with their back to player 1, or sideways).
 		if (g_pCoop && g_pCoop->IsCoopSession())
-			nWindow = 3 * max(1, g_pCoop->GetPlayerCount()) + 1;
+			nWindow = max(3 * max(1, g_pCoop->GetPlayerCount()) + 1, g_pCoop->GetViewFrameIds() + 3);   // (mirror pictures count too)
 #endif
 		if (abs(nCurrRenderFrame-m_pEntity->GetDrawFrame(0)) < nWindow)
 			return true;
