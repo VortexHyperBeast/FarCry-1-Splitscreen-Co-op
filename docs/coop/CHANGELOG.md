@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.07 (in work), UNTESTED
+- FIX, 438 R2 (splitscreen 4P, Training Buggy; any seat, all players, online too): a driver saved with somebody at the gun got out with empty
+  hands after the load. The game remembers the weapon for afterwards in the body (`m_PrevWeaponID`), which is not in a save; only a driver with
+  the vehicle's gun got something back (their FIRST weapon, by luck the right one with one weapon). A co-op save now holds each player's own
+  weapon (one more entry, `coop_saved_weapons`, beside the saved settings; older builds go past it), and whoever sits in a seat or is on a
+  ladder with nothing remembered gets it, in older saves their first weapon. Log: `without a weapon for afterwards`.
 - TESTS (online, `CoopWaterTest.inl`): `watercar` = joined player and player 1 get out of a car in shallow, chest-high and deep water and out of a
   moving one, 16 rounds, each at the wheel in turn; `brokenbody` = breaks the joined player's body on their own PC, on the host's, and player 1's.
   Both PCs look at every body on every frame (real place, distance from the car, jumps). `breakbody:1` now also works on a joined PC.
