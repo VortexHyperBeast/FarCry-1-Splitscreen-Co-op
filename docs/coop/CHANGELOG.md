@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.03 (in work), UNTESTED
+- Tests, 416 (`leaverevived` FAIL, 1.3 m): the test walked P2 straight into player 1, 1.3 m in front of them (both logs: P1 pushed from y 807.2 to 806.3);
+  its rays go through players. Not a slow player. It looks for a way without teammates now.
+- Tests: when a case breaks the game (416: `joinload`, then seven "not begun"), the run goes to the main menu, hosts the level again, the joined PC
+  joins again by itself, and the cases that are left run. The case that broke it gets its FAIL ("afterwards" used to say PASS); the DONE line says how often.
 - Stutter, from the "stutter:" lines of 416 in Fort (4 players splitscreen, and online):
   - FIX: opening the co-op screen froze the game (2.1 s on 416): every co-op save was unpacked to find its level. The name of the
     file says it. The game's own load lists (`GetSaveGameList`) remember what a file said while it stays the same.

@@ -54,7 +54,7 @@ static ICVar *coop_net_test = 0;
 enum
 {
 	// host to the joined PC
-	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk, eTCar, eTCarPic, eTVar, eTOwn, eTWatch,
+	eTPad = 1, eTLook, eTLeave, eTLost, eTStill, eTAsk, eTCar, eTCarPic, eTVar, eTOwn, eTWatch, eTKeep,
 	// joined PC to the host
 	eTState = 20, eTThings, eTCarIs, eTText, eTNote
 };
@@ -246,6 +246,9 @@ static void  OwnStart(int nWho);
 static bool  OwnRuns();
 static void  WatchStart(float f);
 static void  WatchFrame();
+static void  KeepFrame();
+static string s_szKept;                // host: what a joined PC said about that
+static float s_fKeepUntil = 0;        // a test runs on the host: join again by itself till then
 static float s_fQuietAt = -100.0f;    // this PC said "the host's game is not answering"
 
 static void SendThings(const unsigned short *pIdx, int n)
@@ -487,6 +490,18 @@ void CCoopManager::NetTestDo(int nWhat, const void *pData, int nSize)
 			CarAnswer((EntityId)id);
 		break;
 	}
+	case eTKeep:
+	{
+		float f = 0;
+		SCoopNetStatus st;
+		CoopNetGetStatus(st);
+		if (!in.Get(&f, 4))
+			return;
+		s_fKeepUntil = f > 0 && st.szHost[0] ? CoopSeconds() + CLAMP(f, 0.0f, 3600.0f) : 0.0f;
+		if (st.szHost[0])
+			s_szBackTo = st.szHost;
+		break;
+	}
 	case eTVar:
 	{
 		float a[2];
@@ -548,6 +563,7 @@ static void ClientFrame()
 		pJoin->Set(s_szBackTo.c_str());
 	}
 	WatchFrame();
+	KeepFrame();
 	{
 		SCoopNetStatus st;
 		CoopNetGetStatus(st);
@@ -1301,8 +1317,12 @@ static struct SNetTest
 	int   nPad0, nGod, nRestart;
 	float fBleed, fRespawn;
 	string szIgnore;
+	// a fresh game after one that broke (NetTestFresh)
+	int   nFresh, nFreshAt, nFreshAll;
+	float fFresh;
+	string szFresh;
 	SNetTest() : bOn(false), bCampaign(false), bCars(false), nAt(0), nPhase(0), nStage(0), fPhase(0), fStage(0), fCase(0), fOk(0), fDo(0), nPass(0), nFail(0), nSkip(0), n(1),
-		nLevel(0), nSaveLevel(-1), bSaved(false), bSceneUsed(false), v1(0, 0, 0), f1(0), fYaw(0), i1(0), b1(false), idVeh(0), idFoe(0), nHomeLevel(-1), nPad0(-1), nGod(0), nRestart(1), fBleed(25), fRespawn(60) {}
+		nLevel(0), nSaveLevel(-1), bSaved(false), bSceneUsed(false), v1(0, 0, 0), f1(0), fYaw(0), i1(0), b1(false), idVeh(0), idFoe(0), nHomeLevel(-1), nPad0(-1), nGod(0), nRestart(1), fBleed(25), fRespawn(60), nFresh(0), nFreshAt(-1), nFreshAll(0), fFresh(0) {}
 } s_nt;
 
 static string s_szNetCase;                       // the vehicle test: which vehicle
@@ -1420,6 +1440,9 @@ void CCoopManager::NetTestEnd()
 	s_nt.bOn = false;
 	HoldAi(false);
 	RareRestore();
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (Answers(i) && CoopNetCouchMain(i) <= 0)
+			Ask(i, eTKeep, 0);
 	if (s_nt.nStage >= 0 && !s_nt.bCampaign)
 	{
 		coop_god->Set(s_nt.nGod);
@@ -1433,7 +1456,12 @@ void CCoopManager::NetTestEnd()
 			m_players[0].nPad = -1;
 	}
 	if (!s_nt.bCampaign)
-		CoopTrack("SELFTEST online: DONE - %d PASS, %d FAIL, %d SKIPPED", s_nt.nPass, s_nt.nFail, s_nt.nSkip);
+	{
+		char szF[100] = "";
+		if (s_nt.nFreshAll)
+			sprintf(szF, " (a fresh online game was needed %d time(s), see the FAIL before each)", s_nt.nFreshAll);
+		CoopTrack("SELFTEST online: DONE - %d PASS, %d FAIL, %d SKIPPED%s", s_nt.nPass, s_nt.nFail, s_nt.nSkip, szF);
+	}
 	CoopNetTestSum("at the end of the test");
 }
 
@@ -1577,6 +1605,16 @@ bool CCoopManager::NetFreeWay(int nSlot, float fDist, float &fYaw)
 		for (int j = 0; j < 3 && bOk; j++)
 			bOk = !pW->RayWorldIntersection(vectorf(v0 + Vec3(0, 0, 0.5f + 0.5f * j)), vectorf(vDir * (fDist + 1.0f)), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid | ent_living,
 				rwi_stop_at_pierceable, &hit, 1, pEnt->GetPhysics());
+		// (the rays go through other players: P2 walked into player 1 beside them, build 416)
+		for (int i = 0; i < COOP_MAX_PLAYERS && bOk; i++)
+		{
+			IEntity *pO = i != nSlot && m_players[i].bActive ? GetEntity(i == 0 ? GetP1Id() : m_players[i].id) : 0;
+			if (!pO || pO == pEnt)
+				continue;
+			Vec3 vTo = pO->GetPos() - v0;
+			float fAlong = vTo.x * vDir.x + vTo.y * vDir.y, fSide = fabsf(vTo.x * vDir.y - vTo.y * vDir.x);
+			bOk = fabsf(vTo.z) > 2.0f || fAlong < 0.0f || fAlong > fDist + 1.5f || fSide > 1.1f;
+		}
 		for (float d = 1.0f; d <= fDist + 1.0f && bOk; d += 1.0f)
 		{
 			float z = 0;
@@ -3215,6 +3253,11 @@ void CCoopManager::NetTestTick()
 		return;
 	}
 	int c = s_nt.cases[s_nt.nAt];
+	if (s_nt.nFresh)
+	{
+		NetTestFresh();
+		return;
+	}
 	if (s_nt.nStage == 0)
 	{
 		string szWhy;
@@ -3226,6 +3269,20 @@ void CCoopManager::NetTestTick()
 			s_nt.fPhase = s_nt.fCase = fNow;
 			s_nt.i1 = 0;
 			s_nt.nLevel = m_nLevelCounter;
+			s_szKept = "";
+			for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+				if (Answers(i) && CoopNetCouchMain(i) <= 0)
+					Ask(i, eTKeep, 1800.0f);
+		}
+		else if (s_nt.nFreshAt != s_nt.nAt && s_nt.nFreshAll < 6 && fNow - s_nt.fStage > (!CoopNetHosting() || !IsGameRunning() ? 30.0f : 120.0f))
+		{
+			// The case before broke the game: that is its FAIL, the others get a new one.
+			CoopTrack("SELFTEST online: %s for %.0f s: a fresh online game is started for the cases that are left", szWhy.c_str(), fNow - s_nt.fStage);
+			s_nt.nFreshAt = s_nt.nAt;
+			s_nt.nFreshAll++;
+			s_nt.szFresh = m_pGame->GetLevelName() && m_pGame->GetLevelName()[0] ? m_pGame->GetLevelName() : "Training";
+			s_nt.nFresh = 1;
+			s_nt.fFresh = fNow;
 		}
 		else if (fNow - s_nt.fStage > 200.0f)
 		{
@@ -3270,14 +3327,18 @@ void CCoopManager::NetTestTick()
 	}
 	// Both PCs the same afterwards?
 	string szBad;
-	bool bIn = CoopNetSlot(s_nt.n) && Answers(s_nt.n);
+	bool bIn = CoopNetSlot(s_nt.n) && Answers(s_nt.n) && (s_rep[s_nt.n].h.nFlags & RH_IN), bRuns = IsGameRunning();
 	int nBad = DiffOpen(s_nt.n, (1 << CAT_PLAYERS) | (1 << CAT_GOALS) | (1 << CAT_OTHER) | (1 << CAT_PEOPLE), &szBad);
-	if (fNow - s_nt.fStage < 6.0f || ((nBad || !bIn || fNow < s_fQuiet) && fNow - s_nt.fStage < 20.0f))
+	if (fNow - s_nt.fStage < 6.0f || ((nBad || !bIn || !bRuns || fNow < s_fQuiet) && fNow - s_nt.fStage < 20.0f))
 		return;
-	if (!bIn)
+	if (!bRuns)
+		NetResult(1, "afterwards: the host's game has no player 1 or does not run");
+	else if (!bIn)
 		NetResult(1, "afterwards: the joined player is not in the game");
 	else
 		PASS_OR(nBad == 0, "afterwards: %s%s", nBad ? "different on the two PCs: " : "both PCs show the same", szBad.c_str());
+	if (!s_szKept.empty() && c != NC_OWNH)             // (there the host ended the game)
+		NetResult(1, "%s", s_szKept.c_str());
 	s_nt.nAt++;
 	s_nt.nStage = 0;
 	s_nt.fStage = fNow;

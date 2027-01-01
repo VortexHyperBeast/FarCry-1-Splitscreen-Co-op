@@ -786,6 +786,7 @@ private:
 	int  NetTestGunSeat(int c, int ph);
 	int  NetTestRare(int c, int ph);      // CoopNetTestRare.inl
 	int  NetTestThree(int ph);
+	void NetTestFresh();
 	static bool RareCarries(CPlayer *pi, int nWeapon);
 	int  RareUp(float fIn, float fLimit, const char *szWhat, bool bAnyNumber);
 	int  RareSound(const char *szWhat, float fTook);
