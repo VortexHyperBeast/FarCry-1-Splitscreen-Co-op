@@ -153,6 +153,35 @@ static BOOL CALLBACK ListWindow(HWND hWnd, LPARAM)
 	return TRUE;
 }
 
+// While something short but too slow runs (CoopWatchdogClose): what the main thread does, every 0.4 s.
+static volatile LONG s_nCloseAt = 0;           // GetTickCount() of its start, 0 = nothing
+static void WatchClose()
+{
+	static LONG s_nOf = 0;
+	static int  s_nWritten = 0;
+	LONG nAt = s_nCloseAt;
+	if (!nAt)
+		return;
+	if (nAt != s_nOf)
+	{
+		s_nOf = nAt;
+		s_nWritten = 0;
+	}
+	DWORD nMs = GetTickCount() - (DWORD)nAt;
+	if (s_nWritten >= 6 || nMs < 200 + (DWORD)s_nWritten * 400)
+		return;
+	s_nWritten++;
+	char sz[80];
+	_snprintf(sz, sizeof(sz), "slow: main thread after %u ms", (unsigned)nMs);
+	sz[sizeof(sz) - 1] = 0;
+	WriteMainStack(sz);
+}
+
+void CoopWatchdogClose(bool bOn)
+{
+	InterlockedExchange(&s_nCloseAt, bOn ? (LONG)(GetTickCount() | 1) : 0);
+}
+
 static unsigned __stdcall WatchdogThread(void *)
 {
 	LONG nLast = s_nFrames;
@@ -160,7 +189,11 @@ static unsigned __stdcall WatchdogThread(void *)
 	int nNotes = 0;
 	while (!s_bStop)
 	{
-		Sleep(500);
+		for (int k = 0; k < 10 && !s_bStop; k++)
+		{
+			Sleep(50);
+			WatchClose();
+		}
 		DWORD nNow = GetTickCount();
 		if (nNow - nPrev > 4000)
 		{

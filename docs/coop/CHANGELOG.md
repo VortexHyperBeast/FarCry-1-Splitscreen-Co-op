@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.08 (in work), UNTESTED
+- LOG, 443 point 1 (first opening of the co-op screen, 2218 ms in loading `merc_scout_mp.cgf`, hero 15, rear 40; not fixed by v2.07): `slow: main thread after N ms`
+  lines with the code the game is in, load and first walk measured apart, number of animations. Cause not known yet.
 - "Checkpoint NOT saved" stays for 10 s instead of 4 (438 R4: gone before the picture was taken). By the code it is shown in every view and on the joined PCs.
 - TEST (splitscreen, `CoopSaveTest.inl`): `cvar.coop_selftest=saves` = R3 by itself. Saves in the same frame as everybody gets into or out of a car, with the seats on "climbing out", with player 2 down and limp; loads each and checks bodies, seats, weapon in hand, and that the level's people and vehicles are all there.
 

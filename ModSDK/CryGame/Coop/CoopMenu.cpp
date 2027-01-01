@@ -2659,7 +2659,7 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 		return;
 	// One character at a time, and the screen is on the display before the first: all of them in
 	// the very first picture was a standstill of 2.4 s after the press of the button (434).
-	LARGE_INTEGER nT0, nT1, nT2, nTF;
+	LARGE_INTEGER nT0, nTM, nT1, nT2, nTF;
 	bool bLoaded = false;
 	if (!m_pSkinModel[nSkin] && !m_bSkinModelTried[nSkin])
 	{
@@ -2682,7 +2682,9 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 		bLoaded = true;
 		QueryPerformanceCounter(&nT0);
 		m_bSkinModelTried[nSkin] = true;
+		CoopWatchdogClose(true);
 		m_pSkinModel[nSkin] = pAnim->MakeCharacter(CoopSkinModel(nSkin));
+		QueryPerformanceCounter(&nTM);
 		if (m_pSkinModel[nSkin])
 		{
 			CryCharAnimationParams ccap;
@@ -2693,6 +2695,7 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 		}
 		else
 			CryLogAlways("[Coop] skin preview: could not load %s", CoopSkinModel(nSkin));
+		CoopWatchdogClose(false);
 		QueryPerformanceCounter(&nT1);
 	}
 	ICryCharInstance *pModel = m_pSkinModel[nSkin];
@@ -2750,7 +2753,9 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 	{
 		QueryPerformanceCounter(&nT2);
 		if (QueryPerformanceFrequency(&nTF) && nTF.QuadPart)
-			CoopTrack("skin picture %s: %d ms to load, %d ms to draw the first time", CoopSkinModel(nSkin), (int)((nT1.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart), (int)((nT2.QuadPart - nT1.QuadPart) * 1000 / nTF.QuadPart));
+			CoopTrack("skin picture %s: %d ms to load, %d ms to start walking, %d ms to draw the first time, %d animations", CoopSkinModel(nSkin),
+				(int)((nTM.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart), (int)((nT1.QuadPart - nTM.QuadPart) * 1000 / nTF.QuadPart), (int)((nT2.QuadPart - nT1.QuadPart) * 1000 / nTF.QuadPart),
+				pModel->GetModel() && pModel->GetModel()->GetAnimationSet() ? pModel->GetModel()->GetAnimationSet()->Count() : -1);
 	}
 }
 
