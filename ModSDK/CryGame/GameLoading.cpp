@@ -631,12 +631,15 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 	CStream stm(3000, &sa);   
 
 #ifdef FC_LOCAL_COOP
+	LARGE_INTEGER nT0, nT1, nT2, nT3, nTF;       // (each checkpoint is a frame of 110 ms on 416: which part?)
+	QueryPerformanceCounter(&nT0);
 	int nCoopSaveHealth = g_pCoop ? g_pCoop->PrepareSave() : -1;
 	bool bCoopSaved = nCoopSaveHealth != -2 && SaveToStream(stm, pos, angles,sFileName);
 	if (bCoopSaved)
 		CoopNetSaveCollect(g_pCoop && g_pCoop->UseCoopSaves());
 	if (g_pCoop)
 		g_pCoop->FinishSave(nCoopSaveHealth);
+	QueryPerformanceCounter(&nT1);
 	if (bCoopSaved)
 #else
 	if (SaveToStream(stm, pos, angles,sFileName))
@@ -674,6 +677,9 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 			pos+=1;
 		}
 
+#ifdef FC_LOCAL_COOP
+		QueryPerformanceCounter(&nT2);
+#endif
 		if (MakeSureDirectoryPathExists(sFileName.c_str()))
 		{
 			if(!m_pSystem->WriteCompressedFile((char *)sFileName.c_str(), stm.GetPtr(), stm.GetSize()))
@@ -684,6 +690,10 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 			};
 			m_sLastSavedCheckpointFilename = sFileName;
 #ifdef FC_LOCAL_COOP
+			QueryPerformanceCounter(&nT3);
+			if (QueryPerformanceFrequency(&nTF) && nTF.QuadPart)
+				CoopTrack("save: %d ms to collect, %d ms log, %d ms to pack and write %d KB", (int)((nT1.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart),
+					(int)((nT2.QuadPart - nT1.QuadPart) * 1000 / nTF.QuadPart), (int)((nT3.QuadPart - nT2.QuadPart) * 1000 / nTF.QuadPart), (int)(stm.GetSize() / 8192));
 			CoopNetSaveWrite(sFileName.c_str());
 #endif
 

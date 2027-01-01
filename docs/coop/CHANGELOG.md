@@ -1,6 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.03 (in work), UNTESTED
+- Stutter, from the "stutter:" lines of 416 in Fort (4 players splitscreen, and online):
+  - FIX: opening the co-op screen froze the game (2.1 s on 416): every co-op save was unpacked to find its level. The name of the
+    file says it. The game's own load lists (`GetSaveGameList`) remember what a file said while it stays the same.
+  - FIX: another program that was just starting could hold the game up (8.3 s on 416, "window: made active"); it gets 0.15 s now.
+  - The long frames "drawing player N's view" (115 to 531 ms) each come right after the test put a player at a place nobody
+    had seen yet: the game loads pictures and models when they are first drawn. None came while the players stayed or walked. As in the original.
+  - Each checkpoint is one frame of about 110 ms. New log line "save: N ms to collect, ..." tells which part takes it.
 - Lost host (416): with the host's address still in `coop_online_join` (a settings file read again at a level start) the PC forgot
   that it had been in: no seconds in the window, "Is the address right" instead. The same address now only keeps waiting.
 - 416 PASS: ESC in chat, chat self-test, back in by itself after a lost host, CANCEL, the end after 5 minutes, other vehicles 11/0,

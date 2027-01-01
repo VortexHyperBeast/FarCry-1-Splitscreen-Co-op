@@ -63,8 +63,11 @@ static void CoopActivateWindow(HWND hWnd, IInput *pInput, int nMessages)
 	{
 		// Windows only lets the foreground thread give the focus away: borrow its input.
 		DWORD nFg = hFg ? GetWindowThreadProcessId(hFg, 0) : 0, nMe = GetCurrentThreadId();
-		// (never a window that does not answer: the game would wait with it)
-		bool bAttached = nFg && nFg != nMe && !IsHungAppWindow(hFg) && AttachThreadInput(nMe, nFg, TRUE);
+		// (never a window that does not answer: the game would wait with it. Windows calls it
+		// hung only after 5 s: 416 stood still for 8 s while another program was starting.)
+		DWORD_PTR nAnswer = 0;
+		bool bAttached = nFg && nFg != nMe && !IsHungAppWindow(hFg) &&
+			SendMessageTimeoutA(hFg, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 150, &nAnswer) && AttachThreadInput(nMe, nFg, TRUE);
 		SetForegroundWindow(hWnd);
 		BringWindowToTop(hWnd);
 		if (bAttached)

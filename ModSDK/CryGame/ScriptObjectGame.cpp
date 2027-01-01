@@ -2695,6 +2695,18 @@ struct SFoundSaveGame
 	int iHour, iMinute, iSecond, iYear, iMonth, iDay;
 };
 
+#ifdef FC_LOCAL_COOP
+// Every save was unpacked again each time a list of them was shown: after a whole campaign
+// that is a freeze of about 2 s. What a file said is kept as long as the file is the same.
+struct SSeenSaveGame
+{
+	string          szPath;
+	__int64         nSize, nTime;
+	SFoundSaveGame  save;
+};
+static std::vector<SSeenSaveGame> s_seenSaves;
+#endif
+
 //////////////////////////////////////////////////////////////////////
 bool SortSaveGame(const SFoundSaveGame &a, const SFoundSaveGame &b)
 {
@@ -2791,6 +2803,20 @@ int CScriptObjectGame::GetSaveGameList(IFunctionHandler *pH)
 
 		string szSaveFilename = szSaveGameDir + sFindData.name;
 
+#ifdef FC_LOCAL_COOP
+		size_t nSeen = 0;
+		while (nSeen < s_seenSaves.size() && stricmp(s_seenSaves[nSeen].szPath.c_str(), szSaveFilename.c_str()) != 0)
+			nSeen++;
+		if (nSeen < s_seenSaves.size())
+		{
+			if (s_seenSaves[nSeen].nSize == (__int64)sFindData.size && s_seenSaves[nSeen].nTime == (__int64)sFindData.time_write)
+			{
+				vSaveList.push_back(s_seenSaves[nSeen].save);
+				continue;
+			}
+			s_seenSaves.erase(s_seenSaves.begin() + nSeen);
+		}
+#endif
 		CDefaultStreamAllocator sa;
 		CStream stm(300, &sa); 
 
@@ -2844,6 +2870,14 @@ int CScriptObjectGame::GetSaveGameList(IFunctionHandler *pH)
 					Save.szMission = szMissionName;
 
 					vSaveList.push_back(Save);
+#ifdef FC_LOCAL_COOP
+					SSeenSaveGame seen;
+					seen.szPath = szSaveFilename;
+					seen.nSize = (__int64)sFindData.size;
+					seen.nTime = (__int64)sFindData.time_write;
+					seen.save = Save;
+					s_seenSaves.push_back(seen);
+#endif
 				}
 				else
 				{

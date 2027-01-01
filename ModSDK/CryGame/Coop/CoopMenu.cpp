@@ -3849,10 +3849,20 @@ void CCoopManager::ScanCoopSaves()
 			save.szFile.resize(save.szFile.size() - 4);   // without .sav
 		save.nTime = fd.time_write;
 
-		// The level is in the save's header.
+		// The level is in the save's header, and nearly always in its name too
+		// (checkpoint_LEVEL_MISSION_NUMBER): unpacking every save of a whole campaign
+		// here froze the game for 2 s each time this screen was opened (build 416).
 		string szLevel = save.szFile;
+		bool bNamed = false;
+		for (size_t i = 0; i < m_levels.size() && !bNamed; i++)
+		{
+			string szStart = "checkpoint_" + m_levels[i] + "_";
+			bNamed = strnicmp(save.szFile.c_str(), szStart.c_str(), szStart.size()) == 0;
+			if (bNamed)
+				szLevel = m_levels[i];
+		}
 		string szPath = szDir + fd.name;
-		unsigned int nBits = pSystem->GetCompressedFileSize((char *)szPath.c_str());
+		unsigned int nBits = bNamed ? 0 : pSystem->GetCompressedFileSize((char *)szPath.c_str());
 		if (nBits)
 		{
 			CDefaultStreamAllocator sa;
