@@ -565,9 +565,38 @@ function Coop_FinalEnd()
 	Game:CoopEndGame();
 end
 
+-- Here and not in CoopNetWorld.lua: that one is only loaded for an online game, so in a
+-- splitscreen game one tap ended the video for everybody (487).
+function Coop_StopVideo(ui)
+	-- A skip is a vote (CoopVote.cpp): it only goes through when everybody agreed
+	-- (g_CoopForceStop = 1, set by whoever ends the video for everybody).
+	if (g_CoopForceStop ~= 1 and Game.CoopVoteVideo and type(UI.PageCutScenePlayer) == "table" and type(UI.PageCutScenePlayer.GUI) == "table") then
+		local playing = UI.PageCutScenePlayer.GUI.CutScene:IsPlaying();
+		if (playing and tonumber(playing) ~= 0 and Game:CoopVoteVideo() == 1) then return; end
+	end
+	if (g_CoopNetRole == 2 and g_NWVideo) then
+		local on = UI.PageCutScenePlayer.GUI.CutScene:IsPlaying();
+		if (on and tonumber(on) ~= 0) then
+			Game:CoopTrack("online: story video "..g_NWVideo.." skipped here, the host is asked");
+			Coop_NW_Say("VidSkip", g_NWVideo);
+		end
+	end
+	if (Coop_NW_VideoOver and g_CoopNetRole and g_CoopNetRole ~= 0) then Coop_NW_VideoOver(); end
+	return Coop_StopVideoOrig(ui);
+end
+
+function Coop_PatchStop()
+	if (UI and type(UI.StopCutScene) == "function" and UI.StopCutScene ~= g_CoopStopMine and type(UI.PageCutScenePlayer) == "table") then
+		Coop_StopVideoOrig = UI.StopCutScene;
+		g_CoopStopMine = Coop_StopVideo;
+		UI.StopCutScene = Coop_StopVideo;
+		Game:CoopTrack("videos: a skip is a vote now");
+	end
+end
+
 function Coop_PatchVideos()
 	if (Game.CoopVideoOk == nil or Game.CoopEndGame == nil) then return; end
-	if (Coop_NW_PatchStop) then Coop_NW_PatchStop(); end
+	Coop_PatchStop();
 	if (UI and type(UI.PlayCutSceneEx) == "function" and UI.PlayCutSceneEx ~= Coop_PlayCutSceneEx) then
 		Coop_PlayCutSceneOrig = UI.PlayCutSceneEx;
 		UI.PlayCutSceneEx = Coop_PlayCutSceneEx;

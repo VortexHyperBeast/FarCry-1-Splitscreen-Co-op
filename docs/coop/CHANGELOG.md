@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.15 (coop-run487, 2027-01-01, protocol 12), UNTESTED
+## v2.16 (in work), UNTESTED
+- FIX, splitscreen: one tap of SPACE or ESC ended a story video for everybody (487). The replacement of the page's `UI:StopCutScene`, which makes a skip a vote, stood in CoopNetWorld.lua, and
+  that script is only loaded for an online game. It is in CoopLevel.lua now (`Coop_PatchStop`, log "videos: a skip is a vote now"); tried in a Lua 4 shell, not in the game.
+  From cutscene-votes3: the bound skip key does nothing in a video, the patch is looked at again when a video begins, self-test `vote` goes on into a video (tap: plays on, everybody: over).
+
+## v2.15 (coop-run487, 2027-01-01, protocol 12), one tap ends a video in splitscreen (fixed in v2.16)
 - The keyboard votes to skip by a hold too: SPACE 0.8 s (in a video also ESC), a tap does nothing; text "Hold SPACE to skip 1/4". Alone a tap skips as before. F7 no longer votes, its snapshot
   for coop_tracker.log is read apart from that and works in a scene. Self-test `vote` casts player 1's vote directly (the key needs a hand).
 
