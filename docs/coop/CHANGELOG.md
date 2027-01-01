@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.11 (coop-run464, 2027-01-01), UNTESTED
+## v2.12 (in work), UNTESTED
+- Pause menu, checkpoints: the numbers in the rows, which v2.11 never showed: the engine keeps a page's open function from the start, so the changed one in the
+  script table never ran (nor the log line "pause checkpoints:", since it was written). Now called from `CUIScreen::OnActivate` (`MenuPageOpened`).
+  The empty picture beside some rows is the original's: it has pictures only for the levels' own checkpoints, not for numbers that tests make up.
+
+## v2.11 (coop-run464, 2027-01-01), SEEN WORKING except the numbers
 - Pause menu, checkpoints: no standstill on the first opening (458: 465 ms): level and time come from the file's name and date instead of unpacking every save
   (`LevelOfSave`, CoopMenu.cpp; `GetSaveGameList`). Each row starts with the checkpoint's number (1 = start of the level). The save format is unchanged.
 

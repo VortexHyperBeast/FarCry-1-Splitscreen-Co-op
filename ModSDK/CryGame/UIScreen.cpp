@@ -16,6 +16,9 @@
 #include "StdAfx.h"
 #include "UIScreen.h"
 #include "UISystem.h"
+#ifdef FC_LOCAL_COOP
+#include "Coop/CoopManager.h"
+#endif
 
 _DECLARE_SCRIPTABLEEX(CUIScreen);
 
@@ -422,6 +425,11 @@ int CUIScreen::OnActivate()
 	pScriptSystem->BeginCall(pScriptFunction);
 	pScriptSystem->PushFuncParam(GetScriptObject());
 	pScriptSystem->EndCall(iResult);
+
+#ifdef FC_LOCAL_COOP
+	if (g_pCoop)
+		g_pCoop->MenuPageOpened(GetName().c_str());
+#endif
 
 	return iResult;
 }

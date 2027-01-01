@@ -204,6 +204,7 @@ public:
 	bool CoopGameRunning() const;                // a co-op game is being played (maybe paused)
 	void OnStartOrLoad(bool bStartLevel);        // StartLevel / LoadGame message is being run
 	void FlushLights();                                              // one full view is drawn instead of the split ones
+	void MenuPageOpened(const char *szName);     // a page of the game's menu was opened (its own script has run)
 	void OnMenuWidgetCommand(const string &szName); // a main menu button was clicked
 	// Players 2-4's weapon updates run with that player as the local one (first-person
 	// fire animations, muzzle flash, their own first-person weapon). Returns the id to restore.

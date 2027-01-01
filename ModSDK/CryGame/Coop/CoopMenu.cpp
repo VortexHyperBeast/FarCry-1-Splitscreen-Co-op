@@ -3395,6 +3395,14 @@ void CCoopManager::CleanMainMenu(bool bWasCoop)
 	s_nCleanMenuUntil = m_nFrame + 240;
 }
 
+// A page of the menu was opened (CUIScreen::OnActivate). The engine keeps a page's own open
+// function from the start, so a changed one in the script table never ran (464).
+void CCoopManager::MenuPageOpened(const char *szName)
+{
+	if (stricmp(szName, "InGameSingle") == 0 && CoopGameRunning())
+		RunScript("if (Coop_CheckpointRows) then Coop_CheckpointRows(); end;");
+}
+
 // The pause menu's checkpoint list loads a checkpoint on a double-click only
 // (its OnCommand). The list's OnChanged is wrapped to flag a change, and a change
 // that comes with a mouse click inside the list is logged as a selection.
@@ -3450,12 +3458,10 @@ void CCoopManager::UpdateCheckpointClick()
 			"  end;"
 			" end;"
 			"end;"
-			// Diagnostics: the pause menu's checkpoint list came up empty after a
-			// checkpoint load. What it lists and what it compares with.
-			"if (UI.PageInGameSingle and UI.PageInGameSingle.GUI and UI.PageInGameSingle.GUI.OnActivate and not UI.PageInGameSingle.GUI.CoopDiag) then"
-			" local g = UI.PageInGameSingle.GUI; g.CoopDiag = 1; g.CoopOldActivate = g.OnActivate;"
-			" g.OnActivate = function(s)"
-			"  if (s.CoopOldActivate) then s.CoopOldActivate(s); end;"
+			// The pause menu's checkpoint page was opened (CheckpointPageOpened): what it
+			// lists goes to the log, and in a co-op game its rows are written again.
+			"function Coop_CheckpointRows()"
+			"  local pg = UI.PageInGameSingle; if (not pg or not pg.GUI or not pg.GUI.CheckpointList) then return; end;"
 			"  if (Game.CoopTrack) then"
 			"   local lv = getglobal(\"g_LevelName\"); local pr = getglobal(\"g_playerprofile\"); if (not pr or pr == \"\") then pr = \"default\"; end;"
 			"   local sl = Game:GetSaveGameList(pr); local n = 0; local m = 0; local names = \"\";"
@@ -3463,7 +3469,7 @@ void CCoopManager::UpdateCheckpointClick()
 			// Co-op: the rows again, with the checkpoint's number in front (1 = the level's
 			// start): date and time alone did not tell them apart.
 			"   if (sl and g_CoopGameRunning == 1 and m > 0) then"
-			"    local l = s.CheckpointList; local k = 0; local nLast = nil;"
+			"    local l = pg.GUI.CheckpointList; local k = 0; local nLast = nil;"
 			"    l:Clear(); UI.PageInGameSingle.CheckpointName = {};"
 			"    for i, sv in sl do if (strlower(tostring(sv.Level)) == strlower(tostring(lv))) then"
 			"     k = k + 1;"
@@ -3481,7 +3487,6 @@ void CCoopManager::UpdateCheckpointClick()
 			"   end;"
 			"   Game:CoopTrack(\"pause checkpoints: level '\"..tostring(lv)..\"', profile \"..tostring(pr)..\", \"..n..\" saves, \"..m..\" of this level (levels:\"..names..\")\");"
 			"  end;"
-			" end;"
 			"end;");
 	}
 	CUIWidgetList *pWidgets = pUI->GetWidgetList();
