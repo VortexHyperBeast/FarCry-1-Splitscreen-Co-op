@@ -1,5 +1,14 @@
 # Far Cry splitscreen co-op: changelog
 
+## flicker of the ground (compiles, UNTESTED)
+- FIX (splitscreen): the ground around player 1 changed its texture for single pictures (seen on 451, Pier, recording of the tester, same with both switches of
+  v2.08). Likely cause, by the engine's code: each 64 m square of ground has ONE texture, sharp for a near camera, coarse for a far one. The far view throws the sharp one
+  away, the near view must load it again, and only two may be loaded in 32 frame counts. Squares near one player and far from another now stay sharp
+  (`KeepGroundSharp`, CoopDisplay.cpp, at most 48 MB a level). `cvar.coop_ground_lock=0` before the level starts = as before. Log: "ground: ...".
+  Flickering people are not explained by this.
+- v2.08's "each view gets its own lights" is now OFF (`coop_light_feed` 0): no effect was seen in the game with it, and it changes the lighting. "Seen in any
+  view stays lit and animated" (`coop_keep_seen`) stays on: it did nothing on Pier and indoors is not tested.
+
 ## v2.09 (in work), UNTESTED
 - FIX (also stutters in new places and loading), UNTESTED: standstill of 2.2 s for SCOUT. 451's log: 47 ms of work in the game, the rest waiting in
   the renderer, by the engine's source for the shader compilers in Bin32 (cgc.exe, fxc.exe), at every start of the game. The cache folders exist and
