@@ -10,8 +10,9 @@
 // The part of the frame that runs now. Only string constants: the pointer is
 // kept and read by another thread.
 extern const char * volatile g_szCoopStep;
-#define COOP_STEP(sz) (CoopStackLook(), g_szCoopStep = (sz))
+#define COOP_STEP(sz) (CoopStackLook(), CoopStepTime(), g_szCoopStep = (sz))
 
+void CoopStepTime();                           // how long did the part that just ended take?
 void CoopStackLook();                          // did the part that just ended leave something on the script stack?
 void CoopStackFrame(struct IScriptSystem *pSS, const char *szLevel);   // start of a frame, outside every script
 void CoopStackTestLeak(int nSlots);            // tester: leaves that much on it

@@ -2,6 +2,13 @@
 
 ## v2.02 (in work), UNTESTED
 - FIX (splitscreen too), by reading: a partner who sat in a vehicle when a checkpoint was saved came back with a copy of player 1's weapons and full health after the load. They have their own weapons, ammo, armor and health now (`KeepSeated` / `GiveSeated`; log "was saved in a vehicle: their own n weapon(s)").
+- Third code review (lobby, waiting, profiles, chat, seats, lifts, helicopters), all found by reading, UNTESTED:
+  - FIX (online): when either game stood still for more than 5 s in the lobby or on the waiting screen (ALT+TAB, a long load), the joined player's screen went away and their game ran on alone, scenes included. It stays now as long as the host is only silent, and ends when the host talks again without a word about a wait (`HeldFrame`, `CoopNetHostQuiet`), or after 45 s as any lost connection.
+  - FIX (online): helicopters on a joined PC jumped ahead for a moment every couple of seconds: the time since the host's last word was moved on by another part of the code (`fToldAt`).
+  - FIX: CHAT SETTINGS, "press a key" opened with a controller could not be left without a keyboard; B cancels now.
+  - The co-op settings are written into a second file first, as the profiles are: a crash or a full disk in that moment no longer empties coop_settings.cfg.
+  - Stutter (splitscreen too): the log file was opened and closed for every line, several times a frame in a fight, and virus scanners look at a file at each close. It now stays open for 2 s at a time; every line is still in the file at once, also after a crash. How much this helps is not measured.
+- Log: "stutter:" = a frame of 80 ms or more and the part of the frame that took the time (at most one line in 5 s), to find the causes of short hitches (60 to 200 ms, seen in the logs of 351 and 360).
 
 ## v2.01 = coop-run405 (protocol 11), UNTESTED
 - FIX (chat), found on 399: ESC with the chat line open also opened the pause menu (the game binds ESC to `Game:ToggleMenu` / `ShowMenu` in its scripts, outside the action map); ESC now only closes the line. The menu the game opens by itself (connection lost, loading error) still comes up while somebody writes. Self-test: the 0.15 s check no longer depends on where the test starts; a joined PC waits for the host's echo of its own line; new checks: all four corners with up to 8 rows stay in the view and clear of the radar / bars, every view draws the lines (2+ players).
@@ -12,12 +19,6 @@
 - FIX (splitscreen too), found on 399 (`loadgunseat`): a partner who was at the wheel in a checkpoint came back as a passenger and nobody drove. They get the seat they were saved in, whichever it was (`Coop_NoteSeat` / `Coop_TakeSavedSeat`).
 - Tests, 399: "the gunner has none" (7 of the 9 FAILs in each level) was the test: it looked weapons up by their place in the level's list instead of their id. The log of both PCs shows the minigun (34) with the gunner and nothing with the driver, and the shots passed. All online self-tests used that lookup. `loadgunseat` now wants the host at the gun and P2 at the wheel after the load.
 - Buggy gun seat: the gunner sat on top of the gun frame (399); 0.6 m lower now. `coop_selftest=gunseat` ends with pictures of six candidates (two poses, three heights) to choose the final look.
-- Third code review (lobby, waiting, profiles, chat, seats, lifts, helicopters), all found by reading, UNTESTED:
-  - FIX (online): when either game stood still for more than 5 s in the lobby or on the waiting screen (ALT+TAB, a long load), the joined player's screen went away and their game ran on alone, scenes included. It stays now as long as the host is only silent, and ends when the host talks again without a word about a wait (`HeldFrame`, `CoopNetHostQuiet`), or after 45 s as any lost connection.
-  - FIX (online): helicopters on a joined PC jumped ahead for a moment every couple of seconds: the time since the host's last word was moved on by another part of the code (`fToldAt`).
-  - FIX: CHAT SETTINGS, "press a key" opened with a controller could not be left without a keyboard; B cancels now.
-  - The co-op settings are written into a second file first, as the profiles are: a crash or a full disk in that moment no longer empties coop_settings.cfg.
-  - Stutter (splitscreen too): the log file was opened and closed for every line, several times a frame in a fight, and virus scanners look at a file at each close. It now stays open for 2 s at a time; every line is still in the file at once, also after a crash. How much this helps is not measured.
 - Both copies need this build (protocol 11).
 - Notes: CLAUDE.md is short again, its history is in HISTORY.md, the tester commands in TESTING.md.
 

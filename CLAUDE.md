@@ -16,7 +16,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 - Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.01 = coop-run405 (pre-release); v2.00 = coop-run399 is in test.
 - v2.00 on the test PC so far: chat works (ESC also opened the pause menu: fixed in v2.01), Buggy gun seat passes in splitscreen with 4, failed online (fixed in v2.01), gunner sat too high (lowered in v2.01, look not chosen yet).
 - v2.01 (protocol 11, UNTESTED): script stack crash, chat ESC, gun seat online, saved seat after a load. List: `/mnt/project-files/coop-tests/v2.01-online-checklist.md`.
-- v2.02 in work (source only): a partner saved in a vehicle keeps their own weapons and health after a load.
+- v2.02 in work (source only): a partner saved in a vehicle keeps their own weapons and health after a load; third code review (waiting screen, helicopters, log file stutter); "stutter:" lines name the slow part of a frame.
 
 ## Next steps
 1. Fix what the v2.00 / v2.01 lists find, then a whole campaign online in one go on the newest build (watch "script stack:", "freeze:", "error" lines).

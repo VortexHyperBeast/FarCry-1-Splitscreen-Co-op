@@ -246,9 +246,68 @@ static LONG CALLBACK NoteException(EXCEPTION_POINTERS *pEx)
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// Stutter: which part of a slow frame took the time. Lines "stutter:" in the tracker.
+static __int64     s_nPerf = 0, s_nStepAt = 0, s_nFrameAt = 0, s_nSlowest = 0;
+static const char *s_szSlowest = "";
+
+static __int64 PerfNow()
+{
+	LARGE_INTEGER n;
+	QueryPerformanceCounter(&n);
+	return n.QuadPart;
+}
+
+void CoopStepTime()
+{
+	if (GetCurrentThreadId() != s_nMain || !s_nPerf)
+		return;
+	__int64 nNow = PerfNow();
+	if (s_nStepAt && nNow - s_nStepAt > s_nSlowest)
+	{
+		s_nSlowest = nNow - s_nStepAt;
+		s_szSlowest = g_szCoopStep;
+	}
+	s_nStepAt = nNow;
+}
+
+static void StutterFrame()
+{
+	static DWORD s_nSaidAt = 0, s_nLoadedAt = 0;
+	static int   s_nSaid = 0, s_nQuiet = 0;
+	if (!s_nPerf)
+	{
+		LARGE_INTEGER f;
+		s_nPerf = QueryPerformanceFrequency(&f) ? f.QuadPart : 0;
+		return;
+	}
+	CoopStepTime();
+	__int64 nNow = s_nStepAt;
+	int nMs = s_nFrameAt ? (int)((nNow - s_nFrameAt) * 1000 / s_nPerf) : 0;
+	s_nFrameAt = nNow;
+	if (s_bLoading)
+		s_nLoadedAt = GetTickCount();
+	else if (nMs >= 80)
+	{
+		// (five seconds apart, 300 a run: the log must not be what makes the game slow)
+		if (s_nSaid >= 300 || (s_nSaid && GetTickCount() - s_nSaidAt < 5000))
+			s_nQuiet++;
+		else
+		{
+			s_nSaid++;
+			s_nSaidAt = GetTickCount();
+			CoopTrack("stutter: a frame of %d ms, %d ms of it during: %s%s (%d more not written)", nMs, (int)(s_nSlowest * 1000 / s_nPerf), s_szSlowest,
+				s_nLoadedAt && GetTickCount() - s_nLoadedAt < 5000 ? " [just loaded]" : "", s_nQuiet);
+			s_nQuiet = 0;
+		}
+	}
+	s_nSlowest = 0;
+}
+
 void CoopWatchdogFrame()
 {
 	InterlockedIncrement(&s_nFrames);
+	if (s_bStarted)
+		StutterFrame();
 	s_bLoading = 0;
 	COOP_STEP("co-op: start of the frame");
 	if (s_bStarted)
