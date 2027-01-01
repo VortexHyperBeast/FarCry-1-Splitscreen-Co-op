@@ -250,6 +250,8 @@ public:
 	int  GetLevelCounter() const { return m_nLevelCounter; }
 	bool KeepPlayer(int nSlot, struct tPlayerPersistentData &d, int &nHealth, bool &bDown);   // what they carry, nothing about them changes
 	void GiveKept(int nSlot, struct tPlayerPersistentData &d, int nHealth);   // ... back (health 0 = full, -1 = as after a revive)
+	void KeepSeated(int nSlot, class CPlayer *pOld);    // a checkpoint's body held in a vehicle, before a new one takes its place
+	bool GiveSeated(int nSlot, class CPlayer *pNew);    // ... and its weapons and health to the new one
 	void TidyKept(int nSlot, class CPlayer *pPlayer, struct tPlayerPersistentData &d);
 	void StartOnlineLevel(const char *szLevel);
 	void HandleConsoleCommands();   // coop_join / coop_leave / coop_status

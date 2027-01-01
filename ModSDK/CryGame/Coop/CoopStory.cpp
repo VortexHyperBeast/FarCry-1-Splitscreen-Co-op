@@ -139,6 +139,48 @@ void CCoopManager::GiveKept(int nSlot, tPlayerPersistentData &d, int nHealth)
 		pNew->GetSelectedWeaponId(), pNew->m_stats.ammo_in_clip, pNew->m_stats.ammo, pNew->m_stats.health, pNew->m_stats.armor);
 }
 
+// A partner saved in a vehicle gets a new body at the load (the old one cannot walk). It had
+// a copy of player 1's weapons and full health instead of their own.
+struct SSeatedKept
+{
+	tPlayerPersistentData data;
+	int nHealth;
+	bool bUse;
+	SSeatedKept() : nHealth(0), bUse(false) {}
+};
+static SSeatedKept s_seatedKept[COOP_MAX_PLAYERS];
+
+void CCoopManager::KeepSeated(int nSlot, CPlayer *pOld)
+{
+	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS)
+		return;
+	SSeatedKept &k = s_seatedKept[nSlot];
+	k.bUse = false;                          // (only for the spawn that follows)
+	if (!pOld)
+		return;
+	k.data = tPlayerPersistentData();
+	SavePlayerElementsOf(pOld, &k.data, m_pGame->GetSystem()->GetIScriptSystem(), true);
+	TidyKept(nSlot, pOld, k.data);
+	k.nHealth = pOld->m_stats.health;
+	k.bUse = !k.data.m_mapWeapons.empty();
+}
+
+bool CCoopManager::GiveSeated(int nSlot, CPlayer *pNew)
+{
+	if (nSlot < 1 || nSlot >= COOP_MAX_PLAYERS || !pNew || !s_seatedKept[nSlot].bUse)
+		return false;
+	SSeatedKept &k = s_seatedKept[nSlot];
+	k.bUse = false;
+	LoadPlayerElementsOf(pNew, &k.data, m_pGame->GetSystem()->GetIScriptSystem());
+	if (pNew->GetSelectedWeaponId() < 0)
+		pNew->SelectFirstWeapon();
+	if (k.nHealth > 0)
+		pNew->m_stats.health = k.nHealth;
+	CoopTrack("P%d was saved in a vehicle: their own %d weapon(s), in hand %d, health %d, armor %d", nSlot + 1, (int)k.data.m_mapWeapons.size(),
+		pNew->GetSelectedWeaponId(), pNew->m_stats.health, pNew->m_stats.armor);
+	return true;
+}
+
 void CCoopManager::NetNotice(const char *szWhat, int nSlot, const char *szName)
 {
 	string szWho;
