@@ -4,7 +4,7 @@
 - The keyboard votes to skip by a hold too: SPACE 0.8 s (in a video also ESC), a tap does nothing; text "Hold SPACE to skip 1/4". Alone a tap skips as before. F7 no longer votes, its snapshot
   for coop_tracker.log is read apart from that and works in a scene. Self-test `vote` casts player 1's vote directly (the key needs a hand).
 
-## v2.14 (coop-run484, 2027-01-01, protocol 12), UNTESTED
+## v2.14 (coop-run484, 2027-01-01, protocol 12), choppy enemies SEEN FIXED (Pier, 4 players: 2 of 2 choppy with the switch off, 0 with it on)
 - FIX, splitscreen: single enemies moved at about 4 poses a second in the views of players 2-4, right beside others that moved normally (seen by Vortex on 476, player 3's view; also in v1.78).
   The engine moves a body's bones in every picture only if PLAYER 1's camera sees it; else when the render frame count fits the body's own number, and with 4 views (the count goes up by 4) that never
   happens for 3 of 4 bodies: then every 0.25 s. v0.98 and `coop_keep_seen` only got such bodies updated at all. Now everybody seen in any view is moved in every picture (`AnimateSeen`,
