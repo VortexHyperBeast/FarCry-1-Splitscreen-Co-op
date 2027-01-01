@@ -18,6 +18,7 @@
   square before it works out the square's distance, so it used the distance of the last view that had it in sight, and left out what was "too far". The own
   player is now filed in the engine's list without a distance; the rest may be seen from ten times as far during that one view (small things next to one
   player can still drop out when the other is very far). `cvar.coop_near_draw`: 3 = both, 1 = gun only, 2 = the rest only, 0 = as before. Log: "near:", "gun:".
+- Log: a "flicker:" line for a person says in how many of the pictures nothing solid stood between the camera and them (0 = hidden behind something).
 - FIX (splitscreen), by the engine's code, NOT seen in the game: a teammate in first person was filed for drawing in the room of whoever looked, not where they
   stand, so seen from indoors they could be missing or lit like that room (`RegisterByBody`, `cvar.coop_body_room=0` = as before).
 - v2.08's "each view gets its own lights" is now OFF (`coop_light_feed` 0): no effect was seen in the game with it, and it changes the lighting. "Seen in any
