@@ -795,6 +795,8 @@ private:
 	int  RareSound(const char *szWhat, float fTook);
 public:
 	void NetTestOwn();
+	void LoadTestStart();                 // coop_selftest=loads (CoopLoadTest.inl)
+	void LoadTest();
 private:
 	void NetLook(int nSlot, float fPitch, float fYaw);
 	int  NetTestWalk(int nStep, const char *szWhat);

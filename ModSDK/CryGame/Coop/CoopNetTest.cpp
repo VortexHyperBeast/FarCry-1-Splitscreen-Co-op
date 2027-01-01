@@ -3459,6 +3459,7 @@ void CCoopManager::NetTestTick()
 
 #include "CoopNetTestCars.inl"
 #include "CoopNetTestRare.inl"
+#include "CoopLoadTest.inl"
 
 // The Buggy's gun seat: whoever sits there has the gun, the driver has none meanwhile, on
 // both PCs. s_nt.v1 = the shots before (x = player 1, y = the joined player).
@@ -3709,6 +3710,7 @@ void CoopNetTestFrame()
 	if (CoopNetHosting())
 		HostFrame();
 	g_pCoop->NetTestOwn();
+	g_pCoop->LoadTest();
 	g_pCoop->NetTestTick();
 }
 

@@ -2002,6 +2002,15 @@ static const CCamera &CoopViewCam(ISystem *pSystem, int nSlot)
 	}
 	return pSystem->GetViewCamera();
 }
+// (for CoopLoadTest.inl) false: this view was not drawn in the last 0.3 s.
+bool CoopTestCam(int nSlot, Vec3 &vPos, Vec3 &vAng)
+{
+	if (!s_dwCamFinalAt[nSlot] || GetTickCount() - s_dwCamFinalAt[nSlot] > 300)
+		return false;
+	vPos = s_camFinal[nSlot].GetPos();
+	vAng = s_camFinal[nSlot].GetAngles();
+	return true;
+}
 static bool CoopContainsNoCase(const char *szHay, const char *szNeedle);
 // The game's camera pitch for a direction: positive looks DOWN (as in ConvertVectorToCameraAngles).
 // Without the minus sign the tester aimed up at enemies below and the tag self-test failed (b168-b173).
@@ -3019,6 +3028,11 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	if (szMode && strnicmp(szMode, "own", 3) == 0 && (!szMode[3] || szMode[3] == ' '))
 	{
 		CoopNetTestOwn();
+		return;
+	}
+	if (szMode && stricmp(szMode, "loads") == 0)
+	{
+		LoadTestStart();
 		return;
 	}
 	if (SelfTestWait(szMode))
