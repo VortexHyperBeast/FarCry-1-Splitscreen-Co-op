@@ -18,7 +18,7 @@
 - Skipping a cutscene or a story video is a VOTE (`CoopVote.cpp`): skipped for everybody only when EVERY watching player agreed (hold A 0.8 s on their own pad; SPACE / F7 = player 1;
   ESC / click on the video page also only votes). Players on a joined PC vote one by one (list of host slots, `eWVote`). One who doesn't vote lets it play to the end. Leavers and lost
   connections stop counting, joiners during the scene don't start to, votes start anew per scene, alone it skips at once. Credits are not voted on (game over, each PC has its own).
-  Text "SKIP: 2 of 3 agree - hold A (their layout's button) / (keyboard: SPACE) to vote".
+  Text "Hold A to skip 2/3".
 - Leaving together: the host's cutscene waits 0.35 s before its end until every joined PC reports it is near the end or out (`eWCutAt` 4x/s, `CutBarrier` in CoopNetWorld.cpp); no word
   from a PC = 5 s, a reporting PC that lags = 12 s, then it goes on ("waited ... it goes on" line). Story videos: the host's end (or vote) stops the joined PCs' videos at once
   (`VidEnd`, messages in order), no extra wait. Level loads after a scene already wait on the lobby/"waiting" screen for PCs that have not the level.

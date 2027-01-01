@@ -369,7 +369,7 @@ void CCoopManager::DrawVote()
 	if (s_nHave == 0 && !s_nLocalVoted && CoopSeconds() - s_fSceneAt > 8.0f)
 		return;
 	// Who here still has to vote, and with which button (each player's own layout).
-	bool bOpen = false, bKey = false;
+	bool bOpen = false;
 	const char *szBtn[COOP_MAX_PLAYERS];
 	int nBtn = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -381,8 +381,6 @@ void CCoopManager::DrawVote()
 		if (bVoted)
 			continue;
 		bOpen = true;
-		if (i == 0)
-			bKey = true;
 		if (p.nPad >= 0)
 		{
 			const char *sz = CoopButtonName(COOP_PAD_A, PadTypeOf(i));
@@ -397,9 +395,10 @@ void CCoopManager::DrawVote()
 	int W = pRenderer ? pRenderer->GetWidth() : 0, H = pRenderer ? pRenderer->GetHeight() : 0;
 	if (W < 1 || H < 1)
 		return;
+	// "Hold A to skip 1/4": the button of whoever looks (a keyboard player: "Press SPACE"), then who agreed of all.
 	char szText[200];
 	if (!bOpen)
-		_snprintf(szText, sizeof(szText), "SKIP: %d of %d agree - waiting for the others", s_nHave, s_nNeed);
+		_snprintf(szText, sizeof(szText), "Skip %d/%d - waiting for the others", s_nHave, s_nNeed);
 	else
 	{
 		char szHow[100] = "";
@@ -410,9 +409,9 @@ void CCoopManager::DrawVote()
 			strncat(szHow, szBtn[k], sizeof(szHow) - strlen(szHow) - 1);
 		}
 		if (nBtn)
-			_snprintf(szText, sizeof(szText), "SKIP: %d of %d agree - hold %s%s to vote", s_nHave, s_nNeed, szHow, bKey ? " (keyboard: SPACE)" : "");
+			_snprintf(szText, sizeof(szText), "Hold %s to skip %d/%d", szHow, s_nHave, s_nNeed);
 		else
-			_snprintf(szText, sizeof(szText), "SKIP: %d of %d agree - press SPACE to vote", s_nHave, s_nNeed);
+			_snprintf(szText, sizeof(szText), "Press SPACE to skip %d/%d", s_nHave, s_nNeed);
 	}
 	szText[sizeof(szText) - 1] = 0;
 	const float fUnit = (float)H / 600.0f;
