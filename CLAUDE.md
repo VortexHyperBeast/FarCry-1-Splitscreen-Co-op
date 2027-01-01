@@ -13,9 +13,9 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## State (2027-01-01)
 - Published release: v1.78 = coop-run286 (splitscreen), `main`. It has the partner-body-after-second-load fault (fixed in v2.04, tell Vortex).
-- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.04 = coop-run429 (pre-release, protocol 11, UNTESTED).
+- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.04 = coop-run429 (pre-release, protocol 11).
 - v2.03 (425) on the test PC: `joinload` and `stillhost15` PASS, rare cases 20 PASS / 7 FAIL (test faults and the seat after an own game); `tenloads` said PASS but player 1 and 2 shared one body. Rest of its list still in test.
-- v2.04: player 1 keeps their own body after a second load (splitscreen too), seats after an own game. List: `/mnt/project-files/coop-tests/v2.04-online-checklist.md`, step 0 first.
+- v2.04: player 1 keeps their own body after a second load (splitscreen too), seats after an own game. List: `/mnt/project-files/coop-tests/v2.04-online-checklist.md`. Step 0 (own body after three loads, splitscreen 2P and 4P) PASS; steps 1, 2 and the campaign online are next.
 
 ## Next steps
 1. Fix what the v2.04 list finds, then a whole campaign online in one go on the newest build (watch "script stack:", "freeze:", "error" lines).

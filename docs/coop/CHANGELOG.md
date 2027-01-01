@@ -7,7 +7,7 @@
 - LOG for the 2.3 s standstill when the co-op screen opens the first time (still there on 425, cause NOT known; unpacking the saves was
   not all of it): `picture NAME: N ms to look for it, N ms to load it`, and the stutter line names the part of the drawing.
 
-## v2.04 = coop-run429 (protocol 11), UNTESTED
+## v2.04 = coop-run429 (protocol 11); own body after a second load: PASS in splitscreen with 2 and 4 players, the rest UNTESTED
 - FIX (splitscreen and online, blocker; also in the published v1.78): after the second checkpoint load without a level change in between,
   player 1 could get a PARTNER's body: both then played one body, and player 1's own stood there. Cause: players 2-4 are saved with the
   number 0 ("this PC's own player") like player 1, and the loader took the last one read; the order turns round with the numbers each
