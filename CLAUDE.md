@@ -22,7 +22,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 - v2.09 (458): three level changes + two loads without a crash, self-test `saves` 16/16 with 2 and 4. Water car 18/0, no visible flicker left in Pier. v2.10 (461): list PASS, Bunker and Pier make at most one shader while playing, once per PC. v2.11 (464): checkpoint page opens without a stutter, loads the picked row; no numbers in its rows. v2.12 (471): skip votes (everybody must agree; a scene's end waits for a slower PC) PASS online by hand, also a slow PC, a leaver, level changes, videos. **Newest: v2.13 = coop-run476 (protocol 12), its list PASS**: checkpoint numbers on the first opening, tests that check nothing fail. List `v2.13-online-checklist.md`.
 
 ## Next steps
-1. Splitscreen campaign with 4 on 476; one lift step of Factory was FORCED online on 476 (not on 464), cause open. v2.14 on the branch is tests only, no release needed yet. Fix what the lists find (watch "script stack:", "freeze:", "error" lines).
+1. Splitscreen campaign with 4 on 476 (the FORCED Factory lift there came from starting the route in the middle). v2.14 on the branch is tests only, no release needed yet. Fix what the lists find (watch "script stack:", "freeze:", "error" lines).
 2. `online-untested-situations.md` (in coop-tests), in its order. Splitscreen regression with 2 and 4 players on the newest build (v1.78 was the last full one).
 3. Native feel (menus, prompts, texts). Frame rate and loading measured (HISTORY "Speed"): fine, nothing big left but first-sight loads in drawing; look again at the splitscreen campaign with 4.
 4. Needs Vortex: real controllers, two real PCs over a VPN, Steam invites, publishing.
