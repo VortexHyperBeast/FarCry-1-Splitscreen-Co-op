@@ -180,7 +180,10 @@ function Coop_NW_PatchGunCar(c)
 						local f = s.OnBind;
 						s.OnBind = function(self, player, n)
 							if (n == 1 and (not self.gunnerT) and Coop_NW_IsGunCar(self)) then Coop_NW_GunSeat(self); end
-							return %f(self, player, n);
+							local r = %f(self, player, n);
+							-- (standing at the gun, not on top of it: on the host VC.UserEntered does this)
+							if (n == 1 and self.CoopGunSeat and self.gunnerT and self.gunnerT.entity and Coop_GunPlace) then Coop_GunPlace(self, self.gunnerT); end
+							return r;
 						end
 					end
 					if (type(s.OnUnBind) == "function") then
@@ -884,6 +887,12 @@ function Coop_NW_PatchClocks()
 	end
 end
 
+function Coop_NW_Entered(self, tbl)
+	local r = Coop_NW_EnteredOrig(self, tbl);
+	if (Coop_GunPlace and not VC.CoopPatched) then Coop_GunPlace(self, tbl); end
+	return r;
+end
+
 function Coop_NW_PatchSeats()
 	if (Input and Input.SetActionMap ~= Coop_NW_SetMap and Input.SetActionMap ~= Coop_NW_NoMap) then
 		Coop_NW_SetMapOrig = Input.SetActionMap;
@@ -892,6 +901,10 @@ function Coop_NW_PatchSeats()
 	if (type(VC) == "table" and type(VC.GetAvailablePosition) == "function" and g_CoopNetRole == 2 and VC.GetAvailablePosition ~= Coop_NW_FreeSeat) then
 		Coop_NW_FreeSeatOrig = VC.GetAvailablePosition;
 		VC.GetAvailablePosition = Coop_NW_FreeSeat;
+	end
+	if (type(VC) == "table" and type(VC.UserEntered) == "function" and g_CoopNetRole == 2 and VC.UserEntered ~= Coop_NW_Entered and not VC.CoopPatched) then
+		Coop_NW_EnteredOrig = VC.UserEntered;
+		VC.UserEntered = Coop_NW_Entered;
 	end
 	if (type(VC) == "table" and type(VC.AddUserT) == "function" and VC.AddUserT ~= Coop_NW_AddUser) then
 		Coop_NW_AddUserOrig = VC.AddUserT;

@@ -5,6 +5,8 @@
   that it had been in: no seconds in the window, "Is the address right" instead. The same address now only keeps waiting.
 - 416 PASS: ESC in chat, chat self-test, back in by itself after a lost host, CANCEL, the end after 5 minutes, other vehicles 11/0,
   splitscreen gun seat 17/0. FAIL: gunner 1.20 m apart between the PCs online.
+- FIX (online), 416 (gun seat, both levels): the gunner of a Buggy stood 1.2 m too high on every joined PC, on top of the gun: only the host's scripts lowered them (`Coop_GunPlace`). The joined PC does it too now. Real, not the test: both PCs' logs give the two heights (22.6 and 21.4).
+- 416: coming back into a vehicle and the saved wheel after a load pass now in Training and Pier (self-test).
 
 ## v2.02 = coop-run416 (protocol 11), UNTESTED
 - FIX (splitscreen too), by reading: a partner who sat in a vehicle when a checkpoint was saved came back with a copy of player 1's weapons and full health after the load. They have their own weapons, ammo, armor and health now (`KeepSeated` / `GiveSeated`; log "was saved in a vehicle: their own n weapon(s)").
