@@ -51,6 +51,7 @@ static std::deque<SChatLine> s_lines;
 static bool   s_bTyping = false;
 static string s_szInput;
 static float  s_fHoldUntil = 0;            // CoopSeconds: the keys stay off a moment after typing ended
+static float  s_fEscUntil = 0;             // CoopSeconds: ESC closed the line a moment ago
 static float  s_fTick = 0;                 // CoopSeconds of the last frame of this file (stale = never stuck)
 static int    s_nOpenFrames = 0;           // frames since the line opened (the opening key is not typed)
 static int    s_nReleased = 0;             // (test) how often the keys were let go
@@ -411,6 +412,8 @@ bool CoopChatEatsEsc()
 {
 	if (!CoopChatTyping())
 		return false;
+	if (CoopSeconds() < s_fEscUntil)
+		return true;       // (closing the line cleared the keys: ESC does not read as pressed any more)
 	CXGame *pGame = CoopNetGame();
 	IInput *pIn = pGame ? pGame->GetSystem()->GetIInput() : 0;
 	return pIn && (pIn->KeyPressed(XKEY_ESCAPE) || pIn->KeyDown(XKEY_ESCAPE));
@@ -523,7 +526,10 @@ void CoopChatFrame()
 		else
 		{
 			if (pIn->KeyPressed(XKEY_ESCAPE))
+			{
 				Close(false);
+				s_fEscUntil = s_fHoldUntil;
+			}
 			else if (pIn->KeyPressed(XKEY_RETURN) || pIn->KeyPressed(XKEY_NUMPADENTER))
 				Close(true);
 			else if (s_nOpenFrames > 1)     // (not the frame of the opening key)
