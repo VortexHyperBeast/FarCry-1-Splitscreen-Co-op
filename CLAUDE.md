@@ -87,7 +87,7 @@ Every other top-level folder (`CryGame/`, `CrySystem/`, `RenderDll/`, `Editor/`,
 - 351, F1 + F2: all failures of tag, drop, hint, weapons, bodies, pickup, ammo, st-respawn = the self-tests (judged on the host only, players in the sea, binoculars left up, `Leave`/`Join` on a player of another PC), changed for v1.95, UNTESTED: `eTText`, `RP_BINOC`, `CoopNetTestText/Binoc`, `CoopTagBy`; in a self-test follow every SetPos of a player with `CoopNetTellPlace(slot)`. Real fault: a tilted vehicle throws its driver out during a wait (VC.UpdateFlipOver goes on counting; thread of mr76v4).
 - Goal (Vortex, 2026-12-31): fix and improve on our own till online is as good as splitscreen, all features alone and together. Comparison and online self-tests: thread "Make online match splitscreen co-op" (own branch, merged here).
 
-- Chat for keyboard players (online), branch claude/project-thread-3m53qh (from jnxy03 v1.99), UNTESTED: `CoopChat.cpp` / `CoopChatMenu.cpp`, Y key, page CHAT SETTINGS in ONLINE CO-OP, self-test `coop_selftest=chat`, `coop_chat_say`; list `/mnt/project-files/coop-tests/chat-checklist.md`; docs/coop/ONLINE.md "Chat".
+- Chat for keyboard players (online), branch claude/project-thread-3m53qh (from jnxy03 v1.99), coop-run396 (compiles, pre-release), UNTESTED: `CoopChat.cpp` / `CoopChatMenu.cpp`, Y key, page CHAT SETTINGS in ONLINE CO-OP, self-test `coop_selftest=chat`, `coop_chat_say`; list `/mnt/project-files/coop-tests/chat-checklist.md`; docs/coop/ONLINE.md "Chat".
 
 ## Current state (2026-12-25)
 - v1.21 = coop-run152: released, Ally-tested on all 18 levels, no crashes b140-b152.
