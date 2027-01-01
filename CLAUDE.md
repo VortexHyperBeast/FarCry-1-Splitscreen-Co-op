@@ -13,12 +13,12 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## State (2027-01-01)
 - Published release: v1.78 = coop-run286 (splitscreen), `main`. It has the partner-body-after-second-load fault (fixed in v2.04, tell Vortex).
-- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.05 = coop-run434 (pre-release, protocol 11, UNTESTED).
-- v2.04 (429) on the test PC: own body after three loads (splitscreen 2P, 4P) PASS, rare cases of its steps 1 and 2 PASS (12/0, 20/0); the whole campaign online in god mode runs on it since 07:05 UTC.
+- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v2.04 = coop-run429 (whole campaign online in god mode in one go, all 20 real ends, 423 PASS, 0 FAIL, 5 FORCED in Swamp, no crash). Newest build: v2.05 = coop-run434 (pre-release, protocol 11, UNTESTED).
+- v2.04 (429) on the test PC: own body after three loads (splitscreen 2P, 4P) PASS, rare cases of its steps 1 and 2 PASS (12/0, 20/0).
 - v2.05: saves (partners at guns and in seats, never lost, shorter standstill), log lines for the 2.3 s standstill at the first opening of the co-op screen (cause unknown). List: `/mnt/project-files/coop-tests/v2.05-online-checklist.md`, R1 first.
 
 ## Next steps
-1. Fix what the v2.05 list and the campaign run on v2.04 find (watch "script stack:", "freeze:", "error" lines).
+1. Fix what the v2.05 list finds (watch "script stack:", "freeze:", "error" lines).
 2. `online-untested-situations.md` (in coop-tests), in its order. Splitscreen regression with 2 and 4 players on the newest build (v1.78 was the last full one).
 3. Frame rate and loading online and in splitscreen; then native feel (menus, prompts, texts).
 4. Needs Vortex: real controllers, two real PCs over a VPN, Steam invites, publishing.
