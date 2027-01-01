@@ -571,7 +571,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	coop_markers = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		m_players[i].bRemote = false;
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_flicker_log = coop_ground_lock = coop_keep_gun = coop_keep_seen = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_flicker_log = coop_ground_lock = coop_body_room = coop_keep_gun = coop_keep_seen = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -652,6 +652,7 @@ void CCoopManager::Init()
 	coop_light_feed    = pConsole->CreateVariable("coop_light_feed", "0", 0, "1 = splitscreen: each view gets its own lights (0, as the engine does it = every lamp of the level at once, for tests: in big levels there can be no place left for the sun)");
 	coop_keep_seen     = pConsole->CreateVariable("coop_keep_seen", "1", 0, "1 = splitscreen: lamps and characters seen in any view stay lit and animated (0 = the engine's count, for tests: player 1's rooms can flicker)");
 	coop_keep_gun      = pConsole->CreateVariable("coop_keep_gun", "1", 0, "1 = splitscreen: the gun of a player who stands still stays on the screen (0 = as before, for tests: it can vanish while the players are far apart)");
+	coop_body_room     = pConsole->CreateVariable("coop_body_room", "1", 0, "1 = splitscreen: a teammate's body is drawn and lit in the room it stands in (0 = as before, for tests: in the room of whoever looks)");
 	coop_ground_lock   = pConsole->CreateVariable("coop_ground_lock", "1", 0, "1 = splitscreen: ground close to one player and far from another keeps its sharp texture (0 = the engine changes it back and forth between the views; what is kept stays kept until the level is loaded again)");
 	coop_flicker_log   = pConsole->CreateVariable("coop_flicker_log", "1", 0, "1 = splitscreen: people and lights that drop out of a view for a few pictures are written to coop_tracker.log (lines \"flicker:\")");
 	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
@@ -7741,6 +7742,20 @@ void CCoopManager::FindHudLabelOwner()
 	pIt->Release();
 }
 
+// Files an entity for drawing by where its body stands. The engine takes the camera's
+// place instead for everybody who is in first person (ERF_DONOTCHECKVIS and a gun
+// drawn near), whoever's camera that is: a teammate outside ended up in the room of the
+// player looking, missing there or lit like that room.
+static void RegisterByBody(I3DEngine *p3D, IEntity *pEnt)
+{
+	const bool bNear = (pEnt->GetRndFlags() & ERF_DONOTCHECKVIS) != 0;
+	if (bNear)
+		pEnt->SetRndFlags(ERF_DONOTCHECKVIS, false);
+	p3D->RegisterEntity(pEnt);
+	if (bNear)
+		pEnt->SetRndFlags(ERF_DONOTCHECKVIS, true);
+}
+
 // The 3D engine files a first-person player under the vis area of the camera
 // that was current when the player moved, which for players 2-4 is player 1's.
 // Their own view then skipped them (and their weapon) when player 1's area was
@@ -7920,7 +7935,12 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 				continue;
 			pOther->SetRegisterInSectors(true);
 			if (p3D->UnRegisterEntity(pOther))
-				p3D->RegisterEntity(pOther);
+			{
+				if (!coop_body_room || coop_body_room->GetIVal())
+					RegisterByBody(p3D, pOther);
+				else
+					p3D->RegisterEntity(pOther);
+			}
 		}
 	}
 
@@ -7935,9 +7955,34 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 	s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
 	const bool bDeferLights = s_bLightDefer;
 	s_bLightDefer = false;        // (lights added while the view is drawn go to the engine at once)
+	const int nIdAtStart = pRenderer->GetFrameID();
 	pSystem->Render();
 	s_bLightDefer = bDeferLights;
 	s_bSizeOverride = false;
+	// Tracker: was this view's own player drawn at all? If not, gun and arms are missing.
+	{
+		CPlayer *pOwn = GetPlayer(id);
+		static int s_nMissed[COOP_MAX_PLAYERS];
+		static DWORD s_dwMissLogAt[COOP_MAX_PLAYERS];
+		const bool bGun = pOwn && pOwn->m_bFirstPerson && pOwn->m_stats.drawfpweapon && pOwn->m_nSelectedWeaponID != -1 && !pOwn->m_pVehicle && !IsRiding(id) && !IsCutscene();
+		if (!bGun || pEnt->GetDrawFrame(0) >= nIdAtStart)
+		{
+			if (s_nMissed[nSlot] > 2)
+				CoopTrack("gun: P%d is drawn in their own view again, after %d pictures without", nSlot + 1, s_nMissed[nSlot]);
+			s_nMissed[nSlot] = 0;
+		}
+		else if (++s_nMissed[nSlot] == 3 || GetTickCount() - s_dwMissLogAt[nSlot] >= 10000)
+		{
+			s_dwMissLogAt[nSlot] = GetTickCount();
+			I3DEngine *p3DG = pSystem->GetI3DEngine();
+			IVisArea *pRoom = pEnt->GetEntityVisArea(), *pCamRoom = p3DG->GetVisAreaFromPos(s_vLastCam[nSlot]);
+			Vec3 vLo, vHi;
+			pEnt->GetRenderBBox(vLo, vHi);
+			CoopTrack("gun: P%d NOT drawn in their own view (gun and arms missing), %d pictures now: filed in %s, camera in %s, sector %s, box %.1f %.1f %.1f to %.1f %.1f %.1f, radius %.2f, hidden %d, last drawn at count %d, this view %d to %d",
+				nSlot + 1, s_nMissed[nSlot], pRoom ? (pRoom == pCamRoom ? "the same room" : "ANOTHER room") : "no room", pCamRoom ? "a room" : "no room", pEnt->m_pSector ? "yes" : "none",
+				vLo.x, vLo.y, vLo.z, vHi.x, vHi.y, vHi.z, pEnt->GetRadius(), pEnt->IsHidden() ? 1 : 0, pEnt->GetDrawFrame(0), nIdAtStart, pRenderer->GetFrameID());
+		}
+	}
 	if (bHeatBodies)
 		RunScript("if (Coop_HeatBodies) then Coop_HeatBodies(0, 0); end");
 
