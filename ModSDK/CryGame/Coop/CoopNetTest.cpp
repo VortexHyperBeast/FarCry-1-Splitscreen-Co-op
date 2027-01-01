@@ -1630,6 +1630,78 @@ bool CCoopManager::NetFreeWay(int nSlot, float fDist, float &fYaw)
 	return false;
 }
 
+// Player nSlot and player 1 to ground where they can walk, farther away: 1 = a dry meadow, 2 = where the level's own
+// people stand or a player can respawn, the nearest first (Carrier begins inside the ship, Fort in a boat at sea:
+// 8 checks of build 416 found no ground near and tested nothing).
+bool CCoopManager::NetGround(int nSlot, int nKind)
+{
+	IEntity *pEnt = GetEntity(m_players[nSlot].id);
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!pEnt || !p3D)
+		return false;
+	Vec3 v0 = pEnt->GetPos(), v, vMate;
+	float fYaw = 0;
+	if (nKind == 1)
+	{
+		if (!TestMeadow(v0, v, vMate))
+			return false;
+		v.z += 0.1f;
+		vMate.z += 0.1f;
+		pEnt->SetPos(v);
+	}
+	else
+	{
+		std::vector<Vec3> at;
+		IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+		IEntity *pE;
+		while ((pE = pIt->Next()) != 0)
+		{
+			CPlayer *pi = pE->IsGarbage() ? 0 : TPlayer(pE);
+			if (pi && !pi->m_pVehicle && IsTaggableEnemy(pE))
+				at.push_back(pE->GetPos());
+		}
+		for (int i = 0; i < 30; i++)
+		{
+			char sz[24];
+			sprintf(sz, "Respawn%d", i);
+			ITagPoint *pTag = m_pGame->GetTagPoint(sz);
+			if (pTag)
+			{
+				pTag->GetPos(v);
+				at.push_back(v);
+			}
+		}
+		bool bFound = false;
+		while (!at.empty() && !bFound)
+		{
+			size_t nBest = 0;
+			for (size_t i = 1; i < at.size(); i++)
+				if ((at[i] - v0).len2() < (at[nBest] - v0).len2())
+					nBest = i;
+			v = at[nBest];
+			at.erase(at.begin() + nBest);
+			float z = 0;
+			if (!FloorUnder(v + Vec3(0, 0, 1.0f), 4.0f, pEnt, z, true))
+				continue;
+			v.z = z + 0.1f;
+			if (p3D->GetWaterLevel(&v) > z + 0.3f)
+				continue;
+			pEnt->SetPos(v);
+			bFound = p3D->GetWaterLevel(pEnt) <= z + 0.3f && NetFreeWay(nSlot, 4.0f, fYaw);
+		}
+		if (!bFound)
+		{
+			pEnt->SetPos(v0);
+			return false;
+		}
+		vMate = TestSpotBeside(nSlot, pEnt);
+	}
+	CoopTrack("SELFTEST ground: player %d and player 1 are put %.0f m away, %s, at %.1f %.1f %.1f", nSlot + 1, (v - v0).Length(), nKind == 1 ? "on a meadow" : "where somebody of the level stands", v.x, v.y, v.z);
+	NetPut(nSlot, v);
+	NetPut(0, vMate);
+	return true;
+}
+
 // Everybody up, on foot, together, with a weapon, both PCs in the game.
 bool CCoopManager::NetTestReady(string &szWhy)
 {
@@ -2598,6 +2670,8 @@ int CCoopManager::NetTestAway(bool bGoing, const char *szWhat)
 }
 
 // Back in the game: can they walk (steps 0 to 2)? By the bodies on both PCs.
+static bool s_bWalkSeat = false;            // (they sat in a vehicle when it began)
+
 int CCoopManager::NetTestWalk(int nStep, const char *szWhat)
 {
 	int n = s_nt.n;
@@ -2611,19 +2685,36 @@ int CCoopManager::NetTestWalk(int nStep, const char *szWhat)
 	{
 		if (fIn < 4.0f)
 			return 0;                        // (put next to the team, weapon in hand)
-		if (m_players[n].bDowned || pMe->m_pVehicle)
-			SKIP("%s: walking not looked at, they are %s", szWhat, m_players[n].bDowned ? "down" : "in a vehicle");
+		if (m_players[n].bDowned)
+			SKIP("%s: walking not looked at, they are down", szWhat);
+		// (statics: one walk at a time, a new one begins with a new case or level)
+		static int s_nMoved = 0, s_nLevel = -1;
+		static float s_fCase = -1.0f;
+		if (s_fCase != s_nt.fCase || s_nLevel != m_nLevelCounter)
+		{
+			s_fCase = s_nt.fCase;
+			s_nLevel = m_nLevelCounter;
+			s_nMoved = 0;
+			s_bWalkSeat = false;
+		}
+		if (pMe->m_pVehicle || m_players[n].idRide)
+		{
+			if (s_bWalkSeat)
+				FAILED("%s: they do not get out of the vehicle", szWhat);
+			s_bWalkSeat = true;                 // (Fort begins in a boat: out of it first)
+			SeatsEverybodyOut();
+			s_nt.fPhase = CoopSeconds() - 1.0f;
+			return 0;
+		}
 		float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
 		if (fOff > 5.0f)
 			FAILED("%s: their body stands %.0f m from where it is on the host's PC", szWhat, fOff);
-		static bool s_bMoved = false;
-		if (!NetFreeWay(n, 4.0f, s_nt.fYaw))
+		if (!NetFreeWay(n, 4.0f, s_nt.fYaw) && !NetFreeWay(n, 2.5f, s_nt.fYaw))
 		{
 			// To some level ground near: what is looked at is whether the stick moves them.
 			Vec3 v0 = pEnt->GetPos();
-			bool bAgain = s_bMoved;             // (moved already, and still none)
-			s_bMoved = false;
-			for (int k = 0; k < 48 && !s_bMoved && !bAgain; k++)
+			bool bMoved = false;
+			for (int k = 0; k < 48 && !bMoved && s_nMoved == 0; k++)
 			{
 				float a = DEG2RAD(30.0f * (k % 12)), f = 6.0f + 7.0f * (k / 12), z = 0;
 				Vec3 v = v0 + Vec3(sinf(a) * f, cosf(a) * f, 0);
@@ -2631,20 +2722,30 @@ int CCoopManager::NetTestWalk(int nStep, const char *szWhat)
 					continue;
 				v.z = z + 0.1f;
 				pEnt->SetPos(v);
-				if (m_pGame->GetSystem()->GetI3DEngine()->GetWaterLevel(pEnt) > z + 0.3f || !NetFreeWay(n, 4.0f, s_nt.fYaw))
+				I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+				// (both: Carrier put them under water, build 416)
+				if (p3D->GetWaterLevel(&v) > z + 0.3f || p3D->GetWaterLevel(pEnt) > z + 0.3f || !NetFreeWay(n, 4.0f, s_nt.fYaw))
 					continue;
 				NetPut(n, v);
-				s_bMoved = true;
+				bMoved = true;
 			}
-			if (s_bMoved)
+			if (!bMoved)
+				pEnt->SetPos(v0);
+			// (each kind of place once: moved already, and still none = the next kind)
+			if (!bMoved && s_nMoved < 0)
+				s_nMoved = 0;
+			while (!bMoved && s_nMoved < 2)
+				bMoved = NetGround(n, ++s_nMoved);
+			if (bMoved)
 			{
+				if (s_nMoved == 0)
+					s_nMoved = -1;
 				s_nt.fPhase = CoopSeconds() - 1.0f;
 				return 0;
 			}
 			NetPut(n, v0);
-			SKIP("%s: walking not looked at, no free level ground within 27 m", szWhat);
+			SKIP("%s: walking not looked at, no free level ground near, no meadow, nobody of the level on any", szWhat);
 		}
-		s_bMoved = false;
 		CoopNetTestLook(n, Vec3(0, 0, s_nt.fYaw));
 		return 1;
 	}
@@ -2662,6 +2763,10 @@ int CCoopManager::NetTestWalk(int nStep, const char *szWhat)
 	float d = (pEnt->GetPos() - s_nt.v1).Length();
 	float fOff = (pEnt->GetPos() - Vec3(rn.v[0], rn.v[1], rn.v[2])).Length();
 	NetResult(d > 1.5f && fOff < 0.7f ? 0 : 1, "%s, back in the game: stick forward for 1 s moves them %.1f m on the host's PC, %.2f m between the two PCs afterwards", szWhat, d, fOff);
+	CPlayer *pP1 = GetPlayer(GetP1Id());
+	if (s_bWalkSeat && pP1 && IsHandWeapon(pP1->GetSelectedWeaponId()))
+		NetResult(IsHandWeapon(pMe->GetSelectedWeaponId()) && rn.nWeapon ? 0 : 1, "%s, out of the vehicle: P%d has %s in hand (there %s)", szWhat, n + 1, TWeaponName(TWeapon(pMe)), TWeaponName(rn.nWeapon));
+	s_bWalkSeat = false;
 	return 2;
 }
 
