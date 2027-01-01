@@ -1,0 +1,7 @@
+run=436
+sha=b0765f23de5110853ea26256a7e979311e465e1a
+ref=claude/project-thread-6ckff6
+outcome=success
+error_lines=0
+release=success
+package=success
