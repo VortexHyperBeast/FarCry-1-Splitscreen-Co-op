@@ -2657,8 +2657,30 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 	ICryCharManager *pAnim = pSystem->GetIAnimationSystem();
 	if (!pRenderer || !pAnim)
 		return;
+	// One character at a time, and the screen is on the display before the first: all of them in
+	// the very first picture was a standstill of 2.4 s after the press of the button (434).
+	LARGE_INTEGER nT0, nT1, nT2, nTF;
+	bool bLoaded = false;
 	if (!m_pSkinModel[nSkin] && !m_bSkinModelTried[nSkin])
 	{
+		static int s_nSkinFrame = 0;            // the last frame that waited for one or loaded one
+		static int s_nSkinWait = 0;
+		if (m_nFrame - s_nSkinFrame > 1 || m_nFrame < s_nSkinFrame)
+			s_nSkinWait = 0;                      // (just opened)
+		if (m_nFrame != s_nSkinFrame)
+			s_nSkinWait++;
+		s_nSkinFrame = m_nFrame;
+		if (s_nSkinWait < 4)
+		{
+			// (flat drawing again: a character may have been drawn just before)
+			pRenderer->Set2DMode(0, 0, 0);
+			pRenderer->Set2DMode(1, pRenderer->GetWidth(), pRenderer->GetHeight());
+			MenuText(x, y, w, h, "loading...", 9, 0.7f, 0.7f, 0.7f, 1, 1);
+			return;
+		}
+		s_nSkinWait = 0;
+		bLoaded = true;
+		QueryPerformanceCounter(&nT0);
 		m_bSkinModelTried[nSkin] = true;
 		m_pSkinModel[nSkin] = pAnim->MakeCharacter(CoopSkinModel(nSkin));
 		if (m_pSkinModel[nSkin])
@@ -2671,6 +2693,7 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 		}
 		else
 			CryLogAlways("[Coop] skin preview: could not load %s", CoopSkinModel(nSkin));
+		QueryPerformanceCounter(&nT1);
 	}
 	ICryCharInstance *pModel = m_pSkinModel[nSkin];
 	if (!pModel)
@@ -2723,6 +2746,12 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 
 	pRenderer->SetViewport(iVX, iVY, iVW, iVH);
 	s_bViewportOverride = bOverride;
+	if (bLoaded)
+	{
+		QueryPerformanceCounter(&nT2);
+		if (QueryPerformanceFrequency(&nTF) && nTF.QuadPart)
+			CoopTrack("skin picture %s: %d ms to load, %d ms to draw the first time", CoopSkinModel(nSkin), (int)((nT1.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart), (int)((nT2.QuadPart - nT1.QuadPart) * 1000 / nTF.QuadPart));
+	}
 }
 
 void CCoopManager::ReleaseSkinModels()

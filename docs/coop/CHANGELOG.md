@@ -1,6 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.06 (in work), UNTESTED
+## v2.07 (in work), UNTESTED
+- Standstill of 2.4 s when the co-op screen opens the first time (416, 425, 434): very likely the characters in the skin pictures, all loaded
+  in the very first picture of the screen (no other part of it loads anything big; the pictures log stayed empty on 434). Now the screen
+  is there first ("loading..." in the skin boxes), then one character at a time. Log: `skin picture NAME: N ms to load, N ms to draw`.
+- The frame of 1.6 s "[just loaded]" on 434 is the last part of the load itself (the players do not exist yet): no fault.
+
+## v2.06 = coop-run438 (protocol 11), UNTESTED
 - FIX (online, blocker), 429 Swamp (5 FORCED steps, "1047 m away"): P2 got out of Valerie's car in the water, and on the joined PC their speed
   was no number from then on. The physics keeps such a value for ever, so no place they were put at held; the game's swimming check turned it
   into 0, so it looked like a real place (y = 0), the host followed it, and the level killed the team outside the map (god mode hid that).
