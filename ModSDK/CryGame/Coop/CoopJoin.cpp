@@ -888,7 +888,7 @@ int CCoopManager::VoteTestStep()
 		return 6;
 	case 501:
 		JoinTestResult(nKind == 1 && nNeed == nAct ? 0 : 1, "scene begins: kind %d, %d of %d must agree", nKind, nHave, nNeed);
-		SkipKey();                       // player 1's vote
+		VoteCast(0);                       // player 1's vote
 		return 6;
 	case 502:
 		JoinTestResult(nHave == 1 && !bDone && IsCutscene() ? 0 : 1, "one vote of %d: the scene plays on (have %d, decided %d)", nAct, nHave, bDone ? 1 : 0);
@@ -911,7 +911,7 @@ int CCoopManager::VoteTestStep()
 	case 506:
 		JoinTestResult(nKind == 1 && nHave == 0 && !bDone ? 0 : 1, "new scene: votes start fresh (have %d, decided %d)", nHave, bDone ? 1 : 0);
 		s_jt.nA = CoopVoteSkips();
-		SkipKey();
+		VoteCast(0);
 		HOLDA(0);
 		return 20;
 	case 507:
