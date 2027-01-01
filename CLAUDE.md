@@ -22,7 +22,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 ## Next steps
 1. Fix what the v2.07 list finds (watch "script stack:", "freeze:", "error" lines).
 2. `online-untested-situations.md` (in coop-tests), in its order. Splitscreen regression with 2 and 4 players on the newest build (v1.78 was the last full one).
-3. Frame rate and loading online and in splitscreen; then native feel (menus, prompts, texts).
+3. Native feel (menus, prompts, texts). Frame rate and loading measured (HISTORY "Speed"): fine, nothing big left but first-sight loads in drawing; look again at the splitscreen campaign with 4.
 4. Needs Vortex: real controllers, two real PCs over a VPN, Steam invites, publishing.
 
 ## Choices made for Vortex (can be changed)
