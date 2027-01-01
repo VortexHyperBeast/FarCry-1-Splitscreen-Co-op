@@ -31,6 +31,11 @@ static const float kDriveOld   = 0.5f;    // seconds: older news do not move the
 static const float kDriveSnap  = 4.0f;    // metres off: put there at once
 static const float kHostMoved  = 4.0f;    // metres it jumped here by itself: the host's own move
 static const float kDriverGone = 3.0f;    // seconds without a word: somebody else may drive
+
+// Host: who was at the wheel or gun when their PC went silent (NetDriverGone) gets that seat
+// back when it answers again and nobody took it.
+struct SSeatBack { EntityId idVeh, idBody; int nLevel; float fSince; };
+static SSeatBack s_seatBack[COOP_MAX_PLAYERS];
 static const float kBrakeAfter = 1.0f;    // seconds without a word: their vehicle is slowed down
 static const float kBrakeFor   = 20.0f;   // seconds at most
 
@@ -619,8 +624,11 @@ void CoopNetDriveHost()
 			// come back a moment later, to the seat they were saved in, run 405)
 			if (!CoopNetWaiting())
 				g_pCoop->NetDriverGone(i);
+			s_seatBack[i].fSince = 0;
 			continue;
 		}
+		if (s_seatBack[i].idVeh && !CoopNetWaiting())
+			g_pCoop->NetDriverBack(i);
 		CXServerSlot *pSlot = CoopNetSlot(i);
 		if (!pSlot)
 			continue;
@@ -981,13 +989,49 @@ void CCoopManager::NetDriverGone(int nSlot)
 	bool bGlider = pVeh && stricmp(pVeh->GetEntityClassName(), "Paraglider") == 0;
 	if (bGlider || !pVeh)
 		return;                              // (they stay where they are)
-	char sz[96];
-	_snprintf(sz, sizeof(sz), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)pPlayer->GetEntity()->GetId());
+	char sz[160];
+	int nBody = (int)pPlayer->GetEntity()->GetId();
+	_snprintf(sz, sizeof(sz), "if (Coop_NoteSeat) then Coop_NoteSeat(%d); end if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", nBody, nBody);
 	sz[sizeof(sz) - 1] = 0;
 	RunScript(sz);
 	bool bOut = !pPlayer->m_pVehicle;
 	bool bRides = bOut && StartRide(nSlot, pPlayer, pVeh, "their PC is gone, the seat is free", true);
 	CoopTrack("online: P%d is gone at the wheel or gun of %s: %s", nSlot + 1, pVeh->GetName(), !bOut ? "could not get them out" : bRides ? "rides along" : "beside it");
+	SSeatBack &s = s_seatBack[nSlot];
+	s.idVeh = bRides ? pVeh->GetId() : 0;
+	s.idBody = (EntityId)nBody;
+	s.nLevel = m_nLevelCounter;
+	s.fSince = 0;
+}
+
+// Their PC answers again after a standstill (run 416: they stayed a passenger of the car they
+// had driven, with nobody at the wheel). A second later, so that their PC has the car where it
+// is here before it says where the car is.
+void CCoopManager::NetDriverBack(int nSlot)
+{
+	SSeatBack &s = s_seatBack[nSlot];
+	SCoopPlayer &p = m_players[nSlot];
+	CPlayer *pPlayer = GetPlayer(p.id);
+	IEntity *pVeh = GetEntity(s.idVeh);
+	if (!pPlayer || !pVeh || s.nLevel != m_nLevelCounter || p.id != s.idBody || p.idRide != s.idVeh || p.bDowned || !pPlayer->IsAlive())
+	{
+		s.idVeh = 0;                         // (out, down or another level: over)
+		return;
+	}
+	float fNow = CoopSeconds();
+	if (CoopNetSilence(nSlot) > 0.5f || s.fSince <= 0 || s.fSince > fNow)
+	{
+		s.fSince = fNow;
+		return;
+	}
+	if (fNow - s.fSince < 1.0f)
+		return;
+	s.idVeh = 0;
+	EndRide(nSlot, pPlayer, "their PC is back", false);
+	int nSeat = TakeGameSeat(nSlot, pPlayer, pVeh, "their PC is back", false);
+	if (!nSeat)
+		StartRide(nSlot, pPlayer, pVeh, "no free seat", true);
+	CoopTrack("online: P%d's PC is back: %s", nSlot + 1, nSeat == 4 ? "has the seat from before again" : nSeat ? "the seat is taken, has another one" : "rides along");
 }
 
 #endif // FC_LOCAL_COOP

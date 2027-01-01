@@ -704,7 +704,10 @@ int CCoopManager::NetTestRare(int c, int ph)
 		{
 			float d = (pDrv->GetEntity()->GetPos() - pCo->GetEntity()->GetPos()).Length();
 			bool bThere = rn.idSeat == (unsigned short)s_nt.idVeh;
-			PASS_OR(bAnswers && CoopNetSlotId(n) == s_ra.nLink && d < 10.0f && bThere == (nDrv == n ? bDrv : bCo), "afterwards: driver %s, passenger %s, %.1f m apart; the joined player is %s on their PC", bDrv ? "at the wheel" : "on foot",
+			// (the driver's PC was away for 10 s: they rode along meanwhile, and have the wheel again)
+			bool bWheel = bDrv && pDrv->m_stats.inVehicleState == CPlayer::PVS_DRIVER;
+			PASS_OR(bAnswers && CoopNetSlotId(n) == s_ra.nLink && d < 10.0f && bWheel && bCo && bThere, "afterwards: driver %s, passenger %s, %.1f m apart; the joined player is %s on their PC",
+				bWheel ? "at the wheel" : bDrv ? "in another seat" : m_players[nDrv].idRide ? "rides along, NOT at the wheel" : "on foot",
 				bCo ? "aboard" : "on foot", d, bThere ? "aboard" : "on foot");
 		}
 		SeatsEverybodyOut();

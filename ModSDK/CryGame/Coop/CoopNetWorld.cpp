@@ -1305,8 +1305,10 @@ static void EndSeat(SWorldRide &r)
 	if (!pPlayer)
 		return;
 	CoopRideLock(pEnt, false);
-	pEnt->ActivatePhysics(true);
 	pPlayer->m_AnimationSystemEnabled = 1;
+	if (pPlayer->GetVehicle())
+		return;                              // (the word of their real seat was faster: it has their pose and place)
+	pEnt->ActivatePhysics(true);
 	pEnt->ResetAnimations(0);
 	pPlayer->CoopForceStand();
 	if (CoopNetGame()->m_pClient && CoopNetGame()->m_pClient->GetPlayerId() == r.idBody)
