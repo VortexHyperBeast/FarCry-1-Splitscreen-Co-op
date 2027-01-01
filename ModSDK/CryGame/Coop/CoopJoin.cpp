@@ -485,8 +485,9 @@ void CCoopManager::JoinTestStart(const char *szTest)
 	s_jt = SJoinTest();
 	s_jt.bOn = true;
 	bool bScene = strcmp(szTest, "scene") == 0;
-	s_jt.szName = bScene ? "scene" : strcmp(szTest, "shared") == 0 ? "shared" : (szTest[0] == 's' ? "slots" : (szTest[0] == 'p' ? "pictures" : "dropin"));
-	s_jt.nStep = bScene ? 400 : strcmp(szTest, "shared") == 0 ? 300 : (szTest[0] == 's' ? 100 : (szTest[0] == 'p' ? 200 : 0));
+	bool bVote = strcmp(szTest, "vote") == 0;
+	s_jt.szName = bVote ? "vote" : bScene ? "scene" : strcmp(szTest, "shared") == 0 ? "shared" : (szTest[0] == 's' ? "slots" : (szTest[0] == 'p' ? "pictures" : "dropin"));
+	s_jt.nStep = bVote ? 500 : bScene ? 400 : strcmp(szTest, "shared") == 0 ? 300 : (szTest[0] == 's' ? 100 : (szTest[0] == 'p' ? 200 : 0));
 	ICVar *pFake = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_fakepad");
 	s_jt.nWasFake = pFake ? pFake->GetIVal() : 0;
 	if (pFake)
@@ -841,6 +842,85 @@ void CCoopManager::SceneTestCamera(bool bOn)
 		cam.fFOV = pCam ? pCam->GetFov() : DEG2RAD(90.0f);
 	}
 	pClient->SetEntityCamera(cam);
+}
+
+void CoopVoteState(int &nKind, int &nHave, int &nNeed, bool &bDecided);
+
+// coop_selftest=vote: the scene's skip vote with the players of this PC (a level, 2-4 players,
+// each with a controller; player 1 votes with the skip key). The test scene is a camera
+// like a cutscene's (SceneTestCamera). Joined PCs: the online self-test / checklist.
+int CCoopManager::VoteTestStep()
+{
+	int nKind, nHave, nNeed, nAct = 0, act[COOP_MAX_PLAYERS];
+	bool bDone;
+	CoopVoteState(nKind, nHave, nNeed, bDone);
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive && !m_players[i].bRemote)
+			act[nAct++] = i;
+	if (s_jt.nStep > 500 && (s_jt.nLevel != m_nLevelCounter || !GetPlayer(GetP1Id())))
+	{
+		SceneTestCamera(false);
+		JoinTestResult(2, "another level or a load in the middle of it");
+		return -1;
+	}
+	// every player but the ones named in nSkipBits holds A
+	#define HOLDA(skipbits) for (int k = 0; k < nAct; k++) if (act[k] > 0 && !((skipbits) & (1 << act[k])) && m_players[act[k]].nPad >= 0) m_input.Simulate(m_players[act[k]].nPad, COOP_PAD_A, 1.2f, 0)
+	switch (s_jt.nStep)
+	{
+	case 500:
+		if (nAct < 2)
+		{
+			JoinTestResult(2, "needs 2 or more players on this PC");
+			return -1;
+		}
+		for (int k = 1; k < nAct; k++)
+			if (m_players[act[k]].nPad < 0)
+			{
+				JoinTestResult(2, "player %d has no controller", act[k] + 1);
+				return -1;
+			}
+		s_jt.nLevel = m_nLevelCounter;
+		s_jt.nCount = nAct;
+		s_jt.nSlot = act[nAct - 1];          // the one who does not vote and leaves
+		s_jt.nPad = m_players[s_jt.nSlot].nPad;
+		SceneTestCamera(true);
+		return 6;
+	case 501:
+		JoinTestResult(nKind == 1 && nNeed == nAct ? 0 : 1, "scene begins: kind %d, %d of %d must agree", nKind, nHave, nNeed);
+		SkipKey();                       // player 1's vote
+		return 6;
+	case 502:
+		JoinTestResult(nHave == 1 && !bDone && IsCutscene() ? 0 : 1, "one vote of %d: the scene plays on (have %d, decided %d)", nAct, nHave, bDone ? 1 : 0);
+		HOLDA(1 << s_jt.nSlot);
+		return 20;
+	case 503:
+		JoinTestResult(nHave == nAct - 1 && !bDone && IsCutscene() ? 0 : 1, "all but one hold A: 0.8 s later %d of %d, the scene plays on (decided %d)", nHave, nAct, bDone ? 1 : 0);
+		Leave(s_jt.nSlot);               // the one who did not vote leaves: the rest decide
+		return 8;
+	case 504:
+		JoinTestResult(bDone && nNeed == nAct - 1 ? 0 : 1, "that one leaves: %d of %d agree, decided %d", nHave, nNeed, bDone ? 1 : 0);
+		SceneTestCamera(false);
+		return 10;
+	case 505:
+		JoinTestResult(nKind == 0 ? 0 : 1, "scene over: the vote is cleared (kind %d)", nKind);
+		SceneTestCamera(true);
+		return 6;
+	case 506:
+		JoinTestResult(nKind == 1 && nHave == 0 && !bDone ? 0 : 1, "new scene: votes start fresh (have %d, decided %d)", nHave, bDone ? 1 : 0);
+		SkipKey();
+		HOLDA(0);
+		return 20;
+	case 507:
+		JoinTestResult(bDone ? 0 : 1, "everybody now (%d): skipped (have %d of %d)", nAct - 1, nHave, nNeed);
+		SceneTestCamera(false);
+		m_input.Simulate(s_jt.nPad, COOP_PAD_START, 0.2f, 0);      // the one who left comes back
+		return 60;
+	case 508:
+		JoinTestResult(GetPlayerCount() >= s_jt.nCount ? 0 : 2, "the one who left is back (%d player(s))", GetPlayerCount());
+		return -1;
+	}
+	#undef HOLDA
+	return -1;
 }
 
 int CCoopManager::SceneTestStep()
@@ -1780,6 +1860,8 @@ int CCoopManager::JoinTestStep()
 		JoinTestPicture("joined-again");
 		return -1;
 	}
+	if (s_jt.nStep >= 500)
+		return VoteTestStep();
 	if (s_jt.nStep >= 400)
 		return SceneTestStep();
 	if (s_jt.nStep >= 300)

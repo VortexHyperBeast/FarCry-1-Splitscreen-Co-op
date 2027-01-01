@@ -3203,7 +3203,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	_snprintf(s_stMode, sizeof(s_stMode), "%s", szMode ? szMode : "");
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
-	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0 || strcmp(s_stMode, "pictures") == 0 || strcmp(s_stMode, "shared") == 0 || strcmp(s_stMode, "scene") == 0)
+	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0 || strcmp(s_stMode, "pictures") == 0 || strcmp(s_stMode, "shared") == 0 || strcmp(s_stMode, "scene") == 0 || strcmp(s_stMode, "vote") == 0)
 	{
 		JoinTestStart(s_stMode);
 		return;

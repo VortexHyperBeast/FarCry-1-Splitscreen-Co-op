@@ -523,6 +523,12 @@ function Coop_NW_VideoOver()
 end
 
 function Coop_NW_StopVideo(ui)
+	-- A skip is a vote (CoopVote.cpp): it only goes through when everybody agreed
+	-- (g_CoopForceStop = 1, set by whoever ends the video for everybody).
+	if (g_CoopForceStop ~= 1 and Game.CoopVoteVideo and type(UI.PageCutScenePlayer) == "table" and type(UI.PageCutScenePlayer.GUI) == "table") then
+		local playing = UI.PageCutScenePlayer.GUI.CutScene:IsPlaying();
+		if (playing and tonumber(playing) ~= 0 and Game:CoopVoteVideo() == 1) then return; end
+	end
 	if (g_CoopNetRole == 2 and g_NWVideo) then
 		local on = UI.PageCutScenePlayer.GUI.CutScene:IsPlaying();
 		if (on and tonumber(on) ~= 0) then
@@ -537,6 +543,14 @@ end
 function Coop_NW_VideoFinished(page)
 	Coop_NW_VideoOver();
 	return Coop_NW_VideoFinishedOrig(page);
+end
+
+-- (also without online: a skipped video is a vote in every co-op game)
+function Coop_NW_PatchStop()
+	if (UI and type(UI.StopCutScene) == "function" and UI.StopCutScene ~= Coop_NW_StopVideo and type(UI.PageCutScenePlayer) == "table") then
+		Coop_NW_StopVideoOrig = UI.StopCutScene;
+		UI.StopCutScene = Coop_NW_StopVideo;
+	end
 end
 
 -- Again and again: scripts that load anew bring back the game's own functions.
@@ -570,10 +584,7 @@ function Coop_NW_Patch()
 		Coop_NW_VideoOrig = Coop_PlayCutSceneOrig;
 		Coop_PlayCutSceneOrig = Coop_NW_Video;
 	end
-	if (UI and type(UI.StopCutScene) == "function" and UI.StopCutScene ~= Coop_NW_StopVideo and type(UI.PageCutScenePlayer) == "table") then
-		Coop_NW_StopVideoOrig = UI.StopCutScene;
-		UI.StopCutScene = Coop_NW_StopVideo;
-	end
+	Coop_NW_PatchStop();
 	if (UI and type(UI.PageCutScenePlayer) == "table" and type(UI.PageCutScenePlayer.Finished) == "function" and UI.PageCutScenePlayer.Finished ~= Coop_NW_VideoFinished) then
 		Coop_NW_VideoFinishedOrig = UI.PageCutScenePlayer.Finished;
 		UI.PageCutScenePlayer.Finished = Coop_NW_VideoFinished;
@@ -808,15 +819,17 @@ function Coop_Net_VidSkip(from, name)
 	if (g_CoopNetRole ~= 1 or g_NWHostVideo ~= name or not UI) then return; end
 	local can = UI.PageCutScenePlayer.bCanSkip;
 	if (not can or tonumber(can) == 0) then return; end
-	Game:CoopTrack("online: P"..from.." skipped the story video "..name);
-	UI:StopCutScene();
+	Game:CoopTrack("online: P"..from.." votes to skip the story video "..name);
+	if (Game.CoopVoteFrom) then Game:CoopVoteFrom(from); end
 end
 
 function Coop_Net_VidEnd(from, name)
 	if (g_CoopNetRole ~= 2 or g_NWVideo ~= name or not UI) then return; end
 	Game:CoopTrack("online: the host's video "..name.." is over");
 	g_NWVideo = nil;      -- (not a skip of ours)
+	g_CoopForceStop = 1;
 	UI:StopCutScene();
+	g_CoopForceStop = nil;
 end
 
 -- A level event shakes the camera of the whole team (Coop_MissionEvent).
@@ -941,7 +954,7 @@ end
 function Coop_NW_Gone()
 	local on = g_NWVideo;
 	g_NWVideo = nil;
-	if (on and UI and UI.StopCutScene) then UI:StopCutScene(); end
+	if (on and UI and UI.StopCutScene) then g_CoopForceStop = 1; UI:StopCutScene(); g_CoopForceStop = nil; end
 end
 
 function Coop_Net_Goals(from, text)

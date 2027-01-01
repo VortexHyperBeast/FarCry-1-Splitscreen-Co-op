@@ -1,6 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.12 (in work), UNTESTED
+- Skipping a cutscene or a story video is a VOTE (`CoopVote.cpp`): it is skipped for everybody only when everybody watching agreed (hold A 0.8 s; the skip key space / F7 =
+  player 1's vote; a skip on the video page counts too). One who does not vote lets it play to the end, so nobody loads the next level while another still watches.
+  Units: each local player, and a joined PC as one (all its players vote together). Those who leave or lose the connection stop counting, joiners during the scene
+  do not start to, votes start anew per scene, alone it skips at once. The credits are not voted on (the game is over, each PC has its own). Text "SKIP: 2 of 3 agree - hold A
+  to vote" (`DrawVote`); online new messages `eWVote` / `eWVoteInfo` (raise `kProtocol` when merging). Self-test `coop_selftest=vote`, list `coop-tests/v2.12-skip-vote-checklist.md`.
+  Compiles only, UNTESTED in the game.
 - Pause menu, checkpoints: the numbers in the rows, which v2.11 never showed: the engine keeps a page's open function from the start, so the changed one in the
   script table never ran (nor the log line "pause checkpoints:", since it was written). Now called from `CUIScreen::OnActivate` (`MenuPageOpened`).
   The empty picture beside some rows is the original's: it has pictures only for the levels' own checkpoints, not for numbers that tests make up.

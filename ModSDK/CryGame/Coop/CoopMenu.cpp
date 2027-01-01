@@ -211,6 +211,7 @@ void CCoopManager::PreUpdate()
 	BeginLightFrame();
 	m_input.Update();
 	UpdateDisplay();
+	VoteTick();
 	UpdateCutscene();
 	VideoSkip();
 	KeepPartnersAwake();

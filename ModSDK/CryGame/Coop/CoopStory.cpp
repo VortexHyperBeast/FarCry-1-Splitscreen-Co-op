@@ -451,43 +451,6 @@ void CCoopManager::OnCutscene(bool bStart)
 	CoopTrack("the cutscene moved player 1 by %.0f m: %d teammate(s) brought along", fMoved, nMoved);
 }
 
-// The game skips a cutscene with the space bar: A held on any player's
-// controller does the same.
-void CCoopManager::CutsceneSkip()
-{
-	static float s_fHeld = 0;
-	static bool s_bDone = false;
-	bool bHeld = false;
-	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-	{
-		const SCoopPlayer &p = m_players[i];
-		if (p.bActive && p.nPad >= 0 && m_input.GetPad(p.nPad).connected && m_input.GetPad(p.nPad).Held(COOP_PAD_A))
-			bHeld = true;
-	}
-	// (A already held when it started does not count: let go first)
-	if (!m_bHiddenForCutscene || CoopNetWaiting())
-		s_bDone = bHeld;
-	if (!bHeld || m_pGame->m_bMenuOverlay)
-	{
-		s_fHeld = 0;
-		s_bDone = false;
-		return;
-	}
-	if (s_bDone)
-		return;
-	s_fHeld += m_pGame->GetSystem()->GetITimer()->GetFrameTime();
-	if (s_fHeld < 0.8f)
-		return;
-	s_fHeld = 0;
-	s_bDone = true;
-	IMovieSystem *pMovie = m_pGame->GetSystem()->GetIMovieSystem();
-	if (pMovie)
-	{
-		CoopTrack("cutscene skipped (A held)");
-		pMovie->StopAllCutScenes();
-	}
-}
-
 bool CCoopManager::IsVideoUp(bool *pCredits) const
 {
 	CUISystem *pUI = m_pGame->GetUISystem();
@@ -501,15 +464,17 @@ bool CCoopManager::IsVideoUp(bool *pCredits) const
 	return bCredits || (pVideo && pUI->IsScreenActive(pVideo));
 }
 
-// Story videos and the credits: A held 0.8 s on any controller, where the game
-// has ESC and the space bar.
+// Story videos (one player watching) and the credits: A held 0.8 s on any controller,
+// where the game has ESC and the space bar.
 void CCoopManager::VideoSkip()
 {
 	static float s_fHeldFrom = -1;
 	static bool s_bWait = true;     // an A held since before the video: let go first
 	bool bCredits = false;
-	if (!IsVideoUp(&bCredits) || m_bMenuOpen)
+	if (!IsVideoUp(&bCredits) || m_bMenuOpen || (!bCredits && VoteNeeded()))
 	{
+		// (several players watch a video: a skip is a vote, VotePads; the credits are
+		// for whoever holds A, the game is over by then)
 		s_bWait = true;
 		s_fHeldFrom = -1;
 		return;

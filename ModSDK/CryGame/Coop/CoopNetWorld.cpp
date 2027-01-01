@@ -1647,10 +1647,10 @@ static void OnWorld(int nFrom, CStream &stm)
 	if (CoopNetHosting())
 	{
 		IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
-		if (nType == eWSkip && pMovie)
+		if (nType == eWSkip || nType == eWVote)
 		{
-			CoopTrack("online: P%d skips the cutscene", nFrom + 1);
-			pMovie->StopAllCutScenes();
+			// (a vote: the scene is skipped when everybody agreed, CoopVote.cpp)
+			CoopVoteNet(nFrom);
 		}
 		if (nType == eWReady)
 			CoopNetReadyMsg(nFrom, stm);
@@ -1746,6 +1746,9 @@ static void OnWorld(int nFrom, CStream &stm)
 	}
 	case eWLabel:
 		stm.Read(s_szLabel[CoopNetForLocal()]);
+		return;
+	case eWVoteInfo:
+		CoopVoteInfoMsg(stm);
 		return;
 	case eWRest:
 		ClientRest(stm);

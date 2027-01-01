@@ -2935,14 +2935,10 @@ void CCoopManager::RouteTick()
 		if (fReal - s_rt.fSkipAt > 3.0f)
 		{
 			s_rt.fSkipAt = fReal;
-			int nPad = -1;
-			for (int k = 0; k < COOP_MAX_PLAYERS && nPad < 0; k++)
-			{
-				s_rt.nSkipPad = (s_rt.nSkipPad + 1) % COOP_MAX_PLAYERS;
-				if (m_players[s_rt.nSkipPad].bActive)
-					nPad = m_players[s_rt.nSkipPad].nPad >= 0 ? m_players[s_rt.nSkipPad].nPad : s_rt.nSkipPad;
-			}
-			TestPad(s_rt.nSkipPad, nPad < 0 ? 0 : nPad, COOP_PAD_A, 1.3f, 0, false);
+			// (skipping is a vote: every player on this PC holds A, CoopVote.cpp)
+			for (int k = 0; k < COOP_MAX_PLAYERS; k++)
+				if (m_players[k].bActive && !m_players[k].bRemote)
+					TestPad(k, m_players[k].nPad >= 0 ? m_players[k].nPad : k, COOP_PAD_A, 1.3f, 0, false);
 		}
 		return;
 	}
