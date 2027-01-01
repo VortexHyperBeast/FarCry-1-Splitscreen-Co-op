@@ -1,6 +1,8 @@
 # Splitscreen features, online (joined PC = "JP")
 
 PASS (N) = seen working on the test PC with two copies, build N. AUTO (N) = passed in the automatic cases of build N. CODE = there, never tried online. OWN = by design different.
+`online:rare` (UNTESTED, `CoopNetTestRare.inl`): games that stand still, joining during the host's loads, host in the main menu meanwhile, both at one pickup or enemy, 15 / 20 / 1000 frames a second, cheats set on the joined PC, ten loads and ten level changes with memory, an own splitscreen game before coming back, three PCs.
+
 Case names: `coop_selftest=online:NAME` (`CoopNetTest.cpp`); "f:" = part of `online:features` (the splitscreen self-tests with the joined player as player 2). "vehicles" = `online:vehicles` (`CoopNetTestCars.inl`). "U.." / "C.." = steps by hand (`online-untested-situations.md`, `v1.94-vehicles-features-checklist.md`).
 
 ## Alone
@@ -48,13 +50,13 @@ Case names: `coop_selftest=online:NAME` (`CoopNetTest.cpp`); "f:" = part of `onl
 
 | | down | reviving | driving | riding along | at a gun | cutscene | loading | away |
 |---|---|---|---|---|---|---|---|---|
-| leaves | leavedown AUTO | leaverevive new | leavedrive AUTO | leaveride new | leavegun AUTO, comes back frozen (fixed in 345, untested) | U17 hand | U15, U16 hand | - |
+| leaves | leavedown AUTO | leaverevive new | leavedrive AUTO | leaveride new | leavegun AUTO, comes back frozen (fixed in 345, untested) | leavescene AUTO | joinquit AUTO, U16 hand | - |
 | connection lost | lostdown AUTO | - | PASS (319) | - | - | - | - | - |
 | checkpoint load | loaddown, loaddownh AUTO | - | loaddrive AUTO | loadride new | - | - | loadtwice new | loadaway AUTO |
 | next level | nextdown AUTO | - | nextdrive (only when asked for) | - | - | - | - | - |
 | cutscene | scenedown AUTO | - | scenedrive FAIL (340) | - | - | - | - | scenejoin AUTO |
 | goes down | alldown new | - | f:mix | f:seats | gun AUTO | f:mix | - | - |
-| host's PC stands still | - | - | U5 hand | U5 hand | - | - | - | - |
-| joined PC stands still | - | - | U5 hand | U5 hand | - | - | - | still AUTO |
+| host's PC stands still | - | - | - | - | - | - | - | stillhost15, stillboth AUTO |
+| joined PC stands still | - | - | stilldrive AUTO | stillride AUTO | - | - | - | still, still15, still80 AUTO |
 | vehicle destroyed | - | - | vehicles new | vehicles new | - | - | - | - |
 | gets out while it moves | - | - | - | vehicles new | - | - | - | - |

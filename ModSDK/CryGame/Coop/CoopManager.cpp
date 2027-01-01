@@ -3015,6 +3015,11 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		NetTestStart(szMode[6] == ':' ? szMode + 7 : "");
 		return;
 	}
+	if (szMode && strnicmp(szMode, "own", 3) == 0 && (!szMode[3] || szMode[3] == ' '))
+	{
+		CoopNetTestOwn();
+		return;
+	}
 	if (SelfTestWait(szMode))
 		return;
 	s_stPass = s_stFail = s_stSkip = 0;
@@ -3723,6 +3728,13 @@ void CCoopManager::TeamTestCheck(int nCheck, int nPlayer)
 		break;
 	}
 	}
+}
+
+// The pickup TestPlace put in front of a player (0 = none) and its weapon.
+EntityId CoopPlacedPickup(int nSlot, int &nWeapon)
+{
+	nWeapon = s_placedW[nSlot];
+	return s_plEnt[nSlot];
 }
 
 // For the tests in CoopStory.cpp: the enemy fetched for a player (0 = none) and the health it had
