@@ -1520,6 +1520,10 @@ EntityId CXClient::GetPlayerId() const
 //////////////////////////////////////////////////////////////////////
 void CXClient::SetPlayerID( EntityId wPlayerID )
 {
+#ifdef FC_LOCAL_COOP
+	if (m_wPlayerID != wPlayerID && g_pCoop && g_pCoop->IsCoopSession())
+		CoopTrack("this PC's player: entity %d, before %d", (int)wPlayerID, (int)m_wPlayerID);
+#endif
 	m_wPlayerID=wPlayerID;
 	IEntity *pPlayer = 0;
 	
