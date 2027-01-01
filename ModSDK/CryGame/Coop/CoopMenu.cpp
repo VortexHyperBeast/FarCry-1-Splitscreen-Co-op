@@ -3460,6 +3460,25 @@ void CCoopManager::UpdateCheckpointClick()
 			"   local lv = getglobal(\"g_LevelName\"); local pr = getglobal(\"g_playerprofile\"); if (not pr or pr == \"\") then pr = \"default\"; end;"
 			"   local sl = Game:GetSaveGameList(pr); local n = 0; local m = 0; local names = \"\";"
 			"   if (sl) then for i, sv in sl do n = n + 1; if (strlower(tostring(sv.Level)) == strlower(tostring(lv))) then m = m + 1; end; if (n <= 4) then names = names..\" \"..tostring(sv.Level); end; end; end;"
+			// Co-op: the rows again, with the checkpoint's number in front (1 = the level's
+			// start): date and time alone did not tell them apart.
+			"   if (sl and g_CoopGameRunning == 1 and m > 0) then"
+			"    local l = s.CheckpointList; local k = 0; local nLast = nil;"
+			"    l:Clear(); UI.PageInGameSingle.CheckpointName = {};"
+			"    for i, sv in sl do if (strlower(tostring(sv.Level)) == strlower(tostring(lv))) then"
+			"     k = k + 1;"
+			"     local fn = strsub(sv.Filename, 1, strlen(sv.Filename) - 4);"
+			"     local p1, p2, num = strfind(fn, \"_(%d+)$\");"
+			"     local d1 = sv.Month; local d2 = sv.Day;"
+			"     if (getglobal(\"g_language\") and strlower(getglobal(\"g_language\")) == \"french\") then d1 = sv.Day; d2 = sv.Month; end;"
+			"     local t = format(\"%.2d/%.2d/%.2d [%.2d:%.2d:%.2d]\", d1, d2, sv.Year, sv.Hour, sv.Minute, sv.Second);"
+			"     if (num) then t = num..\":  \"..t; end;"
+			"     if (k == m) then t = t..\" @CheckpointLast\"; end;"
+			"     nLast = l:InsertItem(0, t); UI.PageInGameSingle.CheckpointName[nLast] = fn;"
+			"    end; end;"
+			"    if (nLast) then UI:SetFocus(l); l:SelectIndex(nLast); end;"
+			"    UI.PageInGameSingle:SetPicture();"
+			"   end;"
 			"   Game:CoopTrack(\"pause checkpoints: level '\"..tostring(lv)..\"', profile \"..tostring(pr)..\", \"..n..\" saves, \"..m..\" of this level (levels:\"..names..\")\");"
 			"  end;"
 			" end;"
@@ -3977,6 +3996,25 @@ void CCoopManager::RunScript(const char *szCode)
 	}
 }
 
+// checkpoint_LEVEL_MISSION_NUMBER(.sav)
+bool CCoopManager::LevelOfSave(const char *szFile, string &szLevel, string &szMission)
+{
+	ScanLevels();
+	for (size_t i = 0; i < m_levels.size(); i++)
+	{
+		string szStart = "checkpoint_" + m_levels[i] + "_";
+		if (strnicmp(szFile, szStart.c_str(), szStart.size()) != 0)
+			continue;
+		const char *szRest = szFile + szStart.size(), *szEnd = strrchr(szRest, '_');
+		if (!szEnd || szEnd == szRest || !isdigit((unsigned char)szEnd[1]))
+			return false;
+		szLevel = m_levels[i];
+		szMission = string(szRest, szEnd - szRest);
+		return true;
+	}
+	return false;
+}
+
 // Co-op saves, newest first.
 void CCoopManager::ScanCoopSaves()
 {
@@ -4006,15 +4044,8 @@ void CCoopManager::ScanCoopSaves()
 		// The level is in the save's header, and nearly always in its name too
 		// (checkpoint_LEVEL_MISSION_NUMBER): unpacking every save of a whole campaign
 		// here froze the game for 2 s each time this screen was opened (build 416).
-		string szLevel = save.szFile;
-		bool bNamed = false;
-		for (size_t i = 0; i < m_levels.size() && !bNamed; i++)
-		{
-			string szStart = "checkpoint_" + m_levels[i] + "_";
-			bNamed = strnicmp(save.szFile.c_str(), szStart.c_str(), szStart.size()) == 0;
-			if (bNamed)
-				szLevel = m_levels[i];
-		}
+		string szLevel = save.szFile, szMission;
+		bool bNamed = LevelOfSave(save.szFile.c_str(), szLevel, szMission);
 		string szPath = szDir + fd.name;
 		unsigned int nBits = bNamed ? 0 : pSystem->GetCompressedFileSize((char *)szPath.c_str());
 		if (nBits)

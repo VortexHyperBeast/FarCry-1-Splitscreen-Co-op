@@ -200,6 +200,7 @@ public:
 	string SavedWeapons();                       // for a save: the own weapon of whoever has a seat, a gun or a ladder
 	void SavedWeapons(const char *sz);           // ... read back, 0: an older save without them
 	bool UseCoopSaves() const;                   // save/load path and the save list
+	bool LevelOfSave(const char *szFile, string &szLevel, string &szMission);   // from the name of a checkpoint (false: it says nothing)
 	bool CoopGameRunning() const;                // a co-op game is being played (maybe paused)
 	void OnStartOrLoad(bool bStartLevel);        // StartLevel / LoadGame message is being run
 	void FlushLights();                                              // one full view is drawn instead of the split ones

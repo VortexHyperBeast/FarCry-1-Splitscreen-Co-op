@@ -13,13 +13,13 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## State (2027-01-01)
 - Published release: v1.78 = coop-run286 (splitscreen), `main`. It has the partner-body-after-second-load fault (fixed in v2.04, tell Vortex).
-- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v2.04 = coop-run429 (whole campaign online in god mode in one go, all 20 real ends, 423 PASS, 0 FAIL, 5 FORCED in Swamp, no crash). Newest build: v2.09 = coop-run458 (pre-release, protocol 11, UNTESTED; skip 446, 448).
+- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v2.04 = coop-run429 (whole campaign online in god mode in one go, all 20 real ends, 423 PASS, 0 FAIL, 5 FORCED in Swamp, no crash). Newest build: v2.10 = coop-run461 (pre-release, protocol 11, UNTESTED; 458 = v2.09 is good; skip 446, 448).
 - v2.04 (429) on the test PC: own body after three loads (splitscreen 2P, 4P) PASS, rare cases of its steps 1 and 2 PASS (12/0, 20/0).
 - v2.05 (434) on the test PC: loads self-test 62/0, checkpoints written in 10 ms instead of 66, older saves load. R1 FAIL (partner taken off the mounted gun by the load), fixed in v2.06.
 - v2.06: that, and the blocker of Swamp (a joined player's place was no number after getting out of a car). Seen working on 438 (Swamp online 0 forced, R1, R4, R5). R2 (driver without a weapon after a load) FAIL, fixed in v2.07. Splitscreen campaign with 4 on 438 PASS: all 20 levels, 428 PASS, 0 FAIL, 0 FORCED, no crash.
 - v2.07 (443): co-op screen still stands still 2.2 s on first opening (shader compiler for merc_scout_mp.cgf at each start). v2.09 keeps its results (Shaders/Cache/Coop): 0.25 s, seen on 458; the rest moves to the start of the game in v2.10, UNTESTED. Everything else of its list PASS. Splitscreen campaign with 2 on 443 PASS: 428 steps, 0 FAIL, 0 FORCED.
 - Flicker in player 1's view (splitscreen, Pier), seen by Vortex, also in v1.78: gun, people and things near a player vanish while another looks there from far away (the engine uses the other view's distance). Fixed in v2.09 (`coop_near_draw`), and the ground (`coop_ground_lock`), both seen working on 458. Not checked: scope, long drives while another looks from far away.
-- v2.09 (458): three level changes + two loads without a crash, self-test `saves` 16/16 with 2 and 4. Rest of `v2.09-online-checklist.md` runs. v2.10 in source: `v2.10-online-checklist.md`.
+- v2.09 (458): three level changes + two loads without a crash, self-test `saves` 16/16 with 2 and 4. Water car 18/0, no visible flicker left in Pier. v2.10: `v2.10-online-checklist.md`. v2.11 in source: checkpoint page (no unpacking, numbers).
 
 ## Next steps
 1. Fix what the v2.08 lists find (watch "script stack:", "freeze:", "error" lines).

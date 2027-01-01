@@ -2816,6 +2816,24 @@ int CScriptObjectGame::GetSaveGameList(IFunctionHandler *pH)
 			}
 			s_seenSaves.erase(s_seenSaves.begin() + nSeen);
 		}
+		// A co-op checkpoint's name says the level and the file when it was written: no
+		// unpacking even the first time (458: 465 ms on the pause menu's checkpoint page).
+		SFoundSaveGame named;
+		struct tm *pTm = 0;
+		if (g_pCoop && g_pCoop->UseCoopSaves() && sFindData.size > 0 && g_pCoop->LevelOfSave(sFindData.name, named.szLevel, named.szMission))
+			pTm = _localtime64(&sFindData.time_write);
+		if (pTm)
+		{
+			named.szFileName = sFindData.name;
+			named.iYear = pTm->tm_year + 1900;
+			named.iMonth = pTm->tm_mon + 1;
+			named.iDay = pTm->tm_mday;
+			named.iHour = pTm->tm_hour;
+			named.iMinute = pTm->tm_min;
+			named.iSecond = pTm->tm_sec;
+			vSaveList.push_back(named);
+			continue;
+		}
 #endif
 		CDefaultStreamAllocator sa;
 		CStream stm(300, &sa); 
