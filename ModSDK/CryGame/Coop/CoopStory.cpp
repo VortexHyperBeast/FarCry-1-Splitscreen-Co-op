@@ -404,6 +404,8 @@ void CCoopManager::OnCutscene(bool bStart)
 		CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
 		if (!pPlayer || !pPlayer->IsAlive())
 			continue;
+		if (p.bDowned)
+			CoopTrack("after the cutscene: P%d is down (bled out %d, waits back %d, remote %d)", i + 1, p.bBledOut ? 1 : 0, p.bWaitsBack ? 1 : 0, p.bRemote ? 1 : 0);
 		// (bled out and waiting: back with the team now. The restart after bleeding out stays.)
 		if (p.bDowned && p.bBledOut && p.bWaitsBack && (i > 0 || (pP1Ent->GetPos() - s_vCutP1Pos).Length() < 6.0f))
 		{

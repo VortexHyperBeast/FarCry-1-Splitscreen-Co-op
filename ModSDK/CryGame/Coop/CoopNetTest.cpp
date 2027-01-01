@@ -1208,7 +1208,7 @@ static void HostFrame()
 enum
 {
 	NC_SYNC, NC_MOVE, NC_SHOOT, NC_DOWNJ, NC_DOWNH, NC_GUN, NC_MENU, NC_SCREEN, NC_STILL, NC_LEAVEDOWN, NC_LOSTDOWN, NC_LEAVEDRIVE, NC_LEAVEGUN,
-	NC_LOADDOWN, NC_LOADDRIVE, NC_LOADDOWNH, NC_LOADAWAY, NC_BLEED, NC_RESPAWN, NC_SCENEDOWN, NC_SCENEDRIVE, NC_SCENEJOIN, NC_SCENENOVOTE, NC_SCENELATE, NC_VIDEO, NC_VIDEOHOST,
+	NC_LOADDOWN, NC_LOADDRIVE, NC_LOADDOWNH, NC_LOADAWAY, NC_BLEED, NC_RESPAWN, NC_SCENEDOWN, NC_SCENEDRIVE, NC_SCENEJOIN, NC_SCENENOVOTE, NC_SCENELATE, NC_SCENEDOWNEND, NC_VIDEO, NC_VIDEOHOST,
 	NC_STILLHOST, NC_ALLDOWN, NC_LOADTWICE, NC_LOADRIDE, NC_LEAVERIDE, NC_LEAVEREVIVE, NC_NEXTDOWN, NC_NEXTDRIVE,
 	NC_NADE, NC_LIGHT, NC_LADDER, NC_LEAVELADDER, NC_LEAVESCENE,
 	NC_GUNSEAT, NC_LEAVEGUNSEAT, NC_LOADGUNSEAT,
@@ -1243,6 +1243,7 @@ static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT
 	{ "scenejoin", "comes back in the middle of a cutscene", true },
 	{ "scenenovote", "a cutscene: only the host votes to skip, it plays on for both", true },
 	{ "scenelate", "a cutscene: the joined PC stands still at its end, the host waits for it, both leave together", true },
+	{ "scenedownend", "a cutscene plays to its end by itself while the joined player is down: up again after it", true },
 	{ "video", "a story video: both vote, it ends for both", true },
 	{ "videohost", "a story video: only the host votes, it plays on", true },
 	{ "stillhost", "the host's PC stands still for 12 s, both go on", true },
@@ -2321,6 +2322,7 @@ int CCoopManager::NetTestCase(int c, int ph)
 	case NC_SCENEDOWN:
 	case NC_SCENENOVOTE:
 	case NC_SCENELATE:
+	case NC_SCENEDOWNEND:
 	case NC_SCENEJOIN:
 	case NC_LEAVESCENE:
 	case NC_NEXTDOWN:
@@ -2846,7 +2848,7 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 	SRepPlayer &rn = r.players[n];
 	CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0, *pP1 = GetPlayer(GetP1Id());
 	IEntity *pEnt = pMe ? pMe->GetEntity() : 0, *pP1Ent = pP1 ? pP1->GetEntity() : 0;
-	bool bScene = c == NC_SCENEDOWN || c == NC_SCENEDRIVE || c == NC_SCENEJOIN || c == NC_LEAVESCENE || c == NC_SCENENOVOTE || c == NC_SCENELATE;
+	bool bScene = c == NC_SCENEDOWN || c == NC_SCENEDRIVE || c == NC_SCENEJOIN || c == NC_LEAVESCENE || c == NC_SCENENOVOTE || c == NC_SCENELATE || c == NC_SCENEDOWNEND;
 	bool bDrive = c == NC_LEAVEDRIVE || c == NC_LOADDRIVE || c == NC_SCENEDRIVE || c == NC_NEXTDRIVE;
 	bool bLoad = c == NC_LOADDOWN || c == NC_LOADDRIVE || c == NC_LOADDOWNH || c == NC_LOADAWAY || c == NC_LOADTWICE || c == NC_LOADRIDE;
 	bool bNext = c == NC_NEXTDOWN || c == NC_NEXTDRIVE;
@@ -3296,6 +3298,8 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 			return fIn < 4.0f ? 0 : 1;
 		if (fIn < 3.0f)
 			return 0;
+		if (c == NC_SCENEDOWNEND)
+			return 1;       // (nobody votes: it plays to its end)
 		// (a skip is a vote: everybody holds A; in "novote" only the host does)
 		for (int k = 0; k < COOP_MAX_PLAYERS; k++)
 			if (m_players[k].bActive && (k == 0 || c != NC_SCENENOVOTE))
@@ -3307,6 +3311,13 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 	{
 		if (c == NC_SCENEJOIN)
 			return 1;
+		if (c == NC_SCENEDOWNEND)
+		{
+			// (the joined player is down on purpose, from the start; the scene runs out by itself)
+			if ((IsCutscene() || (r.h.nFlags & RH_CUT)) && fIn < 200.0f)
+				return 0;
+			return 1;
+		}
 		if (c == NC_SCENENOVOTE)
 		{
 			if (fNow - s_nt.f2 < 5.0f)
