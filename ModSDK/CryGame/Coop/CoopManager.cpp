@@ -1322,6 +1322,14 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 				*pBroughtBack = true;
 			return pOld;
 		}
+		// (the new body takes the same seat again: a partner saved at the wheel came back as a
+		// passenger, with nobody driving)
+		if (pOldPlayer && pOldPlayer->IsAlive() && pOldPlayer->m_pVehicle)
+		{
+			char szCode[96];
+			_snprintf(szCode, sizeof(szCode), "if (Coop_NoteSeat) then Coop_NoteSeat(%d); end", (int)pOld->GetId());
+			RunScript(szCode);
+		}
 		m_pGame->m_pServer->m_pISystem->RemoveEntity(pOld->GetId(), true);
 	}
 

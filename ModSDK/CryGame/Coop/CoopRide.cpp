@@ -365,8 +365,8 @@ int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, c
 	CoopGetNumber(pSS, "g_CoopSeatResult", nSeat);
 	if (nSeat > 0)
 	{
-		CryLogAlways("[Coop] P%d takes the %s seat of %s (%s)", nSlot + 1, nSeat == 1 ? "gunner" : (nSeat == 3 ? "gun" : "passenger"), pVehicle->GetName(), szWhy);
-		CoopTrack("P%d vehicle: took the game's %s seat of %s '%s' (%s)", nSlot + 1, nSeat == 1 ? "gunner" : (nSeat == 3 ? "gun" : "passenger"),
+		CryLogAlways("[Coop] P%d takes the %s seat of %s (%s)", nSlot + 1, nSeat == 1 ? "gunner" : (nSeat == 3 ? "gun" : nSeat == 4 ? "saved" : "passenger"), pVehicle->GetName(), szWhy);
+		CoopTrack("P%d vehicle: took the game's %s seat of %s '%s' (%s)", nSlot + 1, nSeat == 1 ? "gunner" : (nSeat == 3 ? "gun" : nSeat == 4 ? "saved" : "passenger"),
 			pVehicle->GetEntityClassName(), pVehicle->GetName(), szWhy);
 	}
 	return nSeat;

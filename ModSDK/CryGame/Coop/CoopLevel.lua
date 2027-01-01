@@ -1683,6 +1683,43 @@ function Coop_GunSeatFree(vid)
 	return 0;
 end
 
+-- A partner's body from a checkpoint saved in a vehicle is replaced by a new one (it
+-- cannot walk): the new one takes the seat of the old.
+function Coop_NoteSeat(pid)
+	local p = System:GetEntity(pid);
+	if (type(p) ~= "table" or type(p.theVehicle) ~= "table") then return; end
+	local v = p.theVehicle;
+	local seat;
+	if (type(v.driverT) == "table" and v.driverT.entity == p) then seat = v.driverT;
+	elseif (type(v.gunnerT) == "table" and v.gunnerT.entity == p) then seat = v.gunnerT;
+	elseif (type(v.passengersTT) == "table" and v.passengerLimit) then
+		for i = 1, v.passengerLimit do
+			if (type(v.passengersTT[i]) == "table" and v.passengersTT[i].entity == p) then seat = v.passengersTT[i]; end
+		end
+	end
+	if (not seat) then return; end
+	if (type(g_CoopSavedSeat) ~= "table") then g_CoopSavedSeat = {}; end
+	g_CoopSavedSeat[p:GetName()] = { vid = v.id, seat = seat, old = p, at = _time };
+end
+
+function Coop_TakeSavedSeat(v, p)
+	local s = type(g_CoopSavedSeat) == "table" and g_CoopSavedSeat[p:GetName()];
+	if (not s) then return nil; end
+	g_CoopSavedSeat[p:GetName()] = nil;
+	if (s.vid ~= v.id or _time - s.at > 60) then return nil; end
+	if (s.seat.entity == s.old) then s.seat.entity = nil; end
+	if (s.seat.entity) then return nil; end
+	if (p.cnt) then p.cnt.use_pressed = nil; end
+	p.lasttouchedvehicle = nil;
+	s.seat.entity = p;
+	Coop_CallAs(p, VC.AddUserT, { v, s.seat; n = 2 });
+	if (p.theVehicle ~= v) then
+		if (s.seat.entity == p) then s.seat.entity = nil; end
+		return nil;
+	end
+	return 1;
+end
+
 function Coop_TakeSeat(vid, pid, nAboard, nActive)
 	local v = System:GetEntity(vid);
 	local p = System:GetEntity(pid);
@@ -1690,6 +1727,7 @@ function Coop_TakeSeat(vid, pid, nAboard, nActive)
 	if (type(v.driverT) ~= "table" or v.bParaglider or v.bExploded == 1) then return 0; end
 	if (v.flipTime and v.flipTime > 0) then return 0; end
 	if (VC.VehicleUsable and VC.VehicleUsable(v) == nil) then return 0; end
+	if (Coop_TakeSavedSeat(v, p)) then return 4; end
 	local t = nil;
 	local kind = 0;
 	-- The Buggy's minigun belongs to the driver. Its own seat (the 4th place) is
@@ -3333,6 +3371,7 @@ g_CoopTouch = {};
 -- nothing now. An id is used again for something else, and _time starts again.
 function Coop_ResetLevel()
 	g_CoopHeliHit = {};
+	g_CoopSavedSeat = {};
 	g_CoopTrigBy = {};
 	Coop_DoorLogAt = {};
 	Coop_TrigLogAt = {};

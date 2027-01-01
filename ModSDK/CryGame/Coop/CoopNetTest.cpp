@@ -138,7 +138,8 @@ static unsigned int THash(const char *sz)
 static unsigned int TWeapon(CPlayer *pPlayer)
 {
 	int n = pPlayer->GetSelectedWeaponId();
-	CWeaponClass *pW = n >= 0 ? TGame()->GetWeaponSystemEx()->GetWeaponClass(n) : 0;
+	// (by its id: the plain GetWeaponClass counts the list of this level's weapons)
+	CWeaponClass *pW = n >= 0 ? TGame()->GetWeaponSystemEx()->GetWeaponClassByID(n) : 0;
 	return pW ? THash(pW->GetName().c_str()) : 0;
 }
 
@@ -3389,7 +3390,7 @@ int CCoopManager::NetTestGunSeat(int c, int ph)
 		bool bGun = pP1->m_pVehicle && pP1->m_stats.inVehicleState == CPlayer::PVS_GUNNER;
 		bool bWheel = pMe->m_pVehicle && pMe->m_stats.inVehicleState == CPlayer::PVS_DRIVER;
 		float d = (pEnt->GetPos() - pP1Ent->GetPos()).Length();
-		PASS_OR(bHis && d < 30.0f && (pP1->m_pVehicle != 0) == (r0.idSeat != 0) && (pMe->m_pVehicle != 0) == (rn.idSeat != 0) && !(bGun && bWheel && (bMine || rn.nWeapon)),
+		PASS_OR(bHis && d < 30.0f && bGun && bWheel && r0.idSeat && rn.idSeat && !bMine && !rn.nWeapon,
 			"after the load: the host is %s (there %s) with %s, P%d is %s (there %s) with %s here and %s there, %.0f m apart", bGun ? "at the gun" : pP1->m_pVehicle ? "in another seat" : "on foot", r0.idSeat ? "seated" : "on foot",
 			TWeaponName(TWeapon(pP1)), n + 1, bWheel ? "at the wheel" : pMe->m_pVehicle ? "in another seat" : "on foot", rn.idSeat ? "seated" : "on foot", TWeaponName(TWeapon(pMe)), TWeaponName(rn.nWeapon), d);
 		GS_MARK();

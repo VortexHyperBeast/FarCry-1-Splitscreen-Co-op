@@ -888,7 +888,7 @@ struct SWorldBind
 	bool operator==(const SWorldBind &o) const { return idIn == o.idIn && id == o.id && n == o.n && bSeat == o.bSeat; }
 };
 static const size_t kBinds = 52;           // (17 bytes each, a message takes 900)
-static std::vector<SWorldBind> s_binds;     // as told last
+static std::vector<SWorldBind> s_binds, s_bindMates;     // as told last
 static float s_fBindsAt = 0;
 
 static bool HasSeat(IEntity *pE)
@@ -900,6 +900,7 @@ static bool HasSeat(IEntity *pE)
 struct SBindSink : public IEntitySystemSink
 {
 	std::vector<SWorldBind> all;
+	std::vector<SWorldBind> mates;          // the players, only who has a seat
 	void OnSpawnContainer(CEntityDesc &ed, IEntity *pEntity) {}
 	void OnSpawn(IEntity *e, CEntityDesc &ed) {}
 	void OnRemove(IEntity *e) {}
@@ -908,7 +909,10 @@ struct SBindSink : public IEntitySystemSink
 	{
 		IEntity *pE = WorldEntity(child);
 		CPlayer *pPlayer = pE && !pE->IsGarbage() ? WorldPlayer(pE) : 0;
-		if (!pPlayer || !pPlayer->IsAI() || g_pCoop->GetSlotOfEntity(child) >= 0 || all.size() >= kBinds)
+		if (!pPlayer)
+			return;
+		bool bMate = g_pCoop->GetSlotOfEntity(child) >= 0;
+		if (bMate ? !HasSeat(pE) || mates.size() >= COOP_MAX_PLAYERS : !pPlayer->IsAI() || all.size() >= kBinds)
 			return;
 		SWorldBind b;
 		b.idIn = id;
@@ -916,7 +920,7 @@ struct SBindSink : public IEntitySystemSink
 		b.n = param;
 		b.bSeat = HasSeat(pE);
 		b.vLocal = pE->GetPos(false);
-		all.push_back(b);
+		(bMate ? mates : all).push_back(b);
 	}
 };
 
@@ -936,9 +940,10 @@ static void HostBinds(int nTo)              // -1 = everybody, when there is som
 	float fNow = CoopSeconds();
 	if (nTo < 0)
 	{
-		if (sink.all == s_binds && fNow - s_fBindsAt < 4.0f && fNow >= s_fBindsAt)
+		if (sink.all == s_binds && sink.mates == s_bindMates && fNow - s_fBindsAt < 4.0f && fNow >= s_fBindsAt)
 			return;
 		s_binds = sink.all;
+		s_bindMates = sink.mates;
 		s_fBindsAt = fNow;
 	}
 	CStream stm;
@@ -951,6 +956,13 @@ static void HostBinds(int nTo)              // -1 = everybody, when there is som
 		stm.Write(sink.all[i].n);
 		stm.Write(sink.all[i].bSeat);
 		stm.Write(sink.all[i].vLocal);
+	}
+	stm.Write((unsigned char)sink.mates.size());
+	for (size_t i = 0; i < sink.mates.size(); i++)
+	{
+		stm.Write((unsigned short)sink.mates[i].idIn);
+		stm.Write((unsigned short)sink.mates[i].id);
+		stm.Write(sink.mates[i].n);
 	}
 	CoopNetSend(nTo, eNetWorld, stm);
 }
@@ -1012,6 +1024,38 @@ static void ClientSeated()
 	}
 }
 
+// The players' seats. The engine tells every PC when somebody takes one, but a body that is
+// seated in the moment it is made (who comes back while the team sits in a car) is not there
+// yet on the other PC: that PC had them on foot inside the car (run 399). Only who has been
+// without the seat for a while is put in, the engine's own message comes first.
+struct SMateSeat { SWorldBind b; float fSince; int nTries; };
+static std::vector<SMateSeat> s_mates;
+
+static void ClientMates()
+{
+	float fNow = CoopSeconds();
+	for (size_t i = 0; i < s_mates.size(); i++)
+	{
+		SMateSeat &s = s_mates[i];
+		IEntity *pIn = WorldEntity(s.b.idIn), *pE = WorldEntity(s.b.id);
+		CPlayer *pPlayer = pE && !pE->IsGarbage() ? WorldPlayer(pE) : 0;
+		if (!pIn || pIn->IsGarbage() || !pPlayer || !pPlayer->IsAlive() || pE->IsBound() || pPlayer->GetVehicle() || CoopNetWaiting())
+		{
+			s.fSince = 0;
+			continue;
+		}
+		if (s.fSince <= 0 || s.fSince > fNow)
+			s.fSince = fNow;
+		if (fNow - s.fSince < 1.5f || s.nTries >= 3)
+			continue;
+		s.nTries++;
+		s.fSince = 0;
+		pIn->Bind(s.b.id, s.b.n, true, false);       // (runs the vehicle's own script for the seat)
+		CoopTrack("online: %s sits in %s (%d) on the host's PC, on foot here: put in%s", pE->GetName(), pIn->GetName(), (int)s.b.n,
+			pPlayer->GetVehicle() ? "" : ", but the seat was not taken");
+	}
+}
+
 static void ClientBinds(CStream &stm)
 {
 	unsigned char n = 0;
@@ -1028,6 +1072,27 @@ static void ClientBinds(CStream &stm)
 		b.id = id;
 		want.push_back(b);
 	}
+	unsigned char nMates = 0;
+	std::vector<SMateSeat> mates;
+	if (stm.Read(nMates))
+		for (int i = 0; i < nMates; i++)
+		{
+			unsigned short idIn = 0, id = 0;
+			SMateSeat m;
+			if (!stm.Read(idIn) || !stm.Read(id) || !stm.Read(m.b.n))
+				break;
+			m.b.idIn = idIn;
+			m.b.id = id;
+			m.b.bSeat = true;
+			m.b.vLocal = Vec3(0, 0, 0);
+			m.fSince = 0;
+			m.nTries = 0;
+			for (size_t k = 0; k < s_mates.size(); k++)
+				if (s_mates[k].b == m.b)
+					m = s_mates[k];
+			mates.push_back(m);
+		}
+	s_mates = mates;
 	s_seated.clear();
 	for (size_t i = 0; i < want.size(); i++)
 	{
@@ -1704,6 +1769,8 @@ void CoopNetWorldNewLevel()
 	s_seqs.clear();
 	s_rest.clear();
 	s_binds.clear();
+	s_bindMates.clear();
+	s_mates.clear();
 	s_seated.clear();
 	s_fBindsAt = 0;
 	CoopNetDriveClear();
@@ -1776,6 +1843,7 @@ void CoopNetWorldFrame()
 		return;
 	ClientMoves(pGame->GetSystem()->GetITimer()->GetFrameTime());
 	ClientSeated();
+	ClientMates();
 	ClientSequences();
 	ClientRides(false);
 	CoopNetDriveClient();
