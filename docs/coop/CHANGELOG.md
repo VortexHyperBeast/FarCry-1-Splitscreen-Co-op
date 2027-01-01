@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.03 (in work), UNTESTED
+## v2.03 = coop-run425 (protocol 11), UNTESTED
 - SAFETY NET (online, blocker), 416 `joinload`: after a checkpoint load during which somebody joined, the HOST's own client knew no
   player any more (their body stood in the level); nobody could join, and nothing of the co-op game went on. What took it away is
   not known yet. The host now gets their body back after 0.5 s (`CheckP1Lost`), old word about a body that is gone is ignored

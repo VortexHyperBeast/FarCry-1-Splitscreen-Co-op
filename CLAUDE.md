@@ -13,12 +13,12 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## State (2027-01-01)
 - Published release: v1.78 = coop-run286 (splitscreen), `main`.
-- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.02 = coop-run416 (pre-release).
-- v2.01 on the test PC (405): script stack check, other vehicles and the splitscreen gun seat pass; gun seat online 30 PASS / 4 FAIL; ESC in chat still opened the menu; a killed host left the joiner without a message. All answered in v2.02.
-- v2.02 (protocol 11, coop-run416, UNTESTED): those fixes, own weapons of a partner saved in a vehicle, standing gunner, third code review, "stutter:" lines, `online:rare` tests. List: `/mnt/project-files/coop-tests/v2.02-online-checklist.md`.
+- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.03 = coop-run425 (pre-release).
+- v2.02 (416) on the test PC: PASS for chat ESC, lost host, other vehicles, splitscreen gun seat. FAIL: `joinload` (the host's own client lost its player after a load; cause not proven), gunner's height and gunships on a joined PC, `stilldrive`.
+- v2.03 (protocol 11, coop-run425, UNTESTED): answers all of those (joinload only by a safety net, `CheckP1Lost`), co-op screen opens without the 2 s freeze. List: `/mnt/project-files/coop-tests/v2.03-online-checklist.md`.
 
 ## Next steps
-1. Fix what the v2.02 list finds, then a whole campaign online in one go on the newest build (watch "script stack:", "freeze:", "error" lines).
+1. Fix what the v2.03 list finds, then a whole campaign online in one go on the newest build (watch "script stack:", "freeze:", "error" lines).
 2. `online-untested-situations.md` (in coop-tests), in its order. Splitscreen regression with 2 and 4 players on the newest build (v1.78 was the last full one).
 3. Frame rate and loading online and in splitscreen; then native feel (menus, prompts, texts).
 4. Needs Vortex: real controllers, two real PCs over a VPN, Steam invites, publishing.
