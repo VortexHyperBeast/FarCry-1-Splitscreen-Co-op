@@ -1,0 +1,7 @@
+run=422
+sha=e8346ce3d49e6aeb152a83cf3e81351b909acf95
+ref=claude/project-thread-jnxy03
+outcome=cancelled
+error_lines=0
+release=skipped
+package=skipped
