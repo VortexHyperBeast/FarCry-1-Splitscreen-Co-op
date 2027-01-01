@@ -4587,11 +4587,14 @@ void CCoopManager::HandleConsoleCommands()
 // This PC lost its own player after a load (416, online: joined while the host loads): their
 // body stood in the level, but the client knew no player, so nobody could join, be revived or
 // start again. Who it was says the server, else the only body that is nobody else's.
+int g_nCoopBodyErrors = 0;      // (the self-tests look at it)
 void CCoopManager::CheckP1Lost()
 {
 	static float s_fSince = 0, s_fSaid = -100.0f;
 	CXClient *pClient = m_pGame->m_pClient;
-	if (!pClient || !m_pGame->m_pServer || m_bGuest || !IsCoopOn() || m_pGame->IsMultiplayer() || m_pGame->IsLoadingLevelFromFile() || GetPlayer(pClient->m_wPlayerID))
+	// (or has a partner's: both would play one body, 425 after the second load)
+	IEntity *pNow = pClient && GetPlayer(pClient->m_wPlayerID) ? GetEntity(pClient->m_wPlayerID) : 0;
+	if (!pClient || !m_pGame->m_pServer || m_bGuest || !IsCoopOn() || m_pGame->IsMultiplayer() || m_pGame->IsLoadingLevelFromFile() || (pNow && strnicmp(pNow->GetName(), "CoopPlayer", 10) != 0))
 	{
 		s_fSince = 0;
 		return;
@@ -4602,10 +4605,14 @@ void CCoopManager::CheckP1Lost()
 	if (fNow - s_fSince < 0.5f)
 		return;
 	EntityId idSlot = INVALID_WID, idBody = INVALID_WID;
+	CXServerSlot *pOwn = 0;
 	CXServer::XSlotMap &slots = m_pGame->m_pServer->GetSlotsMap();
 	for (CXServer::XSlotMap::iterator it = slots.begin(); it != slots.end(); ++it)
 		if (it->second && it->second->IsLocalHost() && !it->second->IsXServerSlotGarbage())
-			idSlot = it->second->GetPlayerId();
+		{
+			pOwn = it->second;
+			idSlot = pOwn->GetPlayerId();
+		}
 	IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
 	IEntity *pE;
 	while ((pE = pIt->Next()) != 0)
@@ -4619,13 +4626,18 @@ void CCoopManager::CheckP1Lost()
 	if (idBody != INVALID_WID || fNow > s_fSaid + 30.0f || fNow < s_fSaid)
 	{
 		s_fSaid = fNow;
+		g_nCoopBodyErrors++;
 		IEntity *pWas = GetEntity(pClient->m_wPlayerID);
 		CoopTrack("error: player 1 lost their body: the client has %d (%s), the server %d, in the level %d%s", (int)pClient->m_wPlayerID,
 			pWas ? pWas->GetName() : "nothing", (int)idSlot, (int)idBody, idBody != INVALID_WID ? ", given back" : "");
 	}
 	s_fSince = 0;
 	if (idBody != INVALID_WID)
+	{
 		pClient->SetPlayerID(idBody);
+		if (pOwn && idSlot != idBody)
+			pOwn->SetPlayerID(idBody);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////

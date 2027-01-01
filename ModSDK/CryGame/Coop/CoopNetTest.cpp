@@ -3441,7 +3441,14 @@ void CCoopManager::NetTestTick()
 	else if (!bIn)
 		NetResult(1, "afterwards: the joined player is not in the game");
 	else
+	{
+		extern int g_nCoopBodyErrors;
+		static int s_nBodyErrors = 0;
+		if (g_nCoopBodyErrors != s_nBodyErrors)
+			NetResult(1, "player 1 had no body or a partner's %d times and got their own back (\"error: player 1 lost their body\")", g_nCoopBodyErrors - s_nBodyErrors);
+		s_nBodyErrors = g_nCoopBodyErrors;
 		PASS_OR(nBad == 0, "afterwards: %s%s", nBad ? "different on the two PCs: " : "both PCs show the same", szBad.c_str());
+	}
 	if (!s_szKept.empty() && c != NC_OWNH)             // (there the host ended the game)
 		NetResult(1, "%s", s_szKept.c_str());
 	s_nt.nAt++;

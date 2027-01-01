@@ -1088,7 +1088,13 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 				if (!pEnt)
 					CryError("entity classname %s classid=%02d id=%3id CANNOT BE SPAWNED",pClass->strClassName.c_str(),(int)pClass->ClassId,id);
 
+#ifdef FC_LOCAL_COOP
+				// (players 2-4 are saved with 0 too, and the order changes with the ids: the last one
+				// read was taken for player 1, who then had a partner's body after the second load)
+				if(id==0 && (localPlayerId==0 || strnicmp(name.c_str(), "CoopPlayer", 10)!=0))
+#else
 				if(id==0)		// it's a local player
+#endif
 					localPlayerId = ed.id;
 
 				//////////////////////////////////////////////////////////////////////////
@@ -2149,7 +2155,13 @@ bool CXGame::LoadFromStream_RELEASEVERSION(CStream &stm, bool isdemo, CScriptObj
 				if (!pEnt)
 					CryError("entity classname %s classid=%02d id=%3id CANNOT BE SPAWNED",pClass->strClassName.c_str(),(int)pClass->ClassId,id);
 
+#ifdef FC_LOCAL_COOP
+				// (players 2-4 are saved with 0 too, and the order changes with the ids: the last one
+				// read was taken for player 1, who then had a partner's body after the second load)
+				if(id==0 && (localPlayerId==0 || strnicmp(name.c_str(), "CoopPlayer", 10)!=0))
+#else
 				if(id==0)		// it's a local player
+#endif
 					localPlayerId = ed.id;
 
 				//////////////////////////////////////////////////////////////////////////
@@ -2702,7 +2714,13 @@ bool CXGame::LoadFromStream_PATCH_1(CStream &stm, bool isdemo, CScriptObjectStre
 				if (!pEnt)
 					CryError("entity classname %s classid=%02d id=%3id CANNOT BE SPAWNED",pClass->strClassName.c_str(),(int)pClass->ClassId,id);
 
+#ifdef FC_LOCAL_COOP
+				// (players 2-4 are saved with 0 too, and the order changes with the ids: the last one
+				// read was taken for player 1, who then had a partner's body after the second load)
+				if(id==0 && (localPlayerId==0 || strnicmp(name.c_str(), "CoopPlayer", 10)!=0))
+#else
 				if(id==0)		// it's a local player
+#endif
 					localPlayerId = ed.id;
 
 				//////////////////////////////////////////////////////////////////////////

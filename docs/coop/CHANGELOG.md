@@ -1,6 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.04 (in work), UNTESTED
+- FIX (splitscreen and online, blocker; also in the published v1.78): after the second checkpoint load without a level change in between,
+  player 1 could get a PARTNER's body: both then played one body, and player 1's own stood there. Cause: players 2-4 are saved with the
+  number 0 ("this PC's own player") like player 1, and the loader took the last one read; the order turns round with the numbers each
+  load hands out. That was `joinload` on 416 (the partner had left, so the body went) and `tenloads` on 425 (it said PASS). The loader now
+  goes by the name, so older saves load right too. Proof of the fault: log lines `P1 alive (entity N 'CoopPlayer2')`, 425 and 267.
+- SAFETY NET: also notices player 1 in a partner's body and sets the server's side right too. The online self-tests FAIL when it had to act.
 - FIX (online), 416 (`joinquit`): whoever had been in an online game, then played their own splitscreen game and then joined again saw nobody in a seat any more: on that PC two script wrappers around the game's "take a seat" called each other without end (180 times in the log, then the game's script gave up). Each goes on once now (`Coop_NW_PatchSeats`); the same for the choice of a free seat.
 - TEST fault, 416 (`joinquit`, "has none in hand"): Fort starts in a boat, and who rides along has the weapon put away. The test asks for that weapon now.
 - TEST faults, 416 (8 skipped checks, `ownj` / `ownh` "player 2 0 rounds", `joinlevel` "none in hand"): all from starts without ground
