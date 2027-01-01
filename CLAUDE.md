@@ -12,7 +12,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 - Steam invites are paused until online works well by IP / VPN (branch 1zuw1v stays unmerged). No runs without god mode (`:real`).
 
 ## State (2027-01-01)
-- Published release: v1.78 = coop-run286 (splitscreen), `main`.
+- Published release: v1.78 = coop-run286 (splitscreen), `main`. It has the partner-body-after-second-load fault (fixed in v2.04, tell Vortex).
 - Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v1.98 = coop-run381 (whole campaign online in god mode, one crash after 64 min, see v2.01). Newest build: v2.03 = coop-run425 (pre-release).
 - v2.02 (416) on the test PC: PASS for chat ESC, lost host, other vehicles, splitscreen gun seat. FAIL: `joinload` (the host's own client lost its player after a load; cause not proven), gunner's height and gunships on a joined PC, `stilldrive`.
 - v2.03 (protocol 11, coop-run425, UNTESTED): answers all of those (joinload only by a safety net, `CheckP1Lost`), co-op screen opens without the 2 s freeze. List: `/mnt/project-files/coop-tests/v2.03-online-checklist.md`.
