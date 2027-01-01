@@ -29,6 +29,7 @@
 #include "CoopNetDrive.h"
 #include <IScriptSystem.h>
 #include <IMovieSystem.h>
+#include <IInput.h>
 
 static const float kHoldTime = 0.8f;
 
@@ -208,6 +209,8 @@ void CCoopManager::SkipKey()
 			pMovie->StopAllCutScenes();
 		return;
 	}
+	if (VoteNeeded())
+		return;          // (with several players the keyboard votes by a hold, VotePads)
 	VoteCast(0);
 }
 
@@ -217,8 +220,7 @@ int CCoopManager::VoteVideo()
 	bool bCredits = false;
 	if (!IsVideoUp(&bCredits) || bCredits || !VoteNeeded())
 		return 0;
-	VoteCast(0);
-	return 1;
+	return 1;        // (swallowed: the keyboard votes by holding SPACE / ESC, VotePads)
 }
 
 // Hold A on a controller = that player's vote. Cutscenes always (alone it skips at once),
@@ -255,6 +257,37 @@ void CCoopManager::VotePads(int nKind, bool bNew)
 		s_fHold[i] = 0;
 		s_bRelease[i] = true;
 		VoteCast(VoteUnit(i));
+	}
+	// The keyboard (player 1): hold SPACE (in a video also ESC) 0.8 s, like a pad.
+	static float s_fKey = 0;
+	static bool s_bKeyRelease = false;
+	IInput *pIn = m_pGame->GetSystem()->GetIInput();
+	if (!m_players[0].bActive || m_players[0].bRemote || !pIn || !VoteNeeded())
+	{
+		s_fKey = 0;
+		return;
+	}
+	bool bKey = !m_bMenuOpen && (pIn->KeyDown(XKEY_SPACE) || (nKind == 2 && pIn->KeyDown(XKEY_ESCAPE)));
+	if (bNew || CoopNetWaiting())
+		s_bKeyRelease = bKey;
+	if (s_bKeyRelease)
+	{
+		if (!bKey)
+			s_bKeyRelease = false;
+		s_fKey = 0;
+		return;
+	}
+	if (!bKey)
+	{
+		s_fKey = 0;
+		return;
+	}
+	s_fKey += fDt;
+	if (s_fKey >= kHoldTime)
+	{
+		s_fKey = 0;
+		s_bKeyRelease = true;
+		VoteCast(0);
 	}
 }
 
@@ -395,7 +428,7 @@ void CCoopManager::DrawVote()
 	int W = pRenderer ? pRenderer->GetWidth() : 0, H = pRenderer ? pRenderer->GetHeight() : 0;
 	if (W < 1 || H < 1)
 		return;
-	// "Hold A to skip 1/4": the button of whoever looks (a keyboard player: "Press SPACE"), then who agreed of all.
+	// "Hold A to skip 1/4": the button of whoever looks (a keyboard player: "Hold SPACE"), then who agreed of all.
 	char szText[200];
 	if (!bOpen)
 		_snprintf(szText, sizeof(szText), "Skip %d/%d - waiting for the others", s_nHave, s_nNeed);
@@ -411,7 +444,7 @@ void CCoopManager::DrawVote()
 		if (nBtn)
 			_snprintf(szText, sizeof(szText), "Hold %s to skip %d/%d", szHow, s_nHave, s_nNeed);
 		else
-			_snprintf(szText, sizeof(szText), "Press SPACE to skip %d/%d", s_nHave, s_nNeed);
+			_snprintf(szText, sizeof(szText), "Hold SPACE to skip %d/%d", s_nHave, s_nNeed);
 	}
 	szText[sizeof(szText) - 1] = 0;
 	const float fUnit = (float)H / 600.0f;
