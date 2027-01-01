@@ -438,6 +438,8 @@ void CCoopManager::NetReadTeam(CStream &stm)
 		if (p.bDowned && !bWasDown)
 		{
 			CoopTrack("net players: P%d is down", h + 1);
+			if (l == 0 && GetPlayer(p.id))
+				DropViewLayers(GetPlayer(p.id));
 			p.bAiming = p.bSprint = p.bBinoc = p.bHeat = false;
 			p.fZoom = 1.0f;
 		}

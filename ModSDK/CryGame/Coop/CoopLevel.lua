@@ -695,6 +695,8 @@ function Coop_VLIsActive(self, name)
 		if (name == "WeaponScope") then return g_CoopScoped[slot]; end
 		return g_CoopBinocUp[slot];
 	end
+	-- player 1's (and a joined PC's own) per-view binoculars: no crosshair in their HUD
+	if (name == "Binoculars" and g_CoopHudSlot and g_CoopBinocUp[g_CoopHudSlot]) then return 1; end
 	return self.CoopIsActive(self, name);
 end
 function Coop_VLIsFading(self, name)
@@ -708,6 +710,20 @@ end
 function Coop_VLDeactivate(self, name, nofade)
 	if (Coop_ViewSlot() and Coop_OwnLayer(name)) then return; end
 	return self.CoopDeactivate(self, name, nofade);
+end
+
+-- The own player of this PC went down: the game's scope and binoculars come off
+-- (going down is not a death to the game's scripts, so they stayed up).
+function Coop_DropViewLayers(id)
+	local v = ClientStuff and ClientStuff.vlayers;
+	local p = System:GetEntity(id);
+	if (not v or not v.CoopDeactivate or not p) then return; end
+	local prev = _localplayer;
+	_localplayer = p;
+	for i, name in { "WeaponScope", "Binoculars" } do
+		if (v.CoopIsActive(v, name)) then v.CoopDeactivate(v, name, 1); end
+	end
+	_localplayer = prev;
 end
 
 function Coop_VLDraw(self)

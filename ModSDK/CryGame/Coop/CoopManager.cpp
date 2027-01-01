@@ -5658,6 +5658,8 @@ void CCoopManager::GoDown(int nSlot, CPlayer *pPlayer, bool bBodyDone)
 	if (p.bBinoc || p.bHeat)
 		CoopTrack("P%d went down: binoculars and heat goggles off", nSlot + 1);
 	p.bBinoc = p.bHeat = false;
+	if (nSlot == 0)
+		DropViewLayers(pPlayer);
 	if (pPlayer->GetSelectedWeaponId() >= 0)
 		p.nLastWeapon = pPlayer->GetSelectedWeaponId();
 	// in a vehicle the selected weapon is none or the vehicle's gun: the one
@@ -7925,7 +7927,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 	static float s_fLayers[COOP_MAX_PLAYERS];
 	const int nLayers = 4 + (bScoped ? 1 : 0) + (m_players[nSlot].bBinoc ? 2 : 0) + (bScoped ? 8 * ScopeStep(nSlot, pScoped) : 0);
 	const float fLayersAgo = CoopSeconds() - s_fLayers[nSlot];
-	if (nSlot > 0 && (s_nLayers[nSlot] != nLayers || fLayersAgo > 1.0f || fLayersAgo < 0))
+	if (s_nLayers[nSlot] != nLayers || fLayersAgo > 1.0f || fLayersAgo < 0)
 	{
 		s_nLayers[nSlot] = nLayers;
 		s_fLayers[nSlot] = CoopSeconds();
@@ -9535,6 +9537,8 @@ void CCoopManager::ScopeButtons(int nSlot, CPlayer *pPlayer, SCoopPadState &pad,
 {
 	const unsigned int nMask = (COOP_PAD_UP | COOP_PAD_DOWN) & ~nKeep;
 	const SCoopPlayer &p = m_players[nSlot];
+	if (!p.bAiming)
+		s_nScopeStep[nSlot] = 1;      // (each look through it starts at the first step, as player 1's does)
 	if (!((pad.buttons | pad.pressed) & nMask) || !p.bAiming || p.bBinoc || !pPlayer)
 		return;
 	if (nSlot > 0 ? !IsScoped(nSlot, pPlayer) : (p.bDowned || pPlayer->m_pVehicle || !pPlayer->IsAlive() || !HasScope(pPlayer)))
@@ -9573,6 +9577,14 @@ bool CCoopManager::IsScoped(int nSlot, CPlayer *pPlayer)
 	return p.bAiming && !p.bBinoc && !p.bDowned && !p.idRide && pPlayer->IsAlive() && !pPlayer->m_pVehicle
 		&& !pPlayer->m_pMountedWeapon && !pPlayer->m_stats.reloading && !pPlayer->IsSwimming() && !IsCutscene()
 		&& HasScope(pPlayer);
+}
+
+void CCoopManager::DropViewLayers(CPlayer *pPlayer)
+{
+	char szDrop[96];
+	_snprintf(szDrop, sizeof(szDrop), "if (Coop_DropViewLayers) then Coop_DropViewLayers(%d); end", (int)pPlayer->GetEntity()->GetId());
+	szDrop[sizeof(szDrop) - 1] = 0;
+	RunScript(szDrop);
 }
 
 bool CCoopManager::IsInMenuOverlay() const

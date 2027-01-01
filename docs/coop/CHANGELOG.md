@@ -2,10 +2,11 @@
 
 ## v2.18, sniper scope for every player, UNTESTED
 - FIX: players 2-4 (splitscreen, and further players on a joining PC) got only a magnified picture when aiming a scoped weapon: no scope ring, crosshair or distance. It was never built for them: the game's scope is one screen layer belonging to the local player. Now their view draws the game's own scope picture (sniper rifle, rocket launcher, AG36, OICW) at the first zoom step with the game's magnification, without their gun and plain crosshair; gone on reload, swimming, going down, vehicle, mounted gun, cutscene (`IsScoped`, `Coop_DrawScope`).
+- FIX: player 1 (and a joined PC's own player) kept the scope picture up when hit down; their HUD crosshair no longer shows through their binoculars.
 - FIX: "scope / binoculars up?" asked by the game's scripts during a partner's turn meant player 1's: a partner's reload, move or swim could close player 1's scope, and player 1 scoping took the partners' crosshair away.
 
 - NEW: on a controller a scope zooms further with D-pad up / down (sniper rifle 3, 6, 12, 18x), for every player; the game only had the mouse wheel for it. Only while looking through a scope, otherwise the D-pad does
-  what it is bound to. Another weapon starts at its first step (`ScopeButtons`).
+  what it is bound to. Each look through it starts at the first step (`ScopeButtons`).
 
 ## v2.17 (coop-run493, 2027-01-01, protocol 12), UNTESTED
 - FIX: a tap of ESC ended a story video for everybody and opened the pause menu (491). The engine's console sends "Switch" (menu <> game) by itself for every ESC: the menu overlay went off with the

@@ -336,6 +336,7 @@ private:
 	void FindHudLabelOwner();          // who the HUD's use text ("Press USE ...") belongs to
 	int  UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel);   // players 2-4: use / find usable things they touch
 	float GetAimZoom(CPlayer *pPlayer); // players 2-4: zoom of their weapon when aiming
+	void  DropViewLayers(CPlayer *pPlayer);     // own player down: game's scope and binoculars off
 	bool  HasScope(CPlayer *pPlayer);   // the weapon in hand aims through a scope picture (not iron sights)
 	int   ScopeStep(int nSlot, CPlayer *pPlayer);  // the zoom step of their scope, from 1
 	void  ScopeButtons(int nSlot, CPlayer *pPlayer, SCoopPadState &pad, unsigned int nKeep);   // D-pad up / down zooms in a scope
