@@ -485,8 +485,28 @@ void CCoopManager::VideoSkip()
 {
 	static float s_fHeldFrom = -1;
 	static bool s_bWait = true;     // an A held since before the video: let go first
+	static bool s_bCreditsWas = false;
+	static float s_fHeldSeen[COOP_MAX_PADS];
 	bool bCredits = false;
-	if (!IsVideoUp(&bCredits) || m_bMenuOpen || (!bCredits && VoteNeeded()))
+	bool bUp = IsVideoUp(&bCredits);
+	if (bCredits != s_bCreditsWas)
+	{
+		// (the credits follow the last video at once: an A still held from there does not count)
+		s_bCreditsWas = bCredits;
+		s_bWait = true;
+		s_fHeldFrom = -1;
+	}
+	float fReal = CoopSeconds();
+	bool bHeld = false;
+	for (int k = 0; k < COOP_MAX_PADS; k++)
+	{
+		if (m_input.GetPad(k).connected && m_input.GetPad(k).Held(COOP_PAD_A))
+			s_fHeldSeen[k] = fReal;
+		// (let go = up for a moment: a controller that misses a read is not a new press)
+		if (s_fHeldSeen[k] > 0 && fReal - s_fHeldSeen[k] >= 0 && fReal - s_fHeldSeen[k] < (s_bWait ? 0.3f : 0.001f))
+			bHeld = true;
+	}
+	if (!bUp || m_bMenuOpen || (!bCredits && VoteNeeded()))
 	{
 		// (several players watch a video: a skip is a vote, VotePads; the credits are
 		// for whoever holds A, the game is over by then)
@@ -494,10 +514,6 @@ void CCoopManager::VideoSkip()
 		s_fHeldFrom = -1;
 		return;
 	}
-	bool bHeld = false;
-	for (int k = 0; k < COOP_MAX_PADS; k++)
-		if (m_input.GetPad(k).connected && m_input.GetPad(k).Held(COOP_PAD_A))
-			bHeld = true;
 	if (!bHeld)
 	{
 		s_bWait = false;

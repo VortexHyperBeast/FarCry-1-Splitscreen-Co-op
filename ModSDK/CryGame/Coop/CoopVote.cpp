@@ -49,6 +49,7 @@ static int      s_nSentH = -1, s_nSentN = -1;
 static int      s_nHave = 0, s_nNeed = 0;   // how it stands (host: counted here, joined PC: told)
 static float    s_fInfoHeard = -100.0f;     // joined PC: when the host last said
 static float    s_fHold[COOP_MAX_PLAYERS];
+static bool     s_bNextScene = false;           // another scene began right after a skipped one: held buttons don't count
 static bool     s_bRelease[COOP_MAX_PLAYERS];   // A was held when the scene began: let go first
 
 static int Bits(unsigned n)
@@ -190,6 +191,7 @@ void CoopVoteInfoMsg(CStream &stm)
 	{
 		// The host is in the next scene: what was voted here was for the last one.
 		s_nLocalVoted = 0;
+		s_bNextScene = true;
 		s_fSceneAt = CoopSeconds();
 	}
 	s_nRound = nRound;
@@ -218,6 +220,8 @@ void CCoopManager::SkipKey()
 	}
 	if (VoteNeeded())
 		return;          // (with several players the keyboard votes by a hold, VotePads)
+	if (s_nKind != 1 || (CoopSeconds() >= s_fSceneAt && CoopSeconds() - s_fSceneAt < 0.5f))
+		return;          // (the key that ended the scene or video before this one, still held)
 	VoteCast(0);
 }
 
@@ -271,6 +275,8 @@ void CCoopManager::VotePads(int nKind, bool bNew)
 		const SCoopPlayer &p = m_players[i];
 		if (!p.bActive || p.bRemote || p.nPad < 0 || !m_input.GetPad(p.nPad).connected)
 		{
+			if (bNew)
+				s_bRelease[i] = true;      // (a missed read just now: it may be held)
 			s_fHold[i] = 0;
 			continue;
 		}
@@ -306,11 +312,13 @@ void CCoopManager::VotePads(int nKind, bool bNew)
 		return;
 	}
 	bool bKey = !m_bMenuOpen && (pIn->KeyDown(XKEY_SPACE) || (nKind == 2 && pIn->KeyDown(XKEY_ESCAPE)));
+	// (the end of a video clears the game's key state: a key still held then reads as up, so "let go" asks Windows)
+	bool bKeyReal = bKey || ((GetAsyncKeyState(VK_SPACE) | GetAsyncKeyState(VK_ESCAPE)) & 0x8000) != 0;
 	if (bNew || CoopNetWaiting())
-		s_bKeyRelease = bKey;
+		s_bKeyRelease = bKeyReal;
 	if (s_bKeyRelease)
 	{
-		if (!bKey)
+		if (!bKeyReal)
 			s_bKeyRelease = false;
 		s_fKey = 0;
 		return;
@@ -374,7 +382,8 @@ void CCoopManager::VoteTick()
 	if (!nKind)
 		return;
 	if (nKind == 1 || VoteNeeded())
-		VotePads(nKind, bNew);
+		VotePads(nKind, bNew || s_bNextScene);
+	s_bNextScene = false;
 	if (CoopNetClient())
 	{
 		if (s_nLocalVoted && s_bRound && (fNow - s_fSentAt > 1.5f || fNow < s_fSentAt))
@@ -404,6 +413,7 @@ void CCoopManager::VoteTick()
 	{
 		// Still a scene: the next one began in the same moment. Its vote starts anew.
 		s_bDecided = false;
+		s_bNextScene = true;
 		s_nVoted = 0;
 		s_nStart = VoteUnits();
 		s_nRound++;

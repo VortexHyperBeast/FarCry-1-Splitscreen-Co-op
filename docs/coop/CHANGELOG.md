@@ -8,7 +8,11 @@
 - NEW: on a controller a scope zooms further with D-pad up / down (sniper rifle 3, 6, 12, 18x), for every player; the game only had the mouse wheel for it. Only while looking through a scope, otherwise the D-pad does
   what it is bound to. Each look through it starts at the first step (`ScopeButtons`).
 
-## v2.17 (coop-run493, 2027-01-01, protocol 12), UNTESTED
+- FIX: an A still held from the last video's vote skipped the credits (493). Cause not proven (the code already asked for "let go first"; most likely a missed read of the controller counted as that). "Let go" now means up for 0.3 s,
+  and the credits start it anew. The same for the next scene or video after a skipped one: a half-done hold no longer runs on into it (a second scene right after the first, host and joined PC); a held key counts as held even when the
+  game cleared its key state; one player alone: the key that skipped the last scene can't skip the next one in its first 0.5 s.
+
+## v2.17 (coop-run493, 2027-01-01, protocol 12), list PASS (real ESC key, splitscreen and online)
 - FIX: a tap of ESC ended a story video for everybody and opened the pause menu (491). The engine's console sends "Switch" (menu <> game) by itself for every ESC: the menu overlay went off with the
   video in it, the video page then asked for its own "Switch", which opened the menu. Before v2.16 the page's stop hid it. Now "Switch" does nothing while a story video or the credits are up, for 0.5 s after
   and while ESC is still held from it, unless it comes from `GotoMenu` / `GotoGame` (`CoopOwnSwitch`, `VideoEatsSwitch`; log "vote: ESC in a video: no menu"). Self-tests `vote` and `videohost` send the same message; `vote` also checks that no menu is open at the end.
