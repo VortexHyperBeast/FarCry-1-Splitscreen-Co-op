@@ -379,6 +379,20 @@ void CCoopManager::CheckDownedMoved(bool bCutsceneEnd)
 	}
 }
 
+// 2 s after a scene ended (the revive takes a moment, also for a joined player): anybody still down?
+static float s_fCutEndCheck = 0;
+void CCoopManager::CheckAfterCutscene()
+{
+	if (s_fCutEndCheck <= 0 || CoopSeconds() < s_fCutEndCheck && CoopSeconds() > s_fCutEndCheck - 10.0f)
+		return;
+	s_fCutEndCheck = 0;
+	if (IsCutscene())
+		return;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive && m_players[i].bDowned)
+			CoopTrack("after the cutscene: P%d is still down 2 s later (bled out %d, waits back %d, remote %d)", i + 1, m_players[i].bBledOut ? 1 : 0, m_players[i].bWaitsBack ? 1 : 0, m_players[i].bRemote ? 1 : 0);
+}
+
 void CCoopManager::OnCutscene(bool bStart)
 {
 	CPlayer *pP1 = GetPlayer(GetP1Id());
@@ -392,6 +406,7 @@ void CCoopManager::OnCutscene(bool bStart)
 			UpdateDamageHook();   // nobody is hurt while it plays
 		return;
 	}
+	s_fCutEndCheck = CoopSeconds() + 2.0f;
 	// What was held to skip it does not fire or jump.
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 		m_nPadSwallow[k] |= m_input.GetPad(k).buttons;
@@ -404,8 +419,6 @@ void CCoopManager::OnCutscene(bool bStart)
 		CPlayer *pPlayer = p.bActive ? GetPlayer(i == 0 ? GetP1Id() : p.id) : 0;
 		if (!pPlayer || !pPlayer->IsAlive())
 			continue;
-		if (p.bDowned)
-			CoopTrack("after the cutscene: P%d is down (bled out %d, waits back %d, remote %d)", i + 1, p.bBledOut ? 1 : 0, p.bWaitsBack ? 1 : 0, p.bRemote ? 1 : 0);
 		// (bled out and waiting: back with the team now. The restart after bleeding out stays.)
 		if (p.bDowned && p.bBledOut && p.bWaitsBack && (i > 0 || (pP1Ent->GetPos() - s_vCutP1Pos).Length() < 6.0f))
 		{

@@ -523,6 +523,7 @@ private:
 	void UpdateFloors();           // solid ground around every player, rescue from below the level
 	bool OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface);
 	bool InReviveReach(int nBy, IEntity *pDowned, const SCoopPlayer &d, bool bBusy);   // bBusy: nBy is reviving them already
+	void CheckAfterCutscene();     // 2 s after a scene: anybody still down is logged
 	void VoteTick();               // every frame: the scene's vote (CoopVote.cpp)
 	void VotePads(int nKind, bool bNew);   // hold A = a vote to skip
 	void VoteCast(int nUnit);      // a PC / player votes to skip the scene

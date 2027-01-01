@@ -261,6 +261,7 @@ void CCoopManager::VotePads(int nKind, bool bNew)
 // Every frame.
 void CCoopManager::VoteTick()
 {
+	CheckAfterCutscene();
 	int nKind = 0;
 	bool bCredits = false;
 	if (IsCoopOn() && IsCutscene())

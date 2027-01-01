@@ -3335,6 +3335,13 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 	{
 		if (fIn < 4.0f || ((IsCutscene() || !pEnt) && fIn < 90.0f))
 			return 0;
+		// (the revive at the scene's end takes a moment: look 2.5 s after it)
+		static float s_fEndSeen;
+		if (s_fEndSeen <= 0 || fNow < s_fEndSeen)
+			s_fEndSeen = fNow;
+		if (fNow - s_fEndSeen < 2.5f)
+			return 0;
+		s_fEndSeen = 0;
 		if (!pEnt || !pP1Ent)
 			FAILED("after the cutscene: a player is gone");
 		float d = (pEnt->GetPos() - pP1Ent->GetPos()).Length();
