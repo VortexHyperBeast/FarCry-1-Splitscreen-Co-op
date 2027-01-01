@@ -1,5 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.05 (in work), UNTESTED
+- Shorter standstill at a checkpoint (425: 36 to 60 ms to collect, 62 to 91 ms to pack and write): co-op saves are stored, not packed
+  (same file format, about 430 KB each). Written beside the old save, read back and compared, then put in its place; if anything is wrong,
+  the engine writes it as before. Off: `coop_fast_save 0`. Single-player saves are untouched. Log: `save: ... ms`, `save: the quick way`.
+- LOG for the 2.3 s standstill when the co-op screen opens the first time (still there on 425, cause NOT known; unpacking the saves was
+  not all of it): `picture NAME: N ms to look for it, N ms to load it`, and the stutter line names the part of the drawing.
+
 ## v2.04 = coop-run429 (protocol 11), UNTESTED
 - FIX (splitscreen and online, blocker; also in the published v1.78): after the second checkpoint load without a level change in between,
   player 1 could get a PARTNER's body: both then played one body, and player 1's own stood there. Cause: players 2-4 are saved with the

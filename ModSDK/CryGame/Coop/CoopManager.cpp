@@ -596,6 +596,7 @@ void CCoopManager::Init()
 		_snprintf(szName, sizeof(szName), "coop_p%d_model", i + 1);
 		coop_model[i] = pConsole->CreateVariable(szName, CoopDefaultSkin(i), VF_DUMPTODISK, "This player's character model (skin) in co-op games");
 	}
+	pConsole->CreateVariable("coop_fast_save", "1", 0, "1 = co-op checkpoints are written without packing them (shorter standstill, bigger files), 0 = as the original game does");
 	pConsole->CreateVariable("coop_window", "", 0, "Test: \"x y\": with r_Fullscreen 0 a normal window with its corner there (two copies of the game on one screen)");
 	CoopNetInit(m_pGame);
 	coop_difficulty  = pConsole->CreateVariable("coop_difficulty", "1", VF_DUMPTODISK, "Co-op games' difficulty, as the campaign: 0 easy, 1 medium, 2 challenging, 3 veteran, 4 realistic");

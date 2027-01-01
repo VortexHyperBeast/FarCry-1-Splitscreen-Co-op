@@ -4003,6 +4003,8 @@ int CCoopManager::MenuTexture(const string &szName)
 	SCoopTex tex;
 	tex.szName = szName;
 	tex.nId = 0;
+	LARGE_INTEGER nT0, nT1, nT2, nTF;            // (the first opening took 2.3 s on 425: which part?)
+	QueryPerformanceCounter(&nT0);
 	ICryPak *pPak = m_pGame->GetSystem()->GetIPak();
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	bool bExists = false;
@@ -4015,6 +4017,7 @@ int CCoopManager::MenuTexture(const string &szName)
 			pPak->FClose(f);
 		}
 	}
+	QueryPerformanceCounter(&nT1);
 	if (bExists && pRenderer)
 	{
 		ITexPic *pPic = pRenderer->EF_LoadTexture(szName.c_str(), FT_NORESIZE, 0, eTT_Base);
@@ -4022,6 +4025,9 @@ int CCoopManager::MenuTexture(const string &szName)
 			tex.nId = pPic->GetTextureID();
 	}
 	m_textures.push_back(tex);
+	QueryPerformanceCounter(&nT2);
+	if (QueryPerformanceFrequency(&nTF) && nTF.QuadPart && (nT2.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart >= 20)
+		CoopTrack("picture %s: %d ms to look for it, %d ms to load it", szName.c_str(), (int)((nT1.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart), (int)((nT2.QuadPart - nT1.QuadPart) * 1000 / nTF.QuadPart));
 	return tex.nId;
 }
 

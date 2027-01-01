@@ -596,6 +596,75 @@ bool CXGame::SaveToStream(CStream &stm, Vec3d *pos, Vec3d *angles,string sFilena
 };
 
 //////////////////////////////////////////////////////////////////////////
+#ifdef FC_LOCAL_COOP
+// Co-op saves: the same .gz file as the engine writes, its data stored instead of packed
+// as tightly as possible (62 to 91 ms of each checkpoint's frame on 425). First beside the
+// old save, read back with the engine's own reader and compared; only then it takes the
+// old one's place, so a crash or a full disk leaves the old save whole.
+// false = nothing was changed, the engine writes it as before. coop_fast_save 0 = always that.
+static bool CoopWriteSave(ISystem *pSystem, const char *szFile, CStream &stm)
+{
+	ICVar *pOn = pSystem->GetIConsole()->GetCVar("coop_fast_save");
+	if (!g_pCoop || !g_pCoop->UseCoopSaves() || !pOn || !pOn->GetIVal())
+		return false;
+	unsigned int nBits = stm.GetSize(), nData = BITS2BYTES(nBits), nAll = nData + 4;
+	if (!nData)
+		return false;
+	std::vector<unsigned char> in(nAll), out;
+	memcpy(&in[0], &nBits, 4);
+	memcpy(&in[4], stm.GetPtr(), nData);
+	static unsigned int s_crc[256];
+	if (!s_crc[1])
+		for (unsigned int i = 0; i < 256; i++)
+		{
+			unsigned int c = i;
+			for (int k = 0; k < 8; k++)
+				c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+			s_crc[i] = c;
+		}
+	unsigned int crc = 0xFFFFFFFFu;
+	for (unsigned int i = 0; i < nAll; i++)
+		crc = s_crc[(crc ^ in[i]) & 255] ^ (crc >> 8);
+	crc ^= 0xFFFFFFFFu;
+	static const unsigned char s_head[10] = { 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0x0b };
+	out.reserve(nAll + nAll / 65535 * 5 + 32);
+	out.insert(out.end(), s_head, s_head + 10);
+	for (unsigned int nAt = 0; nAt < nAll; )
+	{
+		unsigned int n = nAll - nAt > 65535 ? 65535 : nAll - nAt;
+		unsigned char h[5] = { (unsigned char)(nAt + n == nAll ? 1 : 0), (unsigned char)(n & 255), (unsigned char)(n >> 8), (unsigned char)(~n & 255), (unsigned char)((~n >> 8) & 255) };
+		out.insert(out.end(), h, h + 5);
+		out.insert(out.end(), in.begin() + nAt, in.begin() + nAt + n);
+		nAt += n;
+	}
+	for (int i = 0; i < 4; i++)
+		out.push_back((unsigned char)(crc >> (8 * i)));
+	for (int i = 0; i < 4; i++)
+		out.push_back((unsigned char)(nAll >> (8 * i)));
+
+	string szNew = string(szFile) + ".tmp";
+	FILE *f = fopen(szNew.c_str(), "wb");
+	bool bOk = f && fwrite(&out[0], 1, out.size(), f) == out.size();
+	if (f && fclose(f) != 0)
+		bOk = false;
+	if (bOk)
+	{
+		std::vector<unsigned char> back(nData + 4);
+		bOk = pSystem->GetCompressedFileSize((char *)szNew.c_str()) == nBits
+			&& pSystem->ReadCompressedFile((char *)szNew.c_str(), &back[0], nBits) == nBits && memcmp(&back[0], stm.GetPtr(), nData) == 0;
+	}
+	if (bOk)
+		bOk = MoveFileExA(szNew.c_str(), szFile, MOVEFILE_REPLACE_EXISTING) != 0;
+	if (!bOk)
+	{
+		int nErr = (int)GetLastError();
+		DeleteFileA(szNew.c_str());
+		CoopTrack("save: the quick way did not work (Windows error %d), written the engine's way", nErr);
+	}
+	return bOk;
+}
+#endif
+
 void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpoint )
 {
 	FUNCTION_PROFILER( GetISystem(), PROFILE_GAME );
@@ -682,7 +751,11 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 #endif
 		if (MakeSureDirectoryPathExists(sFileName.c_str()))
 		{
+#ifdef FC_LOCAL_COOP
+			if(!CoopWriteSave(m_pSystem, sFileName.c_str(), stm) && !m_pSystem->WriteCompressedFile((char *)sFileName.c_str(), stm.GetPtr(), stm.GetSize()))
+#else
 			if(!m_pSystem->WriteCompressedFile((char *)sFileName.c_str(), stm.GetPtr(), stm.GetSize()))
+#endif
 			{
 				m_pLog->Log("cannot write savegame to file %s", sFileName.c_str());
 

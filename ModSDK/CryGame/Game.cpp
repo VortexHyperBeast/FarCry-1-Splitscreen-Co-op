@@ -1091,6 +1091,7 @@ bool CXGame::Update()
 	}
 
 #ifdef FC_LOCAL_COOP
+	COOP_STEP("drawing: join texts, the game's menu");
 	if (m_pCoop && bRenderFrame)
 		m_pCoop->DrawJoinTexts();
 #endif
@@ -1106,6 +1107,7 @@ bool CXGame::Update()
 			m_pUISystem->Update();			
 			m_pUISystem->Draw();
 #ifdef FC_LOCAL_COOP
+			COOP_STEP("drawing: the game's menu and the co-op label");
 			if (m_pCoop)
 				m_pCoop->DrawMenuLabel();
 #endif
@@ -1115,8 +1117,10 @@ bool CXGame::Update()
 #ifdef FC_LOCAL_COOP
 	if (m_pCoop)
 		m_pCoop->OnlineBanner();
+	COOP_STEP("drawing: the co-op screen");
 	if (m_pCoop && m_pCoop->IsMenuOpen())
 		m_pCoop->DrawMenu();
+	COOP_STEP("drawing: after the co-op screen");
 #endif
 
 	if(a_DrawArea->GetIVal())
