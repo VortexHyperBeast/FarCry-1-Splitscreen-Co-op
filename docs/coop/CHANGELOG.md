@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.00 (in work), UNTESTED
+- Tests, 381 (Regulator, steps 21 and 35 FORCED; 21 also in splitscreen on 283): both were the test, no player gets stuck there. At the card slot it pushed P2 into the corner beside the locked door, 1.5 m away, and pressed there five times; at the explosion console it put P2 on top of the console. It now looks for a free place on the floor in front of the button (`RouteStandAt`).
+
 ## v1.99 = coop-run389 (protocol 9), UNTESTED
 - FIX (online), found on 381 (Fort): the crews of the two gunships stayed where they had climbed in on the joined PC, 240 m away, and the helicopters fired with nobody aboard. The engine leaves people asleep whom that PC has never drawn. Whoever sits in a vehicle is awake now, and is put to their seat if they still do not move along (log "did not move along with").
 - FIX (online), by reading: a lift that was up when somebody joined, or in a loaded checkpoint, fell to its lower stop at once on the joined PC when it was sent down. It sets off from where it is now.

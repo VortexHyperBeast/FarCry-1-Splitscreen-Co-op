@@ -1334,6 +1334,57 @@ void CCoopManager::RouteFire(const string &szEv)
 	RunScript(sz);
 }
 
+// A place on the floor from which the button's box is reached, as a player would stand
+// there: in front of the console, not on top of it (Regulator's ProximityTrigger_ExplosionMain
+// on 381) and not pushed against the corner beside it (ProximityKeyTrigger1 on 283, 381).
+bool CCoopManager::RouteStandAt(IEntity *pMe, const Vec3 &vAt, Vec3 &vOut)
+{
+	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+	const Vec3 &b = s_rt.vBox;
+	if (!pW || !pMe || b.x <= 0)
+		return false;
+	IPhysicalEntity *pPhys = pMe->GetPhysics();
+	RouteSolid(vAt);
+	RouteSolid(vAt - Vec3(0, 0, 2.0f));
+	// (vBox is the box less 0.2 m; Coop_AtTrigger lets a body reach 0.4 m out of it)
+	float fX = b.x + 0.4f, fY = b.y + 0.4f, fBest = 1e9f;
+	for (float dx = -fX; dx <= fX + 0.01f; dx += 0.25f)
+		for (float dy = -fY; dy <= fY + 0.01f; dy += 0.25f)
+		{
+			Vec3 v = vAt + Vec3(dx, dy, 0);
+			float z, zTop;
+			// the floor below the top of the box, and nothing on it (a console, a shelf)
+			if (!WayFloor(pW, v, b.z - 0.05f, b.z + 1.6f, pPhys, z))
+				continue;
+			v.z = z;
+			if (WayFloor(pW, v, 1.95f, -0.3f, pPhys, zTop) || BodyBlockedAt(v, pMe, pMe) || InBadZone(v))
+				continue;
+			// (room for the body)
+			bool bRoom = true;
+			for (int k = 0; k < 8 && bRoom; k++)
+			{
+				Vec3 vFrom = v + Vec3(0, 0, k < 4 ? 0.7f : 1.4f);
+				bRoom = WayRay(pW, vFrom, vFrom + Vec3((k & 3) == 0 ? 0.3f : ((k & 3) == 1 ? -0.3f : 0), (k & 3) == 2 ? 0.3f : ((k & 3) == 3 ? -0.3f : 0), 0), pPhys) == 0;
+			}
+			if (!bRoom)
+				continue;
+			float d = sqrtf(dx * dx + dy * dy), fScore = d;
+			if (d > 0.45f)
+			{
+				// (one that sees it first; a button's own console may hide its middle)
+				float f = (d - 0.35f) / d;
+				if (WayRay(pW, v + Vec3(0, 0, 1.1f), v + Vec3(-dx * f, -dy * f, 1.1f), pPhys) == 2)
+					fScore += 2.0f;
+			}
+			if (fScore < fBest)
+			{
+				fBest = fScore;
+				vOut = v;
+			}
+		}
+	return fBest < 1e8f;
+}
+
 // Near the target by a short warp, ready to walk the last part. False: no place found.
 bool CCoopManager::RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy)
 {
@@ -1343,6 +1394,10 @@ bool CCoopManager::RouteWarpNear(int nSlot, const Vec3 &vAt, const char *szWhy)
 	// (outside a trigger's box: being put into it does not set it off)
 	if (!RouteSpot(pMe, vAt, min(3.9f, max(1.0f, max(s_rt.vBox.x, s_rt.vBox.y) + 0.8f)), v))
 		return false;
+	// (nothing free around it, only the place itself: beside the thing, not on top of it)
+	Vec3 vStand;
+	if (v.x == vAt.x && v.y == vAt.y && RouteStandAt(pMe, vAt, vStand))
+		v = vStand;
 	float fFar = pMe ? (pMe->GetPos() - vAt).Length() : 0.0f;
 	_snprintf(sz, sizeof(sz), "%.2f %.2f %.2f", v.x, v.y, v.z);
 	if (!WarpOne(nSlot, sz, 1))
@@ -1948,6 +2003,24 @@ void CCoopManager::RouteStepTick()
 			RouteForce(st, st.nKind == RS_PICK ? "on it, but it is not taken" : (st.nKind == RS_END ? "in it, but no level change" : "there, but nothing answered"));
 			return;
 		}
+		if (st.nKind == RS_USE && s_rt.nTries == 2)
+		{
+			// (pushed against something beside it: to where a player would stand)
+			Vec3 v;
+			if (RouteStandAt(pEnt, s_rt.vGoal, v))
+			{
+				Vec3 vMe = pEnt->GetPos();
+				char szTo[80];
+				_snprintf(szTo, sizeof(szTo), "%.2f %.2f %.2f", v.x, v.y, v.z);
+				CoopTrack("route: P%d pressed at %.1f %.1f %.1f and nothing answered, put in front of it at %s", n + 1, vMe.x, vMe.y, vMe.z, szTo);
+				if (WarpOne(n, szTo, 1))
+				{
+					s_rt.szNote += s_rt.szNote.empty() ? "put in front of it" : "; put in front of it";
+					RoutePhase(7);
+					break;
+				}
+			}
+		}
 		// closer, from another side, or out and in again
 		RoutePhase(s_rt.nTries == 3 ? 6 : 5);
 		break;
@@ -1975,6 +2048,10 @@ void CCoopManager::RouteStepTick()
 		}
 		break;
 	}
+	case 7:        // just put in front of it: on the ground first (a joined player is told by a message)
+		if (fIn > 0.9f)
+			RoutePhase(3);
+		break;
 	case 6:        // backwards, out of it, and in again
 	{
 		float st4[4] = { 0, -1.0f, 0, 0 };
