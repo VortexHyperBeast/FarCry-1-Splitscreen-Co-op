@@ -194,6 +194,7 @@ public:
 	// screen. Single player (started from the SINGLEPLAYER menu) has no partners,
 	// no drop-in and its own saves; co-op saves go to savegames_coop.
 	bool IsCoopSession() const { return m_bCoopSession; }
+	void SayNotSaved();                          // the checkpoint could not be written
 	bool UseCoopSaves() const;                   // save/load path and the save list
 	bool CoopGameRunning() const;                // a co-op game is being played (maybe paused)
 	void OnStartOrLoad(bool bStartLevel);        // StartLevel / LoadGame message is being run
@@ -659,6 +660,7 @@ private:
 	int          m_nFrame;
 	int          m_nLevelCounter;                  // +1 at each level unload (load, checkpoint, level change)
 	int          m_nSaveHealth[COOP_MAX_PLAYERS];  // health to put back after a checkpoint save (-1 none)
+	bool         m_bSaveArmed[COOP_MAX_PLAYERS];   // weapon taken out for a checkpoint save
 	Vec3         m_vP1LastPos;                     // player 1 last frame (a scripted teleport moves the team along)
 	bool         m_bSpotNoFront;                   // FindFreeSpot: skip places in front of the teammate
 	bool         m_bIgnoreBadZones;                // last resort: known bad places allowed

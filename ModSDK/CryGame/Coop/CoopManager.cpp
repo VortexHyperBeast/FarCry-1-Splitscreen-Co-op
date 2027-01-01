@@ -351,7 +351,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 {
 	for (int h = 0; h < COOP_MAX_PLAYERS; h++)
 	{
-		m_nSaveHealth[h] = -1;
+		m_nSaveHealth[h] = -1, m_bSaveArmed[h] = false;
 		m_fTagScanAt[h] = 0;
 		m_bGameBinoc = false;
 		m_fGameBinocAt = 0;
@@ -1803,6 +1803,16 @@ void CCoopManager::CheckPlayers()
 				;   // (saved in a vehicle: a new body with what the old one had)
 			else if (!bBroughtBack || (pNew->GetSelectedWeaponId() < 0 && pNew->m_vWeaponSlots[0] == 0))
 				CopyLoadout(pNearPlayer, pNew);
+		}
+		// (saved with the hands empty, riding along: what they have is taken out below)
+		if (bBroughtBack && pNew && pNew->GetSelectedWeaponId() < 0 && CountHandWeapons(pNew) > 0)
+		{
+			bool bHas = false;
+			for (int k = 0; k < PLAYER_MAX_WEAPONS; k++)
+				bHas = bHas || (p.nLastWeapon > 0 && pNew->m_vWeaponSlots[k] == p.nLastWeapon);
+			for (int k = PLAYER_MAX_WEAPONS - 1; k >= 0 && !bHas; k--)
+				if (IsHandWeapon(pNew->m_vWeaponSlots[k]))
+					p.nLastWeapon = pNew->m_vWeaponSlots[k];
 		}
 		// Their first-person weapon is set up as them a moment later (switching
 		// away and back), so it is not shown in player 1's pose at the first load.
@@ -5214,7 +5224,7 @@ void CCoopManager::UpdateAfterClient()
 		}
 
 		SetActiveLocalPlayer(p.id);
-		if (p.fWeaponRefreshAt > 0 && Now() >= p.fWeaponRefreshAt && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle && !p.idRide)
+		if (p.fWeaponRefreshAt > 0 && Now() >= p.fWeaponRefreshAt && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle && !p.idRide && !pPlayer->m_pMountedWeapon)
 		{
 			p.fWeaponRefreshAt = 0;
 			int nCur = pPlayer->GetSelectedWeaponId();

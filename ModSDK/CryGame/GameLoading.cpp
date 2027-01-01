@@ -517,6 +517,12 @@ bool CXGame::SaveToStream(CStream &stm, Vec3d *pos, Vec3d *angles,string sFilena
 		{
 			if (!pPlayer->IsAlive())
 				continue;
+#ifdef FC_LOCAL_COOP
+			// (who was left out above is not there at the load: their part would not be read, and
+			// everything after it read from the wrong place)
+			if (g_pCoop && g_pCoop->UseCoopSaves() && pEnt->GetPhysics() && pEnt->GetPhysics()->GetType()!=PE_LIVING)
+				continue;
+#endif
 
 			stm.Write((BYTE)CHUNK_AI);		
 
@@ -599,13 +605,33 @@ bool CXGame::SaveToStream(CStream &stm, Vec3d *pos, Vec3d *angles,string sFilena
 #ifdef FC_LOCAL_COOP
 // Co-op saves: the same .gz file as the engine writes, its data stored instead of packed
 // as tightly as possible (62 to 91 ms of each checkpoint's frame on 425). First beside the
-// old save, read back with the engine's own reader and compared; only then it takes the
-// old one's place, so a crash or a full disk leaves the old save whole.
-// false = nothing was changed, the engine writes it as before. coop_fast_save 0 = always that.
+// old save, read back and compared; only then it takes the old one's place, so a crash or a
+// full disk leaves the old save whole. coop_fast_save 0 = the engine packs it, just as safely.
+static bool CoopPutSave(const char *szNew, const char *szFile)
+{
+	// (a virus scanner or a backup program can hold the old one for a moment)
+	for (int i = 0; i < 5; i++)
+	{
+		if (MoveFileExA(szNew, szFile, MOVEFILE_REPLACE_EXISTING))
+			return true;
+		if (i < 4)
+			Sleep(20);
+	}
+	return false;
+}
+
+static bool CoopReadsBack(ISystem *pSystem, const char *szNew, CStream &stm)
+{
+	unsigned int nBits = stm.GetSize(), nData = BITS2BYTES(nBits);
+	std::vector<unsigned char> back(nData + 4);
+	return pSystem->GetCompressedFileSize((char *)szNew) == nBits
+		&& pSystem->ReadCompressedFile((char *)szNew, &back[0], nBits) == nBits && memcmp(&back[0], stm.GetPtr(), nData) == 0;
+}
+
 static bool CoopWriteSave(ISystem *pSystem, const char *szFile, CStream &stm)
 {
 	ICVar *pOn = pSystem->GetIConsole()->GetCVar("coop_fast_save");
-	if (!g_pCoop || !g_pCoop->UseCoopSaves() || !pOn || !pOn->GetIVal())
+	if (!pOn || !pOn->GetIVal())
 		return false;
 	unsigned int nBits = stm.GetSize(), nData = BITS2BYTES(nBits), nAll = nData + 4;
 	if (!nData)
@@ -647,14 +673,21 @@ static bool CoopWriteSave(ISystem *pSystem, const char *szFile, CStream &stm)
 	bool bOk = f && fwrite(&out[0], 1, out.size(), f) == out.size();
 	if (f && fclose(f) != 0)
 		bOk = false;
-	if (bOk)
+	// The engine's reader closes its file twice, which can hit a file another thread opens just
+	// then: it only checks the first save of a session, the others are compared byte by byte.
+	static bool s_bEngineReadsIt = false;
+	if (bOk && !s_bEngineReadsIt)
+		bOk = s_bEngineReadsIt = CoopReadsBack(pSystem, szNew.c_str(), stm);
+	else if (bOk)
 	{
-		std::vector<unsigned char> back(nData + 4);
-		bOk = pSystem->GetCompressedFileSize((char *)szNew.c_str()) == nBits
-			&& pSystem->ReadCompressedFile((char *)szNew.c_str(), &back[0], nBits) == nBits && memcmp(&back[0], stm.GetPtr(), nData) == 0;
+		std::vector<unsigned char> back(out.size() + 1);
+		f = fopen(szNew.c_str(), "rb");
+		bOk = f && fread(&back[0], 1, back.size(), f) == out.size() && memcmp(&back[0], &out[0], out.size()) == 0;
+		if (f)
+			fclose(f);
 	}
 	if (bOk)
-		bOk = MoveFileExA(szNew.c_str(), szFile, MOVEFILE_REPLACE_EXISTING) != 0;
+		bOk = CoopPutSave(szNew.c_str(), szFile);
 	if (!bOk)
 	{
 		int nErr = (int)GetLastError();
@@ -662,6 +695,31 @@ static bool CoopWriteSave(ISystem *pSystem, const char *szFile, CStream &stm)
 		CoopTrack("save: the quick way did not work (Windows error %d), written the engine's way", nErr);
 	}
 	return bOk;
+}
+
+// The engine opens the save itself for writing, which empties it first: with a full disk the
+// old checkpoint was gone too. In co-op it writes beside it as well. Only where there is no
+// old save to lose it writes straight to the file.
+static bool CoopEngineSave(ISystem *pSystem, const char *szFile, CStream &stm)
+{
+	if (!g_pCoop || !g_pCoop->UseCoopSaves())
+		return pSystem->WriteCompressedFile((char *)szFile, stm.GetPtr(), stm.GetSize());
+	if (CoopWriteSave(pSystem, szFile, stm))
+		return true;
+	string szNew = string(szFile) + ".tmp";
+	if (pSystem->WriteCompressedFile((char *)szNew.c_str(), stm.GetPtr(), stm.GetSize()) && CoopReadsBack(pSystem, szNew.c_str(), stm)
+		&& CoopPutSave(szNew.c_str(), szFile))
+		return true;
+	int nErr = (int)GetLastError();
+	DeleteFileA(szNew.c_str());
+	bool bOld = GetFileAttributesA(szFile) != INVALID_FILE_ATTRIBUTES;
+	CoopTrack("save: NOT WRITTEN (Windows error %d, disk full?)%s", nErr, bOld ? ", the old save of this checkpoint stays" : ", trying the file itself");
+	if (bOld)
+		return false;
+	if (pSystem->WriteCompressedFile((char *)szFile, stm.GetPtr(), stm.GetSize()) && CoopReadsBack(pSystem, szFile, stm))
+		return true;
+	DeleteFileA(szFile);                      // (half a save, and there was none before)
+	return false;
 }
 #endif
 
@@ -714,6 +772,9 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 	if (SaveToStream(stm, pos, angles,sFileName))
 #endif
 	{
+#ifdef FC_LOCAL_COOP
+		string sCoopSaveBefore = m_strLastSaveGame;
+#endif
 		m_strLastSaveGame = sFileName;
 		assert(g_playerprofile);
 
@@ -752,12 +813,20 @@ void CXGame::Save(string sFileName, Vec3d *pos, Vec3d *angles,bool bFirstCheckpo
 		if (MakeSureDirectoryPathExists(sFileName.c_str()))
 		{
 #ifdef FC_LOCAL_COOP
-			if(!CoopWriteSave(m_pSystem, sFileName.c_str(), stm) && !m_pSystem->WriteCompressedFile((char *)sFileName.c_str(), stm.GetPtr(), stm.GetSize()))
+			if(!CoopEngineSave(m_pSystem, sFileName.c_str(), stm))
 #else
 			if(!m_pSystem->WriteCompressedFile((char *)sFileName.c_str(), stm.GetPtr(), stm.GetSize()))
 #endif
 			{
 				m_pLog->Log("cannot write savegame to file %s", sFileName.c_str());
+#ifdef FC_LOCAL_COOP
+				// (a restart loads the last checkpoint that is really there)
+				if (g_pCoop && g_pCoop->UseCoopSaves())
+				{
+					m_strLastSaveGame = sCoopSaveBefore;
+					g_pCoop->SayNotSaved();
+				}
+#endif
 
 				return;
 			};
@@ -839,6 +908,10 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 	IEntity *pEnt=NULL;
 	CEntityDesc ed;
 	int			localPlayerId=0;
+#ifdef FC_LOCAL_COOP
+	std::vector<int> vCoopZero;      // the bodies saved with 0 (every co-op player), in their order
+	unsigned int nCoopZero=0;        // how many of them have had their AI part
+#endif
 
 	string sLevelName;
 	string sMissionName;
@@ -1169,6 +1242,10 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 				if(id==0)		// it's a local player
 #endif
 					localPlayerId = ed.id;
+#ifdef FC_LOCAL_COOP
+				if(id==0)
+					vCoopZero.push_back(ed.id);
+#endif
 
 				//////////////////////////////////////////////////////////////////////////
 				// render flags
@@ -1364,6 +1441,16 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 				IEntity *pEntity = m_pEntitySystem->GetEntity(nID);
 				if ( nID == 0 )	// it's local player
 					pEntity = m_pClient->m_pISystem->GetLocalPlayer();
+#ifdef FC_LOCAL_COOP
+				// (players 2-4 have 0 here too, in the same order as their bodies above: all of it went to
+				// player 1, who was put at a partner's mounted gun, or taken off their own by halves)
+				if ( nID == 0 && nCoopZero < vCoopZero.size() )
+				{
+					IEntity *pOwn = m_pEntitySystem->GetEntity(vCoopZero[nCoopZero++]);
+					if (pOwn)
+						pEntity = pOwn;
+				}
+#endif
 				if (pEntity)
 				{
 					m_pLog->Log("Now loading AICHUNK for entity %s", pEntity->GetName());

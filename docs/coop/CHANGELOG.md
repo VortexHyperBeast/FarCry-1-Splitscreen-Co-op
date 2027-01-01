@@ -6,6 +6,18 @@
 - Shorter standstill at a checkpoint (425: 36 to 60 ms to collect, 62 to 91 ms to pack and write): co-op saves are stored, not packed
   (same file format, about 430 KB each). Written beside the old save, read back and compared, then put in its place; if anything is wrong,
   the engine writes it as before. Off: `coop_fast_save 0`. Single-player saves are untouched. Log: `save: ... ms`, `save: the quick way`.
+- FIX (splitscreen and online; also in v1.78), fourth review, found by reading, UNTESTED in the game:
+  - A checkpoint saved while player 2-4 stands at a mounted gun: after the load PLAYER 1 was made its gunner, or lost their own gun by halves
+    (the gun stayed taken). Cause: the second part of every player in a save (gun, rope) carries the number 0 too, all of it went to player 1.
+    Now each part goes to its own body, in the order of the bodies; older saves load right as well.
+  - Somebody left out of a save (alive, but lying limp) still had that second part written: the load read everything after it from the wrong place.
+  - A checkpoint in the moment somebody climbs in or out of a vehicle whose body gets a new number (all players) or is gone: script error in the
+    load, rest of the save read from the wrong place. That seat is left alone now (`load: who was getting in or out of`).
+  - Players 2-4 saved while riding along, or revived by that very checkpoint, came back with empty hands or another weapon.
+  - Full disk: the engine empties the old save before it writes, so the checkpoint was lost. The engine's way (also with `coop_fast_save 0`) now
+    goes beside the old save too, is read back, then takes its place; if nothing can be written the old save stays, the game says
+    "Checkpoint NOT saved", and a restart loads the last checkpoint that is really there (`save: NOT WRITTEN`).
+  - The engine's reader closes its file twice, a risk for files other threads open just then: it checks only the first save of a session now.
 - LOG for the 2.3 s standstill when the co-op screen opens the first time (still there on 425, cause NOT known; unpacking the saves was
   not all of it): `picture NAME: N ms to look for it, N ms to load it`, and the stutter line names the part of the drawing.
 
