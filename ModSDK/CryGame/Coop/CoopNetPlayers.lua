@@ -126,19 +126,19 @@ end
 -- Wrapping: when a class's script was loaded, and all known ones at the start.
 ---------------------------------------------------------------------------
 function Coop_NP_Mute(f)
-	return function(self, hit)
+	return Coop_Wrapped(f, function(self, hit)
 		if (g_CoopNetRole == 2 and not g_NPHit) then return; end
 		return %f(self, hit);
-	end
+	end);
 end
 
 function Coop_NP_WrapSay(f)
-	return function(self, phrase, conv)
+	return Coop_Wrapped(f, function(self, phrase, conv)
 		if (g_CoopNetRole == 1 and type(phrase) == "table" and phrase.soundFile and type(self) == "table" and self.id) then
 			Game:CoopNetSend(0, "Say", self.id.." "..Coop_NP_N(phrase.Volume).." "..Coop_NP_N(phrase.min).." "..Coop_NP_N(phrase.max).." 30 "..phrase.soundFile);
 		end
 		return %f(self, phrase, conv);
-	end
+	end);
 end
 
 function Coop_NP_PatchBase()

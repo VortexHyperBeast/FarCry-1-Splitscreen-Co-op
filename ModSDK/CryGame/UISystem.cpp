@@ -4016,6 +4016,7 @@ int CUISystem::CreateObjectFromTable(CUIWidget **pWidget, CUIWidget *pParent, CU
 				if ((strcmp(szKeyName, "hscrollbar") != 0) && (strcmp(szKeyName, "vscrollbar") != 0))
 				{
 					pNewObject->Release();
+					pObject->EndIteration();
 
 					m_pLog->LogToConsole("\001$4[Error]:$1 Widget name already exists: '%s'", szKeyName);
 

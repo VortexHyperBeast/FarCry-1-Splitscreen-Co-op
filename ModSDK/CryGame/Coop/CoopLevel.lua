@@ -881,8 +881,23 @@ function Coop_SlotSay(slot, name, text)   -- to the PC of a player who plays onl
 	return Game:CoopNetSend(slot, name, text);
 end
 
+-- How many functions of ours lie around one of the game's: one or two is right. A number
+-- that grows from level to level means that something is wrapped again and again.
+if (not g_CoopDepth) then g_CoopDepth = {}; end
+function Coop_Wrapped(f, w)
+	local n = (g_CoopDepth[f] or 0) + 1;
+	g_CoopDepth[w] = n;
+	return w;
+end
+
+function Coop_WrapReport(text)
+	local most, n = 0, 0;
+	for f, d in g_CoopDepth do n = n + 1; if (d > most) then most = d; end end
+	Game:CoopTrack("scripts: "..text.."; "..n.." functions wrapped, at most "..most.." around one");
+end
+
 function Coop_MissionEvent(f, name)
-	return function(a, b, c)
+	return Coop_Wrapped(f, function(a, b, c)
 		local p1 = nil;
 		if (g_CoopOn == 1) then p1 = Coop_P1(); end
 		if (not p1 or not p1.cnt) then return %f(a, b, c); end
@@ -912,14 +927,14 @@ function Coop_MissionEvent(f, name)
 			end
 		end
 		return r;
-	end
+	end);
 end
 
 -- "Valerie died: mission failed" kills player 1. In a co-op game the restart does
 -- not depend on player 1's state (down, in a vehicle); in the tester's god mode it
 -- is left out (it would only hide player 1's body).
 function Coop_FailEvent(f, name)
-	return function(a, b, c)
+	return Coop_Wrapped(f, function(a, b, c)
 		if (g_CoopOn ~= 1) then return %f(a, b, c); end
 		if (g_CoopGod == 1) then
 			Coop_Log("level event "..%name..": mission failed, IGNORED (god mode)");
@@ -928,7 +943,7 @@ function Coop_FailEvent(f, name)
 		Coop_Log("level event "..%name..": mission failed, everybody back to the checkpoint");
 		g_CoopScriptedKill = 1;   -- (CCoopManager::UpdateDamageHook restarts)
 		return %f(a, b, c);
-	end
+	end);
 end
 
 g_CoopMissionWrapped = {};
@@ -994,7 +1009,7 @@ function Coop_InsideTrigger(self)
 end
 
 function Coop_MakeEnable(f, c)
-	return function(self, sender)
+	return Coop_Wrapped(f, function(self, sender)
 		%f(self, sender);
 		if (g_CoopOn ~= 1 or not self.GetName) then return; end
 		Coop_EarlyDriverFire(self);
@@ -1005,7 +1020,7 @@ function Coop_MakeEnable(f, c)
 		if (p and self.GetState and self:GetState() == "Empty" and type(%c.Empty) == "table" and %c.Empty.OnEnterArea) then
 			%c.Empty.OnEnterArea(self, p, 0);
 		end
-	end
+	end);
 end
 
 -- A wrapper of f that runs it as the co-op player in argument number who
@@ -1028,6 +1043,7 @@ function Coop_MakeAs(f, who)
 	end
 	Coop_WrapOf[f] = w;
 	Coop_IsWrapper[w] = 1;
+	Coop_Wrapped(f, w);
 	return w;
 end
 
