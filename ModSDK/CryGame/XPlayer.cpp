@@ -85,6 +85,8 @@ static void CoopRealSpeed(pe_status_living &s, IEntity *pEntity)
 // check below turns "no number" into 0, so it looked like a real place (run 429, Swamp: P2 got out of a car in the
 // water and was at y = 0, 1047 m off, for the rest of the level; the same in 405 and 416). The speed and the
 // smoothed stick are taken to zero, back to the last good place; if that is not enough, new physics.
+// In 429 the speed was sound, the engine's smoothing of the place was not (cause, and what keeps it from
+// starting: CXClient::OnServerMsgUpdateEntity). Nothing but new physics takes that away.
 void CPlayer::CoopBreakBody()
 {
 	IPhysicalEntity *pPhys = m_pEntity->GetPhysics();
@@ -133,6 +135,8 @@ bool CPlayer::CoopSoundBody(bool bRenew)
 	pPhys->Action(&reset);
 	Vec3 vTo = m_nCoopGood ? m_vCoopGood : (CoopNetRealPlace(v) ? v : Vec3(0, 0, 0));
 	m_pEntity->SetPos(vTo);
+	if (m_nCoopGood == 1 && CoopFinite(s) && CoopFinite(r) && CoopFinite(d) && s.Length() < 1000.0f)
+		m_nCoopGood = 2;
 	if (!bRenew)                             // (the caller still works with this physics)
 		return false;
 	if (m_nCoopGood != 1 && m_nCoopGood < 4)
