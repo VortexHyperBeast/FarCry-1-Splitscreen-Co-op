@@ -2893,7 +2893,7 @@ int CScriptObjectGame::GetSaveGameList(IFunctionHandler *pH)
 int CScriptObjectGame::ToggleMenu(IFunctionHandler *pH)
 {
 #ifdef FC_LOCAL_COOP
-	if (CoopChatTyping())      // ESC closes the co-op chat line, nothing else
+	if (CoopChatEatsEsc())      // ESC closes the co-op chat line, nothing else
 		return pH->EndFunctionNull();
 #endif
 	CHECK_PARAMETERS(0);
@@ -2905,7 +2905,7 @@ int CScriptObjectGame::ToggleMenu(IFunctionHandler *pH)
 int CScriptObjectGame::ShowMenu(IFunctionHandler *pH)
 {
 #ifdef FC_LOCAL_COOP
-	if (CoopChatTyping())
+	if (CoopChatEatsEsc())
 		return pH->EndFunctionNull();
 #endif
 	CHECK_PARAMETERS(0);

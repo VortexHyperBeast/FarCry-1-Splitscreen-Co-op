@@ -37,6 +37,7 @@ struct SChatCanvas
 
 void  CoopChatInit();                         // once, with CoopNetExtraInit
 void  CoopChatFrame();                        // every frame (online: in a game)
+bool  CoopChatEatsEsc();                      // ESC closes the chat line now, it must not open the menu too
 bool  CoopChatTyping();                       // the keys belong to the chat line now (also 2 frames after)
 void  CoopChatOnNet(int nFrom, int nWhat, CStream &stm);
 int   CoopChatLines(SChatShow *pOut, int nMax);   // the newest lines, oldest first

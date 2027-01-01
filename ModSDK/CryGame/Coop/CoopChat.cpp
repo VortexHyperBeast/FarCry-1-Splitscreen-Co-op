@@ -405,6 +405,17 @@ bool CoopChatTyping()
 	return s_bTyping || fNow < s_fHoldUntil;
 }
 
+// The game's scripts also open the menu by themselves (connection lost, loading error): that must
+// work while somebody writes, so only the real key counts.
+bool CoopChatEatsEsc()
+{
+	if (!CoopChatTyping())
+		return false;
+	CXGame *pGame = CoopNetGame();
+	IInput *pIn = pGame ? pGame->GetSystem()->GetIInput() : 0;
+	return pIn && (pIn->KeyPressed(XKEY_ESCAPE) || pIn->KeyDown(XKEY_ESCAPE));
+}
+
 const char *CoopChatTypedText()
 {
 	return s_bTyping ? s_szInput.c_str() : 0;
