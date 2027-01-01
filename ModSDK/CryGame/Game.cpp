@@ -1315,6 +1315,9 @@ void CXGame::ProcessPMessages(const char *szMsg)
 	{
     if(m_bEditor) 
 			return; // we are probably in the editor?
+#ifdef FC_LOCAL_COOP
+		CoopChatEatsEscVia("Switch message handled (menu <> game)");
+#endif
 
 		if (m_bMenuOverlay)				// we're in menu-mode; switch to game
 		{
@@ -1804,7 +1807,7 @@ void CXGame::GotoMenu(bool bTriggerOnSwitch)
 		return;
 
 #ifdef FC_LOCAL_COOP
-	if (CoopChatEatsEsc())		// ESC of the chat line, not the menu
+	if (CoopChatEatsEscVia("GotoMenu"))		// ESC of the chat line, not the menu
 		return;
 #endif
 	if (!IsInMenu())

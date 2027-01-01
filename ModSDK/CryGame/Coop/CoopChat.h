@@ -57,6 +57,7 @@ void  CoopChatSetAutoHide(bool bOn);
 bool  CoopChatKeyAllowed(int nKey);
 const char *CoopChatKeyName(int nKey);
 const char *CoopChatKeyList();                // "Y U I M N O P ..." for the page's message
+bool  CoopChatEatsEscVia(const char *szRoute);   // as CoopChatEatsEsc, logs the route while a line is open / just closed
 void  CoopChatNote(const char *szName, const char *szText, int nColor);   // puts a line up (no network)
 
 #endif // FC_LOCAL_COOP
