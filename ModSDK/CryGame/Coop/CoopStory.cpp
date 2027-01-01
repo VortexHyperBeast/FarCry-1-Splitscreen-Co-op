@@ -2078,6 +2078,12 @@ int CCoopManager::SeatsTestStep(int nStep, int nKind, int nSlot, char *szText, i
 	return -1;
 }
 
+static Vec3 GunVehicleToWorld(IEntity *pVehicle, const Vec3 &vLocal)
+{
+	Matrix44 mat = Matrix44::CreateRotationZYX(-pVehicle->GetAngles() * gf_DEGTORAD);
+	return pVehicle->GetPos() + mat.TransformPointOLD(vLocal);
+}
+
 // ---- Self-test "gunseat" ----------------------------------------------------------------------
 int CCoopManager::GunSeatGunner(IEntity *pV)
 {
@@ -2232,6 +2238,52 @@ int CCoopManager::GunSeatTestStep(int nStep, int nSlot, char *szText, int nText)
 		bool bGun = GunShot(pMe, s_fLast[nSlot], s_nClip[nSlot]);
 		_snprintf(szText, nText, "both hold FIRE: the gunner %s, the driver %s", bGun ? "fires" : "does NOT fire", bDrv ? "FIRES TOO" : "does not");
 		return bGun && !bDrv ? 0 : 1;
+	}
+	case 11:
+	{
+		// The look of the seat: 2 poses x 3 heights. Per candidate three calls: seat it and
+		// put player 1 beside the Buggy (side picture next), the side picture and player 1
+		// in front of it, the front picture. The gunner is player nSlot, the camera player 1.
+		static int s_nCall = 0;
+		static const float s_dz[3] = { -0.3f, -0.65f, -1.0f };
+		int nCand = s_nCall / 3, nPhase = s_nCall % 3;
+		int nPose = 1 + nCand / 3;
+		float fDZ = s_dz[nCand % 3];
+		s_nCall++;
+		if (nCand >= 6 || nSlot == 0)
+			return nCand >= 6 ? -1 : 2;
+		char szPic[96];
+		Vec3 vTo;
+		if (nPhase == 0)
+		{
+			RunScript("g_CoopSeatResult = 0;");
+			_snprintf(szCode, sizeof(szCode), "Coop_TestGunSit(%d, %d, %d, %.2f);", (int)s_idSeats, (int)pEnt->GetId(), nPose, fDZ);
+			RunScript(szCode);
+			if (pP1->m_pVehicle && pP1->GetEntity())
+			{
+				_snprintf(szCode, sizeof(szCode), "if (Coop_LeaveVehicle) then Coop_LeaveVehicle(%d); end", (int)pP1->GetEntity()->GetId());
+				RunScript(szCode);
+			}
+			vTo = GunVehicleToWorld(pV, Vec3(4.0f, -1.0f, 0.4f));
+			pP1->GetEntity()->SetPos(vTo);
+			CoopNetTellPlace(0);
+			TestLookAt(1, pV->GetName());
+			CoopTrack("gunseat test: candidate %d, pose %s, height %.2f", nCand, nPose == 2 ? "humvee_gunner_sit" : "buggy_passenger_sit", fDZ);
+			return -1;
+		}
+		_snprintf(szPic, sizeof(szPic), "coop_pic_gunlook-%d-%s-%+.2f-%s.jpg", nCand, nPose == 2 ? "stand" : "sit", fDZ, nPhase == 1 ? "side" : "front");
+		if (IRenderer *pR = m_pGame->GetSystem()->GetIRenderer())
+			pR->ScreenShot(szPic);
+		CoopTrack("gunseat test: picture %s", szPic);
+		if (nPhase == 1)
+		{
+			vTo = GunVehicleToWorld(pV, Vec3(0.0f, 6.0f, 0.4f));
+			pP1->GetEntity()->SetPos(vTo);
+			CoopNetTellPlace(0);
+			TestLookAt(1, pV->GetName());
+		}
+		_snprintf(szText, nText, "gun seat look %d: %s, height %+.2f, picture %s", nCand, nPose == 2 ? "standing" : "seated", fDZ, szPic);
+		return 0;
 	}
 	case 12:
 		BodyTestDown(nSlot);
