@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.19 (in work), UNTESTED
+## v2.20 (in work), UNTESTED
+- Host log "longest wait 5.00 s" (17 of 117 lines on 497): no stall. The value was a stand-in for "never told to this PC yet", so each new body wrote it, and real waits were cut at 5 s. Now only a moving body that was not told counts;
+  one standing still as told last has its own number in brackets. The turn of bodies far away keeps growing after 5 s (it stopped there), so none waits for ever when the line is full.
+
+## v2.19 (coop-run499, 2027-01-01, protocol 12), UNTESTED
 - Player 1's aim on a controller works as for players 2-4: on while LT is held, off when it is let go (`PadAimP1`). Before, in every version, the sniper rifle and the launcher were a switch for player 1 (the original game's `ZoomDeadSwitch`:
   the release does nothing), and an aim pressed while reloading was lost. It comes back after a reload while LT is still held. Mouse and keyboard as in the original game.
 - Test tool: step `hold N BUTTONS SECONDS` keeps buttons down while other steps run (497: LT was let go by the next step, so D-pad up was the flashlight and not the zoom).

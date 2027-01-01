@@ -63,7 +63,7 @@ public:
 	uint32 CalcEstimatedSize();
 #ifdef FC_LOCAL_COOP
 	// Online co-op: how urgent this one is for the viewer (0 = nothing to send), and how long it waits.
-	float CoopUrgency(const Vec3 &vViewer, float &fWaited);
+	float CoopUrgency(const Vec3 &vViewer, float &fWaited, float &fStill);	// fWaited: moving and not told since; fStill: standing as told last
 	void CoopSent();
 #endif
 
@@ -83,6 +83,8 @@ private:
 #ifdef FC_LOCAL_COOP
 	Vec3								m_vCoopPos, m_vCoopAng;	// as sent last
 	bool								m_bCoopSent;
+	float								m_fCoopMoves;			// moves (or is in the list) since this time
+	float								m_fCoopAsked;
 #endif
 
 	//! \return pointer is always valid

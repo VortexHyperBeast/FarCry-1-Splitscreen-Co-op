@@ -342,17 +342,18 @@ void CXSnapshot::CoopSendBodies(const Vec3 &vViewer, int nBits)
 {
 	static std::vector<SCoopBody> s_list;
 	s_list.clear();
-	float fLongest = 0;
+	float fLongest = 0, fLongStill = 0;
 	for (NetEntityListItor it = m_lstNetEntities.begin(); it != m_lstNetEntities.end(); ++it)
 	{
 		IEntity *pE = it->GetEntity();
 		if (!it->NeedUpdate() || !pE || !pE->GetNetPresence() || pE->IsGarbage() || m_pServerSlot->IsClientSideEntity(pE))
 			continue;
 		SCoopBody b;
-		float fWaited = 0;
+		float fWaited = 0, fStill = 0;
 		b.p = &*it;
-		b.f = it->CoopUrgency(vViewer, fWaited);
+		b.f = it->CoopUrgency(vViewer, fWaited, fStill);
 		fLongest = max(fLongest, fWaited);
+		fLongStill = max(fLongStill, fStill);
 		s_list.push_back(b);
 	}
 	std::sort(s_list.begin(), s_list.end());
@@ -376,7 +377,7 @@ void CXSnapshot::CoopSendBodies(const Vec3 &vViewer, int nBits)
 	m_nLastSnapshotBitSize = (unsigned int)nUsed;
 	m_nMaxSnapshotBitSize = max(m_nMaxSnapshotBitSize, m_nLastSnapshotBitSize);
 	Reset();
-	CoopNetSnapshotSent((int)s_list.size(), nSent, nUsed, fLongest);
+	CoopNetSnapshotSent((int)s_list.size(), nSent, nUsed, fLongest, fLongStill);
 }
 #endif
 

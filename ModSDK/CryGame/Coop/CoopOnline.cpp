@@ -1717,15 +1717,16 @@ static bool InMainMenu()
 
 // Both games write where everybody is, with the PC's clock, so the two logs can be compared.
 static int s_nSnaps = 0, s_nSnapBodies = 0, s_nSnapSent = 0, s_nSnapBits = 0;
-static float s_fSnapWait = 0;
+static float s_fSnapWait = 0, s_fSnapStill = 0;
 
-void CoopNetSnapshotSent(int nBodies, int nSent, int nBits, float fWaited)
+void CoopNetSnapshotSent(int nBodies, int nSent, int nBits, float fWaited, float fStill)
 {
 	s_nSnaps++;
 	s_nSnapBodies = max(s_nSnapBodies, nBodies);
 	s_nSnapSent += nSent;
 	s_nSnapBits = max(s_nSnapBits, nBits);
 	s_fSnapWait = max(s_fSnapWait, fWaited);
+	s_fSnapStill = max(s_fSnapStill, fStill);
 }
 
 static void NetReport()
@@ -1770,10 +1771,10 @@ static void NetReport()
 			s_cl.nMsgs, s_cl.nBad, s_cl.nLastMsg, s_cl.fHeard > 0 ? fNow - s_cl.fHeard : -1.0f);
 	if (s_nMode == 1 && s_nSnaps)
 	{
-		CoopTrack("net host: %d snapshots in 2 s, %d bodies in all, %.1f sent each time, largest %d bytes, longest wait %.2f s", s_nSnaps, s_nSnapBodies,
-			(float)s_nSnapSent / s_nSnaps, s_nSnapBits / 8, s_fSnapWait);
+		CoopTrack("net host: %d snapshots in 2 s, %d bodies in all, %.1f sent each time, largest %d bytes, longest wait %.2f s (one standing still %.1f s)", s_nSnaps, s_nSnapBodies,
+			(float)s_nSnapSent / s_nSnaps, s_nSnapBits / 8, s_fSnapWait, s_fSnapStill);
 		s_nSnaps = s_nSnapBodies = s_nSnapSent = s_nSnapBits = 0;
-		s_fSnapWait = 0;
+		s_fSnapWait = s_fSnapStill = 0;
 	}
 	if (!szNear.empty())
 		CoopTrack("net %s near me%s", s_nMode == 1 ? "host" : "client", szNear.c_str());

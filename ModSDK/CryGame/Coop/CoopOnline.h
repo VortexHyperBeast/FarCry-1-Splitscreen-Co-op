@@ -44,7 +44,7 @@ struct SCoopNetStatus
 };
 void CoopNetGetStatus(SCoopNetStatus &s);
 void CoopNetAnswered();                            // client: the host said which level to load
-void CoopNetSnapshotSent(int nBodies, int nSent, int nBits, float fWaited);   // host, for the log
+void CoopNetSnapshotSent(int nBodies, int nSent, int nBits, float fWaited, float fStill);   // host, for the log
 
 // Messages between the PCs (CoopNetMsg.cpp): reliable, in order, 900 bytes at most.
 // Players are co-op slots 0-3 here (0 = the host's player 1); a client talks to the host only.

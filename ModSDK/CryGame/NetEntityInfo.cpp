@@ -36,6 +36,7 @@ CNetEntityInfo::CNetEntityInfo()
 #ifdef FC_LOCAL_COOP
 	m_vCoopPos = m_vCoopAng = Vec3(0, 0, 0);
 	m_bCoopSent = false;
+	m_fCoopMoves = m_fCoopAsked = 0;
 #endif
 }
 
@@ -54,6 +55,8 @@ CNetEntityInfo::CNetEntityInfo(const CNetEntityInfo& nei)
 	m_vCoopPos = nei.m_vCoopPos;
 	m_vCoopAng = nei.m_vCoopAng;
 	m_bCoopSent = nei.m_bCoopSent;
+	m_fCoopMoves = nei.m_fCoopMoves;
+	m_fCoopAsked = nei.m_fCoopAsked;
 #endif
 }
 
@@ -71,6 +74,7 @@ CNetEntityInfo::CNetEntityInfo(CXServerSlot *pServerSlot,ITimer *pTimer,IEntity*
 #ifdef FC_LOCAL_COOP
 	m_vCoopPos = m_vCoopAng = Vec3(0, 0, 0);
 	m_bCoopSent = false;
+	m_fCoopMoves = m_fCoopAsked = 0;
 #endif
 }
 
@@ -278,16 +282,31 @@ void CNetEntityInfo::CoopSent()
 }
 
 //////////////////////////////////////////////////////////////////////////
-float CNetEntityInfo::CoopUrgency(const Vec3 &vViewer, float &fWaited)
+float CNetEntityInfo::CoopUrgency(const Vec3 &vViewer, float &fWaitedOut, float &fStillOut)
 {
-	fWaited = m_pTimer->GetCurrTime() - m_fLastUpdate;
+	const float fNow = m_pTimer->GetCurrTime();
+	float fWaited = fNow - m_fLastUpdate;
+	fWaitedOut = fStillOut = 0;
 	if (fWaited < 0)
 	{
 		m_fLastUpdate = m_pTimer->GetCurrTime();      // timer was reset
 		fWaited = 0;
 	}
-	if (!m_bCoopSent || fWaited > 5.0f)
+	// (never told: urgent. Told long ago: grows on, so that one standing far away has its turn too.
+	// It used to stop at 5 s, and the log's "longest wait 5.00" was every new body, not a wait.)
+	const float fReal = fWaited;
+	if (!m_bCoopSent)
 		fWaited = 5.0f;
+	else if (fWaited > 60.0f)
+		fWaited = 60.0f;
+	const bool bStill = m_bCoopSent && (m_pEntity->GetPos() - m_vCoopPos).len2() < 0.0001f && (m_pEntity->GetAngles() - m_vCoopAng).len2() < 1.0f;
+	if (bStill || !m_bCoopSent || fNow < m_fCoopAsked || fNow - m_fCoopAsked > 0.5f)
+		m_fCoopMoves = fNow;
+	m_fCoopAsked = fNow;
+	if (bStill)
+		fStillOut = fReal;
+	else if (m_bCoopSent)
+		fWaitedOut = min(fReal, fNow - m_fCoopMoves);
 	CPlayer *pPlayer = 0;
 	IEntityContainer *pC = m_pEntity->GetContainer();
 	if (pC)
@@ -300,7 +319,7 @@ float CNetEntityInfo::CoopUrgency(const Vec3 &vViewer, float &fWaited)
 	bool bFires = pPlayer && pPlayer->m_stats.firing;
 	if (!pPlayer || bFires)
 		f *= 2.0f;                                    // (vehicles and things in flight are faster)
-	if (!bFires && m_bCoopSent && (vPos - m_vCoopPos).len2() < 0.0001f && (m_pEntity->GetAngles() - m_vCoopAng).len2() < 1.0f)
+	if (!bFires && bStill)
 		f *= 0.1f;                                    // stands still, as it was told last
 	return f * (fWaited + 0.001f);
 }
