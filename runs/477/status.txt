@@ -1,0 +1,7 @@
+run=477
+sha=d04e6e806a4b35f25d4971d9530dd751328d727b
+ref=claude/cutscene-votes3
+outcome=success
+error_lines=0
+release=success
+package=success
