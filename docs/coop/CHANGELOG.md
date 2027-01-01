@@ -6,6 +6,10 @@
   away, the near view must load it again, and only two may be loaded in 32 frame counts. Squares near one player and far from another now stay sharp
   (`KeepGroundSharp`, CoopDisplay.cpp, at most 48 MB a level). `cvar.coop_ground_lock=0` before the level starts = as before. Log: "ground: ...".
   Flickering people are not explained by this.
+- FIX (splitscreen): a player's gun and arms vanished from their own view for 1 to 5 s while they stood still and the others were far away (451, Pier, player 1,
+  6 times in 100 s). Cause, by the code: a first-person player is taken out of the engine's lists on every update and only comes back when they move or are
+  animated, and that needs them to have been drawn just before; each view now puts its own player back (`ReregisterForView`). `cvar.coop_keep_gun=0` = as
+  before. Log: "gun: P1 was not filed for drawing ...".
 - v2.08's "each view gets its own lights" is now OFF (`coop_light_feed` 0): no effect was seen in the game with it, and it changes the lighting. "Seen in any
   view stays lit and animated" (`coop_keep_seen`) stays on: it did nothing on Pier and indoors is not tested.
 
