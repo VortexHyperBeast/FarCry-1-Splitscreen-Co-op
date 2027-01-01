@@ -139,6 +139,8 @@ public:
 	void UpdateAfterClient();      // players 2-4 movement and actions
 
 	// Rendering. Render() replaces ISystem::Render() and the HUD update for the frame.
+	void AnimateSeen(IEntity *pE);   // splitscreen: move this body now if any view sees it (called before the engine does)
+	void AnimateSeenThings();        // the same for animated things that are no people, after the engine's update
 	bool IsSplitActive();
 	bool CanRenderSplit();
 	void TrackerSnapshot(const char *szWhy);   // F7: every player's state into coop_tracker.log   // the game window has the focus and is not minimized
@@ -246,6 +248,8 @@ private:
 	void ReregisterForView(IEntity *pEnt, const CCamera &cam);
 	void NearThings(int nSlot, const CCamera &cam);   // before a view: things near it can't be taken for far away
 	void NearThingsBack();                            // after it
+	void NoteSeen(int nFirstId);     // after the last view: who was seen in any view
+	void WatchPoses();               // log: how often the people seen really change their pose
 	void KeepGroundSharp(const Vec3 *pCams, int nCams, float fSight);   // ground near one camera and far from another keeps its sharp texture
 	string   m_szHudLabel;
 	bool     m_bHudLabel;
@@ -726,6 +730,7 @@ private:
 	ICVar *coop_difficulty;               // co-op games' difficulty, 0 easy .. 4 realistic
 	ICVar *coop_autobalance;              // co-op games' AI auto-balance
 	ICVar *coop_tracker;                  // 1 = coop_tracker.log (development)
+	ICVar *coop_smooth_anim;       // 1 = who any view sees moves in every picture (AnimateSeen)
 	ICVar *coop_near_draw;         // what is near a player stays in their view: 1 = own gun (ReregisterForView), 2 = the rest (NearThings)
 	ICVar *coop_ground_lock;       // 1 = KeepGroundSharp
 	ICVar *coop_seat_edge;                // boat riders: distance in from the boat's side

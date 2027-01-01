@@ -937,6 +937,11 @@ bool CXGame::Update()
 				(*pl)->GetEntity()->GetPhysics()->SetParams(&pf);
 	}
 
+#ifdef FC_LOCAL_COOP
+	if (m_pCoop && !bPause)
+		m_pCoop->AnimateSeenThings();
+#endif
+
 	pTimer->MeasureTime("SysUpdate");
 	
 	// [marco] after system update, retrigger areas if necessary

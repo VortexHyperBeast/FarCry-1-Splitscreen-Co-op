@@ -462,7 +462,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
 	coop_markers = 0;
-	coop_tracker = coop_near_draw = coop_ground_lock = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_smooth_anim = coop_near_draw = coop_ground_lock = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -500,6 +500,7 @@ void CCoopManager::Init()
 	coop_revive_protect = pConsole->CreateVariable("coop_revive_protect", "2.5", VF_DUMPTODISK, "Seconds a revived player takes no damage (0 = off)");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_tracker       = pConsole->CreateVariable("coop_tracker", "1", VF_DUMPTODISK, "1: write coop_tracker.log (players' state, damage, use, vehicles; for development)");
+	coop_smooth_anim   = pConsole->CreateVariable("coop_smooth_anim", "1", 0, "1 = splitscreen: people seen in any view move in every picture (0 = the engine's way, for tests: whoever player 1's camera does not see moves about 4 times a second)");
 	coop_near_draw     = pConsole->CreateVariable("coop_near_draw", "3", 0, "splitscreen: what is near a player stays in their view while another player looks there from far away: 1 = their own gun and arms, 2 = people, vehicles and things, 3 = both, 0 = as before (for tests)");
 	coop_ground_lock   = pConsole->CreateVariable("coop_ground_lock", "1", 0, "1 = splitscreen: ground close to one player and far from another keeps its sharp texture (0 = the engine changes it back and forth between the views; what is kept stays kept until the level is loaded again)");
 	coop_seat_edge     = pConsole->CreateVariable("coop_seat_edge", "0.15", VF_DUMPTODISK, "Boat riders: metres in from the boat's side");
@@ -7546,6 +7547,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	}
 	m_bHudLabelShown = false;
 	m_bRenderingViews = true;
+	const int nFirstId = pRenderer->GetFrameID();
 	// coop_view_first (test): which view is drawn first (0 = player 1's).
 	int nRot = (coop_view_first && nViews > 0) ? ((coop_view_first->GetIVal() % nViews) + nViews) % nViews : 0;
 	for (int n = 0; n < nViews; n++)
@@ -7594,6 +7596,8 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	m_bRenderingViews = false;
 	if (bRenderFrame && nViews > 1)
 	{
+		NoteSeen(nFirstId);
+		WatchPoses();
 		Vec3 vCams[COOP_MAX_PLAYERS];
 		float fSight = 0;
 		for (int v = 0; v < nViews; v++)

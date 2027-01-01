@@ -16,6 +16,7 @@
 #include "CoopManager.h"
 #include "CoopWatchdog.h"
 #include <map>
+#include <set>
 #include "Game.h"
 #include "XClient.h"
 #include "XPlayer.h"
@@ -1326,6 +1327,163 @@ void CCoopManager::CycleDisplayMode()
 }
 
 #endif // FC_LOCAL_COOP
+
+// Who was seen in any view of the last picture (entities with an animated body).
+static std::set<EntityId> s_seenBodies;
+
+// After the last view. nFirstId: the render frame count of the first view.
+void CCoopManager::NoteSeen(int nFirstId)
+{
+	s_seenBodies.clear();
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	if (!pES)
+		return;
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+		if (!pE->IsGarbage() && pE->GetDrawFrame(0) >= nFirstId && pE->GetCharInterface() && pE->GetCharInterface()->GetCharacter(0))
+			s_seenBodies.insert(pE->GetId());
+}
+
+// How often the engine moves the bones of a body (CryCharInstance::Update) goes by ONE
+// camera, player 1's: in every picture if that camera sees it within 64 m; else only
+// when (render frame count & 3 or & 7) equals the same bits of the body's own number, or
+// 0.25 s have passed. Every split view uses up frame counts, so with 4 views the count
+// goes up by 4 a picture and for some bodies the bits NEVER match: those move 4 times a
+// second, right beside others that move normally, however near they are to player 2-4
+// (seen by Vortex in player 3's view). So whoever any view saw is moved here first, with
+// a place right in front of the camera and no size, which the engine always moves in
+// full; its own call later in the same picture then finds nothing left to do.
+static void MoveBones(IEntity *pE, bool bThing)
+{
+	IEntityCharacter *pCI = pE->GetCharInterface();
+	if (!pCI)
+		return;
+	CCamera &cam = GetISystem()->GetViewCamera();
+	const Vec3 vNear = cam.GetPos() + ConvertToRadAngles(cam.GetAngles()) * 5.0f;
+	for (int i = 0; i < 2; i++)       // body, weapon in hand
+	{
+		ICryCharInstance *pChar = pCI->GetCharacter(i);
+		// (things with a limp body are left to the engine: bones and physics go together)
+		if (pChar && (pChar->GetFlags() & CS_FLAG_UPDATE) && !(bThing && pChar->GetCharacterPhysics()))
+			pChar->Update(vNear, 0);
+	}
+}
+
+void CCoopManager::AnimateSeen(IEntity *pE)
+{
+	if (!IsSplitActive() || !coop_smooth_anim || !coop_smooth_anim->GetIVal())
+		return;
+	if (s_seenBodies.find(pE->GetId()) != s_seenBodies.end() || GetSlotOfEntity(pE->GetId()) >= 0)
+		MoveBones(pE, false);
+}
+
+void CCoopManager::AnimateSeenThings()
+{
+	if (!IsSplitActive() || !coop_smooth_anim || !coop_smooth_anim->GetIVal())
+		return;
+	for (std::set<EntityId>::iterator it = s_seenBodies.begin(); it != s_seenBodies.end(); ++it)
+	{
+		// (people were moved in their own update, in the right order with their physics)
+		IEntity *pE = GetEntity(*it);
+		if (pE && !pE->IsGarbage() && !GetPlayer(*it) && pE->NeedUpdate() && pE->GetUpdateVisLevel() == eUT_Unconditional)
+			MoveBones(pE, true);
+	}
+}
+
+// Tracker, every 10 s: how many of the pictures in which a living person was seen
+// really showed a new pose. Near 100% is right; the fault above shows as about 4 poses
+// a second and up to 250 ms and more without one.
+void CCoopManager::WatchPoses()
+{
+	struct SPose { Vec3 vHand, vPos; float fAt, fLongest; int nSeen, nNew; bool bWalks; };
+	static std::map<EntityId, SPose> s_pose;
+	static float s_fFrom = 0;
+	static int s_nPictures = 0, s_nLevel = -1;
+	if (m_pGame->GetSystem()->GetITimer()->GetFrameTime() <= 0)
+		return;
+	const float fNow = CoopSeconds();
+	if (s_nLevel != m_nLevelCounter || fNow - s_fFrom > 15.0f || fNow < s_fFrom)
+	{
+		s_nLevel = m_nLevelCounter;
+		s_pose.clear();
+		s_fFrom = fNow;
+		s_nPictures = 0;
+	}
+	s_nPictures++;
+	for (std::set<EntityId>::iterator it = s_seenBodies.begin(); it != s_seenBodies.end(); ++it)
+	{
+		CPlayer *pP = GetPlayer(*it);
+		IEntity *pE = pP ? pP->GetEntity() : 0;
+		if (!pE || !pP->IsAI() || !pP->IsAlive())
+			continue;
+		ICryBone *pBone = pE->GetCharInterface()->GetCharacter(0)->GetBoneByName("Bip01 R Hand");
+		if (!pBone)
+			continue;
+		const Vec3 vHand = pBone->GetBonePosition(), vPos = pE->GetPos();
+		std::map<EntityId, SPose>::iterator itP = s_pose.find(*it);
+		if (itP == s_pose.end())
+		{
+			SPose n;
+			n.vHand = vHand;
+			n.vPos = vPos;
+			n.fAt = fNow;
+			n.fLongest = 0;
+			n.nSeen = n.nNew = 0;
+			n.bWalks = false;
+			s_pose[*it] = n;
+			continue;
+		}
+		SPose &p = itP->second;
+		p.nSeen++;
+		if ((vPos - p.vPos).len2() > 4.0f)
+			p.bWalks = true;
+		if (vHand.x != p.vHand.x || vHand.y != p.vHand.y || vHand.z != p.vHand.z)
+		{
+			p.nNew++;
+			p.fLongest = max(p.fLongest, fNow - p.fAt);
+			p.fAt = fNow;
+			p.vHand = vHand;
+		}
+	}
+	const float fSecs = fNow - s_fFrom;
+	if (fSecs < 10.0f)
+		return;
+	// The worst one (seen for 20 pictures or more, moving at all), walkers before others.
+	EntityId idWorst = 0;
+	float fWorst = 2.0f;
+	int nPeople = 0, nChoppy = 0;
+	for (std::map<EntityId, SPose>::iterator it = s_pose.begin(); it != s_pose.end(); ++it)
+	{
+		const SPose &p = it->second;
+		if (p.nSeen < 20 || !p.nNew)
+			continue;
+		const float fPart = (float)p.nNew / p.nSeen;
+		nPeople++;
+		if (fPart < 0.6f)
+			nChoppy++;
+		if (fPart < fWorst)
+		{
+			fWorst = fPart;
+			idWorst = it->first;
+		}
+	}
+	IEntity *pW = idWorst ? GetEntity(idWorst) : 0;
+	if (pW)
+	{
+		const SPose &p = s_pose[idWorst];
+		float fD[COOP_MAX_PLAYERS] = { -1, -1, -1, -1 };
+		for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+			if (IEntity *pMe = m_players[i].bActive ? GetEntity(m_players[i].id) : 0)
+				fD[i] = (pMe->GetPos() - pW->GetPos()).len();
+		CoopTrack("poses: %d people seen, %d choppy (coop_smooth_anim %d, %.0f pictures a second); slowest %s%s: new pose in %d of %d pictures (%.0f%%), longest without one %.0f ms, %.0f/%.0f/%.0f/%.0f m from P1-P4",
+			nPeople, nChoppy, coop_smooth_anim ? coop_smooth_anim->GetIVal() : 0, s_nPictures / fSecs, pW->GetName(), p.bWalks ? " (walking)" : "",
+			p.nNew, p.nSeen, fWorst * 100.0f, p.fLongest * 1000.0f, fD[0], fD[1], fD[2], fD[3]);
+	}
+	s_pose.clear();
+	s_fFrom = fNow;
+	s_nPictures = 0;
+}
 
 // The ground is made of squares (64 m), each with ONE texture: a sharp one when the
 // camera that draws it is near (about 160 m), a coarse one when it is far. With split
