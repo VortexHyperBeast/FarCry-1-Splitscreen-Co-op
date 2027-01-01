@@ -1028,9 +1028,42 @@ static void ClientSeated()
 // The players' seats. The engine tells every PC when somebody takes one, but a body that is
 // seated in the moment it is made (who comes back while the team sits in a car) is not there
 // yet on the other PC: that PC had them on foot inside the car (run 399). Only who has been
-// without the seat for a while is put in, the engine's own message comes first.
+// without the seat for a while is put in, the engine's own message comes first. Run 405: the
+// body is tied to the car there, but without a seat (the car's script had no state yet when it
+// was tied, and a second Bind of the same body does nothing): it is untied first.
 struct SMateSeat { SWorldBind b; float fSince; int nTries; };
 static std::vector<SMateSeat> s_mates;
+
+struct SParentSink : public IEntitySystemSink
+{
+	EntityId idChild;
+	std::vector<std::pair<EntityId, unsigned char> > in;
+	void OnSpawnContainer(CEntityDesc &ed, IEntity *pEntity) {}
+	void OnSpawn(IEntity *e, CEntityDesc &ed) {}
+	void OnRemove(IEntity *e) {}
+	void OnUnbind(EntityId id, EntityId child, unsigned char param) {}
+	void OnBind(EntityId id, EntityId child, unsigned char param)
+	{
+		if (child == idChild)
+			in.push_back(std::make_pair(id, param));
+	}
+};
+
+// Free of whatever a body is tied to on this PC only.
+void CoopNetUntie(IEntity *pEnt)
+{
+	SParentSink sink;
+	sink.idChild = pEnt->GetId();
+	IEntityItPtr pIt = CoopNetGame()->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+		if (!pE->IsGarbage())
+			pE->SinkRebind(&sink);
+	for (size_t i = 0; i < sink.in.size(); i++)
+		if (IEntity *pIn = WorldEntity(sink.in[i].first))
+			pIn->Unbind(sink.idChild, sink.in[i].second, true);
+	pEnt->ForceBindCalculation(false);
+}
 
 static void ClientMates()
 {
@@ -1040,7 +1073,7 @@ static void ClientMates()
 		SMateSeat &s = s_mates[i];
 		IEntity *pIn = WorldEntity(s.b.idIn), *pE = WorldEntity(s.b.id);
 		CPlayer *pPlayer = pE && !pE->IsGarbage() ? WorldPlayer(pE) : 0;
-		if (!pIn || pIn->IsGarbage() || !pPlayer || !pPlayer->IsAlive() || pE->IsBound() || pPlayer->GetVehicle() || CoopNetWaiting())
+		if (!pIn || pIn->IsGarbage() || !pPlayer || !pPlayer->IsAlive() || pPlayer->GetVehicle() || CoopNetWaiting())
 		{
 			s.fSince = 0;
 			continue;
@@ -1051,8 +1084,11 @@ static void ClientMates()
 			continue;
 		s.nTries++;
 		s.fSince = 0;
+		bool bTied = pE->IsBound();
+		if (bTied)
+			CoopNetUntie(pE);
 		pIn->Bind(s.b.id, s.b.n, true, false);       // (runs the vehicle's own script for the seat)
-		CoopTrack("online: %s sits in %s (%d) on the host's PC, on foot here: put in%s", pE->GetName(), pIn->GetName(), (int)s.b.n,
+		CoopTrack("online: %s sits in %s (%d) on the host's PC, %s here: put in%s", pE->GetName(), pIn->GetName(), (int)s.b.n, bTied ? "tied to it without a seat" : "on foot",
 			pPlayer->GetVehicle() ? "" : ", but the seat was not taken");
 	}
 }

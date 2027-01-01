@@ -1612,6 +1612,20 @@ static void ClientFrame()
 		if (s_cl.bTp && (s_fTpSeat <= 0 || fNow - s_fTpSeat > 1.0f))
 		{
 			s_cl.bTp = false;
+			// (tied to a vehicle without a seat in it: no place they are put at would hold, run 405)
+			static EntityId s_idCorner = 0;
+			if (pMe->IsBound() && NetPlayer(pMe) && !NetPlayer(pMe)->GetVehicle())
+			{
+				CoopNetUntie(pMe);
+				CoopTrack("online: my body was tied to something without a seat: %s", pMe->IsBound() ? "STILL tied" : "free");
+			}
+			Vec3 vBefore = pMe->GetPos();
+			if (vBefore.Length() < 1.0f && s_idCorner != pMe->GetId())
+			{
+				s_idCorner = pMe->GetId();
+				CoopTrack("online: my body stands at the map's corner, tied %d, physics %d", pMe->IsBound() ? 1 : 0, pMe->GetPhysics() ? (int)pMe->GetPhysics()->GetType() : -1);
+				pMe->ActivatePhysics(true);
+			}
 			pMe->SetPos(s_cl.vTp);
 			s_fWaterSaid[0] = NetNow() + 2.0f;
 			if (s_cl.bTpYaw)

@@ -15,6 +15,7 @@ void CoopNetWorldLate();                    // every frame, after the game moved
 void CoopNetTestView();                     // tester: F1
 void CoopNetEndMyRide(EntityId idBody);
 void CoopNetLeftSeat(EntityId idVehicle, EntityId idBody);   // client: the host took them out
+void CoopNetUntie(struct IEntity *pEnt);        // this PC only: the body hangs on nothing any more
 IEntity *CoopNetRideOf(EntityId idBody);    // the vehicle this player rides along in (0 = none)
 void CoopRideLock(IEntity *pEnt, bool bLock);   // a seated body keeps its pose (CoopRide.cpp)
 bool CoopNetP1Rides();                      // host: player 1 rides along (a joined player drives), CoopRide.cpp
