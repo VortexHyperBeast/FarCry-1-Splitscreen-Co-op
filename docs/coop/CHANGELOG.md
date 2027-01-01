@@ -1,10 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.09 (in work), UNTESTED
-- Standstill of 2.2 s for SCOUT, 451's log: 47 ms of work in the game, 333 reads, the rest waiting inside XRenderD3D9 = it starts an outside shader
-  compiler. By the engine's source it keeps the result in `Shaders/Cache/CGPShaders` and `CGVShaders`, never makes these folders and says nothing when
-  it cannot write: compiled anew at each start. LIKELY cause, being checked. The mod now makes the folders at the start of the game. Log:
-  `shaders compiled by the game: N kept from before`, `model load ...: N new shaders kept`.
+- FIX (also stutters in new places and loading), UNTESTED: standstill of 2.2 s for SCOUT. 451's log: 47 ms of work in the game, the rest waiting in
+  the renderer, by the engine's source for the shader compilers in Bin32 (cgc.exe, fxc.exe), at every start of the game. The cache folders exist and
+  get no new file, so the result (or that nothing came out) is lost; why is not known. The renderer's call now goes through the mod (`CoopGamma.cpp`):
+  each result is kept in `Shaders/Cache/Coop` under source and command, and the program is not started again for the same. Only the first start ever
+  is slow. Log: `shader compiler: "..." ran N ms, exit code, bytes, kept`; `model load ...: ran N times, N results kept from before`.
+  `cvar.coop_shader_keep=0` = as before. Deleting the folder starts anew.
 - TEST TOOL (splitscreen): log lines `flicker:` name everybody who is missing in a view for 1 to 40 pictures and then drawn again, with place,
   distance, how far camera and person moved, rooms and update level, and say when lights at a view's camera go out for a moment (`WatchDropouts`,
   CoopDisplay.cpp). Small movement = real flicker; large = walked behind something. `cvar.coop_flicker_log=0` = off. The line "lights near

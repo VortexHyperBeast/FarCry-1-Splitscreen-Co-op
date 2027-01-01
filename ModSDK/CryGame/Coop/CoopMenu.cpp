@@ -2652,7 +2652,7 @@ struct SModelLoad
 	LARGE_INTEGER nT0;
 	FILETIME      tK0, tU0;
 	IO_COUNTERS   io0;
-	int           nShaders;
+	int           nRuns, nKept;
 	static double Ms(const FILETIME &a, const FILETIME &b)
 	{
 		ULARGE_INTEGER x, y;
@@ -2664,7 +2664,8 @@ struct SModelLoad
 	{
 		FILETIME t1, t2;
 		memset(this, 0, sizeof(*this));
-		nShaders = CoopShaderFiles();
+		nRuns = g_nCoopShaderRuns;
+		nKept = g_nCoopShaderKept;
 		GetProcessIoCounters(GetCurrentProcess(), &io0);
 		GetThreadTimes(GetCurrentThread(), &t1, &t2, &tK0, &tU0);
 		CoopWatchdogClose(true);
@@ -2681,9 +2682,10 @@ struct SModelLoad
 		GetProcessIoCounters(GetCurrentProcess(), &io1);
 		if (!QueryPerformanceFrequency(&nTF) || !nTF.QuadPart)
 			return;
-		CoopTrack("model load %s: %s%d ms, processor %.0f ms in the game + %.0f ms in Windows, %d reads, %d KB, %d new shaders kept", szModel, bOk ? "" : "FAILED, ",
+		CoopTrack("model load %s: %s%d ms, processor %.0f ms in the game + %.0f ms in Windows, %d reads, %d KB; shader compiler ran %d times, %d results kept from before", szModel, bOk ? "" : "FAILED, ",
 			(int)((nT1.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart), Ms(tU0, tU1), Ms(tK0, tK1),
-			(int)(io1.ReadOperationCount - io0.ReadOperationCount), (int)((io1.ReadTransferCount - io0.ReadTransferCount) / 1024), CoopShaderFiles() - nShaders);
+			(int)(io1.ReadOperationCount - io0.ReadOperationCount), (int)((io1.ReadTransferCount - io0.ReadTransferCount) / 1024),
+			g_nCoopShaderRuns - nRuns, g_nCoopShaderKept - nKept);
 	}
 };
 
