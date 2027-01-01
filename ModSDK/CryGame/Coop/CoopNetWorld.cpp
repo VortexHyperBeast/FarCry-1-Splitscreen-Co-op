@@ -248,6 +248,16 @@ static bool InSequence(IEntity *pEnt, const std::vector<IEntity *> &list)
 	return false;
 }
 
+// A node with keys for its place or angles. Many only get events: Fort's "patrolboat" sends its
+// two gunships off and lists them for 125 s, while the host's AI flies them. Nobody told the
+// joined PC where they were, they stood at the start with their crews (runs 381, 416).
+static bool NodeMoves(IAnimSequence *pSeq, int n)
+{
+	IAnimBlock *pBlock = pSeq->GetAnimBlock(n);
+	IAnimTrack *pPos = pBlock ? pBlock->GetTrack(APARAM_POS) : 0, *pRot = pBlock ? pBlock->GetTrack(APARAM_ROT) : 0;
+	return (pPos && pPos->GetNumKeys() > 0) || (pRot && pRot->GetNumKeys() > 0);
+}
+
 // What the sequences that run now move by themselves (on every PC).
 static void SequenceEntities(std::vector<IEntity *> &list)
 {
@@ -259,7 +269,7 @@ static void SequenceEntities(std::vector<IEntity *> &list)
 		{
 			IAnimNode *pNode = pSeq->GetNode(n);
 			IEntity *pEnt = pNode ? pNode->GetEntity() : 0;
-			if (pEnt)
+			if (pEnt && NodeMoves(pSeq, n))
 				list.push_back(pEnt);
 		}
 	}
@@ -993,8 +1003,8 @@ static void SitRight(const SWorldBind &w, IEntity *pIn, IEntity *pE)
 
 // Who sits somewhere moves with it, wherever that is. The engine leaves somebody asleep, whom
 // this PC has never drawn, where they climbed in, and never draws them because they are not
-// in the picture there: the crews of Fort's helicopters stood 240 m away and fired from an empty
-// seat (run 381).
+// in the picture there. Only a net: found by reading, no log has shown it yet (Fort's crews,
+// 381, stood in helicopters that were left behind themselves, see NodeMoves).
 struct SSeated { SWorldBind b; int nBad; };
 static std::vector<SSeated> s_seated;
 

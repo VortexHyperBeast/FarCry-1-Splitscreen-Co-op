@@ -13,6 +13,7 @@
 - 416 PASS: ESC in chat, chat self-test, back in by itself after a lost host, CANCEL, the end after 5 minutes, other vehicles 11/0,
   splitscreen gun seat 17/0. FAIL: gunner 1.20 m apart between the PCs online.
 - FIX (online), 416 (gun seat, both levels): the gunner of a Buggy stood 1.2 m too high on every joined PC, on top of the gun: only the host's scripts lowered them (`Coop_GunPlace`). The joined PC does it too now. Real, not the test: both PCs' logs give the two heights (22.6 and 21.4).
+- FIX (online), 416 and 381 (Fort): both gunships stood at the edge of the map on a joined PC for up to 82 s, with their crews, while the host's PC had them over the fort: shots and soldiers came out of nowhere. The sequence "patrolboat" only gives them an event, but everything a running sequence lists was left out of the sync (`SequenceEntities`), and out of the self-test's comparison too, so only the crews were reported. Only what a sequence really moves is left out now (`NodeMoves`). The cause given for v1.99 (crews asleep) was wrong.
 - 416: coming back into a vehicle and the saved wheel after a load pass now in Training and Pier (self-test).
 
 ## v2.02 = coop-run416 (protocol 11), UNTESTED
