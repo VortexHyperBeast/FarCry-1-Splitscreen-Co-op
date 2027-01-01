@@ -554,6 +554,15 @@ void CCoopManager::UpdateWarp()
 				RunScript("Game:SendMessage(\"Switch\");");
 			m_nEndGameFrame = m_nFrame + 60;
 		}
+		else if (!pSp && strnicmp(szEv, "breakbody:", 10) == 0)
+		{
+			// Tester: player N's speed is no number (run 429, Swamp; CPlayer::CoopSoundBody).
+			int n = atoi(szEv + 10) - 1;
+			CPlayer *pBreak = n >= 0 && n < COOP_MAX_PLAYERS && (n == 0 || m_players[n].bActive) ? GetPlayer(n == 0 ? GetP1Id() : m_players[n].id) : 0;
+			if (pBreak)
+				pBreak->CoopBreakBody();
+			CoopTrack("event '%s': %s", szEv, pBreak ? "that player's speed is no number now" : "no such player");
+		}
 		else if (!pSp && strnicmp(szEv, "displaylost:", 12) == 0)
 			CoopDisplayTestLost(atoi(szEv + 12));
 		else if (!pSp && strnicmp(szEv, "stackleak:", 10) == 0)

@@ -1289,7 +1289,19 @@ void CoopNetAfterMove(int nSlot, CPlayer *pPlayer, bool bFree)
 		float fOff = (vWant - vNow).Length();
 		if (fOff > r.fMaxDrift)
 			r.fMaxDrift = fOff;
-		if (fOff > kMaxDrift)
+		// (no way there on foot: their PC has lost its body's place, 429. Followed, the host's own body was
+		// gone too, outside the map, and the level killed the team. They are told their place again.)
+		static float s_fFarSaid[COOP_MAX_PLAYERS];
+		if (!CoopNetRealPlace(vWant) || fOff > 100.0f)
+		{
+			if (NetNow() - s_fFarSaid[nSlot] > 1.0f || NetNow() < s_fFarSaid[nSlot])
+			{
+				s_fFarSaid[nSlot] = NetNow();
+				CoopTrack("online: P%d's PC has them at %.1f %.1f %.1f, %.0f m from here: not followed", nSlot + 1, vWant.x, vWant.y, vWant.z, fOff);
+				NewPlace(nSlot, pEnt);
+			}
+		}
+		else if (fOff > kMaxDrift)
 		{
 			pEnt->SetPos(vWant);
 			vNow = vWant;

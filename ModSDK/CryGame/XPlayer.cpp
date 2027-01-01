@@ -80,6 +80,66 @@ static void CoopRealSpeed(pe_status_living &s, IEntity *pEntity)
 	if (!CoopFinite(v))
 		s.vel = s.velUnconstrained;
 }
+
+// A body whose speed is no number: the physics adds to it for ever, no place they are put at holds, and the swimming
+// check below turns "no number" into 0, so it looked like a real place (run 429, Swamp: P2 got out of a car in the
+// water and was at y = 0, 1047 m off, for the rest of the level; the same in 405 and 416). The speed and the
+// smoothed stick are taken to zero, back to the last good place; if that is not enough, new physics.
+void CPlayer::CoopBreakBody()
+{
+	IPhysicalEntity *pPhys = m_pEntity->GetPhysics();
+	float fZero = 0.0f * (float)m_nCoopGood, fNone = fZero / fZero;
+	m_vLastMotionDir.y = fNone;
+	pe_action_move am;
+	am.dir = vectorf(-90000.0f, fNone, 0);
+	am.iJump = 2;                            // (added to the speed)
+	if (pPhys)
+		pPhys->Action(&am);
+}
+
+bool CPlayer::CoopSoundBody(bool bRenew)
+{
+	IPhysicalEntity *pPhys = m_pEntity ? m_pEntity->GetPhysics() : 0;
+	if (!g_pCoop || !g_pCoop->IsCoopSession() || m_bIsAI || !IsAlive() || !pPhys || pPhys->GetType() != PE_LIVING)
+		return true;
+	if (m_pVehicle)
+	{
+		// (getting out is when it happened: back to the car, not to where they got in)
+		Vec3 vCar = m_pVehicle->GetEntity() ? m_pVehicle->GetEntity()->GetPos() + Vec3(0, 0, 1.8f) : Vec3(0, 0, 0);
+		if (CoopNetRealPlace(vCar) && vCar.Length() > 2.0f)
+		{
+			m_vCoopGood = vCar;
+			m_nCoopGood = 1;
+		}
+		return true;
+	}
+	pe_status_living sl;
+	if (!pPhys->GetStatus(&sl))
+		return true;
+	Vec3 v = m_pEntity->GetPos(), s = (Vec3)sl.velUnconstrained, r = (Vec3)sl.velRequested, d = (Vec3)m_vLastMotionDir;
+	if (CoopNetRealPlace(v) && CoopFinite(s) && CoopFinite(r) && CoopFinite(d) && s.Length() < 1000.0f)
+	{
+		m_vCoopGood = v;
+		m_nCoopGood = 1;
+		return true;
+	}
+	static int s_nSaid = 0;
+	if (s_nSaid++ < 40)
+		CoopTrack("error: %s: body broken (at %.1f %.1f %.1f, speed %.1f %.1f %.1f, wanted %.1f %.1f %.1f, stick %.1f %.1f %.1f, %s%s), %s at %.1f %.1f %.1f", m_pEntity->GetName(), v.x, v.y, v.z,
+			s.x, s.y, s.z, r.x, r.y, r.z, d.x, d.y, d.z, m_bSwimming ? "swims" : sl.bFlying ? "in the air" : "stands", sl.pGroundCollider ? ", on something" : "",
+			m_nCoopGood > 1 ? "new physics" : m_nCoopGood ? "put right" : "no good place known yet, new physics", m_vCoopGood.x, m_vCoopGood.y, m_vCoopGood.z);
+	m_vLastMotionDir.Set(0, 0, 0);
+	pe_action_reset reset;
+	pPhys->Action(&reset);
+	Vec3 vTo = m_nCoopGood ? m_vCoopGood : (CoopNetRealPlace(v) ? v : Vec3(0, 0, 0));
+	m_pEntity->SetPos(vTo);
+	if (!bRenew)                             // (the caller still works with this physics)
+		return false;
+	if (m_nCoopGood != 1 && m_nCoopGood < 4)
+		CoopNetNewBody(m_pEntity, vTo);
+	m_nCoopGood++;
+	return false;
+}
 #endif
 
 //////////////////////////////////////////////////////////////////////
@@ -371,6 +431,10 @@ CPlayer::CPlayer(CXGame *pGame) :
 	m_bWaitForFireRelease = false;
 
 	m_vLastMotionDir.Set(0,0,0);
+#ifdef FC_LOCAL_COOP
+	m_vCoopGood.Set(0,0,0);
+	m_nCoopGood = 0;
+#endif
 	
 	m_input_accel = 0;//default is no input acceleration.
 	m_input_stop_accel = 0;
@@ -738,6 +802,7 @@ void CPlayer::Update()
 
 #ifdef FC_LOCAL_COOP
 	SCoopInPlayerUpdate coopInUpdate;      // (the animations it starts follow from the snapshot)
+	CoopSoundBody();
 #endif
 	bool bMyPlayer = IsMyPlayer();
 	bool bPlayerVisible = bMyPlayer || IsVisible();
@@ -6468,6 +6533,9 @@ void CPlayer::UpdateSwimState(bool bAlive)
 	
 	if(m_pEntity->GetEntityVisArea()==0)	// if outdoors - check how deep we are
 	{
+#ifdef FC_LOCAL_COOP
+		CoopSoundBody(false);                // (before "no number" becomes 0 here)
+#endif
 		Vec3 rPos = m_pEntity->GetPos();
 		bool bChanged = false;
 		if(_isnan(rPos.x))

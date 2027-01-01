@@ -29,6 +29,9 @@ void CoopNetSendTag(EntityId id);
 void CoopNetAskTeleport();
 void CoopNetKnowWeapon(CPlayer *pPlayer, int nWeapon);
 
+bool CoopNetRealPlace(const Vec3 &v);             // a place in a level, all numbers
+void CoopNetNewBody(IEntity *pE, const Vec3 &vTo); // new physics for a living body
+
 int CoopVirtualSlot(void *pThunk);                // CoopManager.cpp: vtable slot of a virtual function
 
 extern int g_nCoopInPlayerUpdate;

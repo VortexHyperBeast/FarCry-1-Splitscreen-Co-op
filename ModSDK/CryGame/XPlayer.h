@@ -684,6 +684,10 @@ public:
 	const string &CoopModel() const { return m_strModel; }
 	int CoopWeaponOnBody();
 	bool CoopHands(Vec3 *pHands);					//!< both hands, relative to the body
+	void CoopBreakBody();					//!< tester: what CoopSoundBody has to put right
+	bool CoopSoundBody(bool bRenew = true);					//!< false: place or speed was no number (or far off any level), put right
+	Vec3 m_vCoopGood;							//!< the last place that was one
+	int  m_nCoopGood;							//!< 0 = none yet; else 1 + repairs in a row
 	bool CoopForceStand();					//!< standing stance, sizes and camera height again (after a revive)
 	bool CoopGetHeadPos(Vec3 &vPos);		//!< head bone in the world (camera of a downed player)
 #endif
