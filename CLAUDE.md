@@ -30,6 +30,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 ## Choices made for Vortex (can be changed)
 - The Buggy's gun seat goes to the 4th player aboard; with 2 or 3 the driver keeps the gun until somebody presses sprint (L3) in the car.
 - Chat key Y (T = heat goggles), only online. Leaving = hold BACK 3 s. Revived players have 60% health.
+- A mounted gun is free for the next player only when nobody stands in the gunner's place any more (the original script's check for room, splitscreen and online alike).
 - An exploding vehicle hurts teammates even with friendly fire off (as in the original game).
 
 ## Open bugs
