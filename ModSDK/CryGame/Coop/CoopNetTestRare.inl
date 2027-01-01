@@ -55,6 +55,10 @@ static void OnNote(SIn &in)
 	n.sz = (const char *)in.buf + in.nAt;
 	if (n.nKind == 9)
 		s_bNotesAll = true;
+	else if (n.nKind == 3)
+		s_szKept = n.sz;
+	else if (n.nKind > 2)
+		return;
 	else
 		s_notesIn.push_back(n);
 }
@@ -132,6 +136,32 @@ static void WatchStart(float f)
 	s_fWatchLeave = 0;
 }
 
+// Out of the game for whatever reason while the host's test still runs: in again.
+static void KeepFrame()
+{
+	static float s_fNext = 0, s_fIdle = 0;
+	float fNow = CoopSeconds();
+	SCoopNetStatus st;
+	CoopNetGetStatus(st);
+	if (s_fKeepUntil <= 0 || fNow > s_fKeepUntil || st.nState != 0 || !RareInMenu() || OwnRuns() || s_fWatchAt > 0 || s_fBackAt > 0 || s_fLeaveAt != 0 || s_szBackTo.empty())
+	{
+		s_fIdle = fNow;
+		return;
+	}
+	ICVar *pJoin = TVar("coop_online_join");
+	if (fNow - s_fIdle < 5.0f || fNow < s_fNext || !pJoin)
+		return;
+	s_fNext = fNow + 10.0f;
+	CoopTrack("net test: out of the game (%s) while the host's test runs, joins %s again", st.szReason, s_szBackTo.c_str());
+	pJoin->Set(s_szBackTo.c_str());
+	// (told to the host: this must not pass for coming back by itself)
+	SNote n;
+	n.nKind = 3;
+	n.sz = string("their PC was in the main menu (") + st.szReason + "), only the test joined again";
+	s_notes.clear();
+	s_notes.push_back(n);
+}
+
 static void WatchFrame()
 {
 	if (s_fWatchAt <= 0)
@@ -200,6 +230,7 @@ static struct SOwn
 	SOwn() : bOn(false), nWho(0), nStep(0), fAt(0), fDo(0), idFoe(0), vFoe(0, 0, 0), v1(0, 0, 0), bFired(false), bMoved(false), bWay(false), nGod(0), fYaw(0) { nClip[0] = nClip[1] = 0; nPads[0] = nPads[1] = -1; }
 } s_own;
 static int s_nOwnBad = 0;
+static bool OwnRuns() { return s_own.bOn; }
 
 static void OwnSay(int nKind, const char *szFmt, ...)
 {
@@ -442,7 +473,6 @@ void CCoopManager::NetTestOwn()
 	#undef OWN_END
 }
 
-static bool OwnRuns() { return s_own.bOn; }
 void CoopNetTestOwn() { OwnStart(0); }
 
 //////////////////////////////////////////////////////////////////////
@@ -498,6 +528,67 @@ int CCoopManager::RareSound(const char *szWhat, float fTook)
 	bool bArmed = pMe->m_pVehicle || (IsHandWeapon(pMe->GetSelectedWeaponId()) && s_rep[n].players[n].nWeapon) || !IsHandWeapon(pP1->GetSelectedWeaponId());
 	NetResult(d < 30.0f && bArmed ? 0 : 1, "%s: everybody up after %.0f s, %.0f m apart, P%d has %s in hand (there %s)", szWhat, fTook, d, n + 1, TWeaponName(TWeapon(pMe)), TWeaponName(s_rep[n].players[n].nWeapon));
 	return 1;
+}
+
+// The host's game is broken: to the main menu, host the same level again, wait for them.
+void CCoopManager::NetTestFresh()
+{
+	float fNow = CoopSeconds(), fIn = fNow - s_nt.fFresh;
+	#define FRESH_NEXT { s_nt.nFresh++; s_nt.fFresh = fNow; return; }
+	if (fIn > (s_nt.nFresh == 4 ? 300.0f : 200.0f))
+	{
+		int nLeft = (int)s_nt.cases.size() - s_nt.nAt;
+		NetResult(1, "no fresh online game (step %d, %.0f s): this case and the %d after it were NOT RUN", s_nt.nFresh, fIn, nLeft - 1);
+		s_nt.nSkip += nLeft - 1;
+		s_nt.nFresh = 0;
+		NetTestEnd();
+		return;
+	}
+	switch (s_nt.nFresh)
+	{
+	case 1:
+		g_coopEvents.clear();                    // (of the case that broke)
+		if (!RareInMenu())
+		{
+			// what MAIN MENU does (not through coop_event: that needs a running game)
+			if (!m_pGame->m_bMenuOverlay)
+				m_pGame->SendMessage("Switch");
+			m_nEndGameFrame = m_nFrame + 60;
+		}
+		FRESH_NEXT
+	case 2:
+		if (!RareInMenu() || CoopNetHosting() || fIn < 4.0f)
+			return;
+		if (TVar("coop_online_start"))
+			TVar("coop_online_start")->Set(s_nt.szFresh.c_str());
+		s_nt.bSaved = s_nt.bSceneUsed = false;
+		FRESH_NEXT
+	case 3:
+		CoopNetLobbySkip();
+		if (!CoopNetHosting() || !IsGameRunning())
+			return;
+		FRESH_NEXT
+	case 4:
+	{
+		CoopNetLobbySkip();
+		if (!Answers(s_nt.n))
+			for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+				if (m_players[i].bRemote && CoopNetCouchMain(i) <= 0 && Answers(i))
+				{
+					s_nt.n = i;                      // (a new game: maybe another number)
+					break;
+				}
+		string szWhy;
+		if (!NetTestReady(szWhy))
+			return;
+		CoopTrack("SELFTEST online: the fresh game runs, P%d is in, the cases go on", s_nt.n + 1);
+		s_nt.nFresh = 0;
+		s_nt.nStage = 0;
+		s_nt.fStage = fNow;
+		return;
+	}
+	}
+	#undef FRESH_NEXT
 }
 
 #define RA_GO(k) { s_nt.nPhase = (k); s_nt.fPhase = fNow; return 0; }
