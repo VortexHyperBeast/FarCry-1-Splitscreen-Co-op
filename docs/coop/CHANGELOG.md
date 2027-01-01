@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.09 (in work), UNTESTED
+## v2.09 (coop-run458, 2027-01-01), UNTESTED
 - FIX (splitscreen): the ground around player 1 changed its texture for single pictures (seen on 451, Pier, recording of the tester, same with both switches of
   v2.08). Likely cause, by the engine's code: each 64 m square of ground has ONE texture, sharp for a near camera, coarse for a far one. The far view throws the sharp one
   away, the near view must load it again, and only two may be loaded in 32 frame counts. Squares near one player and far from another now stay sharp
