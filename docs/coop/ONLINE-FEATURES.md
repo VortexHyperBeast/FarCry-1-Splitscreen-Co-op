@@ -1,6 +1,6 @@
 # Splitscreen features, online (joined PC = "JP")
 
-PASS (N) = seen working on ROG-ALLY-2 with two copies, build N. AUTO (N) = passed in the automatic cases of build N. CODE = there, never tried online. OWN = by design different.
+PASS (N) = seen working on the test PC with two copies, build N. AUTO (N) = passed in the automatic cases of build N. CODE = there, never tried online. OWN = by design different.
 Case names: `coop_selftest=online:NAME` (`CoopNetTest.cpp`); "f:" = part of `online:features` (the splitscreen self-tests with the joined player as player 2). "vehicles" = `online:vehicles` (`CoopNetTestCars.inl`). "U.." / "C.." = steps by hand (`online-untested-situations.md`, `v1.94-vehicles-features-checklist.md`).
 
 ## Alone
