@@ -202,6 +202,7 @@ public:
 	bool UseCoopSaves() const;                   // save/load path and the save list
 	bool CoopGameRunning() const;                // a co-op game is being played (maybe paused)
 	void OnStartOrLoad(bool bStartLevel);        // StartLevel / LoadGame message is being run
+	void FlushLights();                                              // one full view is drawn instead of the split ones
 	void OnMenuWidgetCommand(const string &szName); // a main menu button was clicked
 	// Players 2-4's weapon updates run with that player as the local one (first-person
 	// fire animations, muzzle flash, their own first-person weapon). Returns the id to restore.
@@ -473,7 +474,6 @@ private:
 	void InstallViewportHook();
 	void InstallLightHook();
 	void BeginLightFrame();
-	void FlushLights();                                              // one full view is drawn instead of the split ones
 	void FeedLights(int nSlot, const CCamera &cam, bool bFirst);     // this view's lights into the engine's list
 	bool LightRoomSeen(IEntityRender *pEnt, bool bNeighbours);       // its room was seen in any view of the last picture
 	void ReplayLights();
