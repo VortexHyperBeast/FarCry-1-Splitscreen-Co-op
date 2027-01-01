@@ -2893,7 +2893,7 @@ int CScriptObjectGame::GetSaveGameList(IFunctionHandler *pH)
 int CScriptObjectGame::ToggleMenu(IFunctionHandler *pH)
 {
 #ifdef FC_LOCAL_COOP
-	if (CoopChatEatsEsc())      // ESC closes the co-op chat line, nothing else
+	if (CoopChatEatsEscVia("ToggleMenu"))      // ESC closes the co-op chat line, nothing else
 		return pH->EndFunctionNull();
 #endif
 	CHECK_PARAMETERS(0);
@@ -2905,7 +2905,7 @@ int CScriptObjectGame::ToggleMenu(IFunctionHandler *pH)
 int CScriptObjectGame::ShowMenu(IFunctionHandler *pH)
 {
 #ifdef FC_LOCAL_COOP
-	if (CoopChatEatsEsc())
+	if (CoopChatEatsEscVia("ShowMenu"))
 		return pH->EndFunctionNull();
 #endif
 	CHECK_PARAMETERS(0);
@@ -2944,7 +2944,7 @@ int CScriptObjectGame::SendMessage(IFunctionHandler *pH)
 	pH->GetParam(1, pszMsg);
 
 #ifdef FC_LOCAL_COOP
-	if (pszMsg && stricmp(pszMsg, "Switch") == 0 && CoopChatEatsEsc())   // ESC of the chat line, not the menu
+	if (pszMsg && stricmp(pszMsg, "Switch") == 0 && CoopChatEatsEscVia("Lua SendMessage Switch"))   // ESC of the chat line, not the menu
 		return pH->EndFunction();
 #endif
 	if(pszMsg)

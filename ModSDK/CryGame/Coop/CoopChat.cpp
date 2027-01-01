@@ -421,6 +421,15 @@ bool CoopChatEatsEsc()
 	return pIn && (pIn->KeyPressed(XKEY_ESCAPE) || pIn->KeyDown(XKEY_ESCAPE));
 }
 
+bool CoopChatEatsEscVia(const char *szRoute)
+{
+	bool bNear = CoopChatTyping() || CoopSeconds() < s_fEscUntil + 1.0f;
+	bool bEat = CoopChatEatsEsc();
+	if (bNear)
+		CoopTrack("chat: menu route %s while the line is open or just closed: %s", szRoute, bEat ? "BLOCKED" : "let through");
+	return bEat;
+}
+
 const char *CoopChatTypedText()
 {
 	return s_bTyping ? s_szInput.c_str() : 0;
