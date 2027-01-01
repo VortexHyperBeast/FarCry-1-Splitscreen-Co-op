@@ -13,14 +13,16 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## State (2027-01-01)
 - Published release: v1.78 = coop-run286 (splitscreen), `main`. It has the partner-body-after-second-load fault (fixed in v2.04, tell Vortex).
-- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v2.04 = coop-run429 (whole campaign online in god mode in one go, all 20 real ends, 423 PASS, 0 FAIL, 5 FORCED in Swamp, no crash). Newest build: v2.07 = coop-run443 (pre-release, protocol 11, UNTESTED).
+- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v2.04 = coop-run429 (whole campaign online in god mode in one go, all 20 real ends, 423 PASS, 0 FAIL, 5 FORCED in Swamp, no crash). Newest build: v2.08 = coop-run451 (pre-release, protocol 11, UNTESTED; skip 446, 448).
 - v2.04 (429) on the test PC: own body after three loads (splitscreen 2P, 4P) PASS, rare cases of its steps 1 and 2 PASS (12/0, 20/0).
 - v2.05 (434) on the test PC: loads self-test 62/0, checkpoints written in 10 ms instead of 66, older saves load. R1 FAIL (partner taken off the mounted gun by the load), fixed in v2.06.
 - v2.06: that, and the blocker of Swamp (a joined player's place was no number after getting out of a car). Seen working on 438 (Swamp online 0 forced, R1, R4, R5). R2 (driver without a weapon after a load) FAIL, fixed in v2.07. Splitscreen campaign with 4 on 438 PASS: all 20 levels, 428 PASS, 0 FAIL, 0 FORCED, no crash.
-- v2.07 (443): co-op screen still stands still 2.2 s on first opening, all of it loading merc_scout_mp.cgf (cause unknown, NOT a missing .ccg; v2.08 logs "model load" and "slow:" lines). Everything else of its list PASS. Splitscreen campaign with 2 running on 443. In source for v2.08: self-test `saves`.
+- v2.07 (443): co-op screen still stands still 2.2 s on first opening, all of it loading merc_scout_mp.cgf (cause unknown, NOT a missing .ccg; v2.08 logs "model load" and "slow:" lines). Everything else of its list PASS. Splitscreen campaign with 2 running on 443.
+- Flicker of people and textures in player 1's view (splitscreen, Pier), seen by Vortex on 443: two likely causes fixed in v2.08, unproven (switches `coop_light_feed`, `coop_keep_seen`; list `v2.08-flicker-checklist.md`, first).
+- v2.08: then `v2.08-online-checklist.md` (self-test `saves`, measurements of the scout model).
 
 ## Next steps
-1. Fix what the v2.07 list finds (watch "script stack:", "freeze:", "error" lines).
+1. Fix what the v2.08 lists find (watch "script stack:", "freeze:", "error" lines).
 2. `online-untested-situations.md` (in coop-tests), in its order. Splitscreen regression with 2 and 4 players on the newest build (v1.78 was the last full one).
 3. Native feel (menus, prompts, texts). Frame rate and loading measured (HISTORY "Speed"): fine, nothing big left but first-sight loads in drawing; look again at the splitscreen campaign with 4.
 4. Needs Vortex: real controllers, two real PCs over a VPN, Steam invites, publishing.

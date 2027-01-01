@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.08 (in work), UNTESTED
+## v2.08 = coop-run451 (protocol 11), UNTESTED
 - FIX (splitscreen), the same report: textures and people outdoors (443, Pier, player 1's view). Likely cause, by code and log, NOT yet seen in the
   game: the engine's list holds 128 lights and refuses all after that, the sun too, which it adds last. Since the exact light test is off in splitscreen
   (`coop_light_vis`) every lamp of the level went into it; the log of Pier says 128 in every line, which was also the most the mod counted.
