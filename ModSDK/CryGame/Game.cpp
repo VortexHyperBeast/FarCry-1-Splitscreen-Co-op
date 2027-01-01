@@ -1803,6 +1803,10 @@ void CXGame::GotoMenu(bool bTriggerOnSwitch)
 	if(!m_pUISystem)			// e.g. dedicated server
 		return;
 
+#ifdef FC_LOCAL_COOP
+	if (CoopChatEatsEsc())		// ESC of the chat line, not the menu
+		return;
+#endif
 	if (!IsInMenu())
 	{
 		DeleteMessage("Switch");

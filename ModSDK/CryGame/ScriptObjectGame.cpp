@@ -2943,6 +2943,10 @@ int CScriptObjectGame::SendMessage(IFunctionHandler *pH)
 	const char *pszMsg;
 	pH->GetParam(1, pszMsg);
 
+#ifdef FC_LOCAL_COOP
+	if (pszMsg && stricmp(pszMsg, "Switch") == 0 && CoopChatEatsEsc())   // ESC of the chat line, not the menu
+		return pH->EndFunction();
+#endif
 	if(pszMsg)
 		m_pGame->SendMessage(pszMsg);
 	 else
