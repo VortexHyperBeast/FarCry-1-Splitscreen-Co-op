@@ -614,7 +614,10 @@ void CoopNetDriveHost()
 		{
 			d.id = 0;
 			d.idGun = 0;
-			g_pCoop->NetDriverGone(i);
+			// (not while the game waits for them: nobody can drive now, and after a load they
+			// come back a moment later, to the seat they were saved in, run 405)
+			if (!CoopNetWaiting())
+				g_pCoop->NetDriverGone(i);
 			continue;
 		}
 		CXServerSlot *pSlot = CoopNetSlot(i);
