@@ -337,6 +337,8 @@ private:
 	int  UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel);   // players 2-4: use / find usable things they touch
 	float GetAimZoom(CPlayer *pPlayer); // players 2-4: zoom of their weapon when aiming
 	bool  HasScope(CPlayer *pPlayer);   // the weapon in hand aims through a scope picture (not iron sights)
+	int   ScopeStep(int nSlot, CPlayer *pPlayer);  // the zoom step of their scope, from 1
+	void  ScopeButtons(int nSlot, CPlayer *pPlayer, SCoopPadState &pad, unsigned int nKeep);   // D-pad up / down zooms in a scope
 	bool  IsScoped(int nSlot, CPlayer *pPlayer);   // players 2-4: looking through it now
 	void ReregisterForView(IEntity *pEnt, const CCamera &cam);
 	void NearThings(int nSlot, const CCamera &cam);   // before a view: things near it can't be taken for far away

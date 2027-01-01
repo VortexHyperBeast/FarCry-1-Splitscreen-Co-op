@@ -5053,6 +5053,7 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	unsigned int bnd[COOP_ACT_COUNT];
 	int nCfg = CfgSlot(nSlot);
 	CoopParseBinds(coop_binds[nCfg] ? coop_binds[nCfg]->GetString() : 0, bnd);
+	ScopeButtons(nSlot, pPlayer, pad, bnd[COOP_ACT_AIM] | bnd[COOP_ACT_FIRE]);
 
 	// Move: left stick. Movement is digital in this game, a light push walks.
 	const float kMoveThreshold = 0.25f;
@@ -7922,15 +7923,15 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 	// (compiled each time it runs: only when something changed, and once a second for a new level's tables)
 	static int s_nLayers[COOP_MAX_PLAYERS];
 	static float s_fLayers[COOP_MAX_PLAYERS];
-	const int nLayers = 4 + (bScoped ? 1 : 0) + (m_players[nSlot].bBinoc ? 2 : 0);
+	const int nLayers = 4 + (bScoped ? 1 : 0) + (m_players[nSlot].bBinoc ? 2 : 0) + (bScoped ? 8 * ScopeStep(nSlot, pScoped) : 0);
 	const float fLayersAgo = CoopSeconds() - s_fLayers[nSlot];
 	if (nSlot > 0 && (s_nLayers[nSlot] != nLayers || fLayersAgo > 1.0f || fLayersAgo < 0))
 	{
 		s_nLayers[nSlot] = nLayers;
 		s_fLayers[nSlot] = CoopSeconds();
 		char szLayers[240];
-		_snprintf(szLayers, sizeof(szLayers), "if (Coop_SetViewLayers) then Coop_SetViewLayers(%d, %d, %d); end",
-			nSlot + 1, bScoped ? 1 : 0, m_players[nSlot].bBinoc ? 1 : 0);
+		_snprintf(szLayers, sizeof(szLayers), "if (Coop_SetViewLayers) then Coop_SetViewLayers(%d, %d, %d, %d); end",
+			nSlot + 1, bScoped ? 1 : 0, m_players[nSlot].bBinoc ? 1 : 0, bScoped ? ScopeStep(nSlot, pScoped) : 1);
 		szLayers[sizeof(szLayers) - 1] = 0;
 		RunScript(szLayers);
 	}
@@ -9473,6 +9474,13 @@ float CCoopManager::GetAimZoom(CPlayer *pPlayer)
 		_SmartScriptObject soSteps(pSS, true);
 		float fStep = 0;
 		bool bAimMode = false;
+		int nSlot = GetSlotOfEntity(pPlayer->GetEntity()->GetId());
+		if (nSlot > 0 && HasScope(pPlayer))
+		{
+			if (pSO->GetValue("ZoomSteps", soSteps) && soSteps->GetAt(ScopeStep(nSlot, pPlayer), fStep) && fStep > 1.0f)
+				return fStep > 20.0f ? 20.0f : fStep;      // (sniper rifle 3, 6, 12, 18)
+			fStep = 0;
+		}
 		if (pSO->GetValue("ZoomSteps", soSteps) && soSteps->GetAt(1, fStep) && fStep > 1.0f)
 			fZoom = fStep;
 		else if (!(CoopScriptFlag(pSO, "AimMode", bAimMode) && bAimMode))
@@ -9503,6 +9511,56 @@ bool CCoopManager::HasScope(CPlayer *pPlayer)
 	if (pPlayerSO && pPlayerSO->GetValue("fireparams", soParams) && CoopScriptFlag(soParams, "no_zoom", bFlag) && bFlag)
 		return false;
 	return true;
+}
+
+// The zoom step of this player's scope (from 1); another weapon starts at the first.
+static int s_nScopeStep[COOP_MAX_PLAYERS];
+static int s_nScopeWeapon[COOP_MAX_PLAYERS];
+int CCoopManager::ScopeStep(int nSlot, CPlayer *pPlayer)
+{
+	if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS || !pPlayer)
+		return 1;
+	int nWeapon = (int)pPlayer->GetSelectedWeaponId();
+	if (s_nScopeWeapon[nSlot] != nWeapon || s_nScopeStep[nSlot] < 1)
+	{
+		s_nScopeWeapon[nSlot] = nWeapon;
+		s_nScopeStep[nSlot] = 1;
+	}
+	return s_nScopeStep[nSlot];
+}
+
+// Looking through a scope, D-pad up / down zooms in / out (the mouse wheel's job in the original
+// game) and does nothing else. nKeep: buttons that aim or fire, never taken away.
+void CCoopManager::ScopeButtons(int nSlot, CPlayer *pPlayer, SCoopPadState &pad, unsigned int nKeep)
+{
+	const unsigned int nMask = (COOP_PAD_UP | COOP_PAD_DOWN) & ~nKeep;
+	const SCoopPlayer &p = m_players[nSlot];
+	if (!((pad.buttons | pad.pressed) & nMask) || !p.bAiming || p.bBinoc || !pPlayer)
+		return;
+	if (nSlot > 0 ? !IsScoped(nSlot, pPlayer) : (p.bDowned || pPlayer->m_pVehicle || !pPlayer->IsAlive() || !HasScope(pPlayer)))
+		return;
+	int nDir = (pad.pressed & nMask & COOP_PAD_UP) ? 1 : (pad.pressed & nMask & COOP_PAD_DOWN) ? -1 : 0;
+	pad.buttons &= ~nMask;
+	pad.pressed &= ~nMask;
+	if (!nDir)
+		return;
+	if (nSlot == 0)
+	{
+		// (player 1 has the game's own scope)
+		RunScript(nDir > 0 ? "if (ClientStuff and ClientStuff.vlayers:IsActive(\"WeaponScope\")) then ZoomView:ZoomIn(); end"
+			: "if (ClientStuff and ClientStuff.vlayers:IsActive(\"WeaponScope\")) then ZoomView:ZoomOut(); end");
+		return;
+	}
+	CWeaponClass *pWeapon = pPlayer->GetSelectedWeapon();
+	IScriptObject *pSO = pWeapon ? pWeapon->GetScriptObject() : 0;
+	_SmartScriptObject soSteps(m_pGame->GetSystem()->GetIScriptSystem(), true);
+	int nStep = ScopeStep(nSlot, pPlayer) + nDir;
+	float fStep = 0;
+	if (nStep >= 1 && pSO && pSO->GetValue("ZoomSteps", soSteps) && soSteps->GetAt(nStep, fStep) && fStep > 1.0f)
+	{
+		s_nScopeStep[nSlot] = nStep;
+		CoopTrack("P%d scope: zoom step %d (%.0fx)", nSlot + 1, nStep, fStep);
+	}
 }
 
 // Players 2-4 holding aim with such a weapon: not while down, riding, at a

@@ -644,7 +644,9 @@ end
 g_CoopScoped = {};
 g_CoopBinocUp = {};
 g_CoopScopeState = {};
-function Coop_SetViewLayers(slot, scope, binoc)
+g_CoopScopeStep = {};
+function Coop_SetViewLayers(slot, scope, binoc, step)
+	g_CoopScopeStep[slot] = step or 1;
 	if (scope == 1) then
 		g_CoopScoped[slot] = 1;
 	else
@@ -655,7 +657,7 @@ function Coop_SetViewLayers(slot, scope, binoc)
 end
 
 -- The game's scope picture for the player whose view is being drawn: the weapon's
--- own (sniper rifle, launcher) or the default one (AG36, OICW), at the first zoom step.
+-- own (sniper rifle, launcher) or the default one (AG36, OICW), at their zoom step.
 function Coop_DrawScope(slot)
 	local p = _localplayer;
 	if (type(p) ~= "table" or (not p.cnt)) then return; end
@@ -663,15 +665,16 @@ function Coop_DrawScope(slot)
 	if (type(w) ~= "table" or w.NoZoom or w.AimMode) then return; end
 	local s = g_CoopScopeState[slot];
 	if (not s) then s = {}; g_CoopScopeState[slot] = s; end   -- (zoom sound once)
+	local n = g_CoopScopeStep[slot] or 1;
 	if (w.ZoomOverlayFunc) then
-		w.ZoomOverlayFunc(s, 1);
+		w.ZoomOverlayFunc(s, n);
 	elseif (DefaultZoomHUD and ZoomView) then
 		local mask, steps, step = DefaultZoomHUD.MulMask, ZoomView.ZoomSteps, ZoomView.CurrZoomStep;
 		DefaultZoomHUD.MulMask = nil;
 		if (type(p.fireparams) == "table") then DefaultZoomHUD.MulMask = p.fireparams.ScopeTexId; end
 		ZoomView.ZoomSteps = w.ZoomSteps or { 2, 4, 6 };
-		ZoomView.CurrZoomStep = 1;
-		if (DefaultZoomHUD.MulMask) then DefaultZoomHUD.DrawHUD(s, 1); end   -- (without a picture its texts have no place)
+		ZoomView.CurrZoomStep = n;
+		if (DefaultZoomHUD.MulMask) then DefaultZoomHUD.DrawHUD(s, n); end   -- (without a picture its texts have no place)
 		DefaultZoomHUD.MulMask, ZoomView.ZoomSteps, ZoomView.CurrZoomStep = mask, steps, step;
 	end
 end
