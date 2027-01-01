@@ -23,6 +23,7 @@ void CoopNetWritePlayer(CStream &stm, SCoopNetHist &h, CXEntityProcessingCmd &cm
 // Client. "Local slot" = place in m_players here (0 = the one at the keyboard); c = 1-3: second, third, fourth player of this PC.
 bool CoopNetCouchAsk(int nPad);               // somebody with this controller wants to play here too
 void CoopNetCouchLeave(int nLocal);
+int  CoopNetCouchHostOf(int nLocal);          // client: the host's slot of the player in this local slot (> 0), -1 = none
 int  CoopNetCouchOf(int nLocal);              // c of the player in this local slot, 0 = plays on another PC (or is the first one here)
 int  CoopNetCouchSlot(int c);                 // their local slot, -1 = not in
 int  CoopNetCouchPad(int c);

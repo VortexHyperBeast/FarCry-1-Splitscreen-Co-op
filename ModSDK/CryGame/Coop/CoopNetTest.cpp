@@ -1208,7 +1208,7 @@ static void HostFrame()
 enum
 {
 	NC_SYNC, NC_MOVE, NC_SHOOT, NC_DOWNJ, NC_DOWNH, NC_GUN, NC_MENU, NC_SCREEN, NC_STILL, NC_LEAVEDOWN, NC_LOSTDOWN, NC_LEAVEDRIVE, NC_LEAVEGUN,
-	NC_LOADDOWN, NC_LOADDRIVE, NC_LOADDOWNH, NC_LOADAWAY, NC_BLEED, NC_RESPAWN, NC_SCENEDOWN, NC_SCENEDRIVE, NC_SCENEJOIN, NC_VIDEO, NC_VIDEOHOST,
+	NC_LOADDOWN, NC_LOADDRIVE, NC_LOADDOWNH, NC_LOADAWAY, NC_BLEED, NC_RESPAWN, NC_SCENEDOWN, NC_SCENEDRIVE, NC_SCENEJOIN, NC_SCENENOVOTE, NC_SCENELATE, NC_VIDEO, NC_VIDEOHOST,
 	NC_STILLHOST, NC_ALLDOWN, NC_LOADTWICE, NC_LOADRIDE, NC_LEAVERIDE, NC_LEAVEREVIVE, NC_NEXTDOWN, NC_NEXTDRIVE,
 	NC_NADE, NC_LIGHT, NC_LADDER, NC_LEAVELADDER, NC_LEAVESCENE,
 	NC_GUNSEAT, NC_LEAVEGUNSEAT, NC_LOADGUNSEAT,
@@ -1241,8 +1241,10 @@ static const struct { const char *szName, *szWhat; bool bAll; } s_cases[NC_COUNT
 	{ "scenedown", "a cutscene starts while the joined player is down, they skip it", true },
 	{ "scenedrive", "a cutscene starts while the joined player drives", true },
 	{ "scenejoin", "comes back in the middle of a cutscene", true },
-	{ "video", "a story video: the joined player skips it for both", true },
-	{ "videohost", "a story video: the host skips it for both", true },
+	{ "scenenovote", "a cutscene: only the host votes to skip, it plays on for both", true },
+	{ "scenelate", "a cutscene: the joined PC stands still at its end, the host waits for it, both leave together", true },
+	{ "video", "a story video: both vote, it ends for both", true },
+	{ "videohost", "a story video: only the host votes, it plays on", true },
 	{ "stillhost", "the host's PC stands still for 12 s, both go on", true },
 	{ "alldown", "both go down at the same moment: one restart from the checkpoint", true },
 	{ "loadtwice", "a checkpoint is loaded, and again while the joined PC still loads", true },
@@ -1320,7 +1322,7 @@ static struct SNetTest
 	int   nLevel, nSaveLevel;
 	bool  bSaved, bSceneUsed;
 	Vec3  v1;
-	float f1, fYaw;
+	float f1, f2, fYaw;
 	int   i1;
 	bool  b1;
 	EntityId idVeh, idFoe;
@@ -2185,17 +2187,26 @@ int CCoopManager::NetTestCase(int c, int ph)
 				return 0;
 			if (!IsVideoUp())
 				SKIP("the video was over before the skip");
+			// (a skip is a vote: everybody, or only the host = it plays on)
+			TestPad(0, 0, COOP_PAD_A, 1.4f, 0, false);
 			if (c == NC_VIDEO && (r.h.nFlags & RH_VIDEO))
 				TestPad(n, n, COOP_PAD_A, 1.4f, 0, false);
-			else
-				TestPad(0, 0, COOP_PAD_A, 1.4f, 0, false);
+			s_nt.f2 = fNow;
 			return 1;
+		}
+		if (c == NC_VIDEOHOST)
+		{
+			if (fNow - s_nt.f2 < 5.0f)
+				return 0;
+			bool bOn = IsVideoUp() && (r.h.nFlags & RH_VIDEO);
+			PASS_OR(bOn, "only the host voted: the video is %s here and %s there 5 s later", IsVideoUp() ? "still on" : "OVER", r.h.nFlags & RH_VIDEO ? "still on" : "OVER");
+			return 2;
 		}
 		{
 			bool bOver = !IsVideoUp() && !(r.h.nFlags & RH_VIDEO);
 			if (!bOver && fIn < 5.0f)
 				return 0;
-			PASS_OR(bOver, "P%d held A: the video is %s here and %s there after %.1f s", (c == NC_VIDEO ? n : 0) + 1, IsVideoUp() ? "STILL on" : "over", r.h.nFlags & RH_VIDEO ? "STILL on" : "over", fIn);
+			PASS_OR(bOver, "both held A: the video is %s here and %s there after %.1f s", IsVideoUp() ? "STILL on" : "over", r.h.nFlags & RH_VIDEO ? "STILL on" : "over", fIn);
 			return 2;
 		}
 	case NC_STILL:
@@ -2814,7 +2825,7 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 	SRepPlayer &rn = r.players[n];
 	CPlayer *pMe = p.bActive ? GetPlayer(p.id) : 0, *pP1 = GetPlayer(GetP1Id());
 	IEntity *pEnt = pMe ? pMe->GetEntity() : 0, *pP1Ent = pP1 ? pP1->GetEntity() : 0;
-	bool bScene = c == NC_SCENEDOWN || c == NC_SCENEDRIVE || c == NC_SCENEJOIN || c == NC_LEAVESCENE;
+	bool bScene = c == NC_SCENEDOWN || c == NC_SCENEDRIVE || c == NC_SCENEJOIN || c == NC_LEAVESCENE || c == NC_SCENENOVOTE || c == NC_SCENELATE;
 	bool bDrive = c == NC_LEAVEDRIVE || c == NC_LOADDRIVE || c == NC_SCENEDRIVE || c == NC_NEXTDRIVE;
 	bool bLoad = c == NC_LOADDOWN || c == NC_LOADDRIVE || c == NC_LOADDOWNH || c == NC_LOADAWAY || c == NC_LOADTWICE || c == NC_LOADRIDE;
 	bool bNext = c == NC_NEXTDOWN || c == NC_NEXTDRIVE;
@@ -3221,24 +3232,63 @@ int CCoopManager::NetTestLong(int c, int ph, float fIn)
 		}
 		return NetTestWalk(ph - 67, "left in the middle of a cutscene");
 	}
+	if (c == NC_SCENELATE && (ph == 63 || ph == 64))
+	{
+		// The joined PC stands still just before the end (a slow PC): the host's cutscene waits for it.
+		static int s_nHolds0, s_nGave0;
+		static float s_fStill;
+		if (ph == 63)
+		{
+			float fLeft = CoopNetCutLeft();
+			if (fLeft < 0 || fLeft > 2.0f)
+			{
+				if (!IsCutscene() && fIn > 3.0f)
+					SKIP("the cutscene was over before the joined PC could be stopped");
+				return 0;
+			}
+			s_nHolds0 = CoopNetCutHolds();
+			s_nGave0 = CoopNetCutGaveUp();
+			s_fStill = fNow;
+			Ask(n, eTStill, 3.5f);
+			return 1;
+		}
+		if (IsCutscene() && fNow - s_fStill < 30.0f)
+			return 0;
+		if (fNow - s_fStill < 5.0f)
+			return 0;        // (they wake up, and tell where they are)
+		int nHolds = CoopNetCutHolds() - s_nHolds0, nGave = CoopNetCutGaveUp() - s_nGave0;
+		PASS_OR(nHolds > 0 && nGave == 0 && !(r.h.nFlags & RH_CUT) && !IsCutscene(), "the host's cutscene waited %d time(s) for the PC that stood still, gave up %d, over here (%s) and there (%s) together",
+			nHolds, nGave, IsCutscene() ? "NOT" : "yes", r.h.nFlags & RH_CUT ? "NOT" : "yes");
+		return 1;
+	}
 	if (ph == 63)
 	{
 		if (c == NC_SCENEJOIN)
 			return fIn < 4.0f ? 0 : 1;
 		if (fIn < 3.0f)
 			return 0;
-		int nBy = c == NC_SCENEDOWN ? n : 0;
-		TestPad(nBy, nBy, COOP_PAD_A, 1.6f, 0, false);
+		// (a skip is a vote: everybody holds A; in "novote" only the host does)
+		for (int k = 0; k < COOP_MAX_PLAYERS; k++)
+			if (m_players[k].bActive && (k == 0 || c != NC_SCENENOVOTE))
+				TestPad(k, m_players[k].nPad >= 0 ? m_players[k].nPad : k, COOP_PAD_A, 1.6f, 0, false);
+		s_nt.f2 = fNow;
 		return 1;
 	}
 	if (ph == 64)
 	{
 		if (c == NC_SCENEJOIN)
 			return 1;
+		if (c == NC_SCENENOVOTE)
+		{
+			if (fNow - s_nt.f2 < 5.0f)
+				return 0;
+			PASS_OR(IsCutscene() && (r.h.nFlags & RH_CUT), "only the host voted: the cutscene is %s here and %s there 5 s later", IsCutscene() ? "still on" : "OVER", r.h.nFlags & RH_CUT ? "still on" : "OVER");
+			return 1;
+		}
 		bool bOver = !IsCutscene() && !(r.h.nFlags & RH_CUT);
 		if (!bOver && fIn < 8.0f)
 			return 0;
-		NetResult(bOver ? 0 : 1, "P%d held A: the cutscene is %s here and %s there after %.1f s", (c == NC_SCENEDOWN ? n : 0) + 1, IsCutscene() ? "STILL on" : "over", r.h.nFlags & RH_CUT ? "STILL on" : "over", fIn);
+		NetResult(bOver ? 0 : 1, "everybody held A: the cutscene is %s here and %s there after %.1f s", IsCutscene() ? "STILL on" : "over", r.h.nFlags & RH_CUT ? "STILL on" : "over", fIn);
 		return 1;
 	}
 	if (ph == 65)

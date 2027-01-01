@@ -1,12 +1,12 @@
 //////////////////////////////////////////////////////////////////////
 // Far Cry co-op: skipping a scene is a vote.
 //
-// In-level cutscenes and story videos end for everybody or for nobody: every PC and
-// every local player has to agree (hold A 0.8 s, or the skip key = player 1's vote).
-// One who does not vote lets it play to the end. So nobody loads the next level while
-// another still watches.
-//  - Who counts: the units that watch when the scene starts (each local player; a
-//    joined PC is one unit, all its players vote together), and still are there now.
+// In-level cutscenes and story videos end for everybody or for nobody: every player
+// has to agree (hold A 0.8 s, or the skip key = player 1's vote). One who does not
+// vote lets it play to the end. So nobody loads the next level while another still
+// watches (the cutscene's end also waits for a slower PC: CoopNetWorld.cpp, CutBarrier).
+//  - Who counts: the players who watch when the scene starts (on this PC and on joined
+//    PCs, each one votes with their own controller), and still are there now.
 //    A player who leaves or loses the connection stops counting, one who joins during
 //    the scene does not start to. The votes start anew with every scene.
 //  - Alone (one unit) it works as before: hold A = skip.
@@ -36,7 +36,7 @@ static int      s_nKind = 0;         // 0 no scene, 1 cutscene, 2 story video
 static unsigned s_nStart = 0;        // host: who watched when it began (bits = units)
 static unsigned s_nVoted = 0;        // host: who voted
 static bool     s_bDecided = false;
-static bool     s_bMeVoted = false;  // joined PC: this PC voted
+static unsigned s_nLocalVoted = 0;   // joined PC: which of the players here voted (bit = local slot)
 static float    s_fSentAt = 0;       // joined PC: the vote went out at this time
 static float    s_fInfoAt = 0;       // host: the state went out at this time
 static int      s_nSentH = -1, s_nSentN = -1;
@@ -55,11 +55,6 @@ static int Bits(unsigned n)
 
 int CCoopManager::VoteUnit(int nSlot) const
 {
-	if (CoopNetClient())
-		return 0;
-	const SCoopPlayer &p = m_players[nSlot];
-	if (p.bRemote && CoopNetCouchMain(nSlot) > 0)
-		return CoopNetCouchMain(nSlot);
 	return nSlot;
 }
 
@@ -73,9 +68,9 @@ unsigned CCoopManager::VoteUnits() const
 			continue;
 		if (p.bRemote)
 		{
-			int k = VoteUnit(i);
-			if (k > 0 && CoopNetSlot(k))       // (a connection that is gone does not count)
-				n |= 1u << k;
+			int k = CoopNetCouchMain(i) > 0 ? CoopNetCouchMain(i) : i;
+			if (CoopNetSlot(k))                // (a connection that is gone does not count)
+				n |= 1u << i;
 		}
 		else
 			n |= 1u << i;
@@ -117,9 +112,11 @@ void CCoopManager::VoteCast(int nUnit)
 {
 	if (CoopNetClient())
 	{
-		if (!s_bMeVoted)
-			CoopTrack("vote: this PC votes to skip");
-		s_bMeVoted = true;
+		if (nUnit < 0 || nUnit >= COOP_MAX_PLAYERS)
+			return;
+		if (!(s_nLocalVoted & (1u << nUnit)))
+			CoopTrack("vote: player %d here votes to skip", nUnit + 1);
+		s_nLocalVoted |= 1u << nUnit;
 		s_fSentAt = 0;
 		return;
 	}
@@ -131,19 +128,36 @@ void CCoopManager::VoteCast(int nUnit)
 	if (!s_nKind || nUnit < 0 || nUnit >= COOP_MAX_PLAYERS)
 		return;
 	if (!(s_nVoted & (1u << nUnit)))
-		CoopTrack("vote: %s votes to skip (%d of %d so far)", nUnit == 0 ? "player 1" : CoopNetRemoteCount() > 0 && m_players[nUnit].bRemote ? "a joined PC" : "a player",
+		CoopTrack("vote: player %d votes to skip (%d of %d so far)", nUnit + 1,
 			Bits((s_nVoted | (1u << nUnit)) & s_nStart & VoteUnits()), Bits(s_nStart & VoteUnits()));
 	s_nVoted |= 1u << nUnit;
 }
 
-// A joined PC voted (host).
+// A joined PC's player voted (host).
 void CoopVoteNet(int nFrom)
 {
 	if (!CoopNetHosting() || nFrom < 0 || nFrom >= COOP_MAX_PLAYERS || !s_nKind || !(s_nStart & (1u << nFrom)))
 		return;
 	if (!(s_nVoted & (1u << nFrom)))
-		CoopTrack("vote: the joined PC of P%d votes to skip", nFrom + 1);
+		CoopTrack("vote: P%d votes to skip", nFrom + 1);
 	s_nVoted |= 1u << nFrom;
+}
+
+// A joined PC's list: the host's slot of each player there who voted (255 = the first one there).
+void CoopVoteNetMsg(int nFrom, CStream &stm)
+{
+	unsigned char n = 0;
+	if (!stm.Read(n) || n > COOP_MAX_PLAYERS)
+		return;
+	for (int i = 0; i < n; i++)
+	{
+		unsigned char b = 0;
+		if (!stm.Read(b))
+			return;
+		int nSlot = b == 255 ? nFrom : b;
+		if (nSlot == nFrom || (nSlot > 0 && nSlot < COOP_MAX_PLAYERS && CoopNetCouchMain(nSlot) == nFrom))
+			CoopVoteNet(nSlot);
+	}
 }
 
 // For the self-test (CoopJoin.cpp, coop_selftest=vote).
@@ -243,7 +257,7 @@ void CCoopManager::VoteTick()
 		s_nKind = nKind;
 		s_nVoted = 0;
 		s_bDecided = false;
-		s_bMeVoted = false;
+		s_nLocalVoted = 0;
 		s_fSentAt = s_fInfoAt = 0;
 		s_nSentH = s_nSentN = -1;
 		s_nHave = s_nNeed = 0;
@@ -259,11 +273,24 @@ void CCoopManager::VoteTick()
 		VotePads(nKind, bNew);
 	if (CoopNetClient())
 	{
-		if (s_bMeVoted && (fNow - s_fSentAt > 1.5f || fNow < s_fSentAt))
+		if (s_nLocalVoted && (fNow - s_fSentAt > 1.5f || fNow < s_fSentAt))
 		{
 			s_fSentAt = fNow;
+			unsigned char list[COOP_MAX_PLAYERS];
+			int n = 0;
+			for (int l = 0; l < COOP_MAX_PLAYERS; l++)
+			{
+				if (!(s_nLocalVoted & (1u << l)))
+					continue;
+				int nHost = l == 0 ? 255 : CoopNetCouchHostOf(l);
+				if (nHost > 0 || nHost == 255)
+					list[n++] = (unsigned char)nHost;
+			}
 			CStream stm;
 			stm.Write((unsigned char)eWVote);
+			stm.Write((unsigned char)n);
+			for (int i = 0; i < n; i++)
+				stm.Write(list[i]);
 			CoopNetSend(0, eNetWorld, stm);
 		}
 		return;
@@ -296,30 +323,58 @@ void CCoopManager::DrawVote()
 {
 	if (!s_nKind || m_bMenuOpen)
 		return;
-	bool bMe;
-	if (CoopNetClient())
-	{
-		if (CoopSeconds() - s_fInfoHeard > 3.0f)
-			return;
-		bMe = s_bMeVoted;
-	}
-	else
-	{
-		if (!VoteNeeded())
-			return;
-		bMe = (s_nVoted & 1) != 0;
-	}
+	if (CoopNetClient() && CoopSeconds() - s_fInfoHeard > 3.0f)
+		return;
+	if (!CoopNetClient() && !VoteNeeded())
+		return;
 	if (s_nNeed < 2)
 		return;
+	// Who here still has to vote, and with which button (each player's own layout).
+	bool bOpen = false, bKey = false;
+	const char *szBtn[COOP_MAX_PLAYERS];
+	int nBtn = 0;
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		if (!p.bActive || p.bRemote)
+			continue;
+		bool bVoted = CoopNetClient() ? (s_nLocalVoted & (1u << i)) != 0 : (s_nVoted & (1u << i)) != 0;
+		if (bVoted)
+			continue;
+		bOpen = true;
+		if (i == 0)
+			bKey = true;
+		if (p.nPad >= 0)
+		{
+			const char *sz = CoopButtonName(COOP_PAD_A, PadTypeOf(i));
+			bool bHave = false;
+			for (int k = 0; k < nBtn; k++)
+				bHave = bHave || strcmp(szBtn[k], sz) == 0;
+			if (!bHave)
+				szBtn[nBtn++] = sz;
+		}
+	}
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	int W = pRenderer ? pRenderer->GetWidth() : 0, H = pRenderer ? pRenderer->GetHeight() : 0;
 	if (W < 1 || H < 1)
 		return;
-	char szText[160];
-	if (bMe)
-		_snprintf(szText, sizeof(szText), "SKIP: %d of %d agree - you voted, waiting for the others", s_nHave, s_nNeed);
+	char szText[200];
+	if (!bOpen)
+		_snprintf(szText, sizeof(szText), "SKIP: %d of %d agree - waiting for the others", s_nHave, s_nNeed);
 	else
-		_snprintf(szText, sizeof(szText), "SKIP: %d of %d agree - hold %s to vote", s_nHave, s_nNeed, CoopButtonName(COOP_PAD_A, PadTypeOf(0)));
+	{
+		char szHow[100] = "";
+		for (int k = 0; k < nBtn; k++)
+		{
+			if (k)
+				strncat(szHow, " / ", sizeof(szHow) - strlen(szHow) - 1);
+			strncat(szHow, szBtn[k], sizeof(szHow) - strlen(szHow) - 1);
+		}
+		if (nBtn)
+			_snprintf(szText, sizeof(szText), "SKIP: %d of %d agree - hold %s%s to vote", s_nHave, s_nNeed, szHow, bKey ? " (keyboard: SPACE)" : "");
+		else
+			_snprintf(szText, sizeof(szText), "SKIP: %d of %d agree - press SPACE to vote", s_nHave, s_nNeed);
+	}
 	szText[sizeof(szText) - 1] = 0;
 	const float fUnit = (float)H / 600.0f;
 	float fSize = 14.0f;
@@ -330,7 +385,7 @@ void CCoopManager::DrawVote()
 	pRenderer->Set2DMode(0, 0, 0);
 	SCoopRect rcAll;
 	rcAll.x = rcAll.y = 0; rcAll.w = W; rcAll.h = H;
-	float fColor[4] = { 1, bMe ? 0.9f : 1.0f, bMe ? 0.5f : 1.0f, 1 };
+	float fColor[4] = { 1, bOpen ? 1.0f : 0.9f, bOpen ? 1.0f : 0.5f, 1 };
 	CoopLabel(rcAll, W * 0.5f, y * fUnit, fSize, fColor, true, "%s", szText);
 }
 

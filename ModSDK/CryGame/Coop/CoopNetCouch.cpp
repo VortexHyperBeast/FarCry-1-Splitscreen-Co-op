@@ -111,6 +111,12 @@ int CoopNetCouchSlot(int c)
 	return l > 0 && l < COOP_MAX_PLAYERS ? l : -1;
 }
 
+int CoopNetCouchHostOf(int nLocal)
+{
+	int c = CoopNetCouchOf(nLocal);
+	return c > 0 ? s_couch[c].nHost : -1;
+}
+
 int CoopNetCouchOf(int nLocal)
 {
 	if (nLocal > 0)

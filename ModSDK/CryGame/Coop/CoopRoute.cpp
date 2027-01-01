@@ -2935,9 +2935,9 @@ void CCoopManager::RouteTick()
 		if (fReal - s_rt.fSkipAt > 3.0f)
 		{
 			s_rt.fSkipAt = fReal;
-			// (skipping is a vote: every player on this PC holds A, CoopVote.cpp)
+			// (skipping is a vote: every player holds A, also those on a joined PC, CoopVote.cpp)
 			for (int k = 0; k < COOP_MAX_PLAYERS; k++)
-				if (m_players[k].bActive && !m_players[k].bRemote)
+				if (m_players[k].bActive)
 					TestPad(k, m_players[k].nPad >= 0 ? m_players[k].nPad : k, COOP_PAD_A, 1.3f, 0, false);
 		}
 		return;

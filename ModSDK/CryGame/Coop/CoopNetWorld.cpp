@@ -594,6 +594,113 @@ static bool SeqEarly(IMovieSystem *pMovie, const SWorldSeq &s)
 	return pSeq && s.fTime < pSeq->GetTimeRange().end - 0.5f;
 }
 
+
+//////////////////////////////////////////////////////////////////////
+// Everybody leaves a cutscene together. A joined PC that plays it more slowly (it loads,
+// its window stutters) reports where it is four times a second; the host holds its own
+// cutscene 0.35 s before the end until every PC is there, so the level script that the
+// end triggers (the next level, a checkpoint) never runs while somebody still watches.
+// A PC that does not answer is waited for 5 s, one that reports and lags 12 s.
+//////////////////////////////////////////////////////////////////////
+struct SCutRep { bool bIn; float fTime; float fWhen; };
+static SCutRep s_cutRep[COOP_MAX_PLAYERS];
+static bool  s_bCutHold = false, s_bCutGaveUp = false;
+static float s_fCutHoldFrom = 0, s_fCutHoldStale = 0;
+static int   s_nCutHolds = 0, s_nCutGaveUp = 0;
+
+static void CutReport(int nFrom, CStream &stm)
+{
+	unsigned char bIn = 0;
+	float fTime = 0;
+	if (nFrom < 1 || nFrom >= COOP_MAX_PLAYERS || !stm.Read(bIn) || !stm.Read(fTime))
+		return;
+	s_cutRep[nFrom].bIn = bIn != 0;
+	s_cutRep[nFrom].fTime = fTime;
+	s_cutRep[nFrom].fWhen = CoopSeconds();
+}
+
+int CoopNetCutHolds() { return s_nCutHolds; }
+int CoopNetCutGaveUp() { return s_nCutGaveUp; }
+
+float CoopNetCutLeft()
+{
+	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
+	ISequenceIt *pIt = pMovie ? pMovie->GetSequences() : 0;
+	float fLeft = -1;
+	for (IAnimSequence *p = pIt ? pIt->first() : 0; p; p = pIt->next())
+		if ((p->GetFlags() & IAnimSequence::CUT_SCENE) && pMovie->IsPlaying(p))
+		{
+			float f = p->GetTimeRange().end - pMovie->GetPlayingTime(p);
+			if (fLeft < 0 || f < fLeft)
+				fLeft = f;
+		}
+	if (pIt)
+		pIt->Release();
+	return fLeft;
+}
+
+static void CutBarrier(IMovieSystem *pMovie, bool bAtEnd, float fEnd)
+{
+	float fNow = CoopSeconds();
+	bool bHold = false, bStale = false;
+	int nWho = 0;
+	if (bAtEnd && !s_bCutGaveUp && CoopNetRemoteCount() > 0)
+	{
+		for (int k = 1; k < COOP_MAX_PLAYERS; k++)
+		{
+			if (CoopNetCouchMain(k) > 0 || !CoopNetSlot(k))
+				continue;
+			const SCutRep &r = s_cutRep[k];
+			bool bFresh = r.fWhen > 0 && fNow >= r.fWhen && fNow - r.fWhen < 1.5f;
+			if (!bFresh)
+			{
+				bHold = bStale = true;
+				nWho = k;
+			}
+			else if (r.bIn && r.fTime < fEnd - 0.6f)
+			{
+				bHold = true;
+				nWho = k;
+			}
+		}
+	}
+	if (bHold)
+	{
+		if (!s_bCutHold)
+		{
+			s_bCutHold = true;
+			s_fCutHoldFrom = fNow;
+			s_nCutHolds++;
+			CoopTrack("online: the cutscene waits at its end for the PC of P%d (%s)", nWho + 1, bStale ? "no word from it" : "still in it");
+		}
+		if (bStale)
+			s_fCutHoldStale = fNow;
+		float fMax = fNow - s_fCutHoldStale < 0.2f ? 5.0f : 12.0f;
+		if (fNow - s_fCutHoldFrom > fMax || fNow < s_fCutHoldFrom)
+		{
+			s_bCutGaveUp = true;
+			s_nCutGaveUp++;
+			bHold = false;
+			CoopTrack("online: waited %.0f s for the PC of P%d at the end of the cutscene, it goes on", fNow - s_fCutHoldFrom, nWho + 1);
+		}
+	}
+	if (bHold)
+	{
+		if (!CoopNetWaiting())
+			pMovie->Pause();
+		return;
+	}
+	if (s_bCutHold)
+	{
+		s_bCutHold = false;
+		if (!CoopNetWaiting())
+			pMovie->Resume();
+		CoopTrack("online: every PC is at the end of the cutscene, it goes on after %.1f s", fNow - s_fCutHoldFrom);
+	}
+	if (!bAtEnd)
+		s_bCutGaveUp = false;
+}
+
 static void HostSequences()
 {
 	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
@@ -609,12 +716,19 @@ static void HostSequences()
 	bool bTell = fNow >= s_fNextTell || s_fNextTell - fNow > 5.0f;
 	if (bTell)
 		s_fNextTell = fNow + 1.0f;
+	bool bAtEnd = false;
+	float fEndOf = 0;
 	for (IAnimSequence *pSeq = pIt->first(); pSeq; pSeq = pIt->next())
 	{
 		if (!pMovie->IsPlaying(pSeq) || !pSeq->GetName())
 			continue;
 		float fTime = pMovie->GetPlayingTime(pSeq);
 		bool bCut = (pSeq->GetFlags() & IAnimSequence::CUT_SCENE) != 0;
+		if (bCut && pSeq->GetTimeRange().end > 1.0f && fTime >= pSeq->GetTimeRange().end - 0.35f)
+		{
+			bAtEnd = true;
+			fEndOf = pSeq->GetTimeRange().end;
+		}
 		int n = FindSeq(pSeq->GetName());
 		if (n < 0)
 		{
@@ -637,6 +751,7 @@ static void HostSequences()
 		s_seqs[n].bCut = bCut;
 	}
 	pIt->Release();
+	CutBarrier(pMovie, bAtEnd, fEndOf);
 	for (size_t i = 0; i < s_seqs.size(); )
 	{
 		if (s_seqs[i].bSeen)
@@ -742,6 +857,35 @@ static void ClientSeq(int nWhat, const char *szName, float fTime, bool bEarly)
 static void ClientSequences()
 {
 	IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
+	{
+		// Where this PC is in the host's cutscene, four times a second (the host waits at its end).
+		static float s_fRepAt = 0;
+		static bool s_bRepCut = false;
+		bool bAny = false, bIn = false;
+		float fT = 0;
+		for (size_t i = 0; pMovie && i < s_seqs.size(); i++)
+			if (s_seqs[i].bCut)
+			{
+				bAny = true;
+				IAnimSequence *pSeq = pMovie->FindSequence(s_seqs[i].szName.c_str());
+				if (pSeq && pMovie->IsPlaying(pSeq))
+				{
+					bIn = true;
+					fT = pMovie->GetPlayingTime(pSeq);
+				}
+			}
+		float fNow = CoopSeconds();
+		if ((bAny || s_bRepCut) && (fNow - s_fRepAt > 0.25f || fNow < s_fRepAt))
+		{
+			s_fRepAt = fNow;
+			CStream stm;
+			stm.Write((unsigned char)eWCutAt);
+			stm.Write((unsigned char)(bIn ? 1 : 0));
+			stm.Write(fT);
+			CoopNetSend(0, eNetWorld, stm);
+		}
+		s_bRepCut = bAny;
+	}
 	for (size_t i = 0; pMovie && i < s_seqs.size(); )
 	{
 		SWorldSeq &s = s_seqs[i];
@@ -1647,11 +1791,12 @@ static void OnWorld(int nFrom, CStream &stm)
 	if (CoopNetHosting())
 	{
 		IMovieSystem *pMovie = CoopNetGame()->GetSystem()->GetIMovieSystem();
-		if (nType == eWSkip || nType == eWVote)
-		{
-			// (a vote: the scene is skipped when everybody agreed, CoopVote.cpp)
-			CoopVoteNet(nFrom);
-		}
+		if (nType == eWSkip)
+			CoopVoteNet(nFrom);                 // (a vote: the scene is skipped when everybody agreed, CoopVote.cpp)
+		if (nType == eWVote)
+			CoopVoteNetMsg(nFrom, stm);
+		if (nType == eWCutAt)
+			CutReport(nFrom, stm);
 		if (nType == eWReady)
 			CoopNetReadyMsg(nFrom, stm);
 		if (nType == eWSeen)

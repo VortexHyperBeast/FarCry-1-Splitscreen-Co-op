@@ -16,9 +16,10 @@ void CoopNetDriveClear();
 void CoopNetDriveJoined(int nSlot);                 // host: this player's PC has the level                                                     // another level, a load, the end
 
 // Messages on eNetWorld (after EWorldMsg's own).
-enum { eWGun = 20, eWHealth, eWPlace, eWWait, eWReady, eWRest, eWBinds, eWSeen, eWVote, eWVoteInfo };
+enum { eWGun = 20, eWHealth, eWPlace, eWWait, eWReady, eWRest, eWBinds, eWSeen, eWVote, eWVoteInfo, eWCutAt };
 
-void CoopVoteNet(int nFrom);             // host: a joined PC voted to skip the scene
+void CoopVoteNet(int nFrom);             // host: the main player of a joined PC voted to skip the scene
+void CoopVoteNetMsg(int nFrom, CStream &stm);   // host: a joined PC's vote list (each player of it)
 void CoopVoteInfoMsg(CStream &stm);      // client: the host says how the vote stands
 
 void CoopNetFreeze(bool bOn);     // every frame while the game waits: driven vehicles stand; false: they go on as before
