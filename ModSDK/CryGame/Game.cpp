@@ -27,6 +27,7 @@
 #include "Coop/CoopManager.h"
 #include "Coop/CoopWatchdog.h"
 #include "Coop/CoopOnline.h"
+#include "Coop/CoopChat.h"
 #endif
 
 #include "UIHud.h"
@@ -1076,6 +1077,10 @@ bool CXGame::Update()
 		// update hud itself
 		if(!m_pCurrentUI->Update())
 			m_bUpdateRet = false;
+#ifdef FC_LOCAL_COOP
+		if (m_pCoop && m_pCoop->GetPlayerCount() <= 1)
+			m_pCoop->DrawChat(0, true);    // (online chat, one view)
+#endif
 
     // update ingame-dialog-manager
 		if (m_pIngameDialogMgr)

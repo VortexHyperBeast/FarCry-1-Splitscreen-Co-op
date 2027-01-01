@@ -19,6 +19,7 @@
 
 #ifdef FC_LOCAL_COOP
 
+#include "CoopChat.h"
 #include "CoopManager.h"
 #include "CoopOnline.h"
 #include "CoopNetPlayers.h"
@@ -1179,7 +1180,7 @@ void CCoopManager::UpdateNetClient()
 	}
 	IInput *pIn = m_pGame->GetSystem()->GetIInput();
 	IConsole *pCon = m_pGame->GetSystem()->GetIConsole();
-	if (pIn && GetPlayerCount() > 1 && !m_bMenuOpen && !m_pGame->m_bMenuOverlay && !(pCon && pCon->IsOpened()) && pIn->KeyPressed(XKEY_T))
+	if (pIn && GetPlayerCount() > 1 && !m_bMenuOpen && !m_pGame->m_bMenuOverlay && !(pCon && pCon->IsOpened()) && pIn->KeyPressed(XKEY_T) && !CoopChatTyping())
 		TeleportP1ToTeammate();
 	int nReq = 0;
 	if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopGadgetReq", nReq) && nReq > 0)

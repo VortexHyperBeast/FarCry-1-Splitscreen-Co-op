@@ -38,6 +38,7 @@ enum
 	ON_SKIN_PREV,                 // this PC's player, also during a game
 	ON_SKIN,
 	ON_NAME,                      // this PC's player: name and profile
+	ON_CHAT,                      // the chat settings page (CoopChatMenu.cpp)
 	ON_COUNT
 };
 
@@ -51,6 +52,7 @@ static const float s_rc[ON_COUNT][4] =
 	{ 420, 322, 340, 40 }, { 325, 540, 150, 36 },
 	{  40, 368, 304, 30 }, { 350, 368,  30, 30 },
 	{  40, 540,  30, 36 }, {  74, 540, 236, 36 }, { 490, 540, 270, 36 },
+	{ 420, 286, 340, 32 },
 };
 static const char *s_keys[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "DEL" };
 static const char *s_difficulty[5] = { "EASY", "MEDIUM", "CHALLENGING", "VETERAN", "REALISTIC" };
@@ -189,6 +191,7 @@ void CCoopManager::OnlineSkinCommit()
 
 void CCoopManager::OnlineMenuClose()
 {
+	ChatMenuClose();
 	OnlineSkinCommit();
 	m_bMenuOpen = false;
 	m_nMenuPage = 0;
@@ -310,6 +313,9 @@ void CCoopManager::OnlineMenuPress(int nItem)
 			LoadCheckpoint(szSave.c_str());
 		}
 		break;
+	case ON_CHAT:
+		ChatMenuOpen();
+		break;
 	case ON_BACK:
 		OnlineMenuClose();
 		break;
@@ -346,6 +352,11 @@ void CCoopManager::OnlineMenuUpdate()
 
 	if (m_nFrame == m_nMenuOpenFrame)
 		return;
+	if (ChatMenuActive())
+	{
+		ChatMenuUpdate();
+		return;
+	}
 	// (ENTER and START only join: the same button on the page is LEAVE while connected)
 	SCoopNetStatus st;
 	CoopNetGetStatus(st);
@@ -451,6 +462,11 @@ void CCoopManager::OnlineMenuUpdate()
 
 void CCoopManager::OnlineMenuDraw()
 {
+	if (ChatMenuActive())
+	{
+		ChatMenuDraw();
+		return;
+	}
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	const float gold[3] = { 0.9f, 0.75f, 0.35f };
 	SCoopNetStatus st;
@@ -527,6 +543,8 @@ void CCoopManager::OnlineMenuDraw()
 			_snprintf(szLabel, sizeof(szLabel), "YOUR SKIN: %s  >", CoopSkinName(m_menuSkin[0]));
 		else if (i == ON_NAME)
 			_snprintf(szLabel, sizeof(szLabel), "YOUR NAME: %s  >", ProfileOf(0).empty() ? "none yet" : ProfileOf(0).c_str());
+		else if (i == ON_CHAT)
+			strcpy(szLabel, "CHAT SETTINGS  >");
 		else if (i == ON_SAVE_NEXT)
 			strcpy(szLabel, ">");
 		else if (i == ON_JOIN)

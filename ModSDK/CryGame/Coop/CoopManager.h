@@ -45,6 +45,8 @@ struct SCoopRect
 };
 
 struct SRouteStep;
+struct SChatCanvas;
+struct SChatShow;
 struct WeaponInfo;
 struct WeaponParams;
 
@@ -214,6 +216,17 @@ public:
 	void OnlineMenuFrame();
 	void OnlineMenuUpdate();
 	void OnlineMenuPress(int nItem);
+	// Online chat: CoopChat.cpp (drawing), CoopChatMenu.cpp (its settings page, inside the ONLINE screen)
+	void ChatWrap(const string &szText, float fMaxW, float fSize, float fTx, std::vector<string> &rows, float fFirstOffset);
+	void DrawChatCanvas(const SChatCanvas &c, const SChatShow *pLines, int nLines, const char *szTyping);
+	void DrawChat(int nSlot, bool bWhole);
+	bool ChatSceneUp() const { return IsCutscene() || IsVideoUp(); }
+	bool SetSizeOverride(bool bOn);   // returns the old value (CoopManager.cpp)
+	bool ChatMenuActive() const;
+	void ChatMenuOpen();
+	void ChatMenuClose();
+	void ChatMenuUpdate();
+	void ChatMenuDraw();
 	void OnlineMenuDraw();
 	void OnlineBanner();
 	void DrawMenuLabel();   // "Splitscreen Co-op by VortexHyperBeast" + version, top right of the menus   // the client's player right now (a partner during their turn)

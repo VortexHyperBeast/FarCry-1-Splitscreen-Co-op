@@ -36,6 +36,7 @@ void CoopTrack(const char *szFormat, ...);
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopNetWorld.h"
 #include "Coop/CoopNetExtra.h"
+#include "Coop/CoopChat.h"
 #endif
 #include <ISound.h>
 #include <IAISystem.h>
@@ -835,7 +836,11 @@ void CXClient::Update()
 
 		}
 
-		if((!m_pGame->m_pSystem->GetIConsole()->IsOpened()) && (!m_pGame->m_bMenuOverlay) && m_pIActionMapManager)
+		if((!m_pGame->m_pSystem->GetIConsole()->IsOpened()) && (!m_pGame->m_bMenuOverlay) && m_pIActionMapManager
+#ifdef FC_LOCAL_COOP
+			&& !CoopChatTyping()     // a line of the co-op chat is being written
+#endif
+			)
 			m_pIActionMapManager->Update((unsigned int)(time*1000.f));
 
 		if(en==NULL)
@@ -2117,12 +2122,20 @@ void CXClient::TriggerQuickSave(float fValue,XActivationEvent ae)
 //////////////////////////////////////////////////////////////////////
 void CXClient::TriggerMessageMode(float fValue,XActivationEvent ae)
 {
+#ifdef FC_LOCAL_COOP
+	if (CoopNetOn())
+		return;     // the co-op chat (CoopChat.cpp) has its own line
+#endif
 	m_pGame->m_pSystem->GetIConsole()->ExecuteString("messagemode", 0);
 }
 
 //////////////////////////////////////////////////////////////////////
 void CXClient::TriggerMessageMode2(float fValue,XActivationEvent ae)
 {
+#ifdef FC_LOCAL_COOP
+	if (CoopNetOn())
+		return;
+#endif
 	m_pGame->m_pSystem->GetIConsole()->ExecuteString("messagemode2", 0);
 }
 

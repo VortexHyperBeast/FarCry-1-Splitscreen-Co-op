@@ -14,6 +14,7 @@
 
 #ifdef FC_LOCAL_COOP
 
+#include "CoopChat.h"
 #include "CoopManager.h"
 #include "CoopProfiles.h"
 #include "CoopInput.h"
@@ -379,7 +380,7 @@ static bool Tapped(int nSlot)
 		return false;
 	}
 	IInput *pInput = pGame->GetSystem()->GetIInput();
-	if (nSlot == 0 && pInput && pInput->KeyPressed(XKEY_RETURN))
+	if (nSlot == 0 && pInput && pInput->KeyPressed(XKEY_RETURN) && !CoopChatTyping())
 		return true;
 	if (p.nPad < 0 || !g_pCoop->GetInput().GetPad(p.nPad).connected)
 		return false;
