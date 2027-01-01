@@ -202,6 +202,13 @@ void CoopVoteInfoMsg(CStream &stm)
 // The game's skip key (space bar, F7).
 void CCoopManager::SkipKey()
 {
+	// (a video or the credits: the game's page reads the keys itself and asks for UI:StopCutScene, VoteVideo;
+	// StopAllCutScenes here ended a video with no vote)
+	if (IsVideoUp())
+	{
+		CoopTrack("vote: the skip key in a video: left to the video page");
+		return;
+	}
 	if (!IsCoopOn() || !IsCutscene())
 	{
 		IMovieSystem *pMovie = m_pGame->GetSystem()->GetIMovieSystem();
@@ -220,6 +227,12 @@ int CCoopManager::VoteVideo()
 	bool bCredits = false;
 	if (!IsVideoUp(&bCredits) || bCredits || !VoteNeeded())
 		return 0;
+	static float s_fLogged = 0;
+	if (CoopSeconds() - s_fLogged > 1.0f || CoopSeconds() < s_fLogged)
+	{
+		s_fLogged = CoopSeconds();
+		CoopTrack("vote: the video page asked to stop the video: swallowed (a vote needs a hold)");
+	}
 	return 1;        // (swallowed: the keyboard votes by holding SPACE / ESC, VotePads)
 }
 
@@ -318,6 +331,8 @@ void CCoopManager::VoteTick()
 		s_nSentH = s_nSentN = -1;
 		s_nHave = s_nNeed = 0;
 		s_nStart = nKind && !CoopNetClient() ? VoteUnits() : 0;
+		if (nKind == 2)
+			RunScript("if (Coop_PatchVideos) then Coop_PatchVideos(); end");    // (the page's own UI:StopCutScene may have come back)
 		if (nKind)
 			CoopTrack("vote: %s begins, %d PC(s) / player(s) watch", nKind == 1 ? "a cutscene" : "a story video", CoopNetClient() ? 0 : Bits(s_nStart));
 		else

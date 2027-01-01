@@ -846,6 +846,7 @@ void CCoopManager::SceneTestCamera(bool bOn)
 
 void CoopVoteState(int &nKind, int &nHave, int &nNeed, bool &bDecided);
 int CoopVoteSkips();
+extern std::vector<string> g_coopEvents;
 
 // coop_selftest=vote: the scene's skip vote with the players of this PC (a level, 2-4 players,
 // each with a controller; player 1 votes with the skip key). The test scene is a camera
@@ -922,6 +923,30 @@ int CCoopManager::VoteTestStep()
 		return 60;
 	case 508:
 		JoinTestResult(GetPlayerCount() >= s_jt.nCount ? 0 : 2, "the one who left is back (%d player(s))", GetPlayerCount());
+		if (GetPlayerCount() < 2)
+			return -1;
+		s_jt.nA = CoopVoteSkips();
+		g_coopEvents.push_back("levelend:video:dam.bik");       // a story video with several players
+		return 20;
+	case 509:
+		if (!IsVideoUp())
+		{
+			JoinTestResult(2, "no video came up (dam.bik cannot be played?)");
+			return -1;
+		}
+		// (what a key does: the video page calls the game's own stop)
+		RunScript("UI:StopCutScene();");
+		RunScript("Game:CoopSkipKey();");          // SPACE / F7 as the game binds them
+		return 15;
+	case 510:
+		JoinTestResult(IsVideoUp() && CoopVoteSkips() == s_jt.nA ? 0 : 1, "one tap (the page's stop, the skip key) during a video with %d players: the video plays on (video %s, skips %d)", GetPlayerCount(), IsVideoUp() ? "on" : "OVER", CoopVoteSkips() - s_jt.nA);
+		VoteCast(0);
+		for (int k = 1; k < COOP_MAX_PLAYERS; k++)
+			if (m_players[k].bActive && !m_players[k].bRemote && m_players[k].nPad >= 0)
+				m_input.Simulate(m_players[k].nPad, COOP_PAD_A, 1.4f, 0);
+		return 25;
+	case 511:
+		JoinTestResult(!IsVideoUp() ? 0 : 1, "everybody voted: the video is %s", IsVideoUp() ? "STILL ON" : "over");
 		return -1;
 	}
 	#undef HOLDA
