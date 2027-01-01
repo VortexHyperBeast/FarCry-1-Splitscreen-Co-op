@@ -21,6 +21,9 @@ void CoopRideLock(IEntity *pEnt, bool bLock);   // a seated body keeps its pose 
 bool CoopNetP1Rides();                      // host: player 1 rides along (a joined player drives), CoopRide.cpp
 void CoopNetRideEye(CPlayer *pPlayer, IEntity *pVeh, const Vec3 &vLook, Vec3 &vEye);
 void CoopNetP1Camera();                     // host: player 1's camera while riding along
+float CoopNetCutLeft();                     // host: seconds left of the cutscene that plays (-1 = none)
+int  CoopNetCutHolds();                     // host: times the end of a cutscene waited for a slower PC
+int  CoopNetCutGaveUp();                    // host: times it gave up waiting
 void CoopNetWorldNewLevel();                // host: start or load
 void CoopNetWorldGone();                    // client: the connection ended
 void CoopNetWorldClass(const char *szClass);   // an entity class's script was loaded

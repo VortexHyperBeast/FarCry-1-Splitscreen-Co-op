@@ -567,6 +567,7 @@ end
 
 function Coop_PatchVideos()
 	if (Game.CoopVideoOk == nil or Game.CoopEndGame == nil) then return; end
+	if (Coop_NW_PatchStop) then Coop_NW_PatchStop(); end
 	if (UI and type(UI.PlayCutSceneEx) == "function" and UI.PlayCutSceneEx ~= Coop_PlayCutSceneEx) then
 		Coop_PlayCutSceneOrig = UI.PlayCutSceneEx;
 		UI.PlayCutSceneEx = Coop_PlayCutSceneEx;

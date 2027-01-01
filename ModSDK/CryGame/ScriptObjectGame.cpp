@@ -223,6 +223,9 @@ void CScriptObjectGame::InitializeTemplate(IScriptSystem *pSS)
 	REG_FUNC(CScriptObjectGame,CoopNetSend);
 	REG_FUNC(CScriptObjectGame,CoopNetMode);
 	REG_FUNC(CScriptObjectGame,CoopVideoOk);
+	REG_FUNC(CScriptObjectGame,CoopSkipKey);
+	REG_FUNC(CScriptObjectGame,CoopVoteVideo);
+	REG_FUNC(CScriptObjectGame,CoopVoteFrom);
 	REG_FUNC(CScriptObjectGame,CoopEndGame);
 	REG_FUNC(CScriptObjectGame,CoopAreaOf);
 #endif
@@ -360,6 +363,28 @@ int CScriptObjectGame::CoopTrack(IFunctionHandler *pH)
 	const char *szText = 0;
 	if (pH->GetParamCount() >= 1 && pH->GetParam(1, szText) && szText)
 		::CoopTrack("%s", szText);
+	return pH->EndFunction();
+}
+
+void CoopVoteNet(int nFrom);   // CoopVote.cpp
+
+int CScriptObjectGame::CoopSkipKey(IFunctionHandler *pH)
+{
+	if (g_pCoop)
+		g_pCoop->SkipKey();
+	return pH->EndFunction();
+}
+
+int CScriptObjectGame::CoopVoteVideo(IFunctionHandler *pH)
+{
+	return pH->EndFunction(g_pCoop ? g_pCoop->VoteVideo() : 0);
+}
+
+int CScriptObjectGame::CoopVoteFrom(IFunctionHandler *pH)
+{
+	int n = 0;
+	if (pH->GetParamCount() >= 1 && pH->GetParam(1, n) && n >= 2)
+		CoopVoteNet(n - 1);
 	return pH->EndFunction();
 }
 

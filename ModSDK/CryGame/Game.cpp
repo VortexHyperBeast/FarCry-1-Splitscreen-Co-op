@@ -1121,7 +1121,10 @@ bool CXGame::Update()
 
 #ifdef FC_LOCAL_COOP
 	if (m_pCoop)
+	{
 		m_pCoop->OnlineBanner();
+		m_pCoop->DrawVote();
+	}
 	COOP_STEP("drawing: the co-op screen");
 	if (m_pCoop && m_pCoop->IsMenuOpen())
 		m_pCoop->DrawMenu();

@@ -397,7 +397,12 @@ void CXGame::InitConsoleCommands()
 	pConsole->AddCommand("loadpos","Game:LoadPlayerPos(%%)",0,
 		"Loads player position from the tagpoint file.\n"
 		"Usage: loadpos pointname\n");
+#ifdef FC_LOCAL_COOP
+	// (space bar / F7: a vote when several players watch, CoopVote.cpp)
+	pConsole->AddCommand("SkipCutScene","Game:CoopSkipKey()");
+#else
 	pConsole->AddCommand("SkipCutScene","Movie:StopAllCutScenes()");
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////

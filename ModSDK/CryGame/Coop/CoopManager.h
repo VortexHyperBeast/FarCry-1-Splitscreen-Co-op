@@ -523,7 +523,18 @@ private:
 	void UpdateFloors();           // solid ground around every player, rescue from below the level
 	bool OverWater(const Vec3 &vPos, IEntity *pMe, float &fSurface);
 	bool InReviveReach(int nBy, IEntity *pDowned, const SCoopPlayer &d, bool bBusy);   // bBusy: nBy is reviving them already
-	void CutsceneSkip();           // hold A in a cutscene (the game: space bar)
+	void VoteTick();               // every frame: the scene's vote (CoopVote.cpp)
+	void VotePads(int nKind, bool bNew);   // hold A = a vote to skip
+	void VoteCast(int nUnit);      // a PC / player votes to skip the scene
+	unsigned VoteUnits() const;    // host: the PCs and local players that watch now (one bit each)
+	void SkipNow();                // the vote is won (or nobody else watches): end the scene
+public:
+	void SkipKey();                // the game's skip key (space bar, F7)
+	int  VoteVideo();              // a video skip from the game's page: 1 = it is a vote now
+	void DrawVote();               // "SKIP: 2 of 3" on the screen
+	bool VoteNeeded() const;       // more than one PC or player watches
+private:
+	int  VoteUnit(int nSlot) const;
 	void VideoSkip();              // the same in a story video and the credits
 	bool IsVideoUp(bool *pCredits = 0) const;   // a story video or the credits fill the screen
 	void ClearCarried();
@@ -721,6 +732,7 @@ private:
 	void         UpdateJoins();
 	bool         SceneUp();                        // a cutscene plays, or has ended less than a second ago
 	int          SceneTestStep();   // coop_selftest=scene
+	int          VoteTestStep();    // coop_selftest=vote (CoopJoin.cpp)
 	void         SceneTestCamera(bool bOn);
 	const char  *JoinBlocked();                    // why nobody can come in now (0 = they can)
 	bool         JoinByPad(int nPad);

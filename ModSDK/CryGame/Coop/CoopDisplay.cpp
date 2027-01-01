@@ -1644,8 +1644,6 @@ void CCoopManager::CheckSpawnPlaces()
 void CCoopManager::UpdateCutscene()
 {
 	bool bCut = IsCoopOn() && IsCutscene();
-	if (bCut)
-		CutsceneSkip();
 	if (bCut == m_bHiddenForCutscene)
 		return;
 	m_bHiddenForCutscene = bCut;
