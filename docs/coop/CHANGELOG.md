@@ -4,8 +4,11 @@
 - TEST (`watercar`, 443: rounds 7, 8, 15, 16 FAIL, 45 m off): the test's fault. It measured from the car, which the original game lets roll on
   for 3 s without a driver before it brakes; the players stood where they got out, the same on both PCs. Now from the car until they are out,
   then from where they got out; the line also says how far from the car they got out and how far it went on.
-- LOG, 443 point 1 (first opening of the co-op screen, 2218 ms in loading `merc_scout_mp.cgf`, hero 15, rear 40; not fixed by v2.07): `slow: main thread after N ms`
-  lines with the code the game is in, load and first walk measured apart, number of animations. Cause not known yet.
+- Standstill of 2.2 s when the co-op screen opens the first time = the model of SCOUT alone (443: also with REAR GUARD first and with late loading
+  of animations). By the engine's source a character without a prepared file (`CCGF_CACHE/.../NAME.ccg`) is worked out from the .cgf at each
+  load; that SCOUT's file is missing is the likely cause, NOT proven: log `skin picture of SCOUT: prepared file MISSING / there`.
+  Then the picture shows the campaign's model of the same man. A skin somebody wears stays loaded over level changes (`stays loaded`),
+  before, each level without the co-op screen opened first loaded it again. `slow: main thread after N ms` = the code the game is in, if it is slow still.
 - "Checkpoint NOT saved" stays for 10 s instead of 4 (438 R4: gone before the picture was taken). By the code it is shown in every view and on the joined PCs.
 - TEST (splitscreen, `CoopSaveTest.inl`): `cvar.coop_selftest=saves` = R3 by itself. Saves in the same frame as everybody gets into or out of a car, with the seats on "climbing out", with player 2 down and limp; loads each and checks bodies, seats, weapon in hand, and that the level's people and vehicles are all there.
 

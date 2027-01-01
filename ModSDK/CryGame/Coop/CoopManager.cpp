@@ -401,6 +401,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	{
 		m_pSkinModel[n] = 0;
 		m_bSkinModelTried[n] = false;
+		m_pSkinKeep[n] = 0;
 	}
 	for (int k = 0; k < COOP_MAX_PADS; k++)
 	{

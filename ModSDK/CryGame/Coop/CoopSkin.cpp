@@ -277,6 +277,7 @@ void CCoopManager::UpdateSkins()
 			string sz = szWhy ? string("") : SkinProblem(i, s.szCheck.c_str());
 			CoopTrack("skin check P%d: %s", NumOf(i), szWhy ? (string("waits, the player ") + szWhy).c_str() : sz.empty() ? "PASS" : ("FAIL, " + sz).c_str());
 		}
+		KeepSkin(pPlayer->CoopModel().c_str());
 		const char *szWant = SkinWanted(i);
 		if (!szWant || !szWant[0] || stricmp(szWant, pPlayer->CoopModel().c_str()) == 0 || stricmp(szWant, s.szBad.c_str()) == 0)
 		{

@@ -2645,6 +2645,55 @@ void CCoopManager::DrawMenu()
 	pRenderer->SetState(GS_DEPTHWRITE);
 }
 
+// The game brings most characters a second time, worked out for the engine (folder CCGF_CACHE).
+// One without that is worked out anew at every load, which takes seconds.
+static bool SkinIsPrepared(ICryPak *pPak, const string &szModel)
+{
+	int n = (int)szModel.size();
+	if (!pPak || n < 5)
+		return false;
+	string szFile = "CCGF_CACHE\\" + szModel.substr(0, n - 4) + ".ccg";
+	FILE *f = pPak->FOpen(szFile.c_str(), "rb");
+	if (f)
+		pPak->FClose(f);
+	return f != 0;
+}
+
+// 443: a standstill of 2.2 s for the picture of SCOUT alone. Without a prepared file the picture
+// shows the same man as the campaign has him (X.cgf instead of X_mp.cgf); in the game the player
+// keeps the model that is made for the player's animations.
+string CCoopManager::SkinPicture(int nSkin)
+{
+	string szModel = CoopSkinModel(nSkin);
+	ICryPak *pPak = m_pGame->GetSystem()->GetIPak();
+	int n = (int)szModel.size();
+	bool bOwn = SkinIsPrepared(pPak, szModel), bOther = false;
+	if (!bOwn && !m_pSkinKeep[nSkin] && n > 7 && stricmp(szModel.c_str() + n - 7, "_mp.cgf") == 0)
+	{
+		string szOther = szModel.substr(0, n - 7) + ".cgf";
+		bOther = SkinIsPrepared(pPak, szOther);
+		if (bOther)
+			szModel = szOther;
+	}
+	CoopTrack("skin picture of %s: prepared file %s%s", CoopSkinName(nSkin), bOwn ? "there" : "MISSING", bOther ? ", the campaign's model has one: that is shown" : "");
+	return szModel;
+}
+
+// One hidden copy of each skin somebody wears: the model stays loaded over level changes.
+void CCoopManager::KeepSkin(const char *szModel)
+{
+	int n = FindSkin(szModel);
+	ICryCharManager *pAnim = m_pGame->GetSystem()->GetIAnimationSystem();
+	static bool s_bTried[16];
+	if (n < 0 || n >= 16 || m_pSkinKeep[n] || s_bTried[n] || !pAnim)
+		return;
+	s_bTried[n] = true;
+	DWORD nStart = GetTickCount();
+	m_pSkinKeep[n] = pAnim->MakeCharacter(CoopSkinModel(n));
+	if (m_pSkinKeep[n])
+		CoopTrack("skin %s stays loaded (%d ms)", CoopSkinName(n), (int)(GetTickCount() - nStart));
+}
+
 // A skin's character, drawn into the given part of the screen (800x600 units)
 // the way the game's own menu shows the multiplayer model.
 void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h)
@@ -2680,17 +2729,19 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 		}
 		s_nSkinWait = 0;
 		bLoaded = true;
-		QueryPerformanceCounter(&nT0);
 		m_bSkinModelTried[nSkin] = true;
+		string szPicture = SkinPicture(nSkin);
+		QueryPerformanceCounter(&nT0);
 		CoopWatchdogClose(true);
-		m_pSkinModel[nSkin] = pAnim->MakeCharacter(CoopSkinModel(nSkin));
+		m_pSkinModel[nSkin] = pAnim->MakeCharacter(szPicture.c_str());
 		QueryPerformanceCounter(&nTM);
 		if (m_pSkinModel[nSkin])
 		{
 			CryCharAnimationParams ccap;
 			ccap.fBlendInTime = ccap.fBlendOutTime = 0.f;
 			ccap.nLayerID = 0;
-			m_pSkinModel[nSkin]->StartAnimation("swalkfwd", ccap);
+			if (!m_pSkinModel[nSkin]->StartAnimation("swalkfwd", ccap))
+				CoopTrack("skin picture %s: does not know the walk", szPicture.c_str());
 			m_pSkinModel[nSkin]->Update();
 		}
 		else
@@ -2753,7 +2804,7 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 	{
 		QueryPerformanceCounter(&nT2);
 		if (QueryPerformanceFrequency(&nTF) && nTF.QuadPart)
-			CoopTrack("skin picture %s: %d ms to load, %d ms to start walking, %d ms to draw the first time, %d animations", CoopSkinModel(nSkin),
+			CoopTrack("skin picture %s: %d ms to load, %d ms to start walking, %d ms to draw the first time, %d animations", CoopSkinName(nSkin),
 				(int)((nTM.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart), (int)((nT1.QuadPart - nTM.QuadPart) * 1000 / nTF.QuadPart), (int)((nT2.QuadPart - nT1.QuadPart) * 1000 / nTF.QuadPart),
 				pModel->GetModel() && pModel->GetModel()->GetAnimationSet() ? pModel->GetModel()->GetAnimationSet()->Count() : -1);
 	}
@@ -2766,7 +2817,9 @@ void CCoopManager::ReleaseSkinModels()
 	{
 		if (m_pSkinModel[n] && pAnim)
 			pAnim->RemoveCharacter(m_pSkinModel[n]);
-		m_pSkinModel[n] = 0;
+		if (m_pSkinKeep[n] && pAnim)
+			pAnim->RemoveCharacter(m_pSkinKeep[n]);
+		m_pSkinModel[n] = m_pSkinKeep[n] = 0;
 		m_bSkinModelTried[n] = false;
 	}
 }

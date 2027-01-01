@@ -837,6 +837,9 @@ private:
 	bool         m_bCountListOpen;                 // the PLAYERS 1-4 list is open
 	ICryCharInstance *m_pSkinModel[16];     // skin previews, loaded when first shown
 	bool         m_bSkinModelTried[16];
+	ICryCharInstance *m_pSkinKeep[16];      // skins worn once: kept, so that the next level does not load them again
+	void KeepSkin(const char *szModel);
+	string SkinPicture(int nSkin);          // the model for the picture
 	float        m_fSkinAngle;
 	struct SCoopTex { string szName; int nId; };
 	std::vector<SCoopTex> m_textures;            // pictures on the co-op game page
