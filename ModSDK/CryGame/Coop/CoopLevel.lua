@@ -682,8 +682,9 @@ end
 -- While the scripts work for players 2-4 (their weapon's turn, their view's HUD),
 -- "is the scope / are the binoculars up" is about them, and their reload or swim
 -- does not take player 1's scope down.
+-- (Also on a joined PC with more than one player, where g_CoopOn is 0.)
 function Coop_ViewSlot()
-	if (g_CoopOn == 1 and g_CoopLocalSlot and g_CoopLocalSlot > 1) then return g_CoopLocalSlot; end
+	if ((g_CoopOn == 1 or g_CoopNetRole == 2) and g_CoopLocalSlot and g_CoopLocalSlot > 1) then return g_CoopLocalSlot; end
 	return nil;
 end
 function Coop_OwnLayer(name)
@@ -715,6 +716,7 @@ end
 -- The own player of this PC went down: the game's scope and binoculars come off
 -- (going down is not a death to the game's scripts, so they stayed up).
 function Coop_DropViewLayers(id)
+	Coop_PatchVLayers();
 	local v = ClientStuff and ClientStuff.vlayers;
 	local p = System:GetEntity(id);
 	if (not v or not v.CoopDeactivate or not p) then return; end
@@ -846,7 +848,9 @@ function Coop_NoActionMap() end
 -- "is it my player?" checks then accept them. Player 1's controls are not
 -- switched meanwhile (Input:SetActionMap does nothing during the call).
 function Coop_CallAs(e, f, args)
-	local s = Coop_Slot(e);
+	return Coop_CallAsSlot(e, Coop_Slot(e), f, args);
+end
+function Coop_CallAsSlot(e, s, f, args)
 	if ((not s) or s == 1 or e == _localplayer or (not _localplayer)) then
 		return call(f, args);
 	end

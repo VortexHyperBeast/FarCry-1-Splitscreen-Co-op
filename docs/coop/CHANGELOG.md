@@ -9,6 +9,9 @@
 
 - FIX (499): the binoculars of player 1 (and of a joined PC's own player) left the rifle scope drawn under them. Opening them takes the scope or the iron sights down; with LT still held the aim is back once they are closed. With the mouse,
   the aim key puts the binoculars away and aims, as in the original game.
+- FIX (499): two to four players on a joined PC: the scope picture of the first one was drawn over the others' views, and the others' own scope had no picture (the per-view rule for scope and binoculars was only switched on in the host's and the
+  splitscreen game). The crosshair under the binoculars follows the same rule.
+- FIX (by reading the code): the second, third ... player of a joined PC saw no hit direction and no shake when they were hit. Goggles, flashbang, binocular picture already go by each view; the underwater view has no test of the player.
 
 ## v2.19 (coop-run499, 2027-01-01, protocol 12), UNTESTED
 - Player 1's aim on a controller works as for players 2-4: on while LT is held, off when it is let go (`PadAimP1`). Before, in every version, the sniper rifle and the launcher were a switch for player 1 (the original game's `ZoomDeadSwitch`:

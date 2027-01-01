@@ -92,7 +92,14 @@ function Coop_Net_Hit(from, text)
 	if (f >= 4) then hit.drowning = 1; f = f - 4; end
 	if (f >= 2) then hit.falling = 1; f = f - 2; end
 	if (f >= 1) then hit.explosion = 1; end
-	Coop_NP_ShowHit(t, hit, w[4] == "1");
+	-- (the second, third ... player of this PC: shake and hit direction in their own view)
+	local slot = nil;
+	if (type(g_CoopCouchIds) == "table") then slot = g_CoopCouchIds[t.id]; end
+	if (slot and Coop_CallAsSlot) then
+		Coop_CallAsSlot(t, slot, Coop_NP_ShowHit, { t, hit, w[4] == "1"; n = 3 });
+	else
+		Coop_NP_ShowHit(t, hit, w[4] == "1");
+	end
 end
 
 -- Client, every frame: a killed body gets its push once it is limp (the host's game

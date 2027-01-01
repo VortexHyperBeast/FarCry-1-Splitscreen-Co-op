@@ -328,6 +328,9 @@ void CCoopManager::NetShowLabel(int nSlot, const char *sz)
 // Every frame, after everybody moved.
 void CCoopManager::UpdateCouch(float fFrameTime)
 {
+	char szIds[256] = "g_CoopCouchIds = {};";
+	const int nIdsNone = (int)strlen(szIds);
+	int nIds = nIdsNone;
 	for (int c = 1; c < COOP_MAX_PLAYERS; c++)
 	{
 		int l = CoopNetCouchSlot(c);
@@ -402,6 +405,18 @@ void CCoopManager::UpdateCouch(float fFrameTime)
 		if (fabsf(p.fZoom - fTarget) < 0.01f)
 			p.fZoom = fTarget;
 		AimState(l, pPlayer, bScope);
+		if (nIds > 0 && nIds < (int)sizeof(szIds) - 40)
+			nIds += sprintf(szIds + nIds, " g_CoopCouchIds[%d] = %d;", (int)p.id, l + 1);
+	}
+	// Which bodies are this PC's other players (Coop_Net_Hit in CoopNetPlayers.lua).
+	static string s_szIds;
+	static float s_fIdsAt = 0;
+	const float fNow = CoopSeconds();
+	if (s_szIds != szIds || (nIds > nIdsNone && (fNow - s_fIdsAt > 1.0f || fNow < s_fIdsAt)))
+	{
+		s_szIds = szIds;
+		s_fIdsAt = fNow;
+		RunScript(szIds);
 	}
 }
 

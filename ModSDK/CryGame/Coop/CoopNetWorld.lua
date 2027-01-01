@@ -658,7 +658,10 @@ function Coop_NW_Tick(force)
 	g_NWDepth = 0;
 	Coop_NW_Patch();
 	if (g_CoopNetRole ~= 0) then Coop_NW_PatchClocks(); end
-	if (g_CoopNetRole == 2) then Coop_NW_PatchSeats(); end
+	if (g_CoopNetRole == 2) then
+		Coop_NW_PatchSeats();
+		if (Coop_PatchVLayers) then Coop_PatchVLayers(); end   -- (two players on this PC: each view its own scope)
+	end
 	if (g_CoopNetRole ~= 1) then return; end
 	local s = Coop_NW_Objectives()..Coop_NW_Show();
 	if (s ~= g_NWObj or force) then
