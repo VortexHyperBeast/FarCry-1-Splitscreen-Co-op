@@ -473,6 +473,9 @@ private:
 	void InstallViewportHook();
 	void InstallLightHook();
 	void BeginLightFrame();
+	void FlushLights();                                              // one full view is drawn instead of the split ones
+	void FeedLights(int nSlot, const CCamera &cam, bool bFirst);     // this view's lights into the engine's list
+	bool LightRoomSeen(IEntityRender *pEnt, bool bNeighbours);       // its room was seen in any view of the last picture
 	void ReplayLights();
 	float Now() const;
 	int  GetSlotOfPad(int nPad, bool bActiveOnly) const;
@@ -908,6 +911,7 @@ private:
 	ICVar *coop_test_cheats;       // test: god mode + infinite ammo + 10x damage (menu, F6)
 	ICVar *coop_test_ammo;         // test: co-op players never run out of ammo
 	ICVar *coop_test_damage;       // test: damage multiplier for co-op players' hits on others
+	ICVar *coop_light_feed;        // 1 = each view gets its own lights (FeedLights)
 	ICVar *coop_keep_seen;         // 1 = what any view saw counts as seen (KeepSeenThings)
 	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)
 	ICVar *coop_light_vis;         // 1 = split views: lights are not dropped by the engine's 'seen last frame' test

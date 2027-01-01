@@ -920,6 +920,29 @@ static void ReleaseForced(IEntitySystem *pES, int nLevelCounter)
 	}
 }
 
+// The last frame count at which this room, or one next to it, was seen.
+static int RoomSeenAt(IVisArea *pArea, bool bNeighbours)
+{
+	int nSeen = pArea->GetVisFrameId();
+	if (bNeighbours)
+	{
+		IVisArea *areas[64];
+		int nAreas = pArea->GetVisAreaConnections(areas, 64);
+		for (int i = 0; i < nAreas && i < 64; i++)
+			if (areas[i] && areas[i]->GetVisFrameId() > nSeen)
+				nSeen = areas[i]->GetVisFrameId();
+	}
+	return nSeen;
+}
+
+static int s_nSeenFrom = 0;       // frame count of the first view of the last picture
+
+bool CCoopManager::LightRoomSeen(IEntityRender *pEnt, bool bNeighbours)
+{
+	IVisArea *pArea = pEnt->GetEntityVisArea();
+	return !pArea || RoomSeenAt(pArea, bNeighbours) >= s_nSeenFrom;
+}
+
 int CCoopManager::GetViewFrameIds()
 {
 	return IsSplitActive() ? s_nViewIds : 0;
@@ -941,6 +964,7 @@ void CCoopManager::KeepSeenThings(int nFirstId)
 	IEntitySystem *pES = pSystem->GetIEntitySystem();
 	const int nNow = pSystem->GetIRenderer()->GetFrameID();
 	s_nViewIds = nNow - nFirstId;
+	s_nSeenFrom = nFirstId;
 	if (!pES || s_nViewIds < 1 || s_nViewIds > 1000)
 		return;
 	const bool bKeep = !coop_keep_seen || coop_keep_seen->GetIVal() != 0;
@@ -959,16 +983,8 @@ void CCoopManager::KeepSeenThings(int nFirstId)
 			IVisArea *pArea = pE->GetEntityVisArea();
 			if (!pArea)
 				continue;
-			int nSeen = pArea->GetVisFrameId();
 			CDLight *pLight = pE->GetLight();
-			if (pLight && !(pLight->m_Flags & DLF_THIS_AREA_ONLY))
-			{
-				IVisArea *areas[64];
-				int nAreas = pArea->GetVisAreaConnections(areas, 64);
-				for (int i = 0; i < nAreas && i < 64; i++)
-					if (areas[i] && areas[i]->GetVisFrameId() > nSeen)
-						nSeen = areas[i]->GetVisFrameId();
-			}
+			int nSeen = RoomSeenAt(pArea, pLight && !(pLight->m_Flags & DLF_THIS_AREA_ONLY));
 			if (nSeen < nFirstId && nDrawn < nFirstId)
 				continue;
 			if (pLight && nNow - nSeen >= 2 && nNow - nDrawn >= MAX_FRAME_ID_STEP_PER_FRAME)

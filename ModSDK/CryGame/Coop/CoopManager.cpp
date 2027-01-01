@@ -139,8 +139,17 @@ int CoopVirtualSlot(void *pThunk) { return GetVirtualSlot(pThunk); }
 // (I3DEngine::AddDynamicLightSource), and the first view's render throws away
 // the ones its camera does not see, so later views (players 2-4) lost the
 // lights near them: rooms indoors were much darker in their views. The adds
-// of the frame are kept and made again before each later view, so each view
-// culls the full list against its own camera.
+// of the frame are kept and made again before each view, so each view has its own.
+//
+// The engine's list holds 128 lights and refuses every one after that, the SUN
+// too, which the engine adds last, at the start of a picture. Without its exact
+// light test (off while split, see UpdateDisplay) every lamp of a big level got
+// into that list, lit room or not: 128 and more on Pier. Whether there was still a
+// place for the sun hung on what was left over from the view drawn last, so player 1's
+// sunlight on people and things went on and off. So nothing goes into the list
+// between two pictures now: before each view it gets that view's lights only
+// (FeedLights): in the camera's range, in a room seen by any view of the last
+// picture, and at most the nearest 60 (the renderer lights with 32).
 //////////////////////////////////////////////////////////////////////
 typedef void (__fastcall *PFN_AddDynLight)(I3DEngine *pThis, void *pEdx, const CDLight &LSource, IEntityRender *pEnt, int nEntityLightId, const Matrix44 *pMatrix);
 static PFN_AddDynLight s_pfnOrigAddDynLight = 0;
@@ -152,14 +161,20 @@ struct SCoopLightCall
 	bool bMatrix;
 	Matrix44 mat;
 };
-static const int kMaxLightCalls = 128;
+static const int kMaxLightCalls = 1024;
+static const int kEngineLights = 128;     // the engine's own list
+static const int kViewLights = 60;        // at most for one view (two views' and the sun fit into the engine's list)
+static bool s_bLightDefer = false;        // lights added now wait for FeedLights
+static int s_nLightMost = 0, s_nLightFull = 0, s_nLightFed[COOP_MAX_PLAYERS];   // for the tracker
 static SCoopLightCall *s_lightCalls = 0;
 static int s_nLightCalls = 0;
 static bool s_bLightRecord = false, s_bLightReplay = false;
 
 static void __fastcall Hook_AddDynLight(I3DEngine *pThis, void *pEdx, const CDLight &LSource, IEntityRender *pEnt, int nEntityLightId, const Matrix44 *pMatrix)
 {
-	if (s_bLightRecord && !s_bLightReplay && s_lightCalls && s_nLightCalls < kMaxLightCalls)
+	// (the sun is added by the engine itself in every view: owner -1)
+	const bool bSun = pEnt == 0 || pEnt == (IEntityRender *)-1;
+	if (s_bLightRecord && !s_bLightReplay && !bSun && s_lightCalls && s_nLightCalls < kMaxLightCalls)
 	{
 		SCoopLightCall &c = s_lightCalls[s_nLightCalls++];
 		// the copy holds a reference to the shader and image (CDLight::operator=)
@@ -171,6 +186,8 @@ static void __fastcall Hook_AddDynLight(I3DEngine *pThis, void *pEdx, const CDLi
 		c.bMatrix = pMatrix != 0;
 		if (pMatrix)
 			c.mat = *pMatrix;
+		if (s_bLightDefer)
+			return;
 	}
 	s_pfnOrigAddDynLight(pThis, pEdx, LSource, pEnt, nEntityLightId, pMatrix);
 }
@@ -214,8 +231,82 @@ void CCoopManager::BeginLightFrame()
 		s_nMaxLogged = s_nLightCalls;
 		CoopTrack("dynamic lights kept for the views: %d in a frame%s", s_nLightCalls, s_nLightCalls >= kMaxLightCalls ? " (the most kept)" : "");
 	}
+	s_nLightMost = max(s_nLightMost, s_nLightCalls);
+	s_nLightFull += s_nLightCalls >= kEngineLights ? 1 : 0;
+	static DWORD s_dwLogAt = 0;
+	if (GetTickCount() - s_dwLogAt >= 10000)
+	{
+		s_dwLogAt = GetTickCount();
+		if (s_nLightMost >= kEngineLights - 8)
+			CoopTrack("lamps: up to %d added for a picture (the engine takes %d, the sun included; %d pictures over that); %s P1 %d P2 %d P3 %d P4 %d",
+				s_nLightMost, kEngineLights, s_nLightFull, s_bLightDefer ? "given to the views, most:" : "all at once (coop_light_feed 0)",
+				s_nLightFed[0], s_nLightFed[1], s_nLightFed[2], s_nLightFed[3]);
+		s_nLightMost = s_nLightFull = 0;
+		memset(s_nLightFed, 0, sizeof(s_nLightFed));
+	}
 	s_nLightCalls = 0;
-	s_bLightRecord = IsSplitActive() && (!coop_view_lights || coop_view_lights->GetIVal());
+	const bool bSplit = IsSplitActive();
+	s_bLightRecord = bSplit && (!coop_view_lights || coop_view_lights->GetIVal());
+	s_bLightDefer = s_bLightRecord && s_pfnOrigAddDynLight && (!coop_light_feed || coop_light_feed->GetIVal()) && CanRenderSplit();
+}
+
+// The split views are not drawn after all (one full view): every light the engine has room for.
+void CCoopManager::FlushLights()
+{
+	if (!s_bLightDefer)
+		return;
+	s_bLightDefer = false;
+	s_nLightCalls = min(s_nLightCalls, kEngineLights - 8);
+	ReplayLights();
+}
+
+// Before each view (its camera is set): the lights this view needs.
+void CCoopManager::FeedLights(int nSlot, const CCamera &cam, bool bFirst)
+{
+	if (!s_bLightDefer)
+	{
+		if (!bFirst)      // (as before: the first view has them already)
+			ReplayLights();
+		return;
+	}
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!p3D)
+		return;
+	static int s_nUse[kMaxLightCalls];
+	static float s_fFar[kMaxLightCalls];
+	int nUse = 0;
+	const Vec3 vCam = cam.GetPos();
+	for (int i = 0; i < s_nLightCalls; i++)
+	{
+		SCoopLightCall &c = s_lightCalls[i];
+		Vec3 v = c.bMatrix ? c.mat.TransformPointOLD(c.light.m_vObjectSpacePos) : c.light.m_Origin;
+		if (!cam.IsSphereVisibleFast(Sphere(v, c.light.m_fRadius)))
+			continue;
+		if (!LightRoomSeen(c.pEnt, (c.light.m_Flags & DLF_THIS_AREA_ONLY) == 0))
+			continue;
+		s_nUse[nUse] = i;
+		s_fFar[nUse++] = (v - vCam).len() - c.light.m_fRadius;
+	}
+	float fLimit = 1e20f;
+	if (nUse > kViewLights)
+	{
+		static std::vector<float> s_sort;
+		s_sort.assign(s_fFar, s_fFar + nUse);
+		std::nth_element(s_sort.begin(), s_sort.begin() + kViewLights, s_sort.end());
+		fLimit = s_sort[kViewLights];
+	}
+	s_bLightReplay = true;
+	int nFed = 0;
+	for (int k = 0; k < nUse; k++)
+	{
+		if (s_fFar[k] >= fLimit)
+			continue;
+		SCoopLightCall &c = s_lightCalls[s_nUse[k]];
+		s_pfnOrigAddDynLight(p3D, 0, c.light, c.pEnt, c.nId, c.bMatrix ? &c.mat : 0);
+		nFed++;
+	}
+	s_bLightReplay = false;
+	s_nLightFed[nSlot & 3] = max(s_nLightFed[nSlot & 3], nFed);
 }
 
 // Before a later view: the frame's lights again, for this view's camera.
@@ -227,7 +318,7 @@ void CCoopManager::ReplayLights()
 	if (!p3D)
 		return;
 	s_bLightReplay = true;
-	for (int i = 0; i < s_nLightCalls; i++)
+	for (int i = 0; i < s_nLightCalls && i < kEngineLights; i++)
 	{
 		SCoopLightCall &c = s_lightCalls[i];
 		s_pfnOrigAddDynLight(p3D, 0, c.light, c.pEnt, c.nId, c.bMatrix ? &c.mat : 0);
@@ -480,7 +571,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	coop_markers = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		m_players[i].bRemote = false;
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_keep_seen = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_keep_seen = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -558,6 +649,7 @@ void CCoopManager::Init()
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");
 	coop_borderless    = pConsole->CreateVariable("coop_borderless", "1", VF_DUMPTODISK, "Windowed mode (r_Fullscreen 0) becomes a borderless window covering the whole monitor");
 	coop_light_scissor = pConsole->CreateVariable("coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the renderer's scissor (r_Scissor): it clips lamp light to the top-left view's rectangle in every view");
+	coop_light_feed    = pConsole->CreateVariable("coop_light_feed", "1", 0, "1 = splitscreen: each view gets its own lights (0 = every lamp of the level at once, for tests: in big levels there can be no place left for the sun)");
 	coop_keep_seen     = pConsole->CreateVariable("coop_keep_seen", "1", 0, "1 = splitscreen: lamps and characters seen in any view stay lit and animated (0 = the engine's count, for tests: player 1's rooms can flicker)");
 	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
 	coop_split_effects = pConsole->CreateVariable("coop_split_effects", "0", VF_DUMPTODISK, "1 = keep motion blur, glare, heat haze and image enhance in splitscreen (they leave ghost images)");
@@ -7777,6 +7869,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		s_camFinal[nSlot] = cam;
 		s_dwCamFinalAt[nSlot] = GetTickCount();
 		s_dwLastCamAt[nSlot] = GetTickCount();
+		FeedLights(nSlot, cam, bFirst);
 		ReregisterForView(pEnt, cam);
 		// The other players' bodies in this view: placed in the world (sector /
 		// indoor area) by where they stand, like any character, so they get the
@@ -7806,7 +7899,10 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		RunScript(szHeat);
 	}
 	s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
+	const bool bDeferLights = s_bLightDefer;
+	s_bLightDefer = false;        // (lights added while the view is drawn go to the engine at once)
 	pSystem->Render();
+	s_bLightDefer = bDeferLights;
 	s_bSizeOverride = false;
 	if (bHeatBodies)
 		RunScript("if (Coop_HeatBodies) then Coop_HeatBodies(0, 0); end");
@@ -8005,8 +8101,6 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 		GetViewRect(v, nViews, rc);
 		if (bRenderFrame)
 		{
-			if (n > 0)
-				ReplayLights();
 			RenderView(slots[v], rc, n == 0, bUpdateHud);
 			// Tracker, every 10 seconds: how many lights reach each view's camera
 			// (rooms looked darker in the views of players 2-4).
