@@ -7919,8 +7919,15 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		pScoped->m_stats.drawfpweapon = false;
 		pEnt->DrawCharacter(1, 0);
 	}
-	if (nSlot > 0)
+	// (compiled each time it runs: only when something changed, and once a second for a new level's tables)
+	static int s_nLayers[COOP_MAX_PLAYERS];
+	static float s_fLayers[COOP_MAX_PLAYERS];
+	const int nLayers = 4 + (bScoped ? 1 : 0) + (m_players[nSlot].bBinoc ? 2 : 0);
+	const float fLayersAgo = CoopSeconds() - s_fLayers[nSlot];
+	if (nSlot > 0 && (s_nLayers[nSlot] != nLayers || fLayersAgo > 1.0f || fLayersAgo < 0))
 	{
+		s_nLayers[nSlot] = nLayers;
+		s_fLayers[nSlot] = CoopSeconds();
 		char szLayers[240];
 		_snprintf(szLayers, sizeof(szLayers), "if (Coop_SetViewLayers) then Coop_SetViewLayers(%d, %d, %d); end",
 			nSlot + 1, bScoped ? 1 : 0, m_players[nSlot].bBinoc ? 1 : 0);

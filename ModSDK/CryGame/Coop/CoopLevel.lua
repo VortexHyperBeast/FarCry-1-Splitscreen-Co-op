@@ -671,7 +671,7 @@ function Coop_DrawScope(slot)
 		if (type(p.fireparams) == "table") then DefaultZoomHUD.MulMask = p.fireparams.ScopeTexId; end
 		ZoomView.ZoomSteps = w.ZoomSteps or { 2, 4, 6 };
 		ZoomView.CurrZoomStep = 1;
-		DefaultZoomHUD.DrawHUD(s, 1);
+		if (DefaultZoomHUD.MulMask) then DefaultZoomHUD.DrawHUD(s, 1); end   -- (without a picture its texts have no place)
 		DefaultZoomHUD.MulMask, ZoomView.ZoomSteps, ZoomView.CurrZoomStep = mask, steps, step;
 	end
 end
