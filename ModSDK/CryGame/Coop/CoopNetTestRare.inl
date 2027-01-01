@@ -525,7 +525,8 @@ int CCoopManager::RareSound(const char *szWhat, float fTook)
 	if (!pMe || !pP1)
 		FAILED("%s: a player is gone again", szWhat);
 	float d = (pMe->GetEntity()->GetPos() - pP1->GetEntity()->GetPos()).Length();
-	bool bArmed = pMe->m_pVehicle || (IsHandWeapon(pMe->GetSelectedWeaponId()) && s_rep[n].players[n].nWeapon) || !IsHandWeapon(pP1->GetSelectedWeaponId());
+	// (riding along: the weapon is put away, known for when they get out; Fort starts in a boat)
+	bool bArmed = pMe->m_pVehicle || (m_players[n].idRide && IsHandWeapon(m_players[n].nRideWeapon)) || (IsHandWeapon(pMe->GetSelectedWeaponId()) && s_rep[n].players[n].nWeapon) || !IsHandWeapon(pP1->GetSelectedWeaponId());
 	NetResult(d < 30.0f && bArmed ? 0 : 1, "%s: everybody up after %.0f s, %.0f m apart, P%d has %s in hand (there %s)", szWhat, fTook, d, n + 1, TWeaponName(TWeapon(pMe)), TWeaponName(s_rep[n].players[n].nWeapon));
 	return 1;
 }

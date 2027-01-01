@@ -893,20 +893,26 @@ function Coop_NW_Entered(self, tbl)
 	return r;
 end
 
+-- VC lives on from game to game. Each wrapper goes on it once (the mark on VC itself): after an
+-- own splitscreen game CoopLevel.lua's wrapper was around ours, ours went around that one too,
+-- and the two called each other without end, nobody got a seat (416, joinquit).
 function Coop_NW_PatchSeats()
 	if (Input and Input.SetActionMap ~= Coop_NW_SetMap and Input.SetActionMap ~= Coop_NW_NoMap) then
 		Coop_NW_SetMapOrig = Input.SetActionMap;
 		Input.SetActionMap = Coop_NW_SetMap;
 	end
-	if (type(VC) == "table" and type(VC.GetAvailablePosition) == "function" and g_CoopNetRole == 2 and VC.GetAvailablePosition ~= Coop_NW_FreeSeat) then
+	if (type(VC) == "table" and type(VC.GetAvailablePosition) == "function" and g_CoopNetRole == 2 and not VC.NWFreeSeat) then
+		VC.NWFreeSeat = 1;
 		Coop_NW_FreeSeatOrig = VC.GetAvailablePosition;
 		VC.GetAvailablePosition = Coop_NW_FreeSeat;
 	end
-	if (type(VC) == "table" and type(VC.UserEntered) == "function" and g_CoopNetRole == 2 and VC.UserEntered ~= Coop_NW_Entered and not VC.CoopPatched) then
+	if (type(VC) == "table" and type(VC.UserEntered) == "function" and g_CoopNetRole == 2 and not VC.NWEntered and not VC.CoopPatched) then
+		VC.NWEntered = 1;
 		Coop_NW_EnteredOrig = VC.UserEntered;
 		VC.UserEntered = Coop_NW_Entered;
 	end
-	if (type(VC) == "table" and type(VC.AddUserT) == "function" and VC.AddUserT ~= Coop_NW_AddUser) then
+	if (type(VC) == "table" and type(VC.AddUserT) == "function" and not VC.NWAddUser) then
+		VC.NWAddUser = 1;
 		Coop_NW_AddUserOrig = VC.AddUserT;
 		VC.AddUserT = Coop_NW_AddUser;
 	end

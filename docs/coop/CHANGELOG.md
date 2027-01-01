@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.04 (in work), UNTESTED
+- FIX (online), 416 (`joinquit`): whoever had been in an online game, then played their own splitscreen game and then joined again saw nobody in a seat any more: on that PC two script wrappers around the game's "take a seat" called each other without end (180 times in the log, then the game's script gave up). Each goes on once now (`Coop_NW_PatchSeats`); the same for the choice of a free seat.
+- TEST fault, 416 (`joinquit`, "has none in hand"): Fort starts in a boat, and who rides along has the weapon put away. The test asks for that weapon now.
+
 ## v2.03 = coop-run425 (protocol 11), UNTESTED
 - SAFETY NET (online, blocker), 416 `joinload`: after a checkpoint load during which somebody joined, the HOST's own client knew no
   player any more (their body stood in the level); nobody could join, and nothing of the co-op game went on. What took it away is
