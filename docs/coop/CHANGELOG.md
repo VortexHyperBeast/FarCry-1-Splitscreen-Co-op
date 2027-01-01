@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v1.99 (in work), UNTESTED
+## v1.99 = coop-run389 (protocol 9), UNTESTED
 - FIX (online), found on 381 (Fort): the crews of the two gunships stayed where they had climbed in on the joined PC, 240 m away, and the helicopters fired with nobody aboard. The engine leaves people asleep whom that PC has never drawn. Whoever sits in a vehicle is awake now, and is put to their seat if they still do not move along (log "did not move along with").
 - FIX (online), by reading: a lift that was up when somebody joined, or in a loaded checkpoint, fell to its lower stop at once on the joined PC when it was sent down. It sets off from where it is now.
 - Online: helicopters are shown where they are, not 2 to 3 m behind, so a joined player's shots at one count where they see it.
