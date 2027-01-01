@@ -1060,6 +1060,11 @@ bool CXGame::Update()
 #ifdef FC_LOCAL_COOP
 		if (bCoopSplit)
 			m_pCoop->Render(true, m_pCurrentUI && !bPause && m_pClient && m_pClient->m_bDisplayHud);
+		else if (m_pCoop)
+		{
+			m_pCoop->FlushLights();
+			m_pSystem->Render();
+		}
 		else
 #endif
 		m_pSystem->Render();

@@ -1,6 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.08 (in work), UNTESTED
+- FIX (splitscreen), the same report: textures and people outdoors (443, Pier, player 1's view). Likely cause, by code and log, NOT yet seen in the
+  game: the engine's list holds 128 lights and refuses all after that, the sun too, which it adds last. Since the exact light test is off in splitscreen
+  (`coop_light_vis`) every lamp of the level went into it; the log of Pier says 128 in every line, which was also the most the mod counted.
+  Whether player 1's picture got its sunlight hung on what the last view had left over. Now each view gets its own lights only, just before
+  it is drawn (`FeedLights`, CoopManager.cpp). Log: `lamps: up to N added for a picture`. Tester: `cvar.coop_light_feed=0` = as before.
 - FIX (splitscreen), reported on 443: rooms, textures and the people in them flickered in player 1's view. Likely cause, by reading the engine's
   code, NOT yet seen in the game: it counts every picture it draws (each view, and each mirror picture for water, glass and metal, which come only
   now and then) and switches off lamps whose room was not drawn in the last 2 counts, and stops animating people not drawn in the last 8.
