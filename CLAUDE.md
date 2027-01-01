@@ -13,7 +13,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## State (2027-01-01)
 - Published release: v1.78 = coop-run286 (splitscreen), `main`. It has the partner-body-after-second-load fault (fixed in v2.04, tell Vortex).
-- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v2.04 = coop-run429 (whole campaign online in god mode in one go, all 20 real ends, 423 PASS, 0 FAIL, 5 FORCED in Swamp, no crash). Last tested build: v2.11 = coop-run464 (protocol 11, its list PASS but for the row numbers; campaign online runs on it; skip 446, 448).
+- Online + splitscreen: branch `claude/project-thread-jnxy03`. Newest build proven in the game: v2.04 = coop-run429 (whole campaign online in god mode in one go, all 20 real ends, 423 PASS, 0 FAIL, 5 FORCED in Swamp, no crash). Last tested build: v2.11 = coop-run464 (protocol 11, its list PASS but for the row numbers; whole campaign online on it: 20 levels, 429 PASS, 0 FAIL, 0 FORCED, 19/19 sync checks, no crash; skip 446, 448).
 - v2.04 (429) on the test PC: own body after three loads (splitscreen 2P, 4P) PASS, rare cases of its steps 1 and 2 PASS (12/0, 20/0).
 - v2.05 (434) on the test PC: loads self-test 62/0, checkpoints written in 10 ms instead of 66, older saves load. R1 FAIL (partner taken off the mounted gun by the load), fixed in v2.06.
 - v2.06: that, and the blocker of Swamp (a joined player's place was no number after getting out of a car). Seen working on 438 (Swamp online 0 forced, R1, R4, R5). R2 (driver without a weapon after a load) FAIL, fixed in v2.07. Splitscreen campaign with 4 on 438 PASS: all 20 levels, 428 PASS, 0 FAIL, 0 FORCED, no crash.
