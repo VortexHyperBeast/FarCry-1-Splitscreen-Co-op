@@ -413,7 +413,9 @@ bool CoopChatEatsEsc()
 	if (!CoopChatTyping())
 		return false;
 	if (CoopSeconds() < s_fEscUntil)
+	{
 		return true;       // (closing the line cleared the keys: ESC does not read as pressed any more)
+	}
 	CXGame *pGame = CoopNetGame();
 	IInput *pIn = pGame ? pGame->GetSystem()->GetIInput() : 0;
 	return pIn && (pIn->KeyPressed(XKEY_ESCAPE) || pIn->KeyDown(XKEY_ESCAPE));
@@ -479,7 +481,7 @@ void CoopChatFrame()
 	{
 		IRenderer *pR = pSystem->GetIRenderer();
 		HWND hw = pR ? (HWND)pR->GetHWND() : 0;
-		if ((hw && GetForegroundWindow() != hw) || fTickGap > 1.0f)
+		if ((hw && !s_bTestActive && GetForegroundWindow() != hw) || fTickGap > 1.0f)
 		{
 			CoopTrack("chat: the line was closed (window left or stall %.1f s)", fTickGap);
 			Close(false);
@@ -528,6 +530,7 @@ void CoopChatFrame()
 			if (pIn->KeyPressed(XKEY_ESCAPE))
 			{
 				Close(false);
+				s_fHoldUntil = CoopSeconds() + 0.5f;     // (the game's ESC reaction may come a few frames late)
 				s_fEscUntil = s_fHoldUntil;
 			}
 			else if (pIn->KeyPressed(XKEY_RETURN) || pIn->KeyPressed(XKEY_NUMPADENTER))
@@ -878,6 +881,7 @@ static void TestFrame()
 			// auto-hide: a new line brings it back
 			CoopChatSetAutoHide(true);
 			s_fAct = s_fClock - kHold - kFade - 1.0f;
+			s_ct.fNext = CoopSeconds() + 5.5f;      // (the host's limit of lines per sender has run out by now)
 			break;
 		}
 	case 7:
@@ -944,8 +948,15 @@ static void TestFrame()
 		break;
 	case 13:
 		{
-			int nViews = g_pCoop ? g_pCoop->GetPlayerCount() : 1;
-			int nWant = (1 << nViews) - 1;
+			// (only the players with a view on this PC count, not the ones of the other PC)
+			int nViews = 0, nWant = 0;
+			if (g_pCoop)
+				for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+					if (g_pCoop->GetSlot(i).bActive && !g_pCoop->GetSlot(i).bRemote)
+					{
+						nViews++;
+						nWant |= 1 << i;
+					}
 			if (nViews < 2)
 				CoopTrack("SELFTEST chat: SKIPPED - only one player here, the views cannot be compared (%s)", (s_nDrawnMask & 1) ? "its view drew the lines" : "NOT drawn");
 			else
