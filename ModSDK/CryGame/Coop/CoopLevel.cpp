@@ -472,7 +472,7 @@ int CCoopManager::PrepareSave()
 void CCoopManager::SayNotSaved()
 {
 	strncpy(m_szNotice, "Checkpoint NOT saved - is the disk full?", sizeof(m_szNotice) - 1);
-	m_fNoticeTime = Now(); m_nNoticeSlot = -1;
+	m_fNoticeTime = Now() + 6.0f;       // (10 s instead of 4, it must not be missed) m_nNoticeSlot = -1;
 }
 
 void CCoopManager::FinishSave(int nChanged)

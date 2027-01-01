@@ -3089,6 +3089,11 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		LoadTestStart();
 		return;
 	}
+	if (szMode && stricmp(szMode, "saves") == 0)
+	{
+		SaveTestStart();
+		return;
+	}
 	if (SelfTestWait(szMode))
 		return;
 	s_stPass = s_stFail = s_stSkip = 0;

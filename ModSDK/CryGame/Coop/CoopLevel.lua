@@ -1260,6 +1260,7 @@ function Coop_VC_LoadTable(self, func, tbl, stm)
 	if (id ~= 0 and (st == 1 or st == 5)) then
 		local e = System:GetEntity(id);
 		if (type(e) ~= "table" or not e.cnt or e.driverT) then
+			g_CoopSeatsLeft = (g_CoopSeatsLeft or 0) + 1;
 			Coop_Log("load: who was getting in or out of "..tostring(self.GetName and self:GetName()).." (entity "..id..") is not there by that number, seat left alone");
 			return;
 		end
@@ -4022,6 +4023,19 @@ function Coop_TestDrive(vid, pid)
 	if (p.cnt) then p.cnt.use_pressed = nil; end
 	v.driverT.entity = p;
 	Coop_CallAs(p, VC.AddUserT, { v, v.driverT; n = 2 });
+end
+
+-- Self-test "saves": every taken seat of the vehicle to this state (2 = sits, 4 = climbing out).
+function Coop_TestSeatStates(vid, st)
+	local v = System:GetEntity(vid);
+	if (type(v) ~= "table") then return; end
+	if (type(v.driverT) == "table" and v.driverT.entity) then v.driverT.state = st; end
+	if (type(v.gunnerT) == "table" and v.gunnerT.entity) then v.gunnerT.state = st; end
+	if (type(v.passengersTT) == "table") then
+		for k, s in v.passengersTT do
+			if (type(s) == "table" and s.entity) then s.state = st; end
+		end
+	end
 end
 
 -- Self-test "mix" (CoopMix.cpp).

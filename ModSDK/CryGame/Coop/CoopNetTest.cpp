@@ -3476,6 +3476,7 @@ void CCoopManager::NetTestTick()
 #include "CoopNetTestCars.inl"
 #include "CoopNetTestRare.inl"
 #include "CoopLoadTest.inl"
+#include "CoopSaveTest.inl"
 #include "CoopWaterTest.inl"
 
 // The Buggy's gun seat: whoever sits there has the gun, the driver has none meanwhile, on
@@ -3728,6 +3729,7 @@ void CoopNetTestFrame()
 		HostFrame();
 	g_pCoop->NetTestOwn();
 	g_pCoop->LoadTest();
+	g_pCoop->SaveTest();
 	g_pCoop->BodyWatchFrame();
 	g_pCoop->NetTestTick();
 }

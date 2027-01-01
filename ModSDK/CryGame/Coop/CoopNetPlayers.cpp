@@ -1300,7 +1300,7 @@ void CCoopManager::NetPlayersMessage(int nFrom, CStream &stm)
 			return;
 		strncpy(m_szNotice, sz, sizeof(m_szNotice) - 1);
 		m_szNotice[sizeof(m_szNotice) - 1] = 0;
-		m_fNoticeTime = Now();
+		m_fNoticeTime = Now() + (strncmp(sz, "Checkpoint NOT", 14) == 0 ? 6.0f : 0.0f);   // (as SayNotSaved)
 		m_nNoticeSlot = bOne ? CoopNetForLocal() : -1;
 	}
 	else if (nMsg == MSG_TAGS)

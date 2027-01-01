@@ -803,6 +803,9 @@ public:
 	void NetTestOwn();
 	void LoadTestStart();                 // coop_selftest=loads (CoopLoadTest.inl)
 	void LoadTest();
+	void SaveTestStart();                 // coop_selftest=saves (CoopSaveTest.inl)
+	void SaveTest();
+	void SaveTestInto(CPlayer **pq, IEntity *pCar);
 	void BodyWatchFrame();                // CoopWaterTest.inl
 	void BreakBody(int nSlot);
 	int  NetTestWater(int nCase, int nPhase);

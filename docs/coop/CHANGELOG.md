@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.08 (in work), UNTESTED
+- "Checkpoint NOT saved" stays for 10 s instead of 4 (438 R4: gone before the picture was taken). By the code it is shown in every view and on the joined PCs.
+- TEST (splitscreen, `CoopSaveTest.inl`): `cvar.coop_selftest=saves` = R3 by itself. Saves in the same frame as everybody gets into or out of a car, with the seats on "climbing out", with player 2 down and limp; loads each and checks bodies, seats, weapon in hand, and that the level's people and vehicles are all there.
+
 ## v2.07 (in work), UNTESTED
 - FIX, 438 R2 (splitscreen 4P, Training Buggy; any seat, all players, online too): a driver saved with somebody at the gun got out with empty
   hands after the load. The game remembers the weapon for afterwards in the body (`m_PrevWeaponID`), which is not in a save; only a driver with
@@ -47,7 +51,7 @@
     (the gun stayed taken). Cause: the second part of every player in a save (gun, rope) carries the number 0 too, all of it went to player 1.
     Now each part goes to its own body, in the order of the bodies; older saves load right as well.
   - Somebody left out of a save (alive, but lying limp) still had that second part written: the load read everything after it from the wrong place.
-  - A checkpoint in the moment somebody climbs in or out of a vehicle whose body gets a new number (all players) or is gone: script error in the
+  - A checkpoint in the moment somebody climbs in or out of a vehicle whose body gets a new number (in practice the level's own crews; players climb in and out at once) or is gone: script error in the
     load, rest of the save read from the wrong place. That seat is left alone now (`load: who was getting in or out of`).
   - Players 2-4 saved while riding along, or revived by that very checkpoint, came back with empty hands or another weapon.
   - Full disk: the engine empties the old save before it writes, so the checkpoint was lost. The engine's way (also with `coop_fast_save 0`) now
