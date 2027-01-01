@@ -244,6 +244,9 @@ private:
 	int  UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel);   // players 2-4: use / find usable things they touch
 	float GetAimZoom(CPlayer *pPlayer); // players 2-4: zoom of their weapon when aiming
 	void ReregisterForView(IEntity *pEnt, const CCamera &cam);
+	void NearThings(int nSlot, const CCamera &cam);   // before a view: things near it can't be taken for far away
+	void NearThingsBack();                            // after it
+	void KeepGroundSharp(const Vec3 *pCams, int nCams, float fSight);   // ground near one camera and far from another keeps its sharp texture
 	string   m_szHudLabel;
 	bool     m_bHudLabel;
 	bool     m_bHudLabelShown;   // a view's HUD showed (and cleared) the use text this frame
@@ -723,6 +726,8 @@ private:
 	ICVar *coop_difficulty;               // co-op games' difficulty, 0 easy .. 4 realistic
 	ICVar *coop_autobalance;              // co-op games' AI auto-balance
 	ICVar *coop_tracker;                  // 1 = coop_tracker.log (development)
+	ICVar *coop_near_draw;         // what is near a player stays in their view: 1 = own gun (ReregisterForView), 2 = the rest (NearThings)
+	ICVar *coop_ground_lock;       // 1 = KeepGroundSharp
 	ICVar *coop_seat_edge;                // boat riders: distance in from the boat's side
 	ICVar *coop_seat_height;                  // boat riders: height above the driver's seat
 	ICVar *coop_seat_back;                // boat riders: seats 2-3 behind the driver

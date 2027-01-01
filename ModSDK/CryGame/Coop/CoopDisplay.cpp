@@ -1326,3 +1326,91 @@ void CCoopManager::CycleDisplayMode()
 }
 
 #endif // FC_LOCAL_COOP
+
+// The ground is made of squares (64 m), each with ONE texture: a sharp one when the
+// camera that draws it is near (about 160 m), a coarse one when it is far. With split
+// views the far one throws the sharp texture away and the near one has to load it
+// again, and the engine loads at most two in 32 frame counts (about 16 pictures with 2
+// views). So whenever player 2, far off, looked towards player 1, the ground around
+// player 1 was coarse and sharp for single pictures in turn. Squares near one camera
+// and far from another are therefore kept sharp, with the call the level editor
+// uses for it. It can't be undone until the level is loaded again, so there is a limit.
+void CCoopManager::KeepGroundSharp(const Vec3 *pCams, int nCams, float fSight)
+{
+	static int s_nLevel = -1, s_nKept = 0, s_nBytes = 0, s_nDim = 128;
+	static bool s_bFailed = false, s_bFull = false;
+	static std::vector<unsigned char> s_kept;
+	const int kMostBytes = 48 * 1024 * 1024;
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	if (!p3D)
+		return;
+	const int nSize = p3D->GetTerrainSectorSize(), nMap = p3D->GetTerrainSize();
+	if (nSize <= 0 || nMap < nSize)
+		return;
+	const int nRow = nMap / nSize;
+	if (s_nLevel != m_nLevelCounter || (int)s_kept.size() != nRow * nRow)
+	{
+		s_nLevel = m_nLevelCounter;
+		s_nKept = s_nBytes = 0;
+		s_bFailed = s_bFull = false;
+		s_kept.assign(nRow * nRow, 0);
+	}
+	if (!coop_ground_lock || !coop_ground_lock->GetIVal() || s_bFailed || s_bFull)
+		return;
+	// (the engine: sharp up to 48 / 0.3 m for 128 x 128 points, less for finer textures)
+	const float fSharp = 160.0f * 128.0f / (float)max(s_nDim, 64);
+	const float fEdge = 0.667f * (float)nSize;
+	int nBest = -1;
+	float fBest = fSharp + 24.0f;
+	for (int c = 0; c < nCams; c++)
+	{
+		const int nReach = (int)((fSharp + fEdge) / (float)nSize) + 2;
+		const int cx = (int)(pCams[c].x / (float)nSize), cy = (int)(pCams[c].y / (float)nSize);
+		for (int x = max(0, cx - nReach); x <= min(nRow - 1, cx + nReach); x++)
+		for (int y = max(0, cy - nReach); y <= min(nRow - 1, cy + nReach); y++)
+		{
+			if (s_kept[x * nRow + y])
+				continue;
+			float fNear = 1e6f;
+			bool bFar = false;
+			for (int i = 0; i < nCams; i++)
+			{
+				float dx = ((float)x + 0.5f) * nSize - pCams[i].x, dy = ((float)y + 0.5f) * nSize - pCams[i].y;
+				float f = sqrtf(dx * dx + dy * dy) - fEdge;
+				fNear = min(fNear, f);
+				bFar = bFar || (f > fSharp - 24.0f && f < fSight + 64.0f);
+			}
+			if (bFar && fNear < fBest)
+			{
+				fBest = fNear;
+				nBest = x * nRow + y;
+			}
+		}
+	}
+	if (nBest < 0)
+		return;
+	// (the call also switches off the drawing of far squares as one mesh, for the editor)
+	ICVar *pMerge = m_pGame->GetSystem()->GetIConsole()->GetCVar("e_terrain_merge_far_sectors");
+	const int nMerge = pMerge ? pMerge->GetIVal() : 0;
+	int nDim = 0;
+	const int nTex = p3D->LockTerrainSectorTexture((nBest / nRow) * nSize, (nBest % nRow) * nSize, nDim);
+	if (pMerge && nMerge != pMerge->GetIVal())
+	{
+		char sz[16];
+		_snprintf(sz, sizeof(sz), "%d", nMerge);
+		pMerge->ForceSet(sz);
+	}
+	s_kept[nBest] = 1;
+	if (nTex <= 0 || nDim <= 0)
+	{
+		s_bFailed = true;
+		CoopTrack("ground: the engine did not keep square %d %d sharp (texture %d, %d points): not tried again in this level", nBest / nRow, nBest % nRow, nTex, nDim);
+		return;
+	}
+	s_nDim = nDim;
+	s_nKept++;
+	s_nBytes += nDim * nDim * 4;
+	s_bFull = s_nBytes >= kMostBytes;
+	if (s_nKept == 1 || s_bFull || s_nKept % 25 == 0)
+		CoopTrack("ground: %d squares near one player and far from another kept sharp (%d x %d points each, %d KB in all)%s", s_nKept, nDim, nDim, s_nBytes / 1024, s_bFull ? ", the limit for this level" : "");
+}

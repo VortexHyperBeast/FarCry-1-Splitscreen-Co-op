@@ -462,7 +462,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nTrkHealth = p.nTrkArmor = p.nTrkStance = p.nTrkLight = p.nTrkVehicle = p.nTrkAlive = -999;
 	}
 	coop_markers = 0;
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_near_draw = coop_ground_lock = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -500,6 +500,8 @@ void CCoopManager::Init()
 	coop_revive_protect = pConsole->CreateVariable("coop_revive_protect", "2.5", VF_DUMPTODISK, "Seconds a revived player takes no damage (0 = off)");
 	coop_bleedout_time = pConsole->CreateVariable("coop_bleedout_time", "25", VF_DUMPTODISK, "Seconds before a downed player dies");
 	coop_tracker       = pConsole->CreateVariable("coop_tracker", "1", VF_DUMPTODISK, "1: write coop_tracker.log (players' state, damage, use, vehicles; for development)");
+	coop_near_draw     = pConsole->CreateVariable("coop_near_draw", "3", 0, "splitscreen: what is near a player stays in their view while another player looks there from far away: 1 = their own gun and arms, 2 = people, vehicles and things, 3 = both, 0 = as before (for tests)");
+	coop_ground_lock   = pConsole->CreateVariable("coop_ground_lock", "1", 0, "1 = splitscreen: ground close to one player and far from another keeps its sharp texture (0 = the engine changes it back and forth between the views; what is kept stays kept until the level is loaded again)");
 	coop_seat_edge     = pConsole->CreateVariable("coop_seat_edge", "0.15", VF_DUMPTODISK, "Boat riders: metres in from the boat's side");
 	coop_seat_height       = pConsole->CreateVariable("coop_seat_height", "-0.15", VF_DUMPTODISK, "Boat riders: metres above the driver's seat height (negative = lower)");
 	coop_seat_back     = pConsole->CreateVariable("coop_seat_back", "0.85", VF_DUMPTODISK, "Boat riders: metres behind the driver for seats 2 and 3");
@@ -7123,14 +7125,109 @@ void CCoopManager::FindHudLabelOwner()
 // that was current when the player moved, which for players 2-4 is player 1's.
 // Their own view then skipped them (and their weapon) when player 1's area was
 // out of sight. Before each view its player is filed again with its own camera.
+//
+// Outdoors a player goes into the ground square (64 m) they stand in, and that goes
+// wrong with more than one view: the engine draws a square's people and things BEFORE
+// it works out how far the square is from this camera, so it goes by the distance of
+// the last view that had the square in sight. With player 2 looking at player 1's place
+// from 200 m, everything there counted as 200 m away in player 1's own view too, too
+// far to be drawn: no gun, no arms (and see NearThings). The engine has one list
+// without a distance, for things drawn right at the camera; the view's own player
+// goes there.
 void CCoopManager::ReregisterForView(IEntity *pEnt, const CCamera &cam)
 {
 	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
 	if (!p3D || !pEnt)
 		return;
 	p3D->SetCamera(cam, false);
-	if (p3D->UnRegisterEntity(pEnt))
+	if (!p3D->UnRegisterEntity(pEnt))
+		return;
+	CPlayer *pP = GetPlayer(pEnt->GetId());
+	ICryCharInstance *pBody = pEnt->GetCharInterface() ? pEnt->GetCharInterface()->GetCharacter(0) : 0;
+	if (pBody && pP && pP->m_bFirstPerson && !pP->m_pVehicle && (!coop_near_draw || (coop_near_draw->GetIVal() & 1)))
+	{
+		const int nFlags = pBody->GetFlags();
+		pBody->SetFlags(nFlags | CS_FLAG_DRAW_MODEL | CS_FLAG_DRAW_NEAR);
 		p3D->RegisterEntity(pEnt);
+		pBody->SetFlags(nFlags);
+	}
+	else
+		p3D->RegisterEntity(pEnt);
+}
+
+// The same for everybody and everything else near this view's camera (see above):
+// enemies, teammates, vehicles and things flickered or were gone while another player
+// looked there from far away. For this one view, what is within its normal sight
+// distance may be seen from ten times as far, so the wrong distance does no harm.
+static std::vector<std::pair<EntityId, unsigned char> > s_nearThings;
+
+void CCoopManager::NearThings(int nSlot, const CCamera &cam)
+{
+	s_nearThings.clear();
+	if (coop_near_draw && !(coop_near_draw->GetIVal() & 2))
+		return;
+	// only with another player's camera (of the last second) somewhere else
+	Vec3 vFar[COOP_MAX_PLAYERS];
+	int nFar = 0;
+	const Vec3 vCam = cam.GetPos();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		if (i == nSlot || !m_players[i].bActive || !s_dwLastCamAt[i] || GetTickCount() - s_dwLastCamAt[i] > 1000)
+			continue;
+		Vec3 v = s_vLastCam[i] - vCam;
+		if (v.x * v.x + v.y * v.y > 20.0f * 20.0f)
+			vFar[nFar++] = s_vLastCam[i];
+	}
+	IEntitySystem *pES = m_pGame->GetSystem()->GetIEntitySystem();
+	if (!nFar || !pES)
+		return;
+	const float fZoom = 0.05f + 0.95f * (RAD2DEG(cam.GetFov()) / 90.0f);   // (as the engine does it)
+	int nSaved = 0, nStill = 0;
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (!pE->m_pSector || pE->m_pVisArea || pE->ucViewDistRatio == 255 || pE->IsGarbage() || pE->IsHidden())
+			continue;
+		const Vec3 vAt = (pE->m_vWSBoxMin + pE->m_vWSBoxMax) * 0.5f;
+		const float dx = vAt.x - vCam.x, dy = vAt.y - vCam.y;
+		const float fMax = pE->GetMaxViewDist(), fNear = fMax * 0.83f;   // (beyond that the engine fades things out)
+		if ((dx * dx + dy * dy) * fZoom * fZoom > fNear * fNear)
+			continue;
+		s_nearThings.push_back(std::make_pair(pE->GetId(), pE->ucViewDistRatio));
+		pE->SetViewDistUnlimited();
+		for (int i = 0; i < nFar; i++)
+		{
+			const float fx = vAt.x - vFar[i].x, fy = vAt.y - vFar[i].y;
+			const float fD = sqrtf(fx * fx + fy * fy);
+			if (fD > fMax)
+			{
+				nSaved++;
+				if (fD > pE->GetMaxViewDist())
+					nStill++;
+				break;
+			}
+		}
+	}
+	// Tracker, every 10 seconds
+	static DWORD s_dwLogAt[COOP_MAX_PLAYERS];
+	static int s_nMost[COOP_MAX_PLAYERS], s_nMostStill[COOP_MAX_PLAYERS];
+	s_nMost[nSlot] = max(s_nMost[nSlot], nSaved);
+	s_nMostStill[nSlot] = max(s_nMostStill[nSlot], nStill);
+	if (s_nMost[nSlot] && GetTickCount() - s_dwLogAt[nSlot] >= 10000)
+	{
+		s_dwLogAt[nSlot] = GetTickCount();
+		CoopTrack("near: up to %d people and things near P%d could vanish when a player far away looks there; %d of them are too small for the cure at this distance", s_nMost[nSlot], nSlot + 1, s_nMostStill[nSlot]);
+		s_nMost[nSlot] = s_nMostStill[nSlot] = 0;
+	}
+}
+
+void CCoopManager::NearThingsBack()
+{
+	for (size_t i = 0; i < s_nearThings.size(); i++)
+		if (IEntity *pE = GetEntity(s_nearThings[i].first))
+			pE->ucViewDistRatio = s_nearThings[i].second;
+	s_nearThings.clear();
 }
 
 void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool bUpdateHud)
@@ -7273,7 +7370,9 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 		RunScript(szHeat);
 	}
 	s_bSizeOverride = coop_fov_fix->GetIVal() != 0;
+	NearThings(nSlot, s_camFinal[nSlot]);
 	pSystem->Render();
+	NearThingsBack();
 	s_bSizeOverride = false;
 	if (bHeatBodies)
 		RunScript("if (Coop_HeatBodies) then Coop_HeatBodies(0, 0); end");
@@ -7493,6 +7592,17 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 		}
 	}
 	m_bRenderingViews = false;
+	if (bRenderFrame && nViews > 1)
+	{
+		Vec3 vCams[COOP_MAX_PLAYERS];
+		float fSight = 0;
+		for (int v = 0; v < nViews; v++)
+		{
+			vCams[v] = s_vLastCam[slots[v]];
+			fSight = max(fSight, s_camFinal[slots[v]].GetZMax());
+		}
+		KeepGroundSharp(vCams, nViews, fSight);
+	}
 
 	// Between frames every body stays drawn: the engine only animates characters
 	// that are drawn, and player 1 (hidden by the game for first person) would
