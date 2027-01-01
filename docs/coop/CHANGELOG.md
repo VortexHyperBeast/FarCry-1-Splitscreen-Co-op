@@ -4,11 +4,11 @@
 - TEST (`watercar`, 443: rounds 7, 8, 15, 16 FAIL, 45 m off): the test's fault. It measured from the car, which the original game lets roll on
   for 3 s without a driver before it brakes; the players stood where they got out, the same on both PCs. Now from the car until they are out,
   then from where they got out; the line also says how far from the car they got out and how far it went on.
-- Standstill of 2.2 s when the co-op screen opens the first time = the model of SCOUT alone (443: also with REAR GUARD first and with late loading
-  of animations). By the engine's source a character without a prepared file (`CCGF_CACHE/.../NAME.ccg`) is worked out from the .cgf at each
-  load; that SCOUT's file is missing is the likely cause, NOT proven: log `skin picture of SCOUT: prepared file MISSING / there`.
-  Then the picture shows the campaign's model of the same man. A skin somebody wears stays loaded over level changes (`stays loaded`),
-  before, each level without the co-op screen opened first loaded it again. `slow: main thread after N ms` = the code the game is in, if it is slow still.
+- OPEN: standstill of 2.2 s when the co-op screen opens the first time = the model of SCOUT alone (443: also with REAR GUARD first and with late
+  loading of animations). Not a missing prepared file: REAR GUARD has none either and takes 40 ms. Cause unknown. Log for it: `model load NAME: N ms,
+  processor ..., N reads, N KB` and `slow: main thread after N ms` (the code the game is in). Tester: `cvar.coop_model_times=1` = at the next
+  first opening every skin is loaded once, and the campaign's model of the same man beside it.
+- A skin somebody wears stays loaded over level changes (`skin NAME stays loaded`): before, a level could load it again each time.
 - "Checkpoint NOT saved" stays for 10 s instead of 4 (438 R4: gone before the picture was taken). By the code it is shown in every view and on the joined PCs.
 - TEST (splitscreen, `CoopSaveTest.inl`): `cvar.coop_selftest=saves` = R3 by itself. Saves in the same frame as everybody gets into or out of a car, with the seats on "climbing out", with player 2 down and limp; loads each and checks bodies, seats, weapon in hand, and that the level's people and vehicles are all there.
 

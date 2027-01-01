@@ -2645,38 +2645,69 @@ void CCoopManager::DrawMenu()
 	pRenderer->SetState(GS_DEPTHWRITE);
 }
 
-// The game brings most characters a second time, worked out for the engine (folder CCGF_CACHE).
-// One without that is worked out anew at every load, which takes seconds.
-static bool SkinIsPrepared(ICryPak *pPak, const string &szModel)
+// Where the time of a model load goes (443: 2.2 s for the picture of SCOUT, 40 ms for REAR GUARD;
+// the cause is not known): time, processor time of this thread and what was read from the disk.
+struct SModelLoad
 {
-	int n = (int)szModel.size();
-	if (!pPak || n < 5)
-		return false;
-	string szFile = "CCGF_CACHE\\" + szModel.substr(0, n - 4) + ".ccg";
-	FILE *f = pPak->FOpen(szFile.c_str(), "rb");
-	if (f)
-		pPak->FClose(f);
-	return f != 0;
-}
-
-// 443: a standstill of 2.2 s for the picture of SCOUT alone. Without a prepared file the picture
-// shows the same man as the campaign has him (X.cgf instead of X_mp.cgf); in the game the player
-// keeps the model that is made for the player's animations.
-string CCoopManager::SkinPicture(int nSkin)
-{
-	string szModel = CoopSkinModel(nSkin);
-	ICryPak *pPak = m_pGame->GetSystem()->GetIPak();
-	int n = (int)szModel.size();
-	bool bOwn = SkinIsPrepared(pPak, szModel), bOther = false;
-	if (!bOwn && !m_pSkinKeep[nSkin] && n > 7 && stricmp(szModel.c_str() + n - 7, "_mp.cgf") == 0)
+	LARGE_INTEGER nT0;
+	FILETIME      tK0, tU0;
+	IO_COUNTERS   io0;
+	static double Ms(const FILETIME &a, const FILETIME &b)
 	{
-		string szOther = szModel.substr(0, n - 7) + ".cgf";
-		bOther = SkinIsPrepared(pPak, szOther);
-		if (bOther)
-			szModel = szOther;
+		ULARGE_INTEGER x, y;
+		x.LowPart = a.dwLowDateTime; x.HighPart = a.dwHighDateTime;
+		y.LowPart = b.dwLowDateTime; y.HighPart = b.dwHighDateTime;
+		return (double)(__int64)(y.QuadPart - x.QuadPart) / 10000.0;
 	}
-	CoopTrack("skin picture of %s: prepared file %s%s", CoopSkinName(nSkin), bOwn ? "there" : "MISSING", bOther ? ", the campaign's model has one: that is shown" : "");
-	return szModel;
+	void Start()
+	{
+		FILETIME t1, t2;
+		memset(this, 0, sizeof(*this));
+		GetProcessIoCounters(GetCurrentProcess(), &io0);
+		GetThreadTimes(GetCurrentThread(), &t1, &t2, &tK0, &tU0);
+		CoopWatchdogClose(true);
+		QueryPerformanceCounter(&nT0);
+	}
+	void End(const char *szModel, bool bOk)
+	{
+		LARGE_INTEGER nT1, nTF;
+		FILETIME t1, t2, tK1 = tK0, tU1 = tU0;
+		IO_COUNTERS io1 = io0;
+		QueryPerformanceCounter(&nT1);
+		CoopWatchdogClose(false);
+		GetThreadTimes(GetCurrentThread(), &t1, &t2, &tK1, &tU1);
+		GetProcessIoCounters(GetCurrentProcess(), &io1);
+		if (!QueryPerformanceFrequency(&nTF) || !nTF.QuadPart)
+			return;
+		CoopTrack("model load %s: %s%d ms, processor %.0f ms in the game + %.0f ms in Windows, %d reads, %d KB", szModel, bOk ? "" : "FAILED, ",
+			(int)((nT1.QuadPart - nT0.QuadPart) * 1000 / nTF.QuadPart), Ms(tU0, tU1), Ms(tK0, tK1),
+			(int)(io1.ReadOperationCount - io0.ReadOperationCount), (int)((io1.ReadTransferCount - io0.ReadTransferCount) / 1024));
+	}
+};
+
+// Tester (coop_model_times 1, next opening of the co-op screen): every skin, and the same man as the
+// campaign has him (X.cgf beside X_mp.cgf), each loaded once and thrown away again.
+static void ModelTimes(ICryCharManager *pAnim)
+{
+	for (int n = 0; n < CoopSkinCount(); n++)
+	{
+		string sz[2];
+		sz[0] = CoopSkinModel(n);
+		int nLen = (int)sz[0].size();
+		if (nLen > 7 && stricmp(sz[0].c_str() + nLen - 7, "_mp.cgf") == 0)
+			sz[1] = sz[0].substr(0, nLen - 7) + ".cgf";
+		for (int k = 0; k < 2; k++)
+		{
+			if (sz[k].empty())
+				continue;
+			SModelLoad t;
+			t.Start();
+			ICryCharInstance *p = pAnim->MakeCharacter(sz[k].c_str());
+			t.End(sz[k].c_str(), p != 0);
+			if (p)
+				pAnim->RemoveCharacter(p);
+		}
+	}
 }
 
 // One hidden copy of each skin somebody wears: the model stays loaded over level changes.
@@ -2730,10 +2761,17 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 		s_nSkinWait = 0;
 		bLoaded = true;
 		m_bSkinModelTried[nSkin] = true;
-		string szPicture = SkinPicture(nSkin);
+		ICVar *pTimes = pSystem->GetIConsole()->GetCVar("coop_model_times");
+		if (pTimes && pTimes->GetIVal())
+		{
+			pTimes->Set(0);
+			ModelTimes(pAnim);
+		}
+		SModelLoad load;
+		load.Start();
 		QueryPerformanceCounter(&nT0);
-		CoopWatchdogClose(true);
-		m_pSkinModel[nSkin] = pAnim->MakeCharacter(szPicture.c_str());
+		m_pSkinModel[nSkin] = pAnim->MakeCharacter(CoopSkinModel(nSkin));
+		load.End(CoopSkinModel(nSkin), m_pSkinModel[nSkin] != 0);
 		QueryPerformanceCounter(&nTM);
 		if (m_pSkinModel[nSkin])
 		{
@@ -2741,12 +2779,11 @@ void CCoopManager::DrawSkinPreview(int nSlot, float x, float y, float w, float h
 			ccap.fBlendInTime = ccap.fBlendOutTime = 0.f;
 			ccap.nLayerID = 0;
 			if (!m_pSkinModel[nSkin]->StartAnimation("swalkfwd", ccap))
-				CoopTrack("skin picture %s: does not know the walk", szPicture.c_str());
+				CoopTrack("skin picture %s: does not know the walk", CoopSkinName(nSkin));
 			m_pSkinModel[nSkin]->Update();
 		}
 		else
 			CryLogAlways("[Coop] skin preview: could not load %s", CoopSkinModel(nSkin));
-		CoopWatchdogClose(false);
 		QueryPerformanceCounter(&nT1);
 	}
 	ICryCharInstance *pModel = m_pSkinModel[nSkin];
