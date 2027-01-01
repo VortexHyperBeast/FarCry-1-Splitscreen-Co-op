@@ -871,6 +871,144 @@ bool CCoopManager::WarpOne(int nSlot, const char *szWarp, int nDoor)
 	return true;
 }
 
+// Things this mod updates every frame whatever the engine thinks of their
+// visibility: entity -> its own update level and when it was last wanted.
+struct SForcedUpdate { int nLevel; DWORD dwWanted; };
+static std::map<EntityId, SForcedUpdate> s_forced;
+static int s_nForcedLevel = -1;
+static int s_nViewIds = 0;        // render frame ids from the first view's to the last one used this frame
+
+static void ForceUpdate(IEntity *pE)
+{
+	std::map<EntityId, SForcedUpdate>::iterator it = s_forced.find(pE->GetId());
+	if (it != s_forced.end())
+	{
+		it->second.dwWanted = GetTickCount();
+		return;
+	}
+	EEntityUpdateVisLevel e = pE->GetUpdateVisLevel();
+	if (e == eUT_Never || e == eUT_PhysicsPostStep || e == eUT_Unconditional)
+		return;
+	SForcedUpdate f;
+	f.nLevel = (int)e;
+	f.dwWanted = GetTickCount();
+	s_forced[pE->GetId()] = f;
+	pE->SetUpdateVisLevel(eUT_Unconditional);
+}
+
+// Back to the game's own setting: not wanted for two seconds.
+static void ReleaseForced(IEntitySystem *pES, int nLevelCounter)
+{
+	if (s_nForcedLevel != nLevelCounter)
+	{
+		s_nForcedLevel = nLevelCounter;
+		s_forced.clear();
+	}
+	DWORD dwNow = GetTickCount();
+	std::map<EntityId, SForcedUpdate>::iterator it = s_forced.begin();
+	while (it != s_forced.end())
+	{
+		if (dwNow - it->second.dwWanted < 2000)
+		{
+			++it;
+			continue;
+		}
+		IEntity *pE = pES->GetEntity(it->first);
+		if (pE && pE->GetUpdateVisLevel() == eUT_Unconditional)
+			pE->SetUpdateVisLevel((EEntityUpdateVisLevel)it->second.nLevel);
+		s_forced.erase(it++);
+	}
+}
+
+int CCoopManager::GetViewFrameIds()
+{
+	return IsSplitActive() ? s_nViewIds : 0;
+}
+
+// The engine counts render frames, and takes what was drawn a few counts ago as
+// out of sight: a lamp whose room was not drawn in the last 2 counts is not lit in
+// the next picture, a character not drawn in the last 8 is not animated. With one
+// view that is right. Here every view counts, and so does every mirror picture
+// (water, glass, metal) a view needs, and those are made only every now and then.
+// So whether the FIRST view's lamps and characters still counted as seen changed
+// from picture to picture with what the LAST view was looking at: rooms and the
+// people in them went dark and bright again in player 1's view. After the last
+// view, whatever was seen in any view of this frame is marked as seen now.
+// nFirstId: the frame count of the first view.
+void CCoopManager::KeepSeenThings(int nFirstId)
+{
+	ISystem *pSystem = m_pGame->GetSystem();
+	IEntitySystem *pES = pSystem->GetIEntitySystem();
+	const int nNow = pSystem->GetIRenderer()->GetFrameID();
+	s_nViewIds = nNow - nFirstId;
+	if (!pES || s_nViewIds < 1 || s_nViewIds > 1000)
+		return;
+	const bool bKeep = !coop_keep_seen || coop_keep_seen->GetIVal() != 0;
+	int nLamps = 0, nBodies = 0;       // those the engine would have dropped this time
+	IEntityItPtr pIt = pES->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage())
+			continue;
+		const EEntityUpdateVisLevel e = pE->GetUpdateVisLevel();
+		const int nDrawn = pE->GetDrawFrame(0);
+		if (e == eUT_PotVisible)
+		{
+			// (lamps, smoke and the like; outdoors the engine goes by the time, not by the count)
+			IVisArea *pArea = pE->GetEntityVisArea();
+			if (!pArea)
+				continue;
+			int nSeen = pArea->GetVisFrameId();
+			CDLight *pLight = pE->GetLight();
+			if (pLight && !(pLight->m_Flags & DLF_THIS_AREA_ONLY))
+			{
+				IVisArea *areas[64];
+				int nAreas = pArea->GetVisAreaConnections(areas, 64);
+				for (int i = 0; i < nAreas && i < 64; i++)
+					if (areas[i] && areas[i]->GetVisFrameId() > nSeen)
+						nSeen = areas[i]->GetVisFrameId();
+			}
+			if (nSeen < nFirstId && nDrawn < nFirstId)
+				continue;
+			if (pLight && nNow - nSeen >= 2 && nNow - nDrawn >= MAX_FRAME_ID_STEP_PER_FRAME)
+				nLamps++;
+			if (bKeep)
+				pE->SetDrawFrame(nNow, 0);
+		}
+		else if (nDrawn >= nFirstId && e != eUT_Unconditional && pE->GetCharInterface() && pE->GetCharInterface()->GetCharacter(0))
+		{
+			if (nNow - nDrawn >= MAX_FRAME_ID_STEP_PER_FRAME)
+				nBodies++;
+			if (bKeep)
+				ForceUpdate(pE);
+		}
+		else if (e == eUT_Unconditional && nDrawn >= nFirstId && s_forced.find(pE->GetId()) != s_forced.end())
+			ForceUpdate(pE);
+	}
+	ReleaseForced(pES, m_nLevelCounter);
+
+	// Tracker, every 10 seconds if there was anything: how often it would have shown.
+	static DWORD s_dwLogAt = 0;
+	static int s_nFrames = 0, s_nLampFrames = 0, s_nLampMost = 0, s_nBodyFrames = 0, s_nBodyMost = 0, s_nIdsMost = 0, s_nChanges = 0, s_nLampsLast = 0;
+	s_nFrames++;
+	s_nLampFrames += nLamps ? 1 : 0;
+	s_nBodyFrames += nBodies ? 1 : 0;
+	s_nChanges += nLamps != s_nLampsLast ? 1 : 0;
+	s_nLampsLast = nLamps;
+	s_nLampMost = max(s_nLampMost, nLamps);
+	s_nBodyMost = max(s_nBodyMost, nBodies);
+	s_nIdsMost = max(s_nIdsMost, s_nViewIds);
+	DWORD dwNow = GetTickCount();
+	if (dwNow - s_dwLogAt < 10000)
+		return;
+	s_dwLogAt = dwNow;
+	if (s_nLampFrames || s_nBodyFrames)
+		CoopTrack("seen in another view: %d pictures, up to %d frame counts each; lamps the engine would %s: in %d pictures (up to %d lamps, changed %d times); characters: in %d pictures (up to %d)",
+			s_nFrames, s_nIdsMost + 1, bKeep ? "have switched off, kept on" : "switch off, NOT kept (coop_keep_seen 0)", s_nLampFrames, s_nLampMost, s_nChanges, s_nBodyFrames, s_nBodyMost);
+	s_nFrames = s_nLampFrames = s_nLampMost = s_nBodyFrames = s_nBodyMost = s_nIdsMost = s_nChanges = 0;
+}
+
 // The engine starts every entity asleep in single player and wakes it the
 // first time it is drawn (CEntity::DrawEntity); a sleeping entity gets no
 // update at all: no script OnUpdate, so a vehicle never lets its driver out
@@ -920,13 +1058,7 @@ void CCoopManager::KeepPartnersAwake()
 	// extra passes (water reflections) add more, so a player or enemy seen only in
 	// another player's view counted as unseen whenever player 1 looked elsewhere:
 	// frozen or "3 fps" animation, wrong shadows, bodies vanishing (build 128).
-	static std::map<EntityId, int> s_forced;   // entity -> its own update level
-	static int s_nForcedLevel = -1;
-	if (s_nForcedLevel != m_nLevelCounter)
-	{
-		s_nForcedLevel = m_nLevelCounter;
-		s_forced.clear();
-	}
+	ReleaseForced(pES, m_nLevelCounter);
 	int nNear = 0, nForced = 0;
 	IEntityItPtr pIt = pES->GetEntityIterator();
 	IEntity *pE;
@@ -955,24 +1087,10 @@ void CCoopManager::KeepPartnersAwake()
 		}
 		bool bPlayer = GetSlotOfEntity(pE->GetId()) >= 0;
 		bool bAnimated = pE->GetCharInterface() && pE->GetCharInterface()->GetCharacter(0);
-		std::map<EntityId, int>::iterator it = s_forced.find(pE->GetId());
 		if (bAnimated && (bPlayer || fBest < kR2))
-		{
-			if (it == s_forced.end())
-			{
-				EEntityUpdateVisLevel e = pE->GetUpdateVisLevel();
-				if (e != eUT_Never && e != eUT_PhysicsPostStep && e != eUT_Unconditional)
-				{
-					s_forced[pE->GetId()] = (int)e;
-					pE->SetUpdateVisLevel(eUT_Unconditional);
-				}
-			}
-		}
-		else if (it != s_forced.end() && !bPlayer && fBest > kFar2)
-		{
-			pE->SetUpdateVisLevel((EEntityUpdateVisLevel)it->second);
-			s_forced.erase(it);
-		}
+			ForceUpdate(pE);
+		else if (fBest < kFar2 && s_forced.find(pE->GetId()) != s_forced.end())
+			ForceUpdate(pE);     // (not on and off at the edge)
 	}
 	nForced = (int)s_forced.size();
 	// logged at each start, then once a minute (the set follows the players)

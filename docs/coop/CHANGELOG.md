@@ -1,6 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.08 (in work), UNTESTED
+- FIX (splitscreen), reported on 443: rooms, textures and the people in them flickered in player 1's view. Likely cause, by reading the engine's
+  code, NOT yet seen in the game: it counts every picture it draws (each view, and each mirror picture for water, glass and metal, which come only
+  now and then) and switches off lamps whose room was not drawn in the last 2 counts, and stops animating people not drawn in the last 8.
+  Player 1's view is drawn first, so what player 2 looked at decided whether player 1's lamps were still lit in the next picture. Now everything any view saw
+  counts as seen (`KeepSeenThings`, CoopDisplay.cpp). Log: `seen in another view: ... lamps the engine would have switched off`.
+  Tester: `cvar.coop_keep_seen=0` = as before, to compare (indoors, player 1 in a lit room, player 2 elsewhere looking at water, glass or metal).
 - TEST (`watercar`, 443: rounds 7, 8, 15, 16 FAIL, 45 m off): the test's fault. It measured from the car, which the original game lets roll on
   for 3 s without a driver before it brakes; the players stood where they got out, the same on both PCs. Now from the car until they are out,
   then from where they got out; the line also says how far from the car they got out and how far it went on.

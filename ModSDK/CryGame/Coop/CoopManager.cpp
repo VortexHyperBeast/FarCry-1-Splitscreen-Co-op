@@ -480,7 +480,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	coop_markers = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		m_players[i].bRemote = false;
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_keep_seen = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -558,6 +558,7 @@ void CCoopManager::Init()
 	coop_level         = pConsole->CreateVariable("coop_level", "", VF_DUMPTODISK, "Last level started from the co-op screen");
 	coop_borderless    = pConsole->CreateVariable("coop_borderless", "1", VF_DUMPTODISK, "Windowed mode (r_Fullscreen 0) becomes a borderless window covering the whole monitor");
 	coop_light_scissor = pConsole->CreateVariable("coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the renderer's scissor (r_Scissor): it clips lamp light to the top-left view's rectangle in every view");
+	coop_keep_seen     = pConsole->CreateVariable("coop_keep_seen", "1", 0, "1 = splitscreen: lamps and characters seen in any view stay lit and animated (0 = the engine's count, for tests: player 1's rooms can flicker)");
 	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
 	coop_split_effects = pConsole->CreateVariable("coop_split_effects", "0", VF_DUMPTODISK, "1 = keep motion blur, glare, heat haze and image enhance in splitscreen (they leave ghost images)");
 	coop_layout        = pConsole->CreateVariable("coop_layout", "0", VF_DUMPTODISK, "2 players: 0 = top/bottom, 1 = side by side");
@@ -7986,6 +7987,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	}
 	m_bHudLabelShown = false;
 	m_bRenderingViews = true;
+	const int nFirstId = pRenderer->GetFrameID();
 	// coop_view_first (test): which view is drawn first (0 = player 1's).
 	int nRot = (coop_view_first && nViews > 0) ? ((coop_view_first->GetIVal() % nViews) + nViews) % nViews : 0;
 	for (int n = 0; n < nViews; n++)
@@ -8032,6 +8034,8 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 		}
 	}
 	m_bRenderingViews = false;
+	if (bRenderFrame && nViews > 1)
+		KeepSeenThings(nFirstId);
 
 	// Between frames every body stays drawn: the engine only animates characters
 	// that are drawn, and player 1 (hidden by the game for first person) would
