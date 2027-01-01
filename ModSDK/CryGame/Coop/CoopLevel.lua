@@ -721,7 +721,7 @@ function Coop_DropViewLayers(id)
 	local prev = _localplayer;
 	_localplayer = p;
 	for i, name in { "WeaponScope", "Binoculars" } do
-		if (v.CoopIsActive(v, name)) then v.CoopDeactivate(v, name, 1); end
+		if (v.CoopIsActive(v, name) or v.CoopIsFading(v, name)) then v.CoopDeactivate(v, name, 1); end
 	end
 	_localplayer = prev;
 end

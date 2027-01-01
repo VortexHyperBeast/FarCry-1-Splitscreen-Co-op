@@ -5251,6 +5251,13 @@ void CCoopManager::PadAimP1(CPlayer *pP1)
 	const bool bUp = pP1->m_stats.aiming;
 	if (p.bAiming)
 	{
+		if (!bEdge && GetPlayerCount() < 2)
+		{
+			// (one player has the game's own binoculars: the scope's event would put them away)
+			PollGameBinoculars(true);
+			if (m_bGameBinoc)
+				return;
+		}
 		// (again later only when the game took the aim away, for example after a reload, and they stand)
 		if (!bUp && (bEdge || (!p.bDowned && !p.bBinoc && !p.idRide && !pP1->m_pVehicle && !pP1->m_pMountedWeapon && pP1->IsAlive()
 			&& !pP1->m_stats.moving && !pP1->m_stats.running && !pP1->m_stats.reloading && !IsCutscene())))
@@ -8617,7 +8624,11 @@ void CCoopManager::ToggleGadget(int nSlot, CPlayer *pPlayer, int nItem)
 		else if (pPlayer->IsSwimming())
 			szWhy = "not while swimming";
 		else
+		{
 			p.bBinoc = true;
+			if (nSlot == 0)
+				DropViewLayers(pPlayer);     // (the game's own scope comes down; trigger still held: back when they are closed)
+		}
 		if (szWhy)
 		{
 			_snprintf(m_szNotice, sizeof(m_szNotice), "%s: binoculars - %s", PlayerName(nSlot).c_str(), szWhy);
@@ -8690,6 +8701,17 @@ void CCoopManager::UpdateGadgets(int nSlot, CPlayer *pPlayer, float fFrameTime)
 	if ((pPlayer->m_pVehicle || p.idRide) && p.bBinoc)
 	{
 		CoopTrack("P%d in a vehicle: binoculars off", nSlot + 1);
+		p.bBinoc = false;
+	}
+	static float s_fAimsSince = -1;      // (a moment, not one picture: the flag can lag behind in the outside view)
+	if (nSlot == 0 && !(p.bBinoc && pPlayer->m_stats.aiming))
+		s_fAimsSince = -1;
+	else if (nSlot == 0 && (s_fAimsSince < 0 || CoopSeconds() < s_fAimsSince))
+		s_fAimsSince = CoopSeconds();
+	else if (nSlot == 0 && CoopSeconds() - s_fAimsSince > 0.15f)
+	{
+		// (the mouse's aim key with the binoculars up: the original game puts them away and aims)
+		CoopTrack("P1 aims: binoculars off");
 		p.bBinoc = false;
 	}
 	if (p.bBinoc && (pPlayer->m_pMountedWeapon || pPlayer->IsSwimming()))

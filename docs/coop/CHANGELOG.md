@@ -7,6 +7,9 @@
 - Players 2-4 aim by the original game's rules, as player 1 always did (BasicWeapon.lua, WeaponScope.lua): half a second of moving on foot takes a scope down (sniper rifle, launcher, AG36, OICW), none comes up while running, and nobody runs
   while aiming, iron sights included. With LT still held the scope is back when they stand, for all four. Before, players 2-4 kept the scope while walking and could run while aiming (`ScopeMoves`, `AimState`). D-pad up stays off the flashlight while LT is held.
 
+- FIX (499): the binoculars of player 1 (and of a joined PC's own player) left the rifle scope drawn under them. Opening them takes the scope or the iron sights down; with LT still held the aim is back once they are closed. With the mouse,
+  the aim key puts the binoculars away and aims, as in the original game.
+
 ## v2.19 (coop-run499, 2027-01-01, protocol 12), UNTESTED
 - Player 1's aim on a controller works as for players 2-4: on while LT is held, off when it is let go (`PadAimP1`). Before, in every version, the sniper rifle and the launcher were a switch for player 1 (the original game's `ZoomDeadSwitch`:
   the release does nothing), and an aim pressed while reloading was lost. It comes back after a reload while LT is still held. Mouse and keyboard as in the original game.
