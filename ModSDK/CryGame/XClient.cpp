@@ -2953,6 +2953,14 @@ bool CXClient::OnServerMsgUpdateEntity(CStream &stm)
 			{
 				ent->SetAngles(m_PlayerProcessingCmd.GetDeltaAngles(),false,false);
 			}
+#ifdef FC_LOCAL_COOP
+			// Somebody in a seat: their own physics rests, and no state is read for it. The step for
+			// what has news would still start the engine's smoothing, from a place that it never set
+			// (CLivingEntity::m_posLocal is not in its constructor). If that memory is no number, the
+			// body is lost as soon as they get out (run 429, Swamp: y for good, x by 14 km).
+			else if (CoopNetClient() && ent->IsBound() && ent->GetPhysics() && ent->GetPhysics()->GetType() == PE_LIVING)
+				;
+#endif
 			else if (ent->GetPhysics())
 			{	// the player will update her physics herself (to preserve perfect client time-slice based simuklation)
 				// the rest will be updated to match physics time later in ParseIncomingStream

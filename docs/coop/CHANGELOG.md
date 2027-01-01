@@ -7,7 +7,13 @@
   Also in 405 (Buggy gun seat, "P2 was at 0 0"), 416 and 429 Steam (player 1's body on the joined PC). Every frame now, before that check, for
   every player (splitscreen too): speed and smoothed stick to zero, back to the last good place (out of a car: on the car), new physics if
   that does not hold (`CPlayer::CoopSoundBody`). The host does not follow a joined PC more than 100 m away, but tells it the place again.
-  NOT known: what makes the speed no number; log line "error: ... body broken (at ..., speed ...)" names the values.
+  Log line "error: ... body broken (at ..., speed ...)" names the values.
+- CAUSE of that, found by reading and by the numbers in the log (fix compiles, UNTESTED in the game): not the speed but the engine's smoothing of
+  a place that comes over the network. Its start (`m_posLocal`) is never set when a body is made. A joined PC takes no state for somebody in a seat
+  but still ran the step that starts the smoothing. If that memory happened to be no number, its limit of 2 m did not catch it, and it
+  showed when they got out: the place ran away by exactly its own value (x and z both by 15.59 times, one slice per frame), y for good.
+  Now a seated body is left out of that step on a joined PC (`CXClient::OnServerMsgUpdateEntity`), also enemies and other players ("-nan m
+  off their seat", 429 Fort). If a place is broken and the speed is not, new physics come at once. The host's own PC was never affected.
 - Campaign on 429, the 9 SKIPPED steps hide nothing a player needs: 3 waits after the level had already ended, 3 optional walks to places with
   no free ground, 3 optional drives in which the test's driver gets stuck or falls into a gorge (the same in splitscreen runs before).
 - Tester: `cvar.coop_event=breakbody:N` breaks player N's speed like that.
