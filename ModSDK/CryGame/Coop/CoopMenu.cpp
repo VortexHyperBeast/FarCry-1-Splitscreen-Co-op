@@ -3400,14 +3400,23 @@ void CCoopManager::CleanMainMenu(bool bWasCoop)
 // function from the start, so a changed one in the script table never ran (464).
 void CCoopManager::MenuPageOpened(const char *szName)
 {
-	if (stricmp(szName, "InGameSingle") == 0 && CoopGameRunning())
-		RunScript("if (Coop_CheckpointRows) then Coop_CheckpointRows(); end;");
+	if (stricmp(szName, "InGameSingle") != 0)
+		return;
+	if (!CoopGameRunning())
+	{
+		CoopTrack("pause checkpoints: page opened, no co-op game runs: the rows stay the game's");
+		return;
+	}
+	// (the functions are only made while a menu is open: on the first opening they were not
+	// there yet, 471)
+	UpdateCheckpointClick(true);
+	RunScript("if (Coop_CheckpointRows) then Coop_CheckpointRows(); else Game:CoopTrack(\"pause checkpoints: page opened, but the rows' function is MISSING\"); end;");
 }
 
 // The pause menu's checkpoint list loads a checkpoint on a double-click only
 // (its OnCommand). The list's OnChanged is wrapped to flag a change, and a change
 // that comes with a mouse click inside the list is logged as a selection.
-void CCoopManager::UpdateCheckpointClick()
+void CCoopManager::UpdateCheckpointClick(bool bOnlyMake)
 {
 	static int s_nClickFrame = -100, s_nChangedFrame = -100, s_nNextWrap = 0;
 	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
@@ -3417,7 +3426,7 @@ void CCoopManager::UpdateCheckpointClick()
 		pSS->SetGlobalValue("g_CoopGameRunning", 0);
 	if (!pSS || !pUI || !CoopGameRunning())
 		return;
-	if (m_nFrame >= s_nNextWrap || m_nFrame < s_nNextWrap - 60)
+	if (bOnlyMake || m_nFrame >= s_nNextWrap || m_nFrame < s_nNextWrap - 60)
 	{
 		s_nNextWrap = m_nFrame + 30;
 		RunScript(
@@ -3490,6 +3499,9 @@ void CCoopManager::UpdateCheckpointClick()
 			"  end;"
 			"end;");
 	}
+	pSS->SetGlobalValue("g_CoopGameRunning", 1);
+	if (bOnlyMake)
+		return;
 	CUIWidgetList *pWidgets = pUI->GetWidgetList();
 	if (pInput && pWidgets && pInput->MousePressed(XKEY_MOUSE1))
 	{

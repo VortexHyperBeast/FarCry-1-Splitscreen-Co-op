@@ -214,7 +214,7 @@ public:
 	// texture coordinates {s0, t0, s1, t1} that fill the screen without stretching.
 	int  GetMenuBackground(float uv[4]);
 	bool IsInMenuOverlay() const;
-	void UpdateCheckpointClick();  // pause menu: one click on a checkpoint loads it
+	void UpdateCheckpointClick(bool bOnlyMake = false);  // pause menu: one click on a checkpoint loads it
 	void ShowCoopMenuButtons();   // the pause/death screens hide buttons they don't know
 	void LayoutPauseMenu();       // pause menu's middle panels moved clear of the mod's panel
 	// The ONLINE CO-OP screen (CoopOnlineMenu.cpp), a page of the co-op screen.
