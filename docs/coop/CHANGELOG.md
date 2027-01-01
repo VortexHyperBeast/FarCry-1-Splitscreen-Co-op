@@ -6,6 +6,7 @@
 - Tester: `coop_event=stackleak:900` fills the stack on purpose (both PCs).
 - FIX (online), found on 399 (`leavegunseat`, Training and Pier): a player who came back while the team sat in a vehicle had a seat on the host but stood inside the car, 1.3 m off, on their own PC (seated in the moment their body was made, before that PC knew the body). The host now tells the players' seats again, and a joined PC that has one of them on foot for 1.5 s puts them in (log "on foot here: put in", `ClientMates` in CoopNetWorld.cpp).
 - FIX (splitscreen too), found on 399 (`loadgunseat`): a partner who was at the wheel in a checkpoint came back as a passenger and nobody drove. They get the seat they were saved in, whichever it was (`Coop_NoteSeat` / `Coop_TakeSavedSeat`).
+- FIX (splitscreen too), by reading: a partner who sat in a vehicle when a checkpoint was saved came back with a copy of player 1's weapons and full health after the load. They have their own weapons, ammo, armor and health now (`KeepSeated` / `GiveSeated`; log "was saved in a vehicle: their own n weapon(s)").
 - Tests, 399: "the gunner has none" (7 of the 9 FAILs in each level) was the test: it looked weapons up by their place in the level's list instead of their id. The log of both PCs shows the minigun (34) with the gunner and nothing with the driver, and the shots passed. All online self-tests used that lookup. `loadgunseat` now wants the host at the gun and P2 at the wheel after the load.
 
 ## v2.00 = coop-run399 (protocol 10), UNTESTED

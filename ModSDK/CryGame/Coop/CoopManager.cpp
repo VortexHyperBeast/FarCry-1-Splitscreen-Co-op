@@ -1301,6 +1301,7 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	if (!pNear || !m_pGame->m_pServer)
 		return 0;
 	m_nSpawnGen++;
+	KeepSeated(nSlot, 0);
 	// level start triggers stay player 1's for the first 3 s (CoopLevel.lua Coop_MakeEnter)
 	RunScript("if (type(_time) == \"number\") then g_CoopTrigGrace = _time + 3; end");
 
@@ -1330,6 +1331,8 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 			_snprintf(szCode, sizeof(szCode), "if (Coop_NoteSeat) then Coop_NoteSeat(%d); end", (int)pOld->GetId());
 			RunScript(szCode);
 		}
+		if (pOldPlayer && pOldPlayer->IsAlive())
+			KeepSeated(nSlot, pOldPlayer);
 		m_pGame->m_pServer->m_pISystem->RemoveEntity(pOld->GetId(), true);
 	}
 
@@ -1776,6 +1779,8 @@ void CCoopManager::CheckPlayers()
 				;   // (from another PC, back again: what they had)
 			else if (bCarried)
 				;
+			else if (!bBroughtBack && GiveSeated(i, pNew))
+				;   // (saved in a vehicle: a new body with what the old one had)
 			else if (!bBroughtBack || (pNew->GetSelectedWeaponId() < 0 && pNew->m_vWeaponSlots[0] == 0))
 				CopyLoadout(pNearPlayer, pNew);
 		}
