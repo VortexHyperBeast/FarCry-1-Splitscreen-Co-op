@@ -343,16 +343,30 @@ int CCoopManager::TakeGameSeat(int nSlot, CPlayer *pPlayer, IEntity *pVehicle, c
 	if (!pSS || !pVehicle || !pPlayer || pPlayer->m_pVehicle)
 		return 0;
 	pSS->SetGlobalValue("g_CoopSeatResult", 0);
-	char szCode[200];
-	_snprintf(szCode, sizeof(szCode), "if (Coop_TakeSeat) then g_CoopSeatResult = Coop_TakeSeat(%d, %d); end",
-		(int)pVehicle->GetId(), (int)pPlayer->GetEntity()->GetId());
+	// Team members already in or riding this vehicle, and all active players:
+	// a gun only the driver fires (Buggy) gets its own seat for the last one aboard.
+	int nAboard = 0, nActive = 0;
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+	{
+		if (!m_players[j].bActive)
+			continue;
+		nActive++;
+		if (j == nSlot)
+			continue;
+		CPlayer *pj = GetPlayer(j == 0 ? GetP1Id() : m_players[j].id);
+		if (m_players[j].idRide == pVehicle->GetId() || (pj && pj->m_pVehicle && pj->m_pVehicle->GetEntity() == pVehicle))
+			nAboard++;
+	}
+	char szCode[240];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_TakeSeat) then g_CoopSeatResult = Coop_TakeSeat(%d, %d, %d, %d); end",
+		(int)pVehicle->GetId(), (int)pPlayer->GetEntity()->GetId(), nAboard, nActive);
 	RunScript(szCode);
 	int nSeat = 0;
 	CoopGetNumber(pSS, "g_CoopSeatResult", nSeat);
 	if (nSeat > 0)
 	{
-		CryLogAlways("[Coop] P%d takes the %s seat of %s (%s)", nSlot + 1, nSeat == 1 ? "gunner" : "passenger", pVehicle->GetName(), szWhy);
-		CoopTrack("P%d vehicle: took the game's %s seat of %s '%s' (%s)", nSlot + 1, nSeat == 1 ? "gunner" : "passenger",
+		CryLogAlways("[Coop] P%d takes the %s seat of %s (%s)", nSlot + 1, nSeat == 1 ? "gunner" : (nSeat == 3 ? "gun" : "passenger"), pVehicle->GetName(), szWhy);
+		CoopTrack("P%d vehicle: took the game's %s seat of %s '%s' (%s)", nSlot + 1, nSeat == 1 ? "gunner" : (nSeat == 3 ? "gun" : "passenger"),
 			pVehicle->GetEntityClassName(), pVehicle->GetName(), szWhy);
 	}
 	return nSeat;

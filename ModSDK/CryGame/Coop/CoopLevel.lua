@@ -1574,8 +1574,10 @@ function Coop_PatchVC()
 end
 
 -- A co-op partner takes a free seat of the vehicle's own: the gunner's,
--- then a passenger's (never the driver's). 1 = gunner, 2 = passenger, 0 = none.
-function Coop_TakeSeat(vid, pid)
+-- then a passenger's (never the driver's). 1 = gunner, 2 = passenger, 3 = the
+-- gun seat of a car whose gun only the driver fires (Buggy), 0 = none.
+-- nAboard = team members already in or riding the vehicle, nActive = team size.
+function Coop_TakeSeat(vid, pid, nAboard, nActive)
 	local v = System:GetEntity(vid);
 	local p = System:GetEntity(pid);
 	if (type(v) ~= "table" or type(p) ~= "table" or p.theVehicle or type(VC) ~= "table") then return 0; end
@@ -1584,7 +1586,38 @@ function Coop_TakeSeat(vid, pid)
 	if (VC.VehicleUsable and VC.VehicleUsable(v) == nil) then return 0; end
 	local t = nil;
 	local kind = 0;
-	if (type(v.gunnerT) == "table" and (not v.gunnerT.entity) and v.gunnerT ~= v.driverT) then
+	-- The Buggy's minigun belongs to the driver; the last player of the team to
+	-- get in sits at the gun instead (behind the seats), and from then on only
+	-- they fire it: the game gives a gunner the weapon and takes it (and the
+	-- crosshair) from the driver, and back when the gunner leaves.
+	if (v.fileGunModel == "Objects/Vehicles/Mounted_gun/mounted_gun_buggy.cga" and type(v.driverT) == "table" and v.driverT.entity and type(v.passengersTT) == "table"
+		and (v.gunnerT == nil or v.CoopGunSeat) and type(nAboard) == "number" and type(nActive) == "number"
+		and nActive >= 3 and nAboard >= nActive - 1 and v.cnt and v.cnt.SetWeaponName) then
+		if (not v.gunnerT) then
+			local src = v.passengersTT[1];
+			if (type(src) == "table" and type(new) == "function") then
+				local g = new(src);
+				g.type = PVS_GUNNER;
+				g.in_helper = "gun";
+				g.out_ang = 180;
+				g.message = "@gunnerhumvee";
+				g.entity = nil;
+				g.state = 0;
+				g.time = 0;
+				g.exittime = 0;
+				g.entertime = 0;
+				v.gunnerT = g;
+				v.CoopGunSeat = 1;
+				v.cnt:SetWeaponName("VehicleMountedAutoMG", "VehicleMountedAutoMG");
+				Coop_Log("vehicle "..tostring(v:GetName()).." gets a gun seat for the last player");
+			end
+		end
+		if (v.gunnerT and (not v.gunnerT.entity)) then
+			t = v.gunnerT;
+			kind = 3;
+		end
+	end
+	if ((not t) and type(v.gunnerT) == "table" and (not v.gunnerT.entity) and v.gunnerT ~= v.driverT and not v.CoopGunSeat) then
 		t = v.gunnerT;
 		kind = 1;
 	end

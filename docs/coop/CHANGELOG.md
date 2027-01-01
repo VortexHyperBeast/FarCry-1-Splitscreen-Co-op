@@ -1,6 +1,7 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v1.99 (in work), UNTESTED
+- NEW (splitscreen; online seats by the other thread): the Buggy's minigun gets its own seat. The last player of the team to get in (the 4th of 4, the 3rd of 3) sits at the gun; while they do, only they fire it and the driver has no gun and no crosshair (the game hands the weapon to the gunner and back to the driver when the gunner leaves). Nobody at the gun: the driver fires it as before. Two players: the passenger seat as before. Cars with a gunner seat of their own (jeep, boats) and enemy crews unchanged. Log: "vehicle ... gets a gun seat", "takes the gun seat of". UNTESTED: the seat's position/pose (uses the passenger pose at helper "gun"), leaving, going down, checkpoint load.
 - FIX (online), found on 381 (Fort): the crews of the two gunships stayed where they had climbed in on the joined PC, 240 m away, and the helicopters fired with nobody aboard. The engine leaves people asleep whom that PC has never drawn. Whoever sits in a vehicle is awake now, and is put to their seat if they still do not move along (log "did not move along with").
 - FIX (online), by reading: a lift that was up when somebody joined, or in a loaded checkpoint, fell to its lower stop at once on the joined PC when it was sent down. It sets off from where it is now.
 - Online: helicopters are shown where they are, not 2 to 3 m behind, so a joined player's shots at one count where they see it.
