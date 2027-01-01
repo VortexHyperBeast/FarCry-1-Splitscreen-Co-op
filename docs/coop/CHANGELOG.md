@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.13 (in work), UNTESTED
+## v2.13 (coop-run476, 2027-01-01, protocol 12), UNTESTED
 - Pause menu, checkpoint numbers (471: still none): the function that writes the rows, and the mark that a co-op game runs, were only made while a menu is already open, so they were
   missing on the first opening of a game's pause page. Now made right before. If it still fails, one of three "pause checkpoints:" lines says where. The script itself ran right in a Lua 4 shell.
 - Online self-tests: a case that nothing runs, that ends without checking anything, or a misspelled name is a FAIL now. `scenenovote` and `scenelate` had "passed" on 471 only by
