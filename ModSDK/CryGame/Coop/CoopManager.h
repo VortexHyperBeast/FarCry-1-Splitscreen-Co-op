@@ -143,6 +143,8 @@ public:
 	void UpdateAfterClient();      // players 2-4 movement and actions
 
 	// Rendering. Render() replaces ISystem::Render() and the HUD update for the frame.
+	void AnimateSeen(IEntity *pE);   // splitscreen: move this body now if any view sees it (called before the engine does)
+	void AnimateSeenThings();        // the same for animated things that are no people, after the engine's update
 	bool IsSplitActive();
 	bool CanRenderSplit();
 	void TrackerSnapshot(const char *szWhy);   // F7: every player's state into coop_tracker.log   // the game window has the focus and is not minimized
@@ -548,6 +550,7 @@ private:
 	bool VehicleWrecked(IEntity *pVehicle);
 	bool VehicleSunk(IEntity *pVehicle);
 	bool IsNextToDowned(int nSlot) const;   // a downed teammate's helper or reviver
+	void WatchPoses();               // log: how often the people seen really change their pose
 	void KeepSeenThings(int nFirstId);   // after the last view: what any view saw counts as seen (lamps, characters)
 	void KeepGroundSharp(const Vec3 *pCams, int nCams, float fSight);   // ground near one camera and far from another keeps its sharp texture
 	void WatchDropouts(int nSlot, int nIdBefore, bool bFirst);   // log: people and lights missing in a view for a few pictures
@@ -937,6 +940,7 @@ private:
 	ICVar *coop_near_draw;         // what is near a player stays in their view: 1 = own gun (ReregisterForView), 2 = the rest (NearThings)
 	ICVar *coop_body_room;         // 1 = bodies are filed in the room they stand in, not the viewer's
 	ICVar *coop_ground_lock;       // 1 = KeepGroundSharp
+	ICVar *coop_smooth_anim;       // 1 = who any view sees moves in every picture (AnimateSeen)
 	ICVar *coop_keep_seen;         // 1 = what any view saw counts as seen (KeepSeenThings)
 	ICVar *coop_light_scissor;     // 1 = split views: r_Scissor off (indoor light passes were clipped to view 1's rectangle)
 	ICVar *coop_light_vis;         // 1 = split views: lights are not dropped by the engine's 'seen last frame' test

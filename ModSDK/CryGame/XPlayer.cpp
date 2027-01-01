@@ -800,6 +800,16 @@ void CPlayer::UpdateDead( SPlayerUpdateContext &ctx )
 }
 
 //////////////////////////////////////////////////////////////////////
+#ifdef FC_LOCAL_COOP
+// The engine moves the bones right after this function: AnimateSeen goes first.
+struct SCoopAnimateAfter
+{
+	IEntity *pEntity;
+	SCoopAnimateAfter(IEntity *p) : pEntity(p) {}
+	~SCoopAnimateAfter() { if (g_pCoop && pEntity) g_pCoop->AnimateSeen(pEntity); }
+};
+#endif
+
 /*! Updates the player-container. Should be called every frame.
 */
 void CPlayer::Update()
@@ -807,6 +817,7 @@ void CPlayer::Update()
 	FUNCTION_PROFILER( GetISystem(),PROFILE_GAME );
 
 #ifdef FC_LOCAL_COOP
+	SCoopAnimateAfter coopAnimate(m_pEntity);   // (at every way out of this function)
 	SCoopInPlayerUpdate coopInUpdate;      // (the animations it starts follow from the snapshot)
 	CoopSoundBody();
 #endif

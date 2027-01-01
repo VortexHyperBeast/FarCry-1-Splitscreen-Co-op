@@ -571,7 +571,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	coop_markers = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		m_players[i].bRemote = false;
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_flicker_log = coop_ground_lock = coop_body_room = coop_near_draw = coop_keep_seen = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_flicker_log = coop_ground_lock = coop_body_room = coop_near_draw = coop_keep_seen = coop_smooth_anim = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -651,6 +651,7 @@ void CCoopManager::Init()
 	coop_light_scissor = pConsole->CreateVariable("coop_light_scissor", "1", VF_DUMPTODISK, "1 = splitscreen turns off the renderer's scissor (r_Scissor): it clips lamp light to the top-left view's rectangle in every view");
 	coop_light_feed    = pConsole->CreateVariable("coop_light_feed", "0", 0, "1 = splitscreen: each view gets its own lights (0, as the engine does it = every lamp of the level at once, for tests: in big levels there can be no place left for the sun)");
 	coop_keep_seen     = pConsole->CreateVariable("coop_keep_seen", "1", 0, "1 = splitscreen: lamps and characters seen in any view stay lit and animated (0 = the engine's count, for tests: player 1's rooms can flicker)");
+	coop_smooth_anim   = pConsole->CreateVariable("coop_smooth_anim", "1", 0, "1 = splitscreen: people seen in any view move in every picture (0 = the engine's way, for tests: whoever player 1's camera does not see moves about 4 times a second)");
 	coop_near_draw     = pConsole->CreateVariable("coop_near_draw", "3", 0, "splitscreen: what is near a player stays in their view while another player looks there from far away: 1 = their own gun and arms, 2 = people, vehicles and things, 3 = both, 0 = as before (for tests)");
 	coop_body_room     = pConsole->CreateVariable("coop_body_room", "1", 0, "1 = splitscreen: a teammate's body is drawn and lit in the room it stands in (0 = as before, for tests: in the room of whoever looks)");
 	coop_ground_lock   = pConsole->CreateVariable("coop_ground_lock", "1", 0, "1 = splitscreen: ground close to one player and far from another keeps its sharp texture (0 = the engine changes it back and forth between the views; what is kept stays kept until the level is loaded again)");
@@ -8284,6 +8285,7 @@ void CCoopManager::Render(bool bRenderFrame, bool bUpdateHud)
 	if (bRenderFrame && nViews > 1)
 	{
 		KeepSeenThings(nFirstId);
+		WatchPoses();
 		Vec3 vCams[COOP_MAX_PLAYERS];
 		float fSight = 0;
 		for (int v = 0; v < nViews; v++)

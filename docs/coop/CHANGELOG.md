@@ -1,6 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.14 (in work), UNTESTED
+- FIX, splitscreen: single enemies moved at about 4 poses a second in the views of players 2-4, right beside others that moved normally (seen by Vortex on 476, player 3's view; also in v1.78).
+  The engine moves a body's bones in every picture only if PLAYER 1's camera sees it; else when the render frame count fits the body's own number, and with 4 views (the count goes up by 4) that never
+  happens for 3 of 4 bodies: then every 0.25 s. v0.98 and `coop_keep_seen` only got such bodies updated at all. Now everybody seen in any view is moved in every picture (`AnimateSeen`,
+  switch `coop_smooth_anim`, 0 = as before). Log line "poses:" every 10 s. Compiles, UNTESTED.
 - Tests only: new online case `scenedownend`, log line "after the cutscene: P2 is down (...)", the vote cases put nobody down (cutscene-votes3). P2 "still down after scenenovote" on 476 was
   the test looking too early: "P2 BACK UP (after the cutscene)" stands in the same second.
 
