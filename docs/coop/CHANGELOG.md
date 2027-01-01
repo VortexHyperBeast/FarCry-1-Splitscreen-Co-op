@@ -12,6 +12,12 @@
 - FIX (splitscreen too), found on 399 (`loadgunseat`): a partner who was at the wheel in a checkpoint came back as a passenger and nobody drove. They get the seat they were saved in, whichever it was (`Coop_NoteSeat` / `Coop_TakeSavedSeat`).
 - Tests, 399: "the gunner has none" (7 of the 9 FAILs in each level) was the test: it looked weapons up by their place in the level's list instead of their id. The log of both PCs shows the minigun (34) with the gunner and nothing with the driver, and the shots passed. All online self-tests used that lookup. `loadgunseat` now wants the host at the gun and P2 at the wheel after the load.
 - Buggy gun seat: the gunner sat on top of the gun frame (399); 0.6 m lower now. `coop_selftest=gunseat` ends with pictures of six candidates (two poses, three heights) to choose the final look.
+- Third code review (lobby, waiting, profiles, chat, seats, lifts, helicopters), all found by reading, UNTESTED:
+  - FIX (online): when either game stood still for more than 5 s in the lobby or on the waiting screen (ALT+TAB, a long load), the joined player's screen went away and their game ran on alone, scenes included. It stays now as long as the host is only silent, and ends when the host talks again without a word about a wait (`HeldFrame`, `CoopNetHostQuiet`), or after 45 s as any lost connection.
+  - FIX (online): helicopters on a joined PC jumped ahead for a moment every couple of seconds: the time since the host's last word was moved on by another part of the code (`fToldAt`).
+  - FIX: CHAT SETTINGS, "press a key" opened with a controller could not be left without a keyboard; B cancels now.
+  - The co-op settings are written into a second file first, as the profiles are: a crash or a full disk in that moment no longer empties coop_settings.cfg.
+  - Stutter (splitscreen too): the log file was opened and closed for every line, several times a frame in a fight, and virus scanners look at a file at each close. It now stays open for 2 s at a time; every line is still in the file at once, also after a crash. How much this helps is not measured.
 - Both copies need this build (protocol 11).
 - Notes: CLAUDE.md is short again, its history is in HISTORY.md, the tester commands in TESTING.md.
 

@@ -759,9 +759,17 @@ void CCoopManager::SaveCoopSettings()
 			fclose(fr);
 		}
 	}
-	FILE *f = fopen(s_szSettingsFile, "wt");
+	// (into a second file first: a crash or a full disk must not cost everybody their settings)
+	string szNew = string(s_szSettingsFile) + ".new";
+	FILE *f = fopen(szNew.c_str(), "wt");
+	bool bNew = f != 0;
 	if (!f)
+		f = fopen(s_szSettingsFile, "wt");
+	if (!f)
+	{
+		CoopTrack("error: the co-op settings cannot be written");
 		return;
+	}
 	fprintf(f, "-- Far Cry splitscreen co-op settings (written by the game)\n");
 	std::vector<string> names;
 	CoopSettingNames(names);
@@ -773,7 +781,18 @@ void CCoopManager::SaveCoopSettings()
 	}
 	for (size_t i = 0; i < s_passLines.size(); i++)
 		fprintf(f, "%s\n", s_passLines[i].c_str());
-	fclose(f);
+	bool bOk = !ferror(f);
+	bOk = fclose(f) == 0 && bOk;
+	if (bNew && bOk && !MoveFileExA(szNew.c_str(), s_szSettingsFile, MOVEFILE_REPLACE_EXISTING))
+	{
+		bOk = CopyFileA(szNew.c_str(), s_szSettingsFile, FALSE) != 0;      // (an editor has it open)
+		DeleteFileA(szNew.c_str());
+	}
+	if (!bOk)
+	{
+		CoopTrack("error: the co-op settings could not be saved (%d)", (int)GetLastError());
+		return;
+	}
 	s_tSettingsWritten = CoopSettingsFileTime();
 	CoopTrack("co-op settings saved: %d players, level '%s'", coop_count ? coop_count->GetIVal() : 0, coop_level ? coop_level->GetString() : "");
 }

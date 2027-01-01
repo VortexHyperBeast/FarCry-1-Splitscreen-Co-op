@@ -37,8 +37,28 @@ void CoopTrack(const char *szFormat, ...)
 	CoopRouteSeen(szText);
 
 #ifdef _WIN32
-	HANDLE h = CreateFileA(CoopFileName("coop_tracker", ".log"), s_bTrackerOpened ? FILE_APPEND_DATA : GENERIC_WRITE,
-		FILE_SHARE_READ, NULL, s_bTrackerOpened ? OPEN_ALWAYS : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	// The main thread keeps the file open for 2 s: in a fight there are several lines a frame,
+	// and virus scanners look at a file each time it is closed (a stutter). Nothing is
+	// buffered here: what was written is in the file also after a crash.
+	static HANDLE s_hKept = INVALID_HANDLE_VALUE;
+	static DWORD  s_nKeptAt = 0, s_nThread = GetCurrentThreadId();
+	bool bKeep = s_bTrackerOpened && GetCurrentThreadId() == s_nThread;
+	if (bKeep && s_hKept != INVALID_HANDLE_VALUE && GetTickCount() - s_nKeptAt > 2000)
+	{
+		CloseHandle(s_hKept);
+		s_hKept = INVALID_HANDLE_VALUE;
+	}
+	HANDLE h = bKeep ? s_hKept : INVALID_HANDLE_VALUE;
+	if (h == INVALID_HANDLE_VALUE)
+	{
+		h = CreateFileA(CoopFileName("coop_tracker", ".log"), s_bTrackerOpened ? FILE_APPEND_DATA : GENERIC_WRITE,
+			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, s_bTrackerOpened ? OPEN_ALWAYS : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (bKeep)
+		{
+			s_hKept = h;
+			s_nKeptAt = GetTickCount();
+		}
+	}
 	if (h == INVALID_HANDLE_VALUE)
 		return;
 	if (!s_bTrackerOpened)
@@ -62,7 +82,8 @@ void CoopTrack(const char *szFormat, ...)
 	szLine[n++] = '\n';
 	DWORD dw;
 	WriteFile(h, szLine, (DWORD)n, &dw, NULL);
-	CloseHandle(h);
+	if (!bKeep)
+		CloseHandle(h);
 #endif
 }
 

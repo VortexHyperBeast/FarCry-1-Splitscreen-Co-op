@@ -62,6 +62,7 @@ struct SWorldEnt
 	Vec3     vXmlPos, vXmlAng;
 	Vec3     vSent, aSent;     // host: what the others know; client: what the host said last
 	float    fSentAt;
+	float    fToldAt;          // client: when the host's last word came (fSentAt is moved on here too)
 	bool     bLooked;          // the flags below are known
 	bool     bPickup;          // not ours
 	bool     bLift;            // moves by itself on every PC while it runs
@@ -199,7 +200,7 @@ void CoopNetLevelEntity(EntityId id, const char *szClass, const Vec3 &vPos, cons
 	e.szClass = szClass ? szClass : "";
 	e.vXmlPos = e.vSent = vPos;
 	e.vXmlAng = e.aSent = vAng;
-	e.fSentAt = 0;
+	e.fSentAt = e.fToldAt = 0;
 	e.bLooked = e.bPickup = e.bLift = e.bDoor = e.bFlies = e.bGone = e.bHidden = false;
 	if (s_ents.size() < 65000)
 		s_ents.push_back(e);
@@ -442,13 +443,13 @@ static void SetMove(int i, const Vec3 &v, const Vec3 &a)
 	LookUp(e);
 	// (a helicopter is shown where it is by now, not where it was: 2 to 3 m behind on 381, so
 	// a joined player's shots, which the host judges, went past it)
-	float fNow = CoopSeconds(), fPast = fNow - e.fSentAt;
+	float fNow = CoopSeconds(), fPast = fNow - e.fToldAt;
 	Vec3 vVel(0, 0, 0);
 	if (e.bFlies && fPast > 0.03f && fPast < 0.6f && (v - e.vSent).Length() < 60.0f * fPast)
 		vVel = (v - e.vSent) * (1.0f / fPast);
 	e.vSent = v;
 	e.aSent = a;
-	e.fSentAt = fNow;
+	e.fSentAt = e.fToldAt = fNow;
 	for (size_t k = 0; k < s_moves.size(); k++)
 		if (s_moves[k].n == i)
 		{

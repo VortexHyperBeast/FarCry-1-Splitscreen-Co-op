@@ -69,7 +69,7 @@ static void Change(CCoopManager *pCoop, int nRow, int nDir)
 		if (nDir == 0)
 		{
 			s_cp.bWaitKey = true;
-			s_cp.szMessage = "Press the new key on the keyboard (ESC: keep the old one).";
+			s_cp.szMessage = "Press the new key on the keyboard (ESC or B: keep the old one).";
 		}
 		break;
 	case CH_POS:
@@ -163,6 +163,13 @@ void CCoopManager::ChatMenuUpdate()
 					}
 				}
 			}
+			// (a controller got here too: it must get out again without a keyboard)
+			for (int k = 0; k < COOP_MAX_PADS; k++)
+				if (m_input.GetPad(k).connected && m_input.GetPad(k).Pressed(COOP_PAD_B))
+				{
+					s_cp.bWaitKey = false;
+					s_cp.szMessage = "";
+				}
 			return;
 		}
 
