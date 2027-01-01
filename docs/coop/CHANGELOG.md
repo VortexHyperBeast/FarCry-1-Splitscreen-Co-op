@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.05 (in work), UNTESTED
+- TEST (new, splitscreen): `coop_selftest=loads` (`CoopLoadTest.inl`): one new save loaded three times in the level, with 2 and then 4 players;
+  after each load everybody has their own body, walks and looks with their own controller, and no other body or view follows.
 - Shorter standstill at a checkpoint (425: 36 to 60 ms to collect, 62 to 91 ms to pack and write): co-op saves are stored, not packed
   (same file format, about 430 KB each). Written beside the old save, read back and compared, then put in its place; if anything is wrong,
   the engine writes it as before. Off: `coop_fast_save 0`. Single-player saves are untouched. Log: `save: ... ms`, `save: the quick way`.
