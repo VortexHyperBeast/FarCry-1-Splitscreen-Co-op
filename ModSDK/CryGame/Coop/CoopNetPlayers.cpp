@@ -1460,6 +1460,32 @@ void CoopNetNewBody(IEntity *pE, const Vec3 &vTo)
 	}
 }
 
+// A new body on a joined PC, before the engine's first smoothed step with it: the place that the
+// smoothing starts from (CLivingEntity::m_posLocal) is not set in the engine's constructor, only
+// when a state is read. A step without one (nothing read for it: loading, a body made anew) took
+// whatever the memory held, and "no number" stays in the body for good (run 499: "body broken"
+// on both joined copies while a level loaded). One read of its own state sets it.
+void CoopNetPrimeBody(IEntity *pE)
+{
+	static std::map<int, IPhysicalEntity *> s_primed;
+	static int s_nLevel = -1;
+	IPhysicalEntity *pPhys = pE ? pE->GetPhysics() : 0;
+	if (!pPhys || !g_pCoop || !CoopNetClient() || pPhys->GetType() != PE_LIVING)
+		return;
+	if (s_nLevel != g_pCoop->GetLevelCounter() || s_primed.size() > 2000)
+	{
+		s_nLevel = g_pCoop->GetLevelCounter();
+		s_primed.clear();
+	}
+	IPhysicalEntity *&pKnown = s_primed[(int)pE->GetId()];
+	if (pKnown == pPhys)
+		return;
+	pKnown = pPhys;
+	CStream stm;
+	if (pPhys->GetStateSnapshot(stm))
+		pPhys->SetStateFromSnapshot(stm);
+}
+
 void CoopNetPlayersFrame()
 {
 	CXGame *pGame = CoopNetGame();

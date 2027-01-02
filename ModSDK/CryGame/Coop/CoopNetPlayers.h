@@ -30,6 +30,7 @@ void CoopNetAskTeleport();
 void CoopNetKnowWeapon(CPlayer *pPlayer, int nWeapon);
 
 bool CoopNetRealPlace(const Vec3 &v);             // a place in a level, all numbers
+void CoopNetPrimeBody(IEntity *pE);              // joined PC: before the first smoothed step of a new body
 void CoopNetNewBody(IEntity *pE, const Vec3 &vTo); // new physics for a living body
 
 int CoopVirtualSlot(void *pThunk);                // CoopManager.cpp: vtable slot of a virtual function

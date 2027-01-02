@@ -35,6 +35,7 @@ void CoopTrack(const char *szFormat, ...);
 #include <IMovieSystem.h>
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopNetWorld.h"
+#include "Coop/CoopNetPlayers.h"
 #include "Coop/CoopNetExtra.h"
 #include "Coop/CoopChat.h"
 #endif
@@ -2939,6 +2940,9 @@ bool CXClient::OnServerMsgUpdateEntity(CStream &stm)
 		if (CoopNetClient() && !ent->GetContainer() && (m_pGame->GetPlayerSystem()->IsPlayerClass(ent->GetClassId()) || m_pGame->GetVehicleSystem()->IsVehicleClass(ent->GetClassId())))
 			return false;
 #endif
+#ifdef FC_LOCAL_COOP
+		CoopNetPrimeBody(ent);
+#endif
 		if(!ent->Read(stm,bNoUpdate))
 		{
 			m_pLog->Log("WARNING ENTITY [%d] error reading from the snapshot!!",id);
@@ -2964,6 +2968,9 @@ bool CXClient::OnServerMsgUpdateEntity(CStream &stm)
 			else if (ent->GetPhysics())
 			{	// the player will update her physics herself (to preserve perfect client time-slice based simuklation)
 				// the rest will be updated to match physics time later in ParseIncomingStream
+#ifdef FC_LOCAL_COOP
+				CoopNetPrimeBody(ent);          // (a body made while reading)
+#endif
 				pe_params_flags pf;
 				pf.flagsOR = pef_update;
 				m_lstUpdatedEntities.push_back(ent);

@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.21 (in work), UNTESTED
+- FIX (two-hour run on 499, "body broken" once on each joined copy while a level loaded, put right by the repair each time): the player's place became no number at the start of a level. Same engine gap as in Swamp: the start of its smoothing
+  is never set in a new body, and a step without a state read before it took what the memory held (y was 7.6e31). Cause by reading and by the values in the log. Every new body on a joined PC now gets it set first (`CoopNetPrimeBody`).
+
 ## v2.20 (coop-run504), UNTESTED
 - Host log "longest wait 5.00 s" (17 of 117 lines on 497): no stall. The value was a stand-in for "never told to this PC yet", so each new body wrote it, and real waits were cut at 5 s. Now only a moving body that was not told counts;
   one standing still as told last has its own number in brackets. The turn of bodies far away keeps growing after 5 s (it stopped there), so none waits for ever when the line is full.
