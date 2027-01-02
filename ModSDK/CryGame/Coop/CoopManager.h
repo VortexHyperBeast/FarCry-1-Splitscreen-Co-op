@@ -248,6 +248,7 @@ private:
 	void ReregisterForView(IEntity *pEnt, const CCamera &cam);
 	void NearThings(int nSlot, const CCamera &cam);   // before a view: things near it can't be taken for far away
 	void NearThingsBack();                            // after it
+	void CheckP1Lost();              // player 1 without a body, or in a partner's: gets their own back
 	void NoteSeen(int nFirstId);     // after the last view: who was seen in any view
 	void WatchPoses();               // log: how often the people seen really change their pose
 	void KeepGroundSharp(const Vec3 *pCams, int nCams, float fSight);   // ground near one camera and far from another keeps its sharp texture

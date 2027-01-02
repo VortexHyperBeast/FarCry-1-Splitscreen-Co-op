@@ -4351,6 +4351,60 @@ void CCoopManager::HandleConsoleCommands()
 	if (pStatus && pStatus->GetIVal())    { DumpStatus(); pStatus->Set(0); }
 }
 
+// Safety net beside the loader (GameLoading.cpp): a save made while player 1 was in a partner's
+// body (up to v1.78) brings that back. Player 1 gets their own body, the only one that is
+// nobody else's.
+void CCoopManager::CheckP1Lost()
+{
+	static float s_fSince = 0, s_fSaid = -100.0f;
+	CXClient *pClient = m_pGame->m_pClient;
+	// (or has a partner's: both would play one body, 425 after the second load)
+	IEntity *pNow = pClient && GetPlayer(pClient->m_wPlayerID) ? GetEntity(pClient->m_wPlayerID) : 0;
+	if (!pClient || !m_pGame->m_pServer || !IsCoopOn() || m_pGame->IsMultiplayer() || m_pGame->IsLoadingLevelFromFile() || (pNow && strnicmp(pNow->GetName(), "CoopPlayer", 10) != 0))
+	{
+		s_fSince = 0;
+		return;
+	}
+	float fNow = CoopSeconds();
+	if (s_fSince <= 0 || s_fSince > fNow)
+		s_fSince = fNow;
+	if (fNow - s_fSince < 0.5f)
+		return;
+	EntityId idSlot = INVALID_WID, idBody = INVALID_WID;
+	CXServerSlot *pOwn = 0;
+	CXServer::XSlotMap &slots = m_pGame->m_pServer->GetSlotsMap();
+	for (CXServer::XSlotMap::iterator it = slots.begin(); it != slots.end(); ++it)
+		if (it->second && it->second->IsLocalHost() && !it->second->IsXServerSlotGarbage())
+		{
+			pOwn = it->second;
+			idSlot = pOwn->GetPlayerId();
+		}
+	IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage() || strnicmp(pE->GetName(), "CoopPlayer", 10) == 0)
+			continue;
+		CPlayer *pP = GetPlayer(pE->GetId());
+		if (pP && !pP->IsAI() && (idBody == INVALID_WID || pE->GetId() == idSlot))
+			idBody = pE->GetId();
+	}
+	if (idBody != INVALID_WID || fNow > s_fSaid + 30.0f || fNow < s_fSaid)
+	{
+		s_fSaid = fNow;
+		IEntity *pWas = GetEntity(pClient->m_wPlayerID);
+		CoopTrack("error: player 1 lost their body: the client has %d (%s), the server %d, in the level %d%s", (int)pClient->m_wPlayerID,
+			pWas ? pWas->GetName() : "nothing", (int)idSlot, (int)idBody, idBody != INVALID_WID ? ", given back" : "");
+	}
+	s_fSince = 0;
+	if (idBody != INVALID_WID)
+	{
+		pClient->SetPlayerID(idBody);
+		if (pOwn && idSlot != idBody)
+			pOwn->SetPlayerID(idBody);
+	}
+}
+
 //////////////////////////////////////////////////////////////////////
 // Per-frame update.
 //////////////////////////////////////////////////////////////////////
@@ -4365,6 +4419,7 @@ void CCoopManager::UpdateBeforeClient()
 			SetActiveLocalPlayer(m_idRealP1);
 		m_bLocalSwapped = false;
 	}
+	CheckP1Lost();
 
 	if (!coop_enable->GetIVal())
 	{
