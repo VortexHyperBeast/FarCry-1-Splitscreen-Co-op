@@ -647,6 +647,24 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 	case 102:
 		_snprintf(szText, nText, "one press of jump: %s the ladder, weapon %d in hand", pMe->m_stats.onLadder ? "STILL on" : "off", pMe->GetSelectedWeaponId());
 		return !pMe->m_stats.onLadder && bArmed ? 0 : 1;
+	case 108:    // (back to the same ladder: it takes who jumped off it when they walk up to it again)
+	{
+		m_fNoFollowUntil = Now() + 3.0f;
+		s_bMixOk = !pMe->m_stats.onLadder;
+		if (!s_bMixOk)
+			return -1;                                 // (step 102 said it)
+		Vec3 vTo = pMe->m_vLadderPosition - pEnt->GetPos();
+		Vec3 vLook(-30.0f, 0, RAD2DEG(atan2f(-vTo.x, vTo.y)));
+		(nSlot == 0 ? m_pGame->m_pClient->m_PlayerProcessingCmd : p.cmd).SetDeltaAngles(vLook);
+		return -1;
+	}
+	case 109:
+	{
+		Vec3 vTo = pMe->m_vLadderPosition - pEnt->GetPos();
+		float fFar = sqrtf(vTo.x * vTo.x + vTo.y * vTo.y);
+		_snprintf(szText, nText, "walked to the same ladder again: %s it, %.1f m from its middle", pMe->m_stats.onLadder ? "on" : "NOT on", fFar);
+		return pMe->m_stats.onLadder ? 0 : fFar > 1.5f ? 2 : 1;
+	}
 	// ---- self-test "swim": 5 m under water, how far up in 1.2 s, without and with jump held
 	case 103:
 	case 105:
