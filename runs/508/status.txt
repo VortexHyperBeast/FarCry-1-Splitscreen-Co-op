@@ -1,0 +1,7 @@
+run=508
+sha=e11a1a9bfcc23076881ff10cb936543322627062
+ref=claude/v1.78-view-fixes
+outcome=cancelled
+error_lines=0
+release=skipped
+package=skipped
