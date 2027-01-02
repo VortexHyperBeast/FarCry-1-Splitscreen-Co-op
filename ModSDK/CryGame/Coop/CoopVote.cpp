@@ -85,6 +85,18 @@ unsigned CCoopManager::VoteUnits() const
 	return n;
 }
 
+// Players 2-4 of this PC whose controller has been gone for 3 s: they can't vote, so the
+// others decide without them. Back again = they count again. (Player 1 has the keyboard.)
+unsigned CCoopManager::VoteAway() const
+{
+	unsigned n = 0;
+	float fNow = m_pGame->GetSystem()->GetITimer()->GetAsyncCurTime();
+	for (int i = 1; i < COOP_MAX_PLAYERS; i++)
+		if (m_players[i].bActive && !m_players[i].bRemote && m_fPadLost[i] > 0 && fNow - m_fPadLost[i] > 3.0f)
+			n |= 1u << i;
+	return n;
+}
+
 bool CCoopManager::VoteNeeded() const
 {
 	if (CoopNetClient())
@@ -420,7 +432,7 @@ void CCoopManager::VoteTick()
 		s_fSceneAt = fNow;
 		CoopTrack("vote: another scene right after it, %d player(s) watch", Bits(s_nStart));
 	}
-	unsigned nNeed = s_nStart & VoteUnits();
+	unsigned nNeed = s_nStart & VoteUnits() & ~VoteAway();
 	int nN = Bits(nNeed), nH = Bits(s_nVoted & nNeed);
 	// (one is enough when the others have left after that one's vote)
 	if (!s_bDecided && nH > 0 && nH == nN)
@@ -454,7 +466,7 @@ void CCoopManager::DrawVote()
 		return;
 	if (!CoopNetClient() && !VoteNeeded())
 		return;
-	if (s_nNeed < 2)
+	if (s_nNeed < (CoopNetClient() ? 2 : 1))
 		return;
 	// (at the start of a scene, and again as soon as somebody voted: not over the whole scene)
 	if (s_nHave == 0 && !s_nLocalVoted && CoopSeconds() - s_fSceneAt > 8.0f)
@@ -469,7 +481,7 @@ void CCoopManager::DrawVote()
 		if (!p.bActive || p.bRemote)
 			continue;
 		bool bVoted = CoopNetClient() ? (s_nLocalVoted & (1u << i)) != 0 : (s_nVoted & (1u << i)) != 0;
-		if (bVoted)
+		if (bVoted || (VoteAway() & (1u << i)))
 			continue;
 		bOpen = true;
 		if (p.nPad >= 0)

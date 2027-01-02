@@ -541,6 +541,7 @@ private:
 	void VotePads(int nKind, bool bNew);   // hold A = a vote to skip
 	void VoteCast(int nUnit);      // a PC / player votes to skip the scene
 	unsigned VoteUnits() const;    // host: the PCs and local players that watch now (one bit each)
+	unsigned     VoteAway() const;     // players of this PC whose controller went away (the others decide)
 	void SkipNow();                // the vote is won (or nobody else watches): end the scene
 public:
 	void SkipKey();                // the game's skip key (space bar, F7)
