@@ -5306,7 +5306,9 @@ void CCoopManager::PadAimP1(CPlayer *pP1)
 				return;
 		}
 		// (again later only when the game took the aim away, for example after a reload, and they stand)
-		if (!bUp && (bEdge || (!p.bDowned && !p.bBinoc && !p.idRide && !pP1->m_pVehicle && !pP1->m_pMountedWeapon && pP1->IsAlive()
+		// (pressed while running with a scope: not before they stand, as for players 2-4)
+		const bool bRunsIn = pP1->m_stats.running && !pP1->m_pVehicle && HasScope(pP1);
+		if (!bUp && ((bEdge && !bRunsIn) || (!p.bDowned && !p.bBinoc && !p.idRide && !pP1->m_pVehicle && !pP1->m_pMountedWeapon && pP1->IsAlive()
 			&& !pP1->m_stats.moving && !pP1->m_stats.running && !pP1->m_stats.reloading && !IsCutscene())))
 			pEnt->SendScriptEvent(ScriptEvent_ZoomToggle, 1);
 		s_bPadAim = true;
