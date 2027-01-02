@@ -5100,7 +5100,7 @@ bool CCoopManager::KeyHeldFor(int nAction)
 	IActionMapManager *pMaps = m_pGame->GetActionMapManager();
 	IActionMap *pMap = pMaps ? pMaps->GetActionMap("default") : 0;
 	IInput *pInput = m_pGame->GetSystem()->GetIInput();
-	if (!pInput)
+	if (!pInput || CoopChatTyping())     // (a letter of a message is not the key)
 		return false;
 	bool bAny = false;
 	for (int i = 0; pMap && i < MAX_BINDS_PER_ACTION; i++)

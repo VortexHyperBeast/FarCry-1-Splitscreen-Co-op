@@ -2,7 +2,7 @@
 
 ## v2.26 (in work, UNTESTED)
 - HUD texts name the player's own button or key instead of the action: "Press USE_KEY to drive the 4WD vehicle" and the like came out of the translation, after the mod had put the buttons in. Now replaced in the translated text, per view (USE_KEY, USE, DROPWEAPON), remapped ones included; a keyboard player sees the key set in the options.
-- Found with it: reviving with the keyboard only worked with F, also when USE was set to another key (`KeyHeldFor`); its text names the real key too.
+- Found with it: reviving with the keyboard only worked with F, also when USE was set to another key (`KeyHeldFor`); its text names the real key too. A letter typed in the chat no longer counts as the key held.
 
 ## v2.25 (coop-run528), UNTESTED
 - A joined player saw no gun after joining (521, 524: Pier; ammo and shots right, the next weapon showed). By reading: the body gets its gun from the host before its health, and the game's script shows a gun only to somebody alive. `CheckGunShown` watches every player at this PC (splitscreen too): hidden or missing without a reason (scope, binoculars, vehicle, mounted gun, ladder, water, scene, down) = taken out again, after 0.1 s with a new body, else 0.5 s. Log: "gun on the screen: P2 yes", "... did not see weapon N (hidden / no model ...)"; with "error:" when it was not a new body.
