@@ -95,9 +95,12 @@ jobs:
             --title "FAR CRY SPLITSCREEN CO-OP v$V (test build $N)" \
             --notes "Test build $N from ${GITHUB_SHA::8}. Copy everything in the zip into your Far Cry folder (back up the original Bin32/CryGame.dll first). Bin32/CryGame.pdb is included for crash reports." \
             FarCry-Splitscreen-Coop-build$N.zip FarCry-Splitscreen-Coop-build$N-pdb.zip
+          # KEEP: best tested build, never removed here; change it when a newer one has passed its list.
+          KEEP='coop-run499'
           # Keep only the newest 5 test builds (pre-releases or old drafts). Full releases are never touched.
           gh release list --limit 100 --json tagName,isDraft,isPrerelease,createdAt \
             --jq '[.[] | select((.isDraft or .isPrerelease) and (.tagName|startswith("coop-run")))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' \
+            | { grep -vxE "$KEEP" || true; } \
             | while read t; do gh release delete "$t" --yes; done
 
       # Results go to the build-results branch so they can be read without the Actions tab.
