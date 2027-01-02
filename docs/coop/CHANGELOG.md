@@ -1,6 +1,7 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.32 (coop-run540), UNTESTED
+- Gestures after a checkpoint load, compared on 538 (Pier): played directly they worked 4 of 4 with the release of the packs (v2.23) on, and no request found a pack missing. Asked for through the AI they reached the enemy 2 of 8 times with it on, 5 of 8 with it off (calm enemies 0 of 4 and 1 of 4): the AI drops requests either way. Few tries, so the difference in the AI's share is not explained; the packs are there. Closed.
 - Jump off a ladder, player 1 on the host (FAIL on 535, 536, 538). By 538's log they did come off: they fell 1.6 m, landed against the teammate standing below, and the ladder took them again at once. Now no ladder takes a player for 0.8 s after they jumped off one; the one they still stand in takes them when they walk on. Host and joined PC alike, keyboard too. Log: "off it after ... s", "jumped off a ladder ... does not take them".
 - Left stick: walking and driving begin at a third of the way (before: 0.43 of it, because the dead zone counted twice; 536: a stick at 0.4 did not move a car). Gas stays on / off as with the keys.
 - Self-tests `coop_selftest=ladder` and `=swim` (1 to 4 players in splitscreen).
