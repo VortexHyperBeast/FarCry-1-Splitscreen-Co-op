@@ -1,11 +1,11 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.25 (in work, UNTESTED)
+## v2.25 (coop-run528), UNTESTED
 - A joined player saw no gun after joining (521, 524: Pier; ammo and shots right, the next weapon showed). By reading: the body gets its gun from the host before its health, and the game's script shows a gun only to somebody alive. `CheckGunShown` watches every player at this PC (splitscreen too): hidden or missing without a reason (scope, binoculars, vehicle, mounted gun, ladder, water, scene, down) = taken out again, after 0.1 s with a new body, else 0.5 s. Log: "gun on the screen: P2 yes", "... did not see weapon N (hidden / no model ...)"; with "error:" when it was not a new body.
 - ONLINE CO-OP page in fullscreen: a button turns the game into a borderless window at once (before: a line that sent the player to the video options). In fullscreen ALT+TAB stops the host and with it everybody's game. Nothing changes unless it is pressed; the picture's size stays.
 - Tester: `coop_event=gesture`. 524: voices PASS after a reload and a checkpoint load (25 said, 25 playing, 0 failed), gestures 0 before and after. By reading that is the original game: of the pack's 14 entries the scripts ask for only six, team leaders' orders, losing sight of somebody (plays one time in ten) and calling for reinforcements (always). What is seen in a fight comes from the behaviour scripts, not the pack.
 
-## v2.24 (coop-run524), UNTESTED
+## v2.24 (coop-run524): voices after loads, names, versions, resolutions, a 60 s ALT+TAB of the host in borderless PASS
 - "voices:" lines: how many people got their voice and gesture packs, lines said / playing / failed and gestures (at every start, load and `coop_event=memory`), the first four of each after a load by name. Proof that v2.23's release of the packs takes nobody's voice.
 - "freeze:" lines say when the game only waits for its lost display. (518: host "frozen" while a second copy joined = both copies in exclusive fullscreen on one PC, `r_Fullscreen = 1` at 2560 wide; the second took the screen, the engine's `WaitForDevice` loops until it gets it back. Same as ALT+TAB in fullscreen, in every build; the online page warns about it. Two copies on one PC need windowed or borderless.)
 
