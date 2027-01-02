@@ -3282,9 +3282,9 @@ void CCoopManager::StartSelfTest(const char *szMode)
 			}
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
-		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "gunseat") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
+		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "gunseat") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "ladder") != 0 && strcmp(s_stMode, "swim") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)
 	{
-		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, gunseat, mix, dropin, slots, pictures, shared, scene, skins, profiles, results, chat)");
+		SelfResult(s_stMode, 0, 2, "unknown self-test (use tag, drop, binds, sight, hint, pickup, controls, remap, menu, pages, ammo, ff, hud, gun, pads, join or team = the last six, weapons, bodies, respawn, seats, gunseat, mix, ladder, swim, dropin, slots, pictures, shared, scene, skins, profiles, results, chat)");
 		return;
 	}
 	if (strcmp(s_stMode, "menu") == 0 || strcmp(s_stMode, "pages") == 0)
@@ -3457,6 +3457,41 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		GUN_STEP(1, 10, 2.5f);                 // everybody out
 		GUN_STEP(1, 13, 0.5f);                 // settings and places as they were
 		#undef GUN_STEP
+		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
+		return;
+	}
+	if (strcmp(s_stMode, "ladder") == 0 || strcmp(s_stMode, "swim") == 0)
+	{
+		// (the cases are in CoopMix.cpp)
+		bool bSwim = strcmp(s_stMode, "swim") == 0;
+		#define MIX(n, nStep, fWait) SelfAddStep(7, n, CHK_MIX | ((nStep) << 16), 0, fWait)
+		MIX(1, 0, 0.1f);
+		for (int n = 1; n <= COOP_MAX_PLAYERS; n++)
+		{
+			if (n > 1 && !m_players[n - 1].bActive)
+				continue;
+			MIX(1, 1, 1.5f);
+			if (bSwim)
+			{
+				MIX(n, 103, 0.5f);
+				MIX(n, 104, 1.2f);
+				MIX(n, 105, 0.5f);
+				MIX(n, 104, 0.1f);
+				SelfAddStep(6, n, COOP_ACT_JUMP, 1.2f, 1.1f);
+				MIX(n, 107, 0.3f);
+			}
+			else
+			{
+				SelfAddStep(9, n, 0, 0, 0.8f, "MP5");
+				MIX(n, 100, 0.3f);
+				SelfAddStepStick(n, 0, 1.0f, 0.8f, 1.0f);
+				MIX(n, 101, 0.1f);
+				SelfAddStep(6, n, COOP_ACT_JUMP, 0.1f, 2.5f);
+				MIX(n, 102, 0.1f);
+			}
+		}
+		MIX(1, 99, 1.0f);
+		#undef MIX
 		SelfAddStep(7, 0, CHK_SUMMARY, 0, 0.1f);
 		return;
 	}
@@ -5247,12 +5282,15 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	ScopeButtons(nSlot, pPlayer, pad, bnd[COOP_ACT_AIM] | bnd[COOP_ACT_FIRE]);
 
 	// Move: left stick. Movement is digital in this game, a light push walks.
-	const float kMoveThreshold = 0.25f;
-	if (pad.ly >  kMoveThreshold) cmd.AddAction(ACTION_MOVE_FORWARD);
-	if (pad.ly < -kMoveThreshold) cmd.AddAction(ACTION_MOVE_BACKWARD);
-	if (pad.lx >  kMoveThreshold) cmd.AddAction(ACTION_MOVE_RIGHT);
-	if (pad.lx < -kMoveThreshold) cmd.AddAction(ACTION_MOVE_LEFT);
+	// (0.1 behind the dead zone = about a third of the way; it was 0.43 of the way. A direction counts
+	// from a quarter of the push, so a light push straight on does not go sideways too.)
+	const float kMoveThreshold = 0.1f;
 	float fMove = sqrtf(pad.lx*pad.lx + pad.ly*pad.ly);
+	float fAxis = max(kMoveThreshold, 0.25f * fMove);
+	if (pad.ly >  fAxis) cmd.AddAction(ACTION_MOVE_FORWARD);
+	if (pad.ly < -fAxis) cmd.AddAction(ACTION_MOVE_BACKWARD);
+	if (pad.lx >  fAxis) cmd.AddAction(ACTION_MOVE_RIGHT);
+	if (pad.lx < -fAxis) cmd.AddAction(ACTION_MOVE_LEFT);
 	if (fMove > kMoveThreshold && fMove < 0.6f && !pPlayer->m_pVehicle)
 		cmd.AddAction(ACTION_WALK);               // (in a vehicle the walk key is the brake)
 

@@ -1,5 +1,10 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.32 (on the branch, no release yet)
+- Left stick: walking and driving begin at a third of the way (before: 0.43 of it, because the dead zone counted twice; 536: a stick at 0.4 did not move a car). Gas stays on / off as with the keys.
+- Self-tests `coop_selftest=ladder` and `=swim` (1 to 4 players in splitscreen).
+- 536: jump held brakes a car (60 m instead of 87 m) PASS.
+
 ## v2.31 (coop-run538), UNTESTED
 - Jump on a ladder (536: player 2 came off, player 1 on the host did not): after half a second of the game's own push the co-op code lets go for them and puts them up to 0.4 m back (`PushOffLadder`; the log says how far the game had moved them). Why the game's push moves player 1 nowhere is not proven: likely its collision check against the rungs, which takes back every very small step at a high frame rate.
 

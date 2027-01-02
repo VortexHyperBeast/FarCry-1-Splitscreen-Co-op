@@ -621,6 +621,86 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 		if (IEntity *pV = GetEntity(s_idMixVehicle))
 			pV->SetPos(s_vMixBoat + Vec3(0, 0, 0.2f));
 		return -1;
+	// ---- self-test "ladder": up by the stick, off by one press of the jump button
+	case 100:
+	{
+		MIX_LUA("Coop_TestLadder(%d);", (int)pEnt->GetId(), 0);
+		s_bMixOk = nR == 0 && pMe->m_stats.onLadder;
+		m_fNoFollowUntil = Now() + 3.0f;
+		CoopNetTellPlace(nSlot);
+		if (!s_bMixOk)
+		{
+			_snprintf(szText, nText, "ladder: %s", nR == 0 ? "the ladder did not take them" : (sz ? sz : "?"));
+			return nR == 2 ? 2 : 1;
+		}
+		Vec3 vTo = pMe->m_vLadderPosition - pEnt->GetPos();
+		Vec3 vLook(-60.0f, 0, RAD2DEG(atan2f(-vTo.x, vTo.y)));
+		(nSlot == 0 ? m_pGame->m_pClient->m_PlayerProcessingCmd : p.cmd).SetDeltaAngles(vLook);
+		s_vMixTo = pEnt->GetPos();
+		return -1;
+	}
+	case 101:
+		m_fNoFollowUntil = Now() + 3.0f;
+		_snprintf(szText, nText, "climbed %.1f m by the stick, %s the ladder", pEnt->GetPos().z - s_vMixTo.z, pMe->m_stats.onLadder ? "on" : "OFF");
+		s_bMixOk = pMe->m_stats.onLadder;
+		return pMe->m_stats.onLadder && pEnt->GetPos().z - s_vMixTo.z > 0.5f ? 0 : 1;
+	case 102:
+		_snprintf(szText, nText, "one press of jump: %s the ladder, weapon %d in hand", pMe->m_stats.onLadder ? "STILL on" : "off", pMe->GetSelectedWeaponId());
+		return !pMe->m_stats.onLadder && bArmed ? 0 : 1;
+	// ---- self-test "swim": 5 m under water, how far up in 1.2 s, without and with jump held
+	case 103:
+	case 105:
+	{
+		I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+		if (nStep == 105)
+		{
+			s_fMixLeft = pEnt->GetPos().z - s_fMixStart;
+			if (!pMe->IsSwimming())
+			{
+				s_bMixOk = false;
+				_snprintf(szText, nText, "jump under water: not swimming at %.1f %.1f %.1f", pEnt->GetPos().x, pEnt->GetPos().y, pEnt->GetPos().z);
+				return 2;
+			}
+		}
+		else
+		{
+			bool bFound = false;
+			Vec3 vMe = pEnt->GetPos();
+			for (float r = 10.0f; r <= 600.0f && !bFound; r += 15.0f)
+				for (int a = 0; a < 24 && !bFound; a++)
+				{
+					Vec3 v(vMe.x + r * cry_cosf(DEG2RAD(15.0f * a)), vMe.y + r * cry_sinf(DEG2RAD(15.0f * a)), vMe.z);
+					if (v.x < 20 || v.y < 20 || v.x > 2020 || v.y > 2020)
+						continue;
+					float fW = p3D->GetWaterLevel(&v), fG = p3D->GetTerrainElevation(v.x, v.y);
+					if (fG < 1.0f || fW - fG < 8.0f)
+						continue;
+					s_vMixTo = Vec3(v.x, v.y, fW - 5.0f);
+					bFound = true;
+				}
+			if (!bFound)
+			{
+				s_bMixOk = false;
+				_snprintf(szText, nText, "jump under water: no water 8 m deep within 600 m");
+				return 2;
+			}
+		}
+		m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 3.0f;
+		pEnt->SetPos(s_vMixTo);
+		CoopNetTellPlace(nSlot);
+		return -1;
+	}
+	case 104:     // (half a second later: swimming, what the move did to them is over)
+		m_fNoFollowUntil = Now() + 3.0f;
+		s_fMixStart = pEnt->GetPos().z;
+		return -1;
+	case 107:
+	{
+		float fUp = pEnt->GetPos().z - s_fMixStart;
+		_snprintf(szText, nText, "under water for 1.2 s at %.0f %.0f: %.1f m up with jump held, %.1f m without", s_vMixTo.x, s_vMixTo.y, fUp, s_fMixLeft);
+		return fUp > s_fMixLeft + 0.8f ? 0 : 1;
+	}
 	}
 	#undef MIX_LUA
 	return -1;
