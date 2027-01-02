@@ -1754,6 +1754,8 @@ void CCoopManager::CheckSpawnPlaces()
 					ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid, rwi_stop_at_pierceable, &gh, 1, pMe->GetPhysics(), pP1->GetPhysics()) <= 0)
 					continue;
 				v.z = gh.pt.z;
+				if (!SpotSafe(v, pMe, pP1) && SpotSafe(vPos, pMe, pP1))
+					continue;            // (not to an edge)
 				pMe->SetPos(v);
 				CoopTrack("P%d right in front of player 1 after the spawn: stepped %.1f m sideways to %.2f %.2f", i + 1, fStep, v.x, v.y);
 				bStepped = true;

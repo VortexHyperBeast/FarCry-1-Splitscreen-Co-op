@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.22 (in work), UNTESTED
+- Iron sights for players 2-4 (514, M4: the view zoomed, the gun stayed at the hip). They never had it: the original moves the gun only for its one player. Now it comes up in half a second to the same place, goes down the same way, at once for a reload, which also ends the zoom as for player 1 (`GunToSights`; also the second player of a joined PC).
+- Joining while the level runs: the check of the new place (not in player 1's view, not in a wall) is made at once instead of 1.5 s later. In Bunker that showed as a jump of 0.7 to 2.9 m (514, P2 of its list: 6 FAIL were this, nobody slid or was pushed). Its step to the side also never ends at an edge.
+
 ## v2.21 (coop-run514), UNTESTED
 - FIX (two-hour run on 499, "body broken" once on each joined copy while a level loaded, put right by the repair each time): the player's place became no number at the start of a level. Same engine gap as in Swamp: the start of its smoothing
   is never set in a new body, and a step without a state read before it took what the memory held (y was 7.6e31). Cause by reading and by the values in the log. Every new body on a joined PC now gets it set first (`CoopNetPrimeBody`).

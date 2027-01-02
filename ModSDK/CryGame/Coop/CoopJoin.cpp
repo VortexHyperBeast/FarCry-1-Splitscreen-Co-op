@@ -895,7 +895,7 @@ int CCoopManager::PlaceTestStep()
 			if (IEntity *pj = MAN(j))
 				s_vWas[j] = pj->GetPos();
 		Join(n, s_jt.nPad);
-		return 5;
+		return 8;      // (the place is checked and put right within the first moment)
 	case 603:
 		s_vJoin = MAN(n) ? MAN(n)->GetPos() : Vec3(0, 0, 0);
 		return 30;

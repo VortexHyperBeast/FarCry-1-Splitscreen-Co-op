@@ -216,6 +216,7 @@ public:
 	void SetFirstPersonOffset(const Vec3d &posOfs, const Vec3d &angOfs);
 #ifdef FC_LOCAL_COOP
 	//! Same, for one player (splitscreen: each player's weapon sways on its own).
+	void SetCoopFpvPos(int nSlot, const Vec3 &vPos) { if (nSlot > 0 && nSlot < COOP_SLOTS) m_coopFpvPos[nSlot] = vPos; }	//!< the gun up at the sights (players 2-4)
 	void SetFirstPersonOffsetFor(IEntity *pEntity, const Vec3d &posOfs, const Vec3d &angOfs);
 #endif
 	Vec3 GetFirstPersonOffset() { return m_fpvPosOffset; };

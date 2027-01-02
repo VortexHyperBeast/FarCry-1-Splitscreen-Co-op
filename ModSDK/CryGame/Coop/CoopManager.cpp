@@ -1591,7 +1591,8 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		}
 	}
 	m_players[nSlot].vSpawnPos = pEnt->GetPos();
-	m_players[nSlot].fSpawnCheck = Now() + 1.5f;
+	// (at a level start the world needs a moment; joining later: at once, not a jump 1.5 s after it)
+	m_players[nSlot].fSpawnCheck = Now() + (Now() > 15.0f ? 0.05f : 1.5f);
 	if (nSpot >= 0 && !SpotSafe(vFree - Vec3(0, 0, 0.1f), pNear, pEnt))
 		CoopTrack("P%d: no place clear of an edge or a slope, the best one was taken", nSlot + 1);
 	if (pBeside)
@@ -5636,7 +5637,7 @@ void CCoopManager::UpdateAfterClient()
 		UpdateGadgets(i, pPlayer, fFrameTime);
 		ScopeMoves(i, pPlayer);
 		const bool bScope = p.bAiming && !p.bBinoc && HasScope(pPlayer);
-		float fTarget = p.bAiming && (!bScope || IsScoped(i, pPlayer)) ? GetAimZoom(pPlayer) : 1.0f;
+		float fTarget = p.bAiming && (bScope ? IsScoped(i, pPlayer) : !pPlayer->m_stats.reloading) ? GetAimZoom(pPlayer) : 1.0f;
 		if (p.bBinoc)
 			fTarget = p.bAiming ? 8.0f : 4.0f;   // binoculars: 4x, 8x with LT held
 		float fStep = fFrameTime * 8.0f;
@@ -9772,6 +9773,31 @@ void CCoopManager::ScopeMoves(int nSlot, CPlayer *pPlayer)
 	}
 }
 
+// Iron sights: the gun comes up to the middle of the view in half a second and goes down the same
+// way. The original does that for player 1 only (WeaponScope.lua, target_pos; the same places here).
+void CCoopManager::GunToSights(int nSlot, CPlayer *pPlayer, bool bScope)
+{
+	static float s_fUp[COOP_MAX_PLAYERS];
+	static int s_nWeapon[COOP_MAX_PLAYERS];
+	CWeaponClass *pWeapon = pPlayer->GetSelectedWeapon();
+	if (nSlot <= 0 || nSlot >= COOP_MAX_PLAYERS || !pWeapon)
+		return;
+	const SCoopPlayer &p = m_players[nSlot];
+	if (s_nWeapon[nSlot] != pPlayer->GetSelectedWeaponId() || pPlayer->m_stats.reloading)
+		s_fUp[nSlot] = 0;            // (at once, as in the original)
+	s_nWeapon[nSlot] = pPlayer->GetSelectedWeaponId();
+	const bool bUp = p.bAiming && !bScope && !p.bBinoc && !p.bDowned && !p.idRide && pPlayer->IsAlive() && !pPlayer->m_pVehicle
+		&& !pPlayer->m_pMountedWeapon && !pPlayer->m_stats.reloading && !pPlayer->IsSwimming() && CanAim(pPlayer, false);
+	const float fStep = m_pGame->GetSystem()->GetITimer()->GetFrameTime() * 2.0f;
+	s_fUp[nSlot] = CLAMP(s_fUp[nSlot] + (bUp ? fStep : -fStep), 0.0f, 1.0f);
+	Vec3 v(0.11f, 0.09f, 0.05f);
+	if (stricmp(pWeapon->GetName().c_str(), "M4") == 0)
+		v = Vec3(0.09f, 0.01f, 0.03f);
+	else if (stricmp(pWeapon->GetName().c_str(), "MP5") == 0)
+		v = Vec3(0.05f, 0.04f, 0.03f);
+	pWeapon->SetCoopFpvPos(nSlot, v * s_fUp[nSlot]);
+}
+
 // What the original game sets while somebody aims: "aiming", and no running (iron sights too).
 void CCoopManager::AimState(int nSlot, CPlayer *pPlayer, bool bScope)
 {
@@ -9779,6 +9805,7 @@ void CCoopManager::AimState(int nSlot, CPlayer *pPlayer, bool bScope)
 	pPlayer->m_stats.aiming = p.bAiming;
 	if (p.bRemote)
 		return;            // (their own PC does this and sends where they are)
+	GunToSights(nSlot, pPlayer, bScope);
 	if (bScope && !IsScoped(nSlot, pPlayer))
 		pPlayer->m_stats.aiming = false;
 	pPlayer->m_stats.bForceWalk = pPlayer->m_stats.aiming && !p.bBinoc && !pPlayer->m_stats.reloading && CanAim(pPlayer, false);

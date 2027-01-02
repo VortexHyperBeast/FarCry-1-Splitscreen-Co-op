@@ -397,7 +397,7 @@ void CCoopManager::UpdateCouch(float fFrameTime)
 		UpdateGadgets(l, pPlayer, fFrameTime);
 		ScopeMoves(l, pPlayer);
 		const bool bScope = p.bAiming && !p.bBinoc && HasScope(pPlayer);
-		float fTarget = p.bAiming && (!bScope || IsScoped(l, pPlayer)) ? GetAimZoom(pPlayer) : 1.0f;
+		float fTarget = p.bAiming && (bScope ? IsScoped(l, pPlayer) : !pPlayer->m_stats.reloading) ? GetAimZoom(pPlayer) : 1.0f;
 		if (p.bBinoc)
 			fTarget = p.bAiming ? 8.0f : 4.0f;
 		float fStep = fFrameTime * 8.0f;
