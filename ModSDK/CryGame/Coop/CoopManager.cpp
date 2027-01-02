@@ -10021,6 +10021,8 @@ void CCoopManager::ScopeButtons(int nSlot, CPlayer *pPlayer, SCoopPadState &pad,
 		s_nScopeStep[nSlot] = nStep;
 		CoopTrack("P%d scope: zoom step %d (%.0fx)", nSlot + 1, nStep, fStep);
 	}
+	else
+		CoopTrack("P%d scope: stays at step %d, weapon %d has no step %d", nSlot + 1, nStep - nDir, (int)pPlayer->GetSelectedWeaponId(), nStep);
 }
 
 // Players 2-4 holding aim with such a weapon: not while down, riding, at a
