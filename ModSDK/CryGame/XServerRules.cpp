@@ -32,6 +32,11 @@ CXServerRules::CXServerRules()
 CXServerRules::~CXServerRules()
 {
 	ShutDown();
+#ifdef FC_LOCAL_COOP
+	if(m_pGameRulesObj)	// was never let go of: one rules table per load
+		m_pGameRulesObj->Release();
+	m_pGameRulesObj=NULL;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -86,6 +91,10 @@ bool CXServerRules::Init(CXGame *pGame, IConsole *pConsole,IScriptSystem *pScrip
 	}
 	
   //initialize rules
+#ifdef FC_LOCAL_COOP
+	if(m_pGameRulesObj)
+		m_pGameRulesObj->Release();
+#endif
 	m_pGameRulesObj=m_pScriptSystem->CreateEmptyObject();
 	
 	if(!m_pScriptSystem->GetGlobalValue("GameRules",m_pGameRulesObj))

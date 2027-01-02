@@ -34,6 +34,10 @@ m_pDEFAULTDefaultBehavior(NULL),
 m_pBehaviorTable(NULL),
 m_pBehaviorTableAVAILABLE(NULL),
 m_pBehaviorTableINTERNAL(NULL),
+#ifdef FC_LOCAL_COOP
+m_pSoundPackTable(NULL),
+m_pAnimationPackTable(NULL),
+#endif
 m_DamageGrenadeType(-1)
 {
 	m_pLog=NULL;
@@ -54,6 +58,12 @@ CAIHandler::~CAIHandler(void)
 	SAFE_RELEASE(m_pBehaviorTable);
 	SAFE_RELEASE(m_pBehaviorTableAVAILABLE);
 	SAFE_RELEASE(m_pBehaviorTableINTERNAL);
+#ifdef FC_LOCAL_COOP
+	// The original game never lets go of these two: every level load left the
+	// voice and animation packs of all its people in memory (about 1 MB).
+	SAFE_RELEASE(m_pSoundPackTable);
+	SAFE_RELEASE(m_pAnimationPackTable);
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -220,7 +230,9 @@ BEHAVIOR_DEFAULT:
 			m_CurrentBehaviorName = m_DefaultBehaviorName;
 		}
 
+#ifndef FC_LOCAL_COOP	// FindOrLoadTable makes its own, this one was lost
 		m_pDefaultBehavior = m_pScriptSystem->CreateEmptyObject();
+#endif
 
 		{
 			if (!(m_pDefaultBehavior = FindOrLoadTable(m_pBehaviorTable,m_DefaultBehaviorName.c_str())))
@@ -568,6 +580,11 @@ void	CAIHandler::DoChangeBehavior( )
 				m_pPreviousBehavior = m_pBehavior;
 
 			}
+#ifdef FC_LOCAL_COOP
+			// not remembered as the previous one: nobody else would let go of it
+			else if (m_pBehavior != m_pPreviousBehavior && m_pBehavior != pNextBehavior)
+				Release( &m_pBehavior );
+#endif
 		}
 		else
 		{

@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.23 (in work, UNTESTED)
+- Memory: +1 MB of scripts with every load (514 M2, 518 M5: about 210 script objects more per load held by C++, the tables reached from scripts constant). Very likely cause, found by reading: the original never releases the voice and animation pack of each person (`CAIHandler`: two per person, plus one empty table and some behaviours), so each load kept a whole old set of packs (600 KB of scripts for the voices alone). Released now; also the rules table of `CXServerRules`. In the original game and v1.78 too. Proof: M5 again, the "script objects held by the game's own code" and "scripts ... after" must stay flat.
+
 ## v2.22 (coop-run518), UNTESTED
 - Iron sights for players 2-4 (514, M4: the view zoomed, the gun stayed at the hip). They never had it: the original moves the gun only for its one player. Now it comes up in half a second to the same place, goes down the same way, at once for a reload, which also ends the zoom as for player 1 (`GunToSights`; also the second player of a joined PC).
 - Joining while the level runs: the check of the new place (not in player 1's view, not in a wall) is made at once instead of 1.5 s later. In Bunker that showed as a jump of 0.7 to 2.9 m (514, P2 of its list: 6 FAIL were this, nobody slid or was pushed). Its step to the side also never ends at an edge.
