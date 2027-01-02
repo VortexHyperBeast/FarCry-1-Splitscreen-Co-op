@@ -819,7 +819,20 @@ void CCoopManager::NetTestCompare(int nPC)
 		pe_status_dynamics sd;
 		if (pMoves && pMoves->GetPhysics() && pMoves->GetPhysics()->GetStatus(&sd))
 			vVel = sd.v;
-		float fOff = (v - w).Length(), fMay = (p.bDowned ? 2.0f : 1.2f) + 0.6f * vVel.Length();
+		// (a joined player's body here is put where their PC says: falling off Pier's cliff on run 540
+		// its own speed stayed near 0, and the picture 0.1 s behind counted as a wrong place. So also
+		// by the way it really went since the last look.)
+		static Vec3 s_vSeen[COOP_MAX_PLAYERS];
+		static float s_fSeen[COOP_MAX_PLAYERS], s_fSpeed[COOP_MAX_PLAYERS];
+		const float fSeenNow = CoopSeconds(), fAgo = fSeenNow - s_fSeen[n];
+		if (fAgo < 0 || fAgo > 0.15f)
+		{
+			float fWent = (v - s_vSeen[n]).Length();
+			s_fSpeed[n] = fAgo > 0 && fAgo < 1.0f && fWent < 60.0f * fAgo ? fWent / fAgo : 0;
+			s_vSeen[n] = v;
+			s_fSeen[n] = fSeenNow;
+		}
+		float fOff = (v - w).Length(), fMay = (p.bDowned ? 2.0f : 1.2f) + 0.6f * max(vVel.Length(), s_fSpeed[n]);
 		_snprintf(szKey, sizeof(szKey), "p%d pos", n);
 		DiffNote(nPC, CAT_PLAYERS, szKey, fOff > fMay, 2.0f, "P%d is %.1f m away from where they are here (%.1f %.1f %.1f, here %.1f %.1f %.1f)", n + 1, fOff, w.x, w.y, w.z, v.x, v.y, v.z);
 		if (n == nPC)
