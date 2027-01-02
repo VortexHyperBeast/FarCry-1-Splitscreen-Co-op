@@ -502,8 +502,33 @@ void CoopStackFrame(IScriptSystem *pSS, const char *szLevel)
 // process holds, and the largest hole left in its address space: a 32-bit game
 // stops when no hole is big enough, long before the PC's memory is full.
 //////////////////////////////////////////////////////////////////////
+static int s_nVoice[COOP_VOICE_KINDS], s_nVoiceSaid[COOP_VOICE_KINDS];
+
+void CoopVoiceNote(int nKind, const char *szWho, const char *szWhat)
+{
+	static const char *s_szKind[COOP_VOICE_KINDS] = { 0, 0, 0, "says", "voice is playing", "voice FAILED", "gesture", "gesture FAILED" };
+	if (nKind < 0 || nKind >= COOP_VOICE_KINDS)
+		return;
+	s_nVoice[nKind]++;
+	if (s_szKind[nKind] && s_nVoiceSaid[nKind] < 4)
+	{
+		s_nVoiceSaid[nKind]++;
+		CoopTrack("voices: %s: %s %s", szWho ? szWho : "", s_szKind[nKind], szWhat ? szWhat : "");
+	}
+}
+
+void CoopVoiceSay(const char *szWhen, bool bNew)
+{
+	CoopTrack("voices: %s, since the game was started: people with a voice pack %d, without %d, with a gesture pack %d; lines said %d, playing %d, failed %d; gestures %d, failed %d",
+		szWhen, s_nVoice[COOP_VOICE_PACK], s_nVoice[COOP_VOICE_NO_PACK], s_nVoice[COOP_GESTURE_PACK], s_nVoice[COOP_VOICE], s_nVoice[COOP_VOICE_PLAYED],
+		s_nVoice[COOP_VOICE_FAILED], s_nVoice[COOP_GESTURE], s_nVoice[COOP_GESTURE_FAILED]);
+	if (bNew)
+		memset(s_nVoiceSaid, 0, sizeof(s_nVoiceSaid));
+}
+
 void CoopMemorySay(IScriptSystem *pSS, bool bFull)
 {
+	CoopVoiceSay("now", false);
 	const DWORD nStart = GetTickCount();
 	SYSTEM_INFO si;
 	GetSystemInfo(&si);

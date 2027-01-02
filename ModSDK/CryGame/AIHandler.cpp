@@ -20,6 +20,7 @@
 #include <ILipSync.h>
 #ifdef FC_LOCAL_COOP
 #include "Coop/CoopNetPlayers.h"
+#include "Coop/CoopWatchdog.h"
 #endif
 
 //////////////////////////////////////////////////////////////////////
@@ -278,6 +279,11 @@ BEHAVIOR_DEFAULT:
 			m_pAnimationPackTable = FindOrLoadTable( pAnimPacksTable, aiAnimPackName );
 		}
 	}
+#ifdef FC_LOCAL_COOP
+	CoopVoiceNote(m_pSoundPackTable ? COOP_VOICE_PACK : COOP_VOICE_NO_PACK, pEntity->GetName(), 0);
+	if (m_pAnimationPackTable)
+		CoopVoiceNote(COOP_GESTURE_PACK, pEntity->GetName(), 0);
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -780,7 +786,11 @@ void	CAIHandler::DoReadibilityPack( const char* text )
 					puppet->InsertSubPipe(0,"special_pipe_anipack_wait");
 				}
 
+#ifdef FC_LOCAL_COOP
+				CoopVoiceNote(m_pEntity->StartAnimation( 0, aniName, layer, blendTime ) ? COOP_GESTURE : COOP_GESTURE_FAILED, m_pEntity->GetName(), aniName);
+#else
 				m_pEntity->StartAnimation( 0, aniName, layer, blendTime );
+#endif
 			}
 			if (pMostLikelyTable)
 				pMostLikelyTable->Release();
@@ -861,9 +871,13 @@ void	CAIHandler::DoReadibilityPack( const char* text )
 						if (!pLipSync->LoadDialog(sndName, volume, min, max, 30.f, 0))
 						{
 							GameWarning("CLipSync::LoadDialog failed !");
+#ifdef FC_LOCAL_COOP
+							CoopVoiceNote(COOP_VOICE_FAILED, m_pEntity->GetName(), sndName);
+#endif
 							return;
 						}
 #ifdef FC_LOCAL_COOP
+						CoopVoiceNote(COOP_VOICE, m_pEntity->GetName(), sndName);
 						CoopNetSpeech(m_pEntity, sndName, (int)volume, (float)min, (float)max);
 #endif
 					}
@@ -946,9 +960,15 @@ void CAIHandler::OnDialogLoaded(struct ILipSync *pLipSync)
 		GameWarning("CLipSync::PlayDialog failed !");
 		return ;
 	}
+#ifdef FC_LOCAL_COOP
+	CoopVoiceNote(COOP_VOICE_PLAYED, m_pEntity ? m_pEntity->GetName() : "", 0);
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////
 void CAIHandler::OnDialogFailed(struct ILipSync *pLipSync)
 {
+#ifdef FC_LOCAL_COOP
+	CoopVoiceNote(COOP_VOICE_FAILED, m_pEntity ? m_pEntity->GetName() : "", "(sound not loaded)");
+#endif
 }

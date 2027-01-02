@@ -17,6 +17,7 @@
 #ifdef FC_LOCAL_COOP
 
 #include "CoopManager.h"
+#include "CoopWatchdog.h"
 #include "CoopNetRoster.h"
 #include "CoopOnline.h"
 #include "Game.h"
@@ -617,6 +618,7 @@ static float s_fReportAt = 0;                 // CoopSeconds, ReportAfterLoad
 // log shows whether a restart or the next level left someone with empty hands.
 void CCoopManager::ReportAfterLoad()
 {
+	CoopVoiceSay("after the load", true);
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 	{
 		CPlayer *pMe = m_players[i].bActive ? GetPlayer(i == 0 ? GetP1Id() : m_players[i].id) : 0;
