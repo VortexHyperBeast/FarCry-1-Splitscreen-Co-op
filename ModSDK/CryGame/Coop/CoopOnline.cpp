@@ -570,13 +570,29 @@ bool CoopNetServerStarting(bool bListen)
 		CoopNetLinkHook();       // (before the first packet)
 		CoopNetWorldRole();      // (before the level's scripts load)
 		s_cl.szStop = "";
-		CoopTrack("online: this co-op game can be joined (port %s)", NetVar("sv_port") ? NetVar("sv_port")->GetString() : "?");
 		return true;
 	}
 	if (s_nMode == 1)
 		HostOff();
 	return bListen;
 }
+
+static int s_nOddPort = 0;       // the port this game got when the usual one was busy
+
+void CoopNetServerUp(int nPort)
+{
+	s_nOddPort = 0;
+	if (s_nMode != 1)
+		return;
+	if (s_nPort && nPort != s_nPort)
+	{
+		s_nOddPort = nPort;
+		CoopTrack("online: port %d is busy on this PC (another copy of the game?), this game is on port %d", s_nPort, nPort);
+	}
+	CoopTrack("online: this co-op game can be joined (port %d)", nPort);
+}
+
+int CoopNetOddPort() { return s_nMode == 1 ? s_nOddPort : 0; }
 
 void CoopNetServerGone()
 {

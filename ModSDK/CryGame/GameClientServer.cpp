@@ -71,6 +71,9 @@ bool CXGame::StartupServer(bool listen, const char *szName)
 		m_pRConSystem->OnServerCreated(m_pServer->m_pIServer);
 
 	m_pLog->Log("Server created");
+#ifdef FC_LOCAL_COOP
+	CoopNetServerUp(sv_port->GetIVal());      // (now it is known which port it got)
+#endif
 
 	//m_pServer->Update(); // server is created but map wasn't set yet we don't want to allow connects before
 

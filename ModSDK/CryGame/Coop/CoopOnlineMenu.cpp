@@ -158,7 +158,9 @@ static const char *s_szNoBody = "Connected. The host's game takes you in as soon
 static void StatusLine(const SCoopNetStatus &st, const string &szIP, char *sz, int nSize)
 {
 	sz[0] = 0;
-	if (st.nState == NET_HOSTING)
+	if (st.nState == NET_HOSTING && CoopNetOddPort() && !st.nPlayers)
+		_snprintf(sz, nSize, "Hosting, but another game on this PC uses the usual port: others may not find this one.");
+	else if (st.nState == NET_HOSTING)
 		_snprintf(sz, nSize, st.nPlayers == 1 ? "Hosting. 1 player from another PC is in." : "Hosting. %d players from other PCs are in.", st.nPlayers);
 	else if (st.bNoBody)
 		_snprintf(sz, nSize, "%s", s_szNoBody);

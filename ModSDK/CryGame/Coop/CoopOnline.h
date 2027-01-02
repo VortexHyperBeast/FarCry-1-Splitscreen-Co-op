@@ -96,6 +96,8 @@ void CoopNetFrame();                               // every frame, also in menus
 
 // Host.
 bool CoopNetServerStarting(bool bListen);          // a server is being made: does it listen?
+void CoopNetServerUp(int nPort);                    // the server runs, on this port
+int  CoopNetOddPort();                             // host: the port when the usual one was busy, else 0
 void CoopNetServerGone();
 void CoopNetLevelChange();                         // start or load: clients are sent off and come back
 bool CoopNetSlotReady(CXServerSlot *pSlot, const char *szColor, const char *szModel);   // a client has the level

@@ -739,6 +739,8 @@ void CCoopManager::DrawNetWait()
 			if (!s_bAsked)
 				s_szAddr = CoopNetAddresses();
 			s_bAsked = true;
+			if (CoopNetOddPort())
+				MenuText(60, 380, 680, 18, "Another game on this PC uses the usual port, so others may not find this one. Close it and host again.", 12, 1.0f, 0.8f, 0.3f, 1, 1);
 			_snprintf(sz, sizeof(sz), "Others join with ONLINE CO-OP > JOIN and your address: %s", s_szAddr.empty() ? "no network found" : s_szAddr.c_str());
 			sz[sizeof(sz) - 1] = 0;
 			MenuText(60, 396, 680, 20, sz, 12, 0.8f, 0.8f, 0.8f, 1, 1);
