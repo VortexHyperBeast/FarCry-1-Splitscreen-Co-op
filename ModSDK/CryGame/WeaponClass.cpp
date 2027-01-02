@@ -59,6 +59,7 @@ m_rWeaponSystem(rWeaponSystem)
 		m_coopAngOfs[i].Set(0,0,0);
 		m_coopFpvPos[i].Set(0,0,0);
 		m_coopLastUpdate[i] = 0;
+		m_coopOutOfScope[i] = -1.0f;
 	}
 #endif
 	m_ID = 0;
@@ -813,6 +814,19 @@ void CWeaponClass::Update(CPlayer *pPlayer)
 	float time = m_rWeaponSystem.GetGame()->GetSystem()->GetITimer()->GetCurrTime();
 
 #ifdef FC_LOCAL_COOP
+	// "When does the scope come down" is one value per kind of weapon: a teammate standing
+	// still with the same rifle cleared it every frame, so the scope stayed up while walking.
+	// (Also an online host's teammates, whose scripts run here too.)
+	int nScopeSlot = g_pCoop && pEntity && m_soWeaponClass ? g_pCoop->GetSlotOfEntity(pEntity->GetId()) : -1;
+	if (nScopeSlot >= COOP_SLOTS)
+		nScopeSlot = -1;
+	if (nScopeSlot >= 0)
+	{
+		if (m_coopOutOfScope[nScopeSlot] >= 0)
+			m_soWeaponClass->SetValue("outOfScopeTime", m_coopOutOfScope[nScopeSlot]);
+		else
+			m_soWeaponClass->SetToNull("outOfScopeTime");
+	}
 	// Each local player's weapon script update gets its own frame time.
 	int nUpdSlot = CoopSlotOf(pEntity);
 	if (nUpdSlot >= 0)
@@ -827,6 +841,15 @@ void CWeaponClass::Update(CPlayer *pPlayer)
 	else
 #endif
 	ScriptOnUpdate(time-m_fLastUpdateTime, pEntity);
+#ifdef FC_LOCAL_COOP
+	if (nScopeSlot >= 0)
+	{
+		float fOut = -1.0f;
+		if (!m_soWeaponClass->GetValue("outOfScopeTime", fOut))
+			fOut = -1.0f;
+		m_coopOutOfScope[nScopeSlot] = fOut;
+	}
+#endif
 
 	m_fLastUpdateTime = time;
 
