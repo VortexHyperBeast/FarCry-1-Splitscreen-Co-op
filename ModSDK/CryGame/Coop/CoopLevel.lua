@@ -1018,8 +1018,9 @@ end
 -- How many functions of ours lie around one of the game's: one or two is right. A number
 -- that grows from level to level means that something is wrapped again and again.
 if (not g_CoopDepth) then g_CoopDepth = {}; end
+if (not g_CoopDepthOld) then g_CoopDepthOld = {}; end      -- (the level before, see Coop_ResetLevel)
 function Coop_Wrapped(f, w)
-	local n = (g_CoopDepth[f] or 0) + 1;
+	local n = (g_CoopDepth[f] or g_CoopDepthOld[f] or 0) + 1;
 	g_CoopDepth[w] = n;
 	return w;
 end
@@ -1081,11 +1082,16 @@ function Coop_FailEvent(f, name)
 end
 
 g_CoopMissionWrapped = {};
+g_CoopMissionOld = {};
+function Coop_MissionKnown(f)
+	if (g_CoopMissionOld[f]) then g_CoopMissionWrapped[f] = 1; end
+	return g_CoopMissionWrapped[f];
+end
 function Coop_PatchMissionEvents()
 	if (type(Mission) ~= "table") then return; end
 	local todo = {};
 	for k, f in Mission do
-		if (type(k) == "string" and type(f) == "function" and strsub(k, 1, 6) == "Event_" and not g_CoopMissionWrapped[f]
+		if (type(k) == "string" and type(f) == "function" and strsub(k, 1, 6) == "Event_" and not Coop_MissionKnown(f)
 			and k ~= "Event_OutsideMap" and k ~= "Event_MissionFinished" and k ~= "Event_CutScene_FINAL") then
 			todo[k] = f;
 		end
@@ -3577,7 +3583,49 @@ g_CoopTouch = {};
 
 -- A level or save loads (ForgetBodies): ids and times of the level before mean
 -- nothing now. An id is used again for something else, and _time starts again.
+-- What takes up the scripts' memory, for the tester (coop_event=memory): entries reached from
+-- each global, each table counted once, where it is met first.
+function Coop_Census()
+	local before = gcinfo();
+	collectgarbage();
+	Game:CoopTrack("memory: scripts "..before.." KB, "..gcinfo().." KB after clearing up");
+	local seen, count, G = {}, {}, globals();
+	seen[G] = 1; seen[seen] = 1; seen[count] = 1;
+	for name, v in G do
+		if (type(v) == "table" and not seen[v]) then
+			local list, i, last, n = { v }, 1, 1, 0;
+			seen[v] = 1; seen[list] = 1;
+			while (i <= last) do
+				local t = list[i];
+				list[i] = nil;
+				i = i + 1;
+				for k, x in t do
+					n = n + 1;
+					if (type(x) == "table" and not seen[x]) then seen[x] = 1; last = last + 1; list[last] = x; end
+					if (type(k) == "table" and not seen[k]) then seen[k] = 1; last = last + 1; list[last] = k; end
+				end
+			end
+			count[name] = n;
+		end
+	end
+	local text = "";
+	for r = 1, 24 do
+		local best, most = nil, 0;
+		for name, n in count do if (n > most) then best = name; most = n; end end
+		if (not best) then break; end
+		count[best] = nil;
+		text = text.." "..tostring(best).."="..most;
+		if (mod(r, 8) == 0) then Game:CoopTrack("memory: script entries:"..text); text = ""; end
+	end
+	if (text ~= "") then Game:CoopTrack("memory: script entries:"..text); end
+	Coop_WrapReport("now");
+end
+
 function Coop_ResetLevel()
+	-- Only this level's and the last one's: these tables kept every level's functions for good.
+	g_CoopDepthOld = g_CoopDepth; g_CoopDepth = {};
+	g_CoopMissionOld = g_CoopMissionWrapped; g_CoopMissionWrapped = {};
+	if (g_NWMis) then g_NWMisOld = g_NWMis; g_NWMis = {}; end
 	g_CoopHeliHit = {};
 	g_CoopSavedSeat = {};
 	g_CoopTrigBy = {};

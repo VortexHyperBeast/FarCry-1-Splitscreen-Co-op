@@ -57,8 +57,9 @@ end
 -- How many functions of ours lie around one of the game's: one or two is right. A number
 -- that grows from level to level means that something is wrapped again and again.
 if (not g_CoopDepth) then g_CoopDepth = {}; end
+if (not g_CoopDepthOld) then g_CoopDepthOld = {}; end      -- (the level before, see Coop_ResetLevel)
 function Coop_Wrapped(f, w)
-	local n = (g_CoopDepth[f] or 0) + 1;
+	local n = (g_CoopDepth[f] or g_CoopDepthOld[f] or 0) + 1;
 	g_CoopDepth[w] = n;
 	return w;
 end
@@ -566,9 +567,11 @@ function Coop_NW_Patch()
 	if (g_CoopNetRole == 1 and type(Mission) == "table") then
 		local todo = {};
 		for k, f in Mission do
-			if (type(k) == "string" and type(f) == "function" and not g_NWMis[f]) then
+			if (type(k) == "string" and type(f) == "function" and g_NWMisOld and g_NWMisOld[f]) then
+				g_NWMis[f] = 1;
+			elseif (type(k) == "string" and type(f) == "function" and not g_NWMis[f]) then
 				-- (events: after CoopLevel.lua's own wrapper is on them)
-				if (strsub(k, 1, 6) ~= "Event_" or (g_CoopMissionWrapped and g_CoopMissionWrapped[f])) then todo[k] = f; end
+				if (strsub(k, 1, 6) ~= "Event_" or (Coop_MissionKnown and Coop_MissionKnown(f))) then todo[k] = f; end
 			end
 		end
 		for k, f in todo do

@@ -561,7 +561,7 @@ void CoopMemorySay(IScriptSystem *pSS, bool bFull)
 		if (nBusy + nOpen >= (1 << 20))
 			CoopTrack("memory: heap %u: %u MB in use in %u blocks, %u MB free inside it", (unsigned)h, (unsigned)(nBusy >> 20), nBlocks, (unsigned)(nOpen >> 20));
 	}
-	const char *szDump = "if (System and System.DumpMemStats) then System:DumpMemStats(); end";
+	const char *szDump = "if (Coop_Census) then Coop_Census(); end; if (System and System.DumpMemStats) then System:DumpMemStats(); end";
 	if (pSS)
 		pSS->ExecuteBuffer(szDump, strlen(szDump));
 	CoopTrack("memory: looked at everything in %u ms, the engine's own list is in log.txt", (unsigned)(GetTickCount() - nStart));
