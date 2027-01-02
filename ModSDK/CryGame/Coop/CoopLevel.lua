@@ -3590,6 +3590,7 @@ function Coop_Census()
 	if (collectgarbage) then collectgarbage(); end
 	Game:CoopTrack("memory: scripts "..before.." KB, "..gcinfo().." KB after clearing up");
 	local seen, count, G = {}, {}, globals();
+	local tables, entries, funcs = 0, 0, 0;
 	seen[G] = 1; seen[seen] = 1; seen[count] = 1;
 	for name, v in G do
 		if (type(v) == "table" and not seen[v]) then
@@ -3599,15 +3600,20 @@ function Coop_Census()
 				local t = list[i];
 				list[i] = nil;
 				i = i + 1;
+				tables = tables + 1;
 				for k, x in t do
 					n = n + 1;
+					if (type(x) == "function" and not seen[x]) then seen[x] = 1; funcs = funcs + 1; end
 					if (type(x) == "table" and not seen[x]) then seen[x] = 1; last = last + 1; list[last] = x; end
 					if (type(k) == "table" and not seen[k]) then seen[k] = 1; last = last + 1; list[last] = k; end
 				end
 			end
 			count[name] = n;
+			entries = entries + n;
 		end
 	end
+	-- (the same here and more KB = held by the game's own code or inside our functions, not by a table)
+	Game:CoopTrack("memory: reached from the scripts: "..tables.." tables, "..entries.." entries, "..funcs.." functions");
 	local text = "";
 	for r = 1, 24 do
 		local best, most = nil, 0;

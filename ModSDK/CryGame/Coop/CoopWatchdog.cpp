@@ -534,8 +534,33 @@ void CoopMemorySay(IScriptSystem *pSS, bool bFull)
 	const char *szLua = "if (gcinfo and Game and Game.CoopTrack) then Game:CoopTrack(\"memory: scripts \"..gcinfo()..\" KB\"); end";
 	if (pSS)
 		pSS->ExecuteBuffer(szLua, strlen(szLua));
+	// (The engine numbers every look-up of a script function, never reusing a number, and the
+	// script's numbers are exact up to 16.7 million only.)
+	HSCRIPTFUNCTION hF = pSS ? pSS->GetFunctionPtr("tostring") : 0;
+	if (hF)
+	{
+		CoopTrack("memory: %u script function handles given out so far", (unsigned)hF);
+		pSS->ReleaseFunc(hF);
+	}
 	if (!bFull)
 		return;
+	// How many script objects the C++ side holds: the highest number among 4000 new ones, less those.
+	if (pSS)
+	{
+		const int kTry = 4000;
+		static IScriptObject *s_try[kTry];
+		int nMost = 0;
+		for (int i = 0; i < kTry; i++)
+		{
+			s_try[i] = pSS->CreateEmptyObject();
+			if (s_try[i] && s_try[i]->GetRef() > nMost)
+				nMost = s_try[i]->GetRef();
+		}
+		for (int i = kTry - 1; i >= 0; i--)
+			if (s_try[i])
+				s_try[i]->Release();
+		CoopTrack("memory: about %d script objects held by the game's own code", nMost - kTry);
+	}
 	// In use, or given back and only kept by the heap?
 	HANDLE heaps[64];
 	DWORD nHeaps = GetProcessHeaps(64, heaps);
