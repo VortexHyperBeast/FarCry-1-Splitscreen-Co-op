@@ -5,7 +5,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 
 ## Rules (Vortex)
 - Save tokens: strongest model only for hard problems; search for lines, don't read whole files, logs or HISTORY.md; few small screenshots as proof; one build per test round; short messages.
-- Away until about 2027-01-02 01:30 UTC: work on alone, no progress messages, one short report at the end (what works and how tested, built but untested, broken, choices, needs, link). Order: crashes and lost progress, broken features, stutter and loading, unfinished wishes, native feel, small own ideas (switchable; write big ones down).
+- Away again since 2027-01-02 02:05 UTC (no return time given): work on alone, no progress messages, one short report at the end (what works and how tested, built but untested, broken, choices, needs, link). Order: crashes and lost progress, broken features, stutter and loading, unfinished wishes, native feel, small own ideas (switchable; write big ones down).
 - Find the real cause first. Never repeat a failed attempt unchanged; after 3 tries or 45 min save what was learned and go on. "Fixed" = seen working in the game; otherwise say "compiles" or "self-test only". Never weaken a test to make it pass.
 - Do the obvious expected behaviour; think through down / revive, vehicle, checkpoint load, level change, leave / join, for every player, splitscreen and online.
 - Test PC: only the one allowed (the other one is off limits until Vortex says so). Never start single-player or touch existing saves. No force-push, no full release, no other branch than your own.

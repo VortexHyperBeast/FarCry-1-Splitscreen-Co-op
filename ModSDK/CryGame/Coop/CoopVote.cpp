@@ -481,6 +481,8 @@ void CCoopManager::DrawVote()
 			if (!bHave)
 				szBtn[nBtn++] = sz;
 		}
+		else if (i == 0)
+			szBtn[nBtn++] = "SPACE";      // (player 1 at the keyboard beside others with controllers)
 	}
 	IRenderer *pRenderer = m_pGame->GetSystem()->GetIRenderer();
 	int W = pRenderer ? pRenderer->GetWidth() : 0, H = pRenderer ? pRenderer->GetHeight() : 0;

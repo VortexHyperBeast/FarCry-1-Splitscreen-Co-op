@@ -3,6 +3,9 @@
 ## v2.21 (in work), UNTESTED
 - FIX (two-hour run on 499, "body broken" once on each joined copy while a level loaded, put right by the repair each time): the player's place became no number at the start of a level. Same engine gap as in Swamp: the start of its smoothing
   is never set in a new body, and a step without a state read before it took what the memory held (y was 7.6e31). Cause by reading and by the values in the log. Every new body on a joined PC now gets it set first (`CoopNetPrimeBody`).
+- Second look at everything new since v2.12 (skip votes, held buttons, scopes, hold-to-aim, smooth animations), by reading: FIX a controller that goes away (battery, cable) with the trigger held left the aim or scope up for good, for players 1-4
+  (not the others of a joined PC); the skip text names SPACE too when player 1 plays with the keyboard beside others with controllers.
+  Note, not changed: somebody whose controller is off can't vote, so a scene plays to its end.
 - MEASURE (499, two hours online: Pier again 736 MB instead of 517, flat while standing in a level, so it grows with loads, not with time): "memory:" lines five seconds into every level and load (own memory, largest hole in the addresses,
   script heap); `coop_event=memory` = heaps in use / free inside, and the engine's own list. Cause not known: nothing of ours that is kept per level and big was found by reading.
 

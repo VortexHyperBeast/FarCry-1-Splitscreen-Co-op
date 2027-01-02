@@ -2273,6 +2273,16 @@ bool CoopSightClear(IPhysicalWorld *pWorld, const Vec3 &vFrom, const Vec3 &vTo, 
 
 static unsigned int CoopButtonFromName(const char *sz);
 static bool s_bPadAim = false;      // player 1 aims by the controller (PadAimP1)
+
+// This player's controller has been away for half a second (one missed read is not away).
+static bool PadAway(int nSlot, bool bHere)
+{
+	static float s_fHere[COOP_MAX_PLAYERS];
+	const float fNow = CoopSeconds();
+	if (bHere || fNow < s_fHere[nSlot])
+		s_fHere[nSlot] = fNow;
+	return fNow - s_fHere[nSlot] > 0.5f;
+}
 struct SSimStep { float fAt; int nKind; int nPlayer; unsigned int nMask; float fSec; float st[4]; char szTarget[64]; };
 static std::vector<SSimStep> s_sim;
 static float s_fSimEnd = 0;
@@ -4970,6 +4980,14 @@ void CCoopManager::UpdateBeforeClient()
 				PadAimP1(pP1);
 		}
 	}
+	// The controller went away (battery, cable, given to somebody else) with the trigger held: nobody would let go of it.
+	const bool bP1Away = PadAway(0, coop_p1_pad->GetIVal() && m_players[0].nPad >= 0 && m_input.GetPad(m_players[0].nPad).connected);
+	if (bInGame && bP1Away && (m_players[0].bAiming || s_bPadAim))
+	{
+		m_players[0].bAiming = m_players[0].bSprint = false;
+		if (CPlayer *pP1 = GetPlayer(GetP1Id()))
+			PadAimP1(pP1);
+	}
 }
 
 // The game's hints name keyboard keys ("Press DROPWEAPON (Default J) to drop ...",
@@ -5407,6 +5425,8 @@ void CCoopManager::UpdateAfterClient()
 				p.bAiming = p.bSprint = false;
 			}
 		}
+		if (!p.bRemote && PadAway(i, p.nPad >= 0 && m_input.GetPad(p.nPad).connected))
+			p.bAiming = p.bSprint = false;    // (controller gone with the trigger held: the scope would stay up)
 
 		// Same as the client does for the local player in single player. The
 		// weapon scripts play the first-person reload, grenade and fire animations
