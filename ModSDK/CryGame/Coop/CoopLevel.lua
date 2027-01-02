@@ -3587,7 +3587,7 @@ g_CoopTouch = {};
 -- each global, each table counted once, where it is met first.
 function Coop_Census()
 	local before = gcinfo();
-	collectgarbage();
+	if (collectgarbage) then collectgarbage(); end
 	Game:CoopTrack("memory: scripts "..before.." KB, "..gcinfo().." KB after clearing up");
 	local seen, count, G = {}, {}, globals();
 	seen[G] = 1; seen[seen] = 1; seen[count] = 1;
