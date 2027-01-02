@@ -1,0 +1,7 @@
+run=504
+sha=8b1a1fb71d862a26c2d11adbe04ab1e1e21f8eab
+ref=claude/project-thread-jnxy03
+outcome=success
+error_lines=0
+release=success
+package=success
