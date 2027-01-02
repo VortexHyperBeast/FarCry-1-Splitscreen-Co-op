@@ -1493,6 +1493,8 @@ function Coop_PatchClass(name)
 			if (type(t) == "table") then
 				for k, s in t do
 					if (type(s) == "table" and type(s.OnBind) == "function") then s.OnBind = Coop_MakeAs(s.OnBind, 2); end
+					-- "Press USE to use the machinegun": the game told only player 1
+					if (i == 1 and type(s) == "table" and type(s.OnContact) == "function") then s.OnContact = Coop_MakeAs(s.OnContact, 2); end
 				end
 			end
 		end
