@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.33 (on the branch, no release yet)
+- Player 1 off a ladder: on 540 they came off after 0.26 s and were taken again about 0.8 s later, just after the refusing ended. The joined player stands right where they land (1.1 m from the ladder), so they most likely slide off them back to the ladder (inferred from the positions, not logged). Player 2 has nobody below and comes off. Now the ladder takes a player who jumped off only when they walk forward again (1 s at the earliest), or after 5 s. The test is unchanged. Compiles.
+
 ## v2.32 (coop-run540), UNTESTED
 - Gestures after a checkpoint load, compared on 538 (Pier): played directly they worked 4 of 4 with the release of the packs (v2.23) on, and no request found a pack missing. Asked for through the AI they reached the enemy 2 of 8 times with it on, 5 of 8 with it off (calm enemies 0 of 4 and 1 of 4): the AI drops requests either way. Few tries, so the difference in the AI's share is not explained; the packs are there. Closed.
 - Jump off a ladder, player 1 on the host (FAIL on 535, 536, 538). By 538's log they did come off: they fell 1.6 m, landed against the teammate standing below, and the ladder took them again at once. Now no ladder takes a player for 0.8 s after they jumped off one; the one they still stand in takes them when they walk on. Host and joined PC alike, keyboard too. Log: "off it after ... s", "jumped off a ladder ... does not take them".

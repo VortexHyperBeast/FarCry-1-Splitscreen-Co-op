@@ -38,6 +38,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 - Respawn after bleeding out = option, off by default.
 
 ## Open bugs
+- Player 1 off a ladder with a teammate standing right below: taken by it again (FAIL on 535, 536, 538, 540; nobody gets stuck). Fix in v2.33, on the branch, UNTESTED. If it fails again: leave it.
 - Black pipes in Bunker (pictures of 514, three copies on that PC): not seen again in any start of 514 and 518 or after joins; cause unknown, not the kept shaders.
 - Never tested: long drives with the flicker fix; ALT+TAB online in exclusive fullscreen (U6, needs a second PC: two copies on one PC take each other's screen).
 - All pads drive player 1 when Steam Input is on: Steam > Far Cry > Properties > Controller > disable it.

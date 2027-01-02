@@ -3881,9 +3881,10 @@ function Coop_LeaveVehicle(id)
 end
 
 -- Jumped off a ladder (run 538: player 1 came off, fell 1.6 m, slid off the teammate behind
--- them back against the ladder and hung on it again, all within two seconds): for 0.8 s no
--- ladder takes them. One they then still stand in takes them when they walk on
--- (Coop_LadderAgain, from CCoopManager::LadderMove).
+-- them back against the ladder and hung on it again, all within two seconds; run 540: the same
+-- with 0.8 s of refusing, they touched it just after that): no ladder takes them until they
+-- walk forward again, 1 s after the jump at the earliest (Coop_LadderAgain, from
+-- CCoopManager::LadderMove), or for 5 s.
 g_CoopLadJump = {};
 g_CoopLadIgn = {};
 function Coop_MakeLadderEnter(f)
@@ -3891,7 +3892,7 @@ function Coop_MakeLadderEnter(f)
 	return Coop_Wrapped(f, function(self, p)
 		if (type(p) == "table" and p.id and g_CoopLadJump[p.id] and type(_time) == "number") then
 			local d = _time - g_CoopLadJump[p.id];
-			if (d >= 0 and d < 0.8) then
+			if (d >= 0 and d < 5) then
 				if (g_CoopLadIgn[p.id] ~= self) then Coop_Log(tostring(p:GetName()).." jumped off a ladder "..format("%.2f", d).." s ago: "..tostring(self:GetName()).." does not take them"); end
 				g_CoopLadIgn[p.id] = self;
 				return;
@@ -3915,6 +3916,7 @@ function Coop_LadderAgain(id)
 	g_CoopLadJump[id] = nil;
 	local p = System:GetEntity(id);
 	if (not l or type(p) ~= "table" or p.ladder or not g_CoopLadEnter) then return; end
+	Coop_Log(tostring(p:GetName()).." walks on: "..tostring(l:GetName()).." takes them again");
 	Coop_CallAs(p, g_CoopLadEnter, { l, p; n = 2 });
 end
 
