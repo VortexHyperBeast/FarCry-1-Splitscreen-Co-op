@@ -5331,6 +5331,7 @@ void CCoopManager::UpdateAfterClient()
 	LogModules();
 	if (!CanSpawnNow())
 		return;
+	CheckGunShown();
 	if (m_bGuest)
 	{
 		UpdateNetClient();
@@ -9746,6 +9747,97 @@ bool CCoopManager::IsScoped(int nSlot, CPlayer *pPlayer)
 	return p.bAiming && !p.bBinoc && !p.bDowned && !p.idRide && pPlayer->IsAlive() && !pPlayer->m_pVehicle
 		&& !pPlayer->m_pMountedWeapon && !pPlayer->m_stats.reloading && !pPlayer->IsSwimming() && !IsCutscene()
 		&& !s_bScopeWalked[nSlot] && HasScope(pPlayer);
+}
+
+// The gun in the hands of everybody who plays at this PC is on their screen. The scripts show it
+// when it is taken in hand, but only if the player lives and is the one at the screen at that
+// moment: a joined player's body gets its gun before its health (Pier, 524: nothing drawn, ammo
+// and shots all right, the next weapon showed). Same watch for every other way to a body or gun.
+void CCoopManager::CheckGunShown()
+{
+	static EntityId s_idBody[COOP_MAX_PLAYERS] = { 0, 0, 0, 0 };
+	static float s_fBody[COOP_MAX_PLAYERS], s_fSince[COOP_MAX_PLAYERS];
+	static bool s_bSaid[COOP_MAX_PLAYERS];
+	static int s_nTries[COOP_MAX_PLAYERS];
+	static float s_fLastTry[COOP_MAX_PLAYERS];
+	if (!m_bGuest && !IsCoopSession())
+		return;
+	const float fNow = CoopSeconds();
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+	{
+		const SCoopPlayer &p = m_players[i];
+		const EntityId id = i == 0 ? GetP1Id() : p.id;
+		CPlayer *pMe = (i == 0 || (p.bActive && !p.bRemote)) ? GetPlayer(id) : 0;
+		IEntity *pEnt = pMe ? pMe->GetEntity() : 0;
+		if (!pEnt)
+		{
+			s_idBody[i] = 0;
+			s_fSince[i] = 0;
+			continue;
+		}
+		if (s_idBody[i] != id)
+		{
+			s_idBody[i] = id;
+			s_fBody[i] = fNow;
+			s_fSince[i] = 0;
+			s_bSaid[i] = false;
+			s_nTries[i] = 0;
+		}
+		CPlayer::PlayerStats &st = pMe->m_stats;
+		const int nGun = pMe->GetSelectedWeaponId();
+		CWeaponClass *pW = nGun > 0 ? pMe->GetSelectedWeapon() : 0;
+		IEntityCharacter *pCI = pEnt->GetCharInterface();
+		ICryCharInstance *pWant = pW ? pW->GetCoopCharacter(i) : 0;
+		if (!pWant || !pCI || !pMe->IsAlive() || st.health <= 0 || p.bDowned || p.idRide || pMe->m_pVehicle || pMe->m_pMountedWeapon
+			|| !pMe->m_bFirstPerson || st.reloading || st.onLadder || pMe->IsSwimming() || p.bBinoc || (i > 0 && p.bAiming) || IsCutscene())
+		{
+			s_fSince[i] = 0;
+			continue;
+		}
+		const bool bNone = !pCI->GetCharacter(1);
+		if (!bNone && st.drawfpweapon)
+		{
+			s_fSince[i] = 0;
+			if (!s_bSaid[i] && fNow - s_fBody[i] > 3.0f)
+			{
+				s_bSaid[i] = true;
+				CoopTrack("gun on the screen: P%d yes (weapon %d)", NumOf(i), nGun);
+			}
+			continue;
+		}
+		if (s_fSince[i] <= 0)
+			s_fSince[i] = fNow;
+		const bool bNewBody = fNow - s_fBody[i] < 3.0f;
+		if (fNow - s_fSince[i] < (bNewBody ? 0.1f : 0.5f))
+			continue;
+		// (hidden again and again: then something wants it so, left alone for a while)
+		if (s_nTries[i] >= 3 && fNow - s_fLastTry[i] < 20.0f)
+			continue;
+		if (s_nTries[i] >= 3)
+			s_nTries[i] = 0;
+		s_fSince[i] = 0;
+		if (i == 0)
+		{
+			// (a scope or the binoculars hide it on purpose)
+			RunScript("g_CoopGunHid = 0; if (ClientStuff and ClientStuff.vlayers and (ClientStuff.vlayers:IsActive(\"Binoculars\") or ClientStuff.vlayers:IsActive(\"WeaponScope\"))) then g_CoopGunHid = 1; end");
+			int nHid = 0;
+			if (CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopGunHid", nHid) && nHid)
+				continue;
+		}
+		s_nTries[i]++;
+		s_fLastTry[i] = fNow;
+		{
+			SCoopLocalAs as(m_bGuest ? i : 0);
+			const EntityId idPrev = m_bGuest ? INVALID_WID : BeginPartnerScope(id);
+			pMe->SelectWeapon(-1, false);
+			pMe->SelectWeapon(nGun, false);
+			st.drawfpweapon = true;
+			if (!m_bGuest)
+				EndPartnerScope(idPrev);
+		}
+		CoopTrack("%sgun on the screen: P%d did not see weapon %d (%s), taken out again: %s", bNewBody ? "" : "error: ", NumOf(i), nGun,
+			bNone ? "no model in the hands" : "hidden", pMe->GetSelectedWeaponId() == nGun && pCI->GetCharacter(1) ? "there now" : "STILL not");
+	}
 }
 
 // As the original game does with its scope (BasicWeapon.lua, outOfScopeTime): half a second of moving on

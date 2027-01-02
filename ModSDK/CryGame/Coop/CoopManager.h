@@ -338,6 +338,7 @@ private:
 	float GetAimZoom(CPlayer *pPlayer); // players 2-4: zoom of their weapon when aiming
 	void  DropViewLayers(CPlayer *pPlayer);     // own player down: game's scope and binoculars off
 	bool  CanAim(CPlayer *pPlayer, bool bScopeOnly);
+	void  CheckGunShown();                                     // every player on this PC sees the gun they hold
 	void  ScopeMoves(int nSlot, CPlayer *pPlayer);              // walking takes the scope down, as in the original
 	void  AimState(int nSlot, CPlayer *pPlayer, bool bScope);   // aiming / no running while it lasts
 	void         GunToSights(int nSlot, CPlayer *pPlayer, bool bScope);     // iron sights: the gun up (players 2-4)
