@@ -563,6 +563,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.vSpawnPos = Vec3(0, 0, 0);
 		p.nRideAnimTries = 0;
 		p.fBHeld = -1;
+		p.fLadderOff = 0;
 		p.bBProne = false;
 		p.fWeaponHeld = -1;
 		p.bWeaponDropped = false;
@@ -1962,6 +1963,7 @@ void CCoopManager::CheckPlayers()
 		p.nRideWeapon = -1;
 		p.fAutoRideUntil = Now() + 8.0f;   // into player 1's vehicle, if they start in one
 		p.fBHeld = -1;
+		p.fLadderOff = 0;
 		p.bBProne = false;
 		p.fWeaponHeld = -1;
 		p.bWeaponDropped = false;
@@ -5251,8 +5253,8 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	if (pad.lx >  kMoveThreshold) cmd.AddAction(ACTION_MOVE_RIGHT);
 	if (pad.lx < -kMoveThreshold) cmd.AddAction(ACTION_MOVE_LEFT);
 	float fMove = sqrtf(pad.lx*pad.lx + pad.ly*pad.ly);
-	if (fMove > kMoveThreshold && fMove < 0.6f)
-		cmd.AddAction(ACTION_WALK);
+	if (fMove > kMoveThreshold && fMove < 0.6f && !pPlayer->m_pVehicle)
+		cmd.AddAction(ACTION_WALK);               // (in a vehicle the walk key is the brake)
 
 	// Sprint: click the left stick, lasts until the stick is let go.
 	if (pPlayer->m_pVehicle || (CoopNetClient() && CoopNetRideOf(pPlayer->GetEntity()->GetId())))
@@ -5300,7 +5302,23 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	// Buttons.
 	if (pad.Held(bnd[COOP_ACT_FIRE]))   cmd.AddAction(ACTION_FIRE0);
 	if (pad.Pressed(bnd[COOP_ACT_GRENADE])) cmd.AddAction(ACTION_FIRE_GRENADE);
-	if (pad.Pressed(bnd[COOP_ACT_JUMP])) cmd.AddAction(ACTION_JUMP);
+	// Jump: once per press. The game's own key counts for as long as it is held, and three things
+	// need that: coming up in the water, braking a vehicle and letting go of a ladder (the game
+	// pushes them back by 1 m a second). On a ladder one press is enough: pushed until they are off.
+	{
+		bool bPress = pad.Pressed(bnd[COOP_ACT_JUMP]) != 0;
+		if (!pPlayer->m_stats.onLadder || p.bDowned)
+			p.fLadderOff = 0;
+		else if (bPress)
+		{
+			p.fLadderOff = 1.5f;
+			CoopTrack("P%d jump on a ladder: letting go", nSlot + 1);
+		}
+		else if (p.fLadderOff > 0)
+			p.fLadderOff -= fFrameTime;
+		if (bPress || p.fLadderOff > 0 || (pad.Held(bnd[COOP_ACT_JUMP]) && (pPlayer->m_pVehicle || pPlayer->IsSwimming())))
+			cmd.AddAction(ACTION_JUMP);
+	}
 	// Crouch button (B / Circle): a tap crouches or stands up again (on release),
 	// holding it lies down until it is let go. In a vehicle a press re-centres
 	// the camera, as the crouch key does.

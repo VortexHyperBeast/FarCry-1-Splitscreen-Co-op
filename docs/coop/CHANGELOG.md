@@ -1,10 +1,12 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.29 (in work, no build yet)
+## v2.29 (coop-run536), UNTESTED
+- Controllers, all players: a press of jump on a ladder lets go of it (535, Carrier: STILL on the ladder; the game pushes back only while the key is held, the pad gave one picture's worth). For the same reason jump held now swims up and brakes a vehicle, as the key does.
+- A lightly pushed stick no longer brakes a car (it means "walk" on foot, and the walk key is the brake in a vehicle).
 - Players 2-4 read "Press USE to use the machinegun" at a mounted gun like player 1 (the game told only player 1; seen missing on 534).
 - The version number is back in the menu and the release name (empty in 534 and 535); a build stops when it is missing.
 
-## v2.28 (coop-run535), UNTESTED
+## v2.28 (coop-run535): gun seat 3 x 19/0, French prompt PASS
 - Players stay in a car they have taken when the level orders its enemy crew out (531, Training: an enemy ran into `make_buggy_ai_exit_buggy1` and both players stood beside the buggy; 14 such orders in Training, Boat, Swamp, all meant for enemies; the original game does it too). `Coop_KeepCar`.
 - French: "Appuyez sur la touche UTILISER pour ..." names the player's own button or key too.
 

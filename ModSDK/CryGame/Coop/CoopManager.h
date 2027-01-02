@@ -118,6 +118,7 @@ struct SCoopPlayer
 	int         nDropPickups;    // result of that listing (-1 = not yet), for the self-test
 	int         nDropWeaponAfter;
 	float       fBHeld;          // seconds held, -1 = not held
+	float       fLadderOff;      // jump pressed on a ladder: seconds left of being pushed off it
 	bool        bBProne;         // this hold made them lie down
 	// Tracker: last logged values (coop_tracker.log).
 	int         nTrkHealth, nTrkArmor, nTrkStance, nTrkLight, nTrkVehicle, nTrkAlive;
