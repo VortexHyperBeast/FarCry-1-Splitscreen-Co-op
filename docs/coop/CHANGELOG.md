@@ -1,12 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.33 (on the branch, no release yet)
+## v2.33 (coop-run544), UNTESTED
 - Sync check (test tool): one FAIL in Pier in the hour online on 540 was the check's fault. Player 2 fell 125 m off the cliff; the third PC's picture of them was 2.4 m behind, and the check knew the body's own speed only, which stays near 0 for a joined player. It now also takes the way the body really went.
 - Ladder self-test: after the jump each player walks back to the same ladder and must be on it again.
 - Read through everything that is new since v2.19 (499), two holes found by reading, neither seen in the game: a player revived on a joined PC could miss the repair against a body without a place (v2.21) when the new body got the old one's address in memory; a car whose enemy driver is out while a player rides along kept its AI switched on. Both fixed, compile only.
 - Player 1 off a ladder: on 540 they came off after 0.26 s and were taken again about 0.8 s later, just after the refusing ended. The joined player stands right where they land (1.1 m from the ladder), so they most likely slide off them back to the ladder (inferred from the positions, not logged). Player 2 has nobody below and comes off. Now the ladder takes a player who jumped off only when they walk forward again (1 s at the earliest), or after 5 s. The test is unchanged. Compiles.
 
-## v2.32 (coop-run540), UNTESTED
+## v2.32 (coop-run540): best tested build
+- Long runs, no crash, freeze or error line: five levels in splitscreen with 4 (132 PASS, 0 FAIL), 62 minutes online with three copies (12 level changes, 4 loads, at most 710 MB a copy), 7 minutes by boat in Fort. Ladder, swim and light stick self-tests in splitscreen PASS; online ladder FAIL for player 1 (see v2.33).
 - Gestures after a checkpoint load, compared on 538 (Pier): played directly they worked 4 of 4 with the release of the packs (v2.23) on, and no request found a pack missing. Asked for through the AI they reached the enemy 2 of 8 times with it on, 5 of 8 with it off (calm enemies 0 of 4 and 1 of 4): the AI drops requests either way. Few tries, so the difference in the AI's share is not explained; the packs are there. Closed.
 - Jump off a ladder, player 1 on the host (FAIL on 535, 536, 538). By 538's log they did come off: they fell 1.6 m, landed against the teammate standing below, and the ladder took them again at once. Now no ladder takes a player for 0.8 s after they jumped off one; the one they still stand in takes them when they walk on. Host and joined PC alike, keyboard too. Log: "off it after ... s", "jumped off a ladder ... does not take them".
 - Left stick: walking and driving begin at a third of the way (before: 0.43 of it, because the dead zone counted twice; 536: a stick at 0.4 did not move a car). Gas stays on / off as with the keys.
