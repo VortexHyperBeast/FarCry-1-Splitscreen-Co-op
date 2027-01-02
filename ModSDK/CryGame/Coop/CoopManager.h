@@ -336,6 +336,7 @@ public:
 	const char *NetLabel(int nSlot);   // the use text for a player on another PC (CoopNetWorld.cpp)
 
 private:
+	const char *ScriptLabel(int nSlot);                             // use text the scripts set for a player 2-4, 0 = none now
 	void FindHudLabelOwner();          // who the HUD's use text ("Press USE ...") belongs to
 	int  UseNearby(CPlayer *pPlayer, bool bUse, string *pLabel);   // players 2-4: use / find usable things they touch
 	float GetAimZoom(CPlayer *pPlayer); // players 2-4: zoom of their weapon when aiming

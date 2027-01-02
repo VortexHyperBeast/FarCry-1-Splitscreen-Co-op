@@ -875,6 +875,7 @@ function Coop_CallAsSlot(e, s, f, args)
 	local di = nil;
 	if (type(Hud) == "table") then
 		lab = Hud.label;
+		Hud.label = nil;      -- (theirs is told apart from player 1's, also when it says the same)
 		di = Hud.dmgindicator;
 		Hud.dmgindicator = 0;
 	end
@@ -896,10 +897,12 @@ function Coop_CallAsSlot(e, s, f, args)
 	if (smt) then Sound.SetMusicTheme = smt; end
 	if (smr) then Sound.ResetMusicThemeOverride = smr; end
 	-- a "Press USE ..." text set for them goes to their view only
-	if (type(Hud) == "table" and Hud.label and Hud.label ~= lab) then
-		g_CoopLabelOwner = e.id;
-		g_CoopLabelText = Hud.label;
-		g_CoopLabelTime = _time;
+	if (type(Hud) == "table") then
+		if (Hud.label) then
+			setglobal("g_CoopLabelText"..s, Hud.label);
+			setglobal("g_CoopLabelTime"..s, _time);
+		end
+		Hud.label = lab;      -- (both stand at the same car: player 1's own text stays)
 	end
 	return r1, r2, r3;
 end

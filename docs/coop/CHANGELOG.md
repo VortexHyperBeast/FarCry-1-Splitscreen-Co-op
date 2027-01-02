@@ -1,6 +1,7 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.27 (in work, UNTESTED)
+- Use texts: "Press F to drive" instead of "Press F KEY to drive" (531, K1). Everybody at the same car, boat or mounted gun reads their own text: the game has one place for it and the last one in turn took it away from player 1, also when both texts were the same (older builds too, by the code). Now one per player (`ScriptLabel`, `Coop_CallAsSlot`).
 - From fullscreen to borderless while the game runs (online page, OPTIONS > VIDEO), the picture stays the full screen size: the renderer cut it to the desktop less 16 x 32 (1264x688 on 1280x720, seen on 528; its own limit in ChangeResolution) and saved that.
 - Tester: `coop_event=gesture` left out everybody (people of the game are of the type "Player" too). The packs are there: 57 of 57 people with a voice on 524, after every load.
 

@@ -1757,6 +1757,8 @@ const char *CCoopManager::NetLabel(int nSlot)
 	SCoopPlayer &p = m_players[nSlot];
 	if (m_bHudLabel && m_idHudLabelOwner != INVALID_WID && m_idHudLabelOwner == p.id)
 		return m_szHudLabel.c_str();
+	if (const char *sz = ScriptLabel(nSlot))
+		return sz;
 	if (!p.szSwapLabel.empty() && Now() < p.fSwapLabelUntil)
 		return p.szSwapLabel.c_str();
 	if (!p.szNearLabel.empty())

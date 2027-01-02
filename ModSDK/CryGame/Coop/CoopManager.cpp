@@ -5054,10 +5054,15 @@ void CCoopManager::PadHintText(int nSlot, const char *szIn, string &szOut)
 	}
 	// "Press USE button to ..." / "Press USE to ..."
 	n = szOut.find("Press USE");
-	if (n != string::npos && szOut.compare(n + 9, 4, "_KEY") == 0)
-		szOut.replace(n + 6, 7, szUse);
-	else if (n != string::npos)
-		szOut.replace(n + 6, 3, szUse);
+	if (n != string::npos)
+	{
+		size_t nLen = 3;
+		if (szOut.compare(n + 9, 4, "_KEY") == 0 || szOut.compare(n + 9, 4, " KEY") == 0)
+			nLen = 7;
+		else if (szOut.compare(n + 9, 7, " button") == 0)
+			nLen = 10;
+		szOut.replace(n + 6, nLen, szUse);
+	}
 }
 
 string CCoopManager::KeyNameOf(int nAction)
@@ -5153,6 +5158,17 @@ void CCoopManager::PromptWords(wstring &sz)
 		if (szBy.empty())
 			continue;
 		size_t nStart = n, nEnd = n + nLen;
+		// ("Press USE KEY to ...", "Press USE button to ...": the name is enough)
+		static const wchar_t *s_after[] = { L" KEY", L" key", L" Key", L" BUTTON", L" button", L" Button" };
+		for (int k = 0; k < sizeof(s_after) / sizeof(s_after[0]) && !bDrop; k++)
+		{
+			const size_t nAfter = wcslen(s_after[k]);
+			if (sz.compare(nEnd, nAfter, s_after[k]) == 0 && (nEnd + nAfter == sz.size() || !WordChar(sz[nEnd + nAfter])))
+			{
+				nEnd += nAfter;
+				break;
+			}
+		}
 		if (bDrop && sz.compare(nEnd, 10, L" (Default ") == 0 && sz.find(L')', nEnd) != wstring::npos)
 			nEnd = sz.find(L')', nEnd) + 1;
 		if (bPad && bDrop && nStart >= 6 && sz.compare(nStart - 6, 6, L"Press ") == 0)
@@ -7949,6 +7965,21 @@ void CCoopManager::GetScreenSize(IRenderer *pRenderer, int &w, int &h)
 // player stands in and drawn once by the HUD. Find whose it is, so it shows in
 // that player's view only.
 //////////////////////////////////////////////////////////////////////
+// What one of the game's scripts, run as this player 2-4, just told them (Coop_CallAsSlot in
+// CoopLevel.lua): each has their own, so everybody at the same car reads it.
+const char *CCoopManager::ScriptLabel(int nSlot)
+{
+	IScriptSystem *pSS = m_pGame->GetSystem()->GetIScriptSystem();
+	char szText[32], szTime[32];
+	sprintf(szText, "g_CoopLabelText%d", nSlot + 1);
+	sprintf(szTime, "g_CoopLabelTime%d", nSlot + 1);
+	const char *sz = 0;
+	float fTime = -100.0f, fNowLua = 0.0f;
+	if (nSlot <= 0 || !pSS || !pSS->GetGlobalValue(szText, sz) || !sz || !sz[0] || !CoopGetNumber(pSS, szTime, fTime) || !CoopGetNumber(pSS, "_time", fNowLua))
+		return 0;
+	return fNowLua >= fTime && fNowLua - fTime < 0.25f ? sz : 0;
+}
+
 void CCoopManager::FindHudLabelOwner()
 {
 	m_bHudLabel = false;
@@ -7962,20 +7993,6 @@ void CCoopManager::FindHudLabelOwner()
 		return;
 	m_bHudLabel = true;
 	m_szHudLabel = szLabel;
-
-	// Set for a player 2-4 by one of the game's scripts run as them (CoopLevel.lua).
-	{
-		const char *szOwnText = 0;
-		int nOwner = 0;
-		float fTime = -100.0f, fNowLua = 0.0f;
-		if (pSS->GetGlobalValue("g_CoopLabelText", szOwnText) && szOwnText && strcmp(szOwnText, szLabel) == 0 &&
-			CoopGetNumber(pSS, "g_CoopLabelOwner", nOwner) && CoopGetNumber(pSS, "g_CoopLabelTime", fTime) &&
-			CoopGetNumber(pSS, "_time", fNowLua) && fNowLua - fTime < 0.25f && GetSlotOfEntity((EntityId)nOwner) > 0)
-		{
-			m_idHudLabelOwner = (EntityId)nOwner;
-			return;
-		}
-	}
 
 	IEntityIt *pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
 	if (!pIt)
@@ -8370,7 +8387,7 @@ void CCoopManager::RenderView(int nSlot, const SCoopRect &rc, bool bFirst, bool 
 					const char *szShow = 0;
 					if (m_bHudLabel && (m_idHudLabelOwner == id || (m_idHudLabelOwner == INVALID_WID && nSlot == 0)))
 						szShow = m_szHudLabel.c_str();
-					else
+					else if ((szShow = ScriptLabel(nSlot)) == 0)
 					{
 						SCoopPlayer &pp = m_players[nSlot];
 						if (nSlot > 0 && !pp.szSwapLabel.empty() && Now() < pp.fSwapLabelUntil)
