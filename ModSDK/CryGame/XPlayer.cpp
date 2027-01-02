@@ -2144,6 +2144,10 @@ void CPlayer::ProcessMovements(CXEntityProcessingCmd &cmd, bool bScheduled)
 		speedxyz*=inputspeed;
 	}
 	
+#ifdef FC_LOCAL_COOP
+	if (g_pCoop)
+		g_pCoop->LadderMove(this, cmd.CheckAction(ACTION_JUMP), cmd.CheckAction(ACTION_MOVE_FORWARD));
+#endif
 	// if player wants to jump AND proning - stand up
 	// otherwise if not crouching AND has enough stamina for jump 
 	// AND not in air right now OR in water deep enough (go up then)

@@ -118,6 +118,7 @@ struct SCoopPlayer
 	int         nDropPickups;    // result of that listing (-1 = not yet), for the self-test
 	int         nDropWeaponAfter;
 	float       fBHeld;          // seconds held, -1 = not held
+	float       fLadderJump;     // jump was last held on a ladder (CoopSeconds), 0 = long ago
 	Vec3        vLadderOff;      // (where they were then)
 	float       fLadderOff;      // jump pressed on a ladder: seconds left of being pushed off it
 	bool        bBProne;         // this hold made them lie down
@@ -167,6 +168,7 @@ public:
 	bool IsRenderingViews() const { return m_bRenderingViews; }
 	int  GetPlayerCount() const;
 	int  GetSlotOfEntity(EntityId id) const;
+	void LadderMove(CPlayer *pPlayer, bool bJump, bool bForward);   // each move: jumping off a ladder (host and joined PC)
 	bool ReviveTargetNear(int nSlot);   // a downed teammate in revive range: USE revives only
 	const SCoopPlayer &GetSlot(int n) const { return m_players[n]; }
 

@@ -563,7 +563,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.vSpawnPos = Vec3(0, 0, 0);
 		p.nRideAnimTries = 0;
 		p.fBHeld = -1;
-		p.fLadderOff = 0;
+		p.fLadderOff = 0; p.fLadderJump = 0;
 		p.bBProne = false;
 		p.fWeaponHeld = -1;
 		p.bWeaponDropped = false;
@@ -1963,7 +1963,7 @@ void CCoopManager::CheckPlayers()
 		p.nRideWeapon = -1;
 		p.fAutoRideUntil = Now() + 8.0f;   // into player 1's vehicle, if they start in one
 		p.fBHeld = -1;
-		p.fLadderOff = 0;
+		p.fLadderOff = 0; p.fLadderJump = 0;
 		p.bBProne = false;
 		p.fWeaponHeld = -1;
 		p.bWeaponDropped = false;
@@ -5346,7 +5346,11 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	{
 		bool bPress = pad.Pressed(bnd[COOP_ACT_JUMP]) != 0;
 		if (!pPlayer->m_stats.onLadder || p.bDowned)
+		{
+			if (p.fLadderOff > 0)
+				CoopTrack("P%d jump on a ladder: off it after %.2f s, %.2f m from where they hung", nSlot + 1, 1.5f - p.fLadderOff, (pPlayer->GetEntity()->GetPos() - p.vLadderOff).Length());
 			p.fLadderOff = 0;
+		}
 		else if (bPress)
 		{
 			p.fLadderOff = 1.5f;
@@ -6046,6 +6050,32 @@ void CCoopManager::LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWh
 	_snprintf(szCode, sizeof(szCode), "if (Coop_LeaveGun) then Coop_LeaveGun(%d); end", (int)pPlayer->GetEntity()->GetId());
 	RunScript(szCode);
 	CoopTrack("P%d off the mounted gun (%s): %s, weapon %d", nSlot + 1, szWhy, pPlayer->m_pMountedWeapon ? "still held" : "ok", pPlayer->GetSelectedWeaponId());
+}
+
+// Who jumps off a ladder is not taken by it again at once (Coop_MakeLadderEnter in CoopLevel.lua).
+// By the command, so the host and the joined PC do the same, with the keyboard too.
+void CCoopManager::LadderMove(CPlayer *pPlayer, bool bJump, bool bForward)
+{
+	int nSlot = pPlayer && pPlayer->GetEntity() && IsCoopSession() ? GetSlotOfEntity(pPlayer->GetEntity()->GetId()) : -1;
+	if (nSlot < 0)
+		return;
+	SCoopPlayer &p = m_players[nSlot];
+	float fNow = CoopSeconds();
+	char szCode[96];
+	if (bJump && pPlayer->m_stats.onLadder)
+	{
+		if (p.fLadderJump > 0 && fNow - p.fLadderJump < 0.1f)
+			return;
+		p.fLadderJump = fNow;
+		_snprintf(szCode, sizeof(szCode), "if (Coop_LadderJump) then Coop_LadderJump(%d); end", (int)pPlayer->GetEntity()->GetId());
+		RunScript(szCode);
+	}
+	else if (p.fLadderJump > 0 && bForward && !pPlayer->m_stats.onLadder && fNow - p.fLadderJump > 1.0f)
+	{
+		p.fLadderJump = 0;
+		_snprintf(szCode, sizeof(szCode), "if (Coop_LadderAgain) then Coop_LadderAgain(%d); end", (int)pPlayer->GetEntity()->GetId());
+		RunScript(szCode);
+	}
 }
 
 // The game's own push did not get them away in half a second (run 536: player 1, at some 400 pictures

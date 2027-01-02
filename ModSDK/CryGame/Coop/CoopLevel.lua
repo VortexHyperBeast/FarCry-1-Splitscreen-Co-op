@@ -1615,6 +1615,10 @@ function Coop_PatchClass(name)
 	elseif (name == "Waypoint" and type(c.OnContact) == "function") then
 		c.OnContact = Coop_MakeAs(c.OnContact, 2);
 		what = "waypoint: any player";
+	elseif (name == "Ladder" and type(c.OnEnterArea) == "function" and type(c.OnLeaveArea) == "function") then
+		c.OnEnterArea = Coop_MakeLadderEnter(c.OnEnterArea);
+		c.OnLeaveArea = Coop_MakeLadderLeave(c.OnLeaveArea);
+		what = "ladder: whoever jumped off does not take it again at once";
 	end
 	if (what) then Coop_Log("level scripts: "..name.." - "..what); end
 end
@@ -3689,6 +3693,8 @@ function Coop_ResetLevel()
 	g_CoopMissionOld = g_CoopMissionWrapped; g_CoopMissionWrapped = {};
 	if (g_NWMis) then g_NWMisOld = g_NWMis; g_NWMis = {}; end
 	g_CoopHeliHit = {};
+	g_CoopLadJump = {};
+	g_CoopLadIgn = {};
 	g_CoopSavedSeat = {};
 	g_CoopTrigBy = {};
 	Coop_DoorLogAt = {};
@@ -3872,6 +3878,44 @@ function Coop_LeaveVehicle(id)
 	if (type(p) ~= "table" or type(p.theVehicle) ~= "table" or not VC or not VC.ReleaseUserOnShutdown) then return 0; end
 	Coop_CallAs(p, VC.ReleaseUserOnShutdown, { p.theVehicle, p; n = 2 });
 	return 1;
+end
+
+-- Jumped off a ladder (run 538: player 1 came off, fell 1.6 m, slid off the teammate behind
+-- them back against the ladder and hung on it again, all within two seconds): for 0.8 s no
+-- ladder takes them. One they then still stand in takes them when they walk on
+-- (Coop_LadderAgain, from CCoopManager::LadderMove).
+g_CoopLadJump = {};
+g_CoopLadIgn = {};
+function Coop_MakeLadderEnter(f)
+	g_CoopLadEnter = f;
+	return Coop_Wrapped(f, function(self, p)
+		if (type(p) == "table" and p.id and g_CoopLadJump[p.id] and type(_time) == "number") then
+			local d = _time - g_CoopLadJump[p.id];
+			if (d >= 0 and d < 0.8) then
+				if (g_CoopLadIgn[p.id] ~= self) then Coop_Log(tostring(p:GetName()).." jumped off a ladder "..format("%.2f", d).." s ago: "..tostring(self:GetName()).." does not take them"); end
+				g_CoopLadIgn[p.id] = self;
+				return;
+			end
+		end
+		return %f(self, p);
+	end);
+end
+function Coop_MakeLadderLeave(f)
+	return Coop_Wrapped(f, function(self, p)
+		if (type(p) == "table" and p.id and g_CoopLadIgn[p.id] == self) then g_CoopLadIgn[p.id] = nil; end
+		return %f(self, p);
+	end);
+end
+function Coop_LadderJump(id)
+	g_CoopLadJump[id] = _time;
+end
+function Coop_LadderAgain(id)
+	local l = g_CoopLadIgn[id];
+	g_CoopLadIgn[id] = nil;
+	g_CoopLadJump[id] = nil;
+	local p = System:GetEntity(id);
+	if (not l or type(p) ~= "table" or p.ladder or not g_CoopLadEnter) then return; end
+	Coop_CallAs(p, g_CoopLadEnter, { l, p; n = 2 });
 end
 
 -- Off a ladder, as the ladder itself does it when somebody leaves its box.

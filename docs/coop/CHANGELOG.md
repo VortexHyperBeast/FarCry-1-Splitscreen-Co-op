@@ -1,12 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.32 (on the branch, no release yet)
+## v2.32 (coop-run540), UNTESTED
+- Jump off a ladder, player 1 on the host (FAIL on 535, 536, 538). By 538's log they did come off: they fell 1.6 m, landed against the teammate standing below, and the ladder took them again at once. Now no ladder takes a player for 0.8 s after they jumped off one; the one they still stand in takes them when they walk on. Host and joined PC alike, keyboard too. Log: "off it after ... s", "jumped off a ladder ... does not take them".
 - Left stick: walking and driving begin at a third of the way (before: 0.43 of it, because the dead zone counted twice; 536: a stick at 0.4 did not move a car). Gas stays on / off as with the keys.
 - Self-tests `coop_selftest=ladder` and `=swim` (1 to 4 players in splitscreen).
 - 536: jump held brakes a car (60 m instead of 87 m) PASS.
 
 ## v2.31 (coop-run538), UNTESTED
-- Jump on a ladder (536: player 2 came off, player 1 on the host did not): after half a second of the game's own push the co-op code lets go for them and puts them up to 0.4 m back (`PushOffLadder`; the log says how far the game had moved them). Why the game's push moves player 1 nowhere is not proven: likely its collision check against the rungs, which takes back every very small step at a high frame rate.
+- Jump on a ladder (536: player 2 came off, player 1 on the host did not): after half a second of the game's own push the co-op code lets go for them and puts them up to 0.4 m back (`PushOffLadder`; the log says how far the game had moved them). (The guess about very small steps was wrong, see v2.32.)
 
 ## v2.30 (coop-run537), UNTESTED: test tools only, the game as in v2.29
 - Gesture after a load (535: played before it, not in four tries after it; the request never reached our code by the log): a line when a request arrives, `coop_event=gesturedirect` (past the engine's AI), `coop_event=keeppacks:1` (packs never let go of, as in the original).
