@@ -847,6 +847,8 @@ private:
 	int  NetTestAway(bool bGoing, const char *szWhat);
 	int  NetTestNade(int ph);
 	int  NetTestLight(int ph);
+	int  FindLadderFeet(IEntity *pEnt);         // self-tests: free ground in front of ladders, the nearest first
+	bool LadderFoot(int i, Vec3 &v, float &fYaw, string &szName);
 	int  NetTestLadder(int c, int ph);
 	int  NetTestGunSeat(int c, int ph);
 	int  NetTestRare(int c, int ph);      // CoopNetTestRare.inl

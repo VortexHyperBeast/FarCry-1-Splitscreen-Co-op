@@ -4347,7 +4347,7 @@ function Coop_TestSeatStates(vid, st)
 end
 
 -- Self-test "mix" (CoopMix.cpp).
--- the ladder nearest to player id: onto it, 1.5 m up
+-- the ladder nearest to player id, who was put beside it (CoopMix.cpp): onto it
 function Coop_TestLadder(id)
 	local p = System:GetEntity(id);
 	g_CoopTestLad = nil;
@@ -4360,11 +4360,6 @@ function Coop_TestLadder(id)
 		end
 	end
 	if (not g_CoopTestLad) then Coop_TR(2, "no ladder in this level"); return; end
-	local q = g_CoopTestLad:GetPos();
-	local to = { x = q.x, y = q.y, z = q.z };
-	local b = g_CoopTestLad:GetBBox();
-	if (type(b) == "table" and b.min and b.max) then to.x = b.max.x + 0.35; to.z = b.min.z + 1.5; end
-	p:SetPos(to);
 	Coop_CallAs(p, g_CoopTestLad.OnEnterArea, { g_CoopTestLad, p; n = 2 });
 	Coop_TR(0, "ladder "..tostring(g_CoopTestLad:GetName()));
 end

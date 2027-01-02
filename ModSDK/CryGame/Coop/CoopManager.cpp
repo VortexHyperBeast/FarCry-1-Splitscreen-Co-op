@@ -3486,7 +3486,8 @@ void CCoopManager::StartSelfTest(const char *szMode)
 			else
 			{
 				SelfAddStep(9, n, 0, 0, 0.8f, "MP5");
-				MIX(n, 100, 0.3f);
+				MIX(n, 100, 1.0f);
+				MIX(n, 110, 0.1f);
 				SelfAddStepStick(n, 0, 1.0f, 0.8f, 1.0f);
 				MIX(n, 101, 0.1f);
 				SelfAddStep(6, n, COOP_ACT_JUMP, 0.1f, 2.5f);

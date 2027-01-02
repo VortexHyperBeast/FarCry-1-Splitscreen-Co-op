@@ -159,12 +159,31 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 	{
 	// ---- ladder: down on it, the ladder's own event later, revived
 	case 10:
+	{
+		// (beside the nearest ladder with free ground in front of it, 1.5 m up)
+		Vec3 vFoot;
+		float fYaw = 0;
+		string szName;
+		FindLadderFeet(pEnt);
+		if (!LadderFoot(0, vFoot, fYaw, szName))
+		{
+			s_bMixOk = false;
+			_snprintf(szText, nText, "ladder: none with free ground in front of it in this level");
+			return 2;
+		}
+		vFoot += Vec3(-0.4f * cry_sinf(DEG2RAD(fYaw)), 0.4f * cry_cosf(DEG2RAD(fYaw)), 1.5f);
+		if (nSlot == 0)
+			m_nP1PosLevel = -1;
+		m_fNoFollowUntil = Now() + 3.0f;
+		pEnt->SetPos(vFoot);
+		CoopNetTellPlace(nSlot);
 		MIX_LUA("Coop_TestLadder(%d);", (int)pEnt->GetId(), 0);
 		s_bMixOk = nR == 0 && pMe->m_stats.onLadder;
 		if (s_bMixOk)
 			return -1;
 		_snprintf(szText, nText, "ladder: %s", nR == 0 ? "the ladder did not take them" : (sz ? sz : "?"));
 		return nR == 2 ? 2 : 1;
+	}
 	case 11:
 	case 30:
 		BodyTestDown(nSlot);
@@ -623,21 +642,51 @@ int CCoopManager::MixTestStep(int nStep, int nSlot, char *szText, int nText)
 		return -1;
 	// ---- self-test "ladder": up by the stick, off by one press of the jump button
 	case 100:
+	case 110:    // (walks to it and is taken by touching it, as when playing; some can't be reached: the next one)
 	{
-		MIX_LUA("Coop_TestLadder(%d);", (int)pEnt->GetId(), 0);
-		s_bMixOk = nR == 0 && pMe->m_stats.onLadder;
-		m_fNoFollowUntil = Now() + 3.0f;
-		CoopNetTellPlace(nSlot);
-		if (!s_bMixOk)
+		static int s_nFoot = 0, s_nPushed = 0;
+		Vec3 vFoot;
+		float fYaw = 0;
+		string szName;
+		if (nStep == 100)
 		{
-			_snprintf(szText, nText, "ladder: %s", nR == 0 ? "the ladder did not take them" : (sz ? sz : "?"));
-			return nR == 2 ? 2 : 1;
+			s_nFoot = s_nPushed = 0;
+			FindLadderFeet(pEnt);
 		}
-		Vec3 vTo = pMe->m_vLadderPosition - pEnt->GetPos();
-		Vec3 vLook(-60.0f, 0, RAD2DEG(atan2f(-vTo.x, vTo.y)));
-		(nSlot == 0 ? m_pGame->m_pClient->m_PlayerProcessingCmd : p.cmd).SetDeltaAngles(vLook);
-		s_vMixTo = pEnt->GetPos();
-		return -1;
+		if (nStep == 110 && pMe->m_stats.onLadder)
+		{
+			s_vMixTo = pEnt->GetPos();
+			return -1;
+		}
+		if (nStep == 110 && ++s_nPushed > 5)
+		{
+			s_nFoot++;
+			s_nPushed = 0;
+		}
+		if (s_nFoot >= 8 || !LadderFoot(s_nFoot, vFoot, fYaw, szName))
+		{
+			s_bMixOk = false;
+			_snprintf(szText, nText, s_nFoot ? "walked onto %d ladders from the ground, none took them" : "no ladder with free ground in front of it in this level", s_nFoot);
+			return s_nFoot ? 1 : 2;
+		}
+		m_fNoFollowUntil = Now() + 3.0f;
+		if (s_nPushed == 0)
+		{
+			CoopTrack("SELFTEST ladder: P%d to %s at %.1f %.1f %.1f", nSlot + 1, szName.c_str(), vFoot.x, vFoot.y, vFoot.z);
+			if (nSlot == 0)
+				m_nP1PosLevel = -1;
+			pEnt->SetPos(vFoot);
+			CoopNetTellPlace(nSlot);
+		}
+		(nSlot == 0 ? m_pGame->m_pClient->m_PlayerProcessingCmd : p.cmd).SetDeltaAngles(Vec3(-60.0f, 0, fYaw));
+		if (nStep == 100)
+			return -1;
+		if (s_nPushed > 0)
+		{
+			float st[4] = { 0, 1, 0, 0 };
+			TestPad(nSlot, p.nPad >= 0 ? p.nPad : nSlot, 0, 0.55f, st, false);
+		}
+		return -2;
 	}
 	case 101:
 		m_fNoFollowUntil = Now() + 3.0f;

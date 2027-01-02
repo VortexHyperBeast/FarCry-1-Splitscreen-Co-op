@@ -2520,6 +2520,62 @@ struct SLadderFoot { Vec3 v; float fYaw, fDist; string szName; };
 static std::vector<SLadderFoot> s_ladders;
 static bool LadderNearer(const SLadderFoot &a, const SLadderFoot &b) { return a.fDist < b.fDist; }
 
+// All of this level, into s_ladders. Returns how many ladders there are at all.
+int CCoopManager::FindLadderFeet(IEntity *pEnt)
+{
+	s_ladders.clear();
+	IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
+	I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
+	IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
+	IEntity *pE;
+	int nAll = 0;
+	while ((pE = pIt->Next()) != 0)
+	{
+		if (pE->IsGarbage() || pE->IsHidden() || !pE->GetEntityClassName() || stricmp(pE->GetEntityClassName(), "Ladder") != 0)
+			continue;
+		nAll++;
+		Vec3 a, b;
+		pE->GetBBox(a, b);
+		if (b.z - a.z < 3.5f)
+			continue;
+		Vec3 vMid = (a + b) * 0.5f;
+		for (int k = 0; k < 4; k++)
+		{
+			Vec3 d(k == 0 ? 1.0f : k == 1 ? -1.0f : 0, k == 2 ? 1.0f : k == 3 ? -1.0f : 0, 0);
+			float fHalf = k < 2 ? (b.x - a.x) * 0.5f : (b.y - a.y) * 0.5f, z = 0;
+			SLadderFoot f;
+			f.v = Vec3(vMid.x, vMid.y, a.z) + d * (fHalf + 0.75f);
+			if (!FloorUnder(f.v + Vec3(0, 0, 1.2f), 2.4f, pEnt, z, true))
+				continue;
+			f.v.z = z + 0.05f;
+			Vec3 vWet = f.v;
+			ray_hit hit;
+			const int nTypes = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+			if (!pW || (p3D && p3D->GetWaterLevel(&vWet) > z + 0.3f) ||
+				pW->RayWorldIntersection(vectorf(f.v + Vec3(0, 0, 0.5f)), vectorf(Vec3(0, 0, 3.0f)), nTypes, rwi_stop_at_pierceable, &hit, 1) ||
+				pW->RayWorldIntersection(vectorf(f.v + Vec3(0, 0, 1.0f)), vectorf(d * 0.6f), nTypes, rwi_stop_at_pierceable, &hit, 1) ||
+				pW->RayWorldIntersection(vectorf(f.v + Vec3(0, 0, 1.0f)), vectorf(d * -0.6f), nTypes, rwi_stop_at_pierceable, &hit, 1))
+				continue;
+			f.fYaw = RAD2DEG(atan2f(-d.x, d.y));       // (towards the ladder)
+			f.fDist = (f.v - pEnt->GetPos()).Length();
+			f.szName = pE->GetName();
+			s_ladders.push_back(f);
+		}
+	}
+	std::sort(s_ladders.begin(), s_ladders.end(), LadderNearer);
+	return nAll;
+}
+
+bool CCoopManager::LadderFoot(int i, Vec3 &v, float &fYaw, string &szName)
+{
+	if (i < 0 || i >= (int)s_ladders.size())
+		return false;
+	v = s_ladders[i].v;
+	fYaw = s_ladders[i].fYaw;
+	szName = s_ladders[i].szName;
+	return true;
+}
+
 // Round 0: the joined player climbs and jumps off; 1: the host; 2: the joined player goes down on it.
 // s_nt.i1 = 100 * round + which foot.
 int CCoopManager::NetTestLadder(int c, int ph)
@@ -2559,46 +2615,7 @@ int CCoopManager::NetTestLadder(int c, int ph)
 	{
 		if (s_nt.i1 == 0)
 		{
-			s_ladders.clear();
-			IPhysicalWorld *pW = m_pGame->GetSystem()->GetIPhysicalWorld();
-			I3DEngine *p3D = m_pGame->GetSystem()->GetI3DEngine();
-			IEntityItPtr pIt = m_pGame->GetSystem()->GetIEntitySystem()->GetEntityIterator();
-			IEntity *pE;
-			int nAll = 0;
-			while ((pE = pIt->Next()) != 0)
-			{
-				if (pE->IsGarbage() || pE->IsHidden() || !pE->GetEntityClassName() || stricmp(pE->GetEntityClassName(), "Ladder") != 0)
-					continue;
-				nAll++;
-				Vec3 a, b;
-				pE->GetBBox(a, b);
-				if (b.z - a.z < 3.5f)
-					continue;
-				Vec3 vMid = (a + b) * 0.5f;
-				for (int k = 0; k < 4; k++)
-				{
-					Vec3 d(k == 0 ? 1.0f : k == 1 ? -1.0f : 0, k == 2 ? 1.0f : k == 3 ? -1.0f : 0, 0);
-					float fHalf = k < 2 ? (b.x - a.x) * 0.5f : (b.y - a.y) * 0.5f, z = 0;
-					SLadderFoot f;
-					f.v = Vec3(vMid.x, vMid.y, a.z) + d * (fHalf + 0.75f);
-					if (!FloorUnder(f.v + Vec3(0, 0, 1.2f), 2.4f, pEnt, z, true))
-						continue;
-					f.v.z = z + 0.05f;
-					Vec3 vWet = f.v;
-					ray_hit hit;
-					const int nTypes = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
-					if (!pW || (p3D && p3D->GetWaterLevel(&vWet) > z + 0.3f) ||
-						pW->RayWorldIntersection(vectorf(f.v + Vec3(0, 0, 0.5f)), vectorf(Vec3(0, 0, 3.0f)), nTypes, rwi_stop_at_pierceable, &hit, 1) ||
-						pW->RayWorldIntersection(vectorf(f.v + Vec3(0, 0, 1.0f)), vectorf(d * 0.6f), nTypes, rwi_stop_at_pierceable, &hit, 1) ||
-						pW->RayWorldIntersection(vectorf(f.v + Vec3(0, 0, 1.0f)), vectorf(d * -0.6f), nTypes, rwi_stop_at_pierceable, &hit, 1))
-						continue;
-					f.fYaw = RAD2DEG(atan2f(-d.x, d.y));       // (towards the ladder)
-					f.fDist = (f.v - pEnt->GetPos()).Length();
-					f.szName = pE->GetName();
-					s_ladders.push_back(f);
-				}
-			}
-			std::sort(s_ladders.begin(), s_ladders.end(), LadderNearer);
+			int nAll = FindLadderFeet(pEnt);
 			if (s_ladders.empty())
 				SKIP("no ladder with free ground in front of it in this level (%d ladders)", nAll);
 		}
