@@ -20,6 +20,9 @@ target_include_directories(CryGame PRIVATE
 
 file(READ ${PROJECT_SOURCE_DIR}/docs/coop/VERSION COOP_VERSION)
 string(STRIP "${COOP_VERSION}" COOP_VERSION)
+if(COOP_VERSION STREQUAL "")
+  message(FATAL_ERROR "docs/coop/VERSION is empty")
+endif()
 target_compile_definitions(CryGame PRIVATE
   COOP_VERSION_STR="${COOP_VERSION}"
   WIN32 _WINDOWS _USRDLL CRYGAME_EXPORTS FC_MODERN_MSVC
