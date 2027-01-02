@@ -29,6 +29,7 @@ void CoopGammaFrame(void *hGameWnd);           // CoopGamma.cpp: a lost display,
 void CoopDisplayTestLost(int nSeconds);
 void CoopGammaTestHang(int nSeconds);
 void CoopGammaStop();
+bool CoopDisplayWaits();                       // the renderer waits for a lost display at this moment
 extern struct ICVar *g_pCoopShaderKeep;
 void CoopShaderKeepStart();                    // the results of the shader compiler the renderer starts are kept
 extern int g_nCoopShaderRuns, g_nCoopShaderKept, g_nCoopShaderNone;   // how often it ran, how often the kept result was there

@@ -200,6 +200,12 @@ static void LostTick()
 	s_bInLost = false;
 }
 
+// (from the watchdog's thread; the loop comes by all the time while it waits)
+bool CoopDisplayWaits()
+{
+	return s_bLost && GetTickCount() - s_nLostSeen < 1500;
+}
+
 // What the renderer calls now instead of PeekMessage (only its waiting loop does).
 static BOOL WINAPI CoopPeekMessage(LPMSG pMsg, HWND, UINT nMin, UINT nMax, UINT nRemove)
 {

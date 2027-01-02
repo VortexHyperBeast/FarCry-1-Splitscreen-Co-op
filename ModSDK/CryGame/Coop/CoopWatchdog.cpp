@@ -223,7 +223,8 @@ static unsigned __stdcall WatchdogThread(void *)
 				char szScript[200];
 				memcpy(szScript, s_szScript, sizeof(szScript));
 				szScript[sizeof(szScript) - 1] = 0;
-				CoopTrack("freeze: no new frame for %u s, frame %d, doing: %s", (unsigned)(nStill / 1000), (int)nFrame, g_szCoopStep);
+				CoopTrack("freeze: no new frame for %u s, frame %d, doing: %s%s", (unsigned)(nStill / 1000), (int)nFrame, g_szCoopStep,
+					CoopDisplayWaits() ? " - only waiting for its lost display (fullscreen, another program took the screen)" : "");
 				CoopTrack("freeze: last co-op script: %s", szScript);
 				EnumWindows(ListWindow, 0);
 			}
