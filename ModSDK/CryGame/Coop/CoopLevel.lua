@@ -3583,6 +3583,27 @@ g_CoopTouch = {};
 
 -- A level or save loads (ForgetBodies): ids and times of the level before mean
 -- nothing now. An id is used again for something else, and _time starts again.
+-- Tester (coop_event=gesture): the nearest living soldier calls for reinforcements with their
+-- arms, by the same signal as AI/Behaviors/DEFAULT.lua (the only gesture of the pack that always
+-- plays: the others are for team leaders, or one time in ten when they lose sight of somebody).
+function Coop_TestGesture()
+	if (not _localplayer) then return; end
+	local v = _localplayer:GetPos();
+	local x, y = v.x, v.y;
+	local best, dist;
+	local i, e;
+	for i, e in System:GetEntities() do
+		if (type(e) == "table" and e.type ~= "Player" and e.Behaviour and e.cnt and (e.cnt.health or 0) > 0 and type(e.Properties) == "table" and e.Properties.AnimPack) then
+			local p = e:GetPos();
+			local d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
+			if (not dist or d < dist) then best = e; dist = d; end
+		end
+	end
+	if (not best) then Coop_Log("gesture: nobody living with a gesture pack here"); return; end
+	Coop_Log("gesture: asked of "..best:GetName()..", "..floor(sqrt(dist)).." m from player 1");
+	AI:Signal(SIGNALID_READIBILITY, 1, "CALL_REINFORCEMENTS", best.id);
+end
+
 -- What takes up the scripts' memory, for the tester (coop_event=memory): entries reached from
 -- each global, each table counted once, where it is met first.
 function Coop_Census()

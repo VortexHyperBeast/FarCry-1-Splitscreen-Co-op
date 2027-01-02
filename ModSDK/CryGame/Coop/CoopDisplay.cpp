@@ -570,6 +570,8 @@ void CCoopManager::UpdateWarp()
 			CoopDisplayTestLost(atoi(szEv + 12));
 		else if (!pSp && stricmp(szEv, "memory") == 0)
 			CoopMemorySay(m_pGame->GetSystem()->GetIScriptSystem(), true);
+		else if (!pSp && stricmp(szEv, "gesture") == 0)
+			RunScript("if (Coop_TestGesture) then Coop_TestGesture(); end");
 		else if (!pSp && strnicmp(szEv, "stackleak:", 10) == 0)
 			CoopStackTestLeak(atoi(szEv + 10));
 		else if (!pSp && strnicmp(szEv, "gammahang:", 10) == 0)
