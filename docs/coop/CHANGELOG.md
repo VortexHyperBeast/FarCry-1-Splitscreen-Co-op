@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.25 (in work, UNTESTED)
+- ONLINE CO-OP page in fullscreen: a button turns the game into a borderless window at once (before: a line that sent the player to the video options). In fullscreen ALT+TAB stops the host and with it everybody's game. Nothing changes unless it is pressed; the picture's size stays.
+
 ## v2.24 (coop-run524), UNTESTED
 - "voices:" lines: how many people got their voice and gesture packs, lines said / playing / failed and gestures (at every start, load and `coop_event=memory`), the first four of each after a load by name. Proof that v2.23's release of the packs takes nobody's voice.
 - "freeze:" lines say when the game only waits for its lost display. (518: host "frozen" while a second copy joined = both copies in exclusive fullscreen on one PC, `r_Fullscreen = 1` at 2560 wide; the second took the screen, the engine's `WaitForDevice` loops until it gets it back. Same as ALT+TAB in fullscreen, in every build; the online page warns about it. Two copies on one PC need windowed or borderless.)

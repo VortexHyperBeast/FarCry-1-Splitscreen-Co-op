@@ -39,6 +39,7 @@ enum
 	ON_SKIN,
 	ON_NAME,                      // this PC's player: name and profile
 	ON_CHAT,                      // the chat settings page (CoopChatMenu.cpp)
+	ON_BORDERLESS,                // only in fullscreen: a borderless window instead
 	ON_COUNT
 };
 
@@ -53,6 +54,7 @@ static const float s_rc[ON_COUNT][4] =
 	{  40, 368, 304, 30 }, { 350, 368,  30, 30 },
 	{  40, 540,  30, 36 }, {  74, 540, 236, 36 }, { 490, 540, 270, 36 },
 	{ 420, 286, 340, 32 },
+	{  40, 510, 720, 24 },
 };
 static const char *s_keys[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "DEL" };
 static const char *s_difficulty[5] = { "EASY", "MEDIUM", "CHALLENGING", "VETERAN", "REALISTIC" };
@@ -73,6 +75,19 @@ static struct SOnlineMenu
 	string szBanner;
 	SOnlineMenu() : nSel(ON_HOST), nDifficulty(1), bStick(false), nLastState(0), nLastPlayers(0), fBannerUntil(0) {}
 } s_on;
+
+// In fullscreen ALT+TAB takes the screen away and the engine stands still until it is back,
+// online for everybody. The page then has a button for a borderless window.
+static bool IsFullscreen()
+{
+	ICVar *pFull = GetISystem()->GetIConsole()->GetCVar("r_Fullscreen");
+	return pFull && pFull->GetIVal() != 0;
+}
+
+static bool ItemThere(int i)
+{
+	return i != ON_BORDERLESS || IsFullscreen();
+}
 
 static float UiNow(CXGame *pGame)
 {
@@ -315,6 +330,17 @@ void CCoopManager::OnlineMenuPress(int nItem)
 	case ON_CHAT:
 		ChatMenuOpen();
 		break;
+	case ON_BORDERLESS:
+		// (the picture's size stays: a change would load the whole menu again)
+		if (IsFullscreen())
+		{
+			coop_borderless->Set(1);
+			pConsole->GetCVar("r_Fullscreen")->Set(0);
+			CoopTrack("online screen: borderless window instead of fullscreen");
+			s_on.szMessage = "Borderless window. OPTIONS, VIDEO, DISPLAY MODE changes it back.";
+			s_on.nSel = ON_BACK;
+		}
+		break;
 	case ON_BACK:
 		OnlineMenuClose();
 		break;
@@ -329,6 +355,8 @@ static int NextItem(int nFrom, int nDx, int nDy)
 	float fBest = 1e9f;
 	for (int i = 0; i < ON_COUNT; i++)
 	{
+		if (!ItemThere(i))
+			continue;
 		float dx = s_rc[i][0] + s_rc[i][2] * 0.5f - ax, dy = s_rc[i][1] + s_rc[i][3] * 0.5f - ay;
 		float fAlong = dx * nDx + dy * nDy;
 		float fAside = fabsf(dx * nDy) + fabsf(dy * nDx);
@@ -378,7 +406,7 @@ void CCoopManager::OnlineMenuUpdate()
 		m_fCursorY = CLAMP(m_fCursorY, 0.0f, 599.0f);
 		int nAt = -1;
 		for (int i = 0; i < ON_COUNT; i++)
-			if (m_fCursorX >= s_rc[i][0] && m_fCursorX < s_rc[i][0] + s_rc[i][2] && m_fCursorY >= s_rc[i][1] && m_fCursorY < s_rc[i][1] + s_rc[i][3])
+			if (ItemThere(i) && m_fCursorX >= s_rc[i][0] && m_fCursorX < s_rc[i][0] + s_rc[i][2] && m_fCursorY >= s_rc[i][1] && m_fCursorY < s_rc[i][1] + s_rc[i][3])
 				nAt = i;
 		if (nAt >= 0 && (fabsf(m_fCursorX - fOldX) + fabsf(m_fCursorY - fOldY) > 0.5f))
 			s_on.nSel = nAt;
@@ -518,6 +546,8 @@ void CCoopManager::OnlineMenuDraw()
 
 	for (int i = 0; i < ON_COUNT; i++)
 	{
+		if (!ItemThere(i))
+			continue;
 		const float *rc = s_rc[i];
 		bool bSel = i == s_on.nSel;
 		bool bMain = i == ON_HOST || i == ON_JOIN;
@@ -548,11 +578,13 @@ void CCoopManager::OnlineMenuDraw()
 			strcpy(szLabel, ">");
 		else if (i == ON_JOIN)
 			strcpy(szLabel, st.nState == NET_CONNECTING ? "CANCEL" : (bLinked ? "LEAVE THE GAME" : "JOIN"));
+		else if (i == ON_BORDERLESS)
+			strcpy(szLabel, "FULLSCREEN: ALT+TAB STOPS THE GAME FOR EVERYBODY. PRESS FOR A BORDERLESS WINDOW");
 		else
 			strcpy(szLabel, "BACK");
 		szLabel[sizeof(szLabel) - 1] = 0;
 		float fText = bOff ? 0.45f : 1.0f;
-		MenuText(rc[0], rc[1], rc[2], rc[3], szLabel, bMain ? 16.0f : 13.0f, fText, fText, fText, 1, 1);
+		MenuText(rc[0], rc[1], rc[2], rc[3], szLabel, bMain ? 16.0f : (i == ON_BORDERLESS ? 11.0f : 13.0f), fText, fText, fText, 1, 1);
 	}
 
 	MenuText(40, 406, 340, 14, "Your address (tell it to who joins):", 11, 0.8f, 0.85f, 0.8f, 1, 1);
@@ -570,9 +602,6 @@ void CCoopManager::OnlineMenuDraw()
 		MenuOutline(40, 450, 720, 56, 2, bBad ? 0.9f : 0.35f, bBad ? 0.45f : 0.75f, bBad ? 0.25f : 0.55f, 0.9f);
 		MenuText(50, 450, 700, 56, szShow, 15, 1, 1, 1, 1, 1);
 	}
-	ICVar *pFull = m_pGame->GetSystem()->GetIConsole()->GetCVar("r_Fullscreen");
-	if (pFull && pFull->GetIVal())
-		MenuText(40, 512, 720, 16, "In fullscreen ALT+TAB stops the game for everybody. Better: OPTIONS, VIDEO, DISPLAY MODE: BORDERLESS.", 11, 1, 0.75f, 0.4f, 1, 1);
 	MenuText(20, 586, 760, 11, "D-PAD: CHOOSE     A: PRESS     X: DELETE     START: JOIN     B: BACK     (KEYBOARD: TYPE THE ADDRESS, ENTER: JOIN)", 9, 0.85f, 0.85f, 0.85f, 1, 1);
 
 	// Mouse cursor.
