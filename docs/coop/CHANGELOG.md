@@ -1,5 +1,9 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.27 (in work, UNTESTED)
+- From fullscreen to borderless while the game runs (online page, OPTIONS > VIDEO), the picture stays the full screen size: the renderer cut it to the desktop less 16 x 32 (1264x688 on 1280x720, seen on 528; its own limit in ChangeResolution) and saved that.
+- Tester: `coop_event=gesture` left out everybody (people of the game are of the type "Player" too). The packs are there: 57 of 57 people with a voice on 524, after every load.
+
 ## v2.26 (coop-run531), UNTESTED
 - A joined player's gun is there in the first picture of their body: the watch of v2.25 (PASS on 528, 0.1 to 0.5 s late) acts at the moment the body gets its health, before that picture is drawn; also with the same body number after a load (that was the "error:" line of 528, no fault of its own).
 - HUD texts name the player's own button or key instead of the action: "Press USE_KEY to drive the 4WD vehicle" and the like came out of the translation, after the mod had put the buttons in. Now replaced in the translated text, per view (USE_KEY, USE, DROPWEAPON), remapped ones included; a keyboard player sees the key set in the options.

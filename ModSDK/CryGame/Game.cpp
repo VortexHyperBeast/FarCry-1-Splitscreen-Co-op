@@ -28,6 +28,7 @@
 #include "Coop/CoopWatchdog.h"
 #include "Coop/CoopOnline.h"
 #include "Coop/CoopChat.h"
+void CoopFrameStarts(ISystem *pSystem, bool bBefore);     // CoopDisplay.cpp
 #endif
 
 #include "UIHud.h"
@@ -1062,7 +1063,13 @@ bool CXGame::Update()
 	{	
 		// render begin must be always called anyway to clear buffer, draw buttons etc.
 		// even in menu mode
+#ifdef FC_LOCAL_COOP
+		CoopFrameStarts(m_pSystem, true);
+#endif
 		m_pSystem->RenderBegin();
+#ifdef FC_LOCAL_COOP
+		CoopFrameStarts(m_pSystem, false);
+#endif
 		
 #ifdef FC_LOCAL_COOP
 		if (bCoopSplit)

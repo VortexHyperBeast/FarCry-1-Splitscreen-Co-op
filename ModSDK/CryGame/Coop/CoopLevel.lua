@@ -3593,7 +3593,7 @@ function Coop_TestGesture()
 	local best, dist;
 	local i, e;
 	for i, e in System:GetEntities() do
-		if (type(e) == "table" and e.type ~= "Player" and e.Behaviour and e.cnt and (e.cnt.health or 0) > 0 and type(e.Properties) == "table" and e.Properties.AnimPack) then
+		if (type(e) == "table" and (not Coop_Slot(e)) and e.Behaviour and e.cnt and (e.cnt.health or 0) > 0 and type(e.Properties) == "table" and e.Properties.AnimPack) then
 			local p = e:GetPos();
 			local d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
 			if (not dist or d < dist) then best = e; dist = d; end

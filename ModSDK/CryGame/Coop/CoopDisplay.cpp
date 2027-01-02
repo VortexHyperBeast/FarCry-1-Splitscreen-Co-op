@@ -146,6 +146,90 @@ static void HookWindow(HWND hWnd)
 	SetWindowLongPtr(hWnd, GWLP_WNDPROC, (LONG_PTR)CoopWndProc);
 }
 
+//////////////////////////////////////////////////////////////////////
+// From fullscreen to a borderless window without a start of the game, the renderer makes the
+// picture at most the desktop less 16 x 32 (room for a window's frame, ChangeResolution in
+// DriverD3D9.cpp) and keeps that as the resolution: 1264x688 on a 1280x720 screen, blurred by the
+// scaling. A borderless window needs no room. So for the one call that changes it (the start of
+// the frame after the setting changed) the desktop size in the renderer is that much bigger. The
+// two numbers stand in the renderer's object shortly before its pointers to the settings r_Width,
+// r_Height, r_Fullscreen and r_ColorBits, which are found by their values.
+//////////////////////////////////////////////////////////////////////
+static int *FindDesktopSize(IRenderer *pRenderer, IConsole *pConsole)
+{
+	static int *s_pFound = 0;
+	static bool s_bLooked = false;
+	if (s_bLooked)
+		return s_pFound;
+	s_bLooked = true;
+	ICVar *want[4] = { pConsole->GetCVar("r_Width"), pConsole->GetCVar("r_Height"), pConsole->GetCVar("r_Fullscreen"), pConsole->GetCVar("r_ColorBits") };
+	MEMORY_BASIC_INFORMATION mbi;
+	if (!want[0] || !want[1] || !want[2] || !want[3] || !VirtualQuery(pRenderer, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT
+		|| !(mbi.Protect & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE)) || (mbi.Protect & PAGE_GUARD))
+		return 0;
+	ICVar **p = (ICVar **)pRenderer, **pEnd = (ICVar **)((char *)mbi.BaseAddress + mbi.RegionSize) - 4;
+	if (pEnd - p > (4 << 20) / (int)sizeof(*p))
+		pEnd = p + (4 << 20) / sizeof(*p);
+	for (; p < pEnd; p++)
+	{
+		if (p[0] != want[0] || p[1] != want[1] || p[2] != want[2] || p[3] != want[3])
+			continue;
+		int *pAt = (int *)p;
+		for (int k = 3; k <= 24 && pAt - k > (int *)pRenderer; k++)
+			if (pAt[-k] >= 640 && pAt[-k] <= 16384 && pAt[1 - k] >= 400 && pAt[1 - k] <= pAt[-k] * 2)
+			{
+				s_pFound = pAt - k;
+				break;
+			}
+		break;
+	}
+	CoopTrack(s_pFound ? "window: the renderer takes the desktop for %dx%d" : "window: the renderer's desktop size was not found, a borderless window can be drawn a little too small",
+		s_pFound ? s_pFound[0] : 0, s_pFound ? s_pFound[1] : 0);
+	return s_pFound;
+}
+
+// Around the start of each frame (Game.cpp).
+void CoopFrameStarts(ISystem *pSystem, bool bBefore)
+{
+	static bool s_bWasFull = false;
+	static int *s_pDesk = 0;
+	static int s_nDeskW = 0, s_nDeskH = 0, s_nWantW = 0, s_nWantH = 0;
+	IConsole *pConsole = pSystem->GetIConsole();
+	IRenderer *pRenderer = pSystem->GetIRenderer();
+	static ICVar *s_pW = pConsole->GetCVar("r_Width"), *s_pH = pConsole->GetCVar("r_Height"), *s_pFull = pConsole->GetCVar("r_Fullscreen"), *s_pBorderless = pConsole->GetCVar("coop_borderless");
+	if (!pRenderer || !s_pW || !s_pH || !s_pFull)
+		return;
+	if (!bBefore)
+	{
+		if (s_pDesk)
+		{
+			s_pDesk[0] = s_nDeskW;
+			s_pDesk[1] = s_nDeskH;
+			s_pDesk = 0;
+			CoopTrack("window: borderless picture %dx%d, asked for %dx%d", pRenderer->GetWidth(), pRenderer->GetHeight(), s_nWantW, s_nWantH);
+		}
+		s_bWasFull = s_pFull->GetIVal() != 0;
+		return;
+	}
+	if (s_pFull->GetIVal() || !s_pBorderless || !s_pBorderless->GetIVal())
+		return;
+	s_nWantW = s_pW->GetIVal();
+	s_nWantH = s_pH->GetIVal();
+	if (!s_bWasFull && s_nWantW == pRenderer->GetWidth() && s_nWantH == pRenderer->GetHeight())
+		return;
+	ICVar *pPlace = pConsole->GetCVar("coop_window");
+	int x, y;
+	if (pPlace && sscanf(pPlace->GetString(), "%d %d", &x, &y) == 2)
+		return;                  // (a window with a frame)
+	s_pDesk = FindDesktopSize(pRenderer, pConsole);
+	if (!s_pDesk)
+		return;
+	s_nDeskW = s_pDesk[0];
+	s_nDeskH = s_pDesk[1];
+	s_pDesk[0] = max(s_nDeskW, s_nWantW + 16);
+	s_pDesk[1] = max(s_nDeskH, s_nWantH + 32);
+}
+
 // hud_screendamagefx: the hit blur and tint cover the whole screen (every view).
 #define COOP_EFFECT_VARS 5
 static const char *s_effectVars[COOP_EFFECT_VARS] = { "r_MotionBlur", "r_Glare", "r_HeatHaze", "r_EnhanceImage", "hud_screendamagefx" };
