@@ -1,6 +1,7 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.28 (in work, UNTESTED)
+## v2.28 (coop-run535), UNTESTED
+- Players stay in a car they have taken when the level orders its enemy crew out (531, Training: an enemy ran into `make_buggy_ai_exit_buggy1` and both players stood beside the buggy; 14 such orders in Training, Boat, Swamp, all meant for enemies; the original game does it too). `Coop_KeepCar`.
 - French: "Appuyez sur la touche UTILISER pour ..." names the player's own button or key too.
 
 ## v2.27 (coop-run534), UNTESTED

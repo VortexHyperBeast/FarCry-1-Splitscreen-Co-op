@@ -1751,6 +1751,7 @@ function Coop_PatchVC()
 	if (type(VC.DropPeople) == "function") then
 		Coop_VC_OrigDrop = VC.DropPeople;
 		VC.DropPeople = function(self)
+			if (Coop_KeepCar(self)) then return; end
 			g_CoopOutWhy = "the level or the vehicle's crew puts everybody out";
 			local r = Coop_VC_OrigDrop(self);
 			g_CoopOutWhy = nil;
@@ -1781,6 +1782,34 @@ function Coop_PatchVC()
 		VC.UpdateServerCommonT = Coop_VC_UpdateServerCommonT;
 	end
 	Coop_Log("level scripts: vehicles - players 2-4 get in and out as player 1, enemies hear them drive");
+end
+
+-- The level's "everybody out" is for a car's enemy crew (all of them: Training's
+-- make_buggy_ai_exit_buggy1, Boat's patrols, Swamp), set off by any enemy who walks by, and it
+-- threw the players out of a car they had taken. Nobody of the enemy drives it: players stay,
+-- enemies still aboard get out. Cars only. Returns 1 when that was done.
+function Coop_KeepCar(v)
+	if (g_CoopOn ~= 1 or type(v) ~= "table" or (not v.IsCar) or type(v.driverT) ~= "table") then return nil; end
+	local d = v.driverT.entity;
+	if (d and (not Coop_Slot(d))) then return nil; end
+	local ours = nil;
+	if (d) then ours = Coop_Slot(d); end
+	local i;
+	if (type(v.passengersTT) == "table") then
+		for i = 1, (v.passengerLimit or 0) do
+			if (type(v.passengersTT[i]) == "table" and v.passengersTT[i].entity) then ours = ours or Coop_Slot(v.passengersTT[i].entity); end
+		end
+	end
+	if (type(v.gunnerT) == "table" and v.gunnerT.entity) then ours = ours or Coop_Slot(v.gunnerT.entity); end
+	if (not ours) then return nil; end
+	if (type(v.gunnerT) == "table" and v.gunnerT.entity and (not Coop_Slot(v.gunnerT.entity))) then VC.InitLeaving(v, v.gunnerT); end
+	if (type(v.passengersTT) == "table") then
+		for i = 1, (v.passengerLimit or 0) do
+			if (type(v.passengersTT[i]) == "table" and v.passengersTT[i].entity and (not Coop_Slot(v.passengersTT[i].entity))) then VC.InitLeaving(v, v.passengersTT[i]); end
+		end
+	end
+	Coop_Log("the level wants everybody out of "..tostring(v:GetName())..": P"..ours.." has it, the players stay");
+	return 1;
 end
 
 -- A car whose gun only the driver fires (the Buggy's minigun).
