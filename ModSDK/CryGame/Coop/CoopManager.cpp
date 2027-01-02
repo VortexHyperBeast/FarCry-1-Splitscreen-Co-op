@@ -9869,6 +9869,7 @@ void CCoopManager::CheckGunShown()
 	static bool s_bSaid[COOP_MAX_PLAYERS];
 	static int s_nTries[COOP_MAX_PLAYERS];
 	static float s_fLastTry[COOP_MAX_PLAYERS];
+	static int s_nLevel[COOP_MAX_PLAYERS];
 	if (!m_bGuest && !IsCoopSession())
 		return;
 	const float fNow = CoopSeconds();
@@ -9884,9 +9885,11 @@ void CCoopManager::CheckGunShown()
 			s_fSince[i] = 0;
 			continue;
 		}
-		if (s_idBody[i] != id)
+		// (a load can give the same number to the new body; one that lay dead starts again, too)
+		if (s_idBody[i] != id || s_nLevel[i] != m_nLevelCounter || !pMe->IsAlive() || pMe->m_stats.health <= 0)
 		{
 			s_idBody[i] = id;
+			s_nLevel[i] = m_nLevelCounter;
 			s_fBody[i] = fNow;
 			s_fSince[i] = 0;
 			s_bSaid[i] = false;
@@ -9917,7 +9920,8 @@ void CCoopManager::CheckGunShown()
 		if (s_fSince[i] <= 0)
 			s_fSince[i] = fNow;
 		const bool bNewBody = fNow - s_fBody[i] < 3.0f;
-		if (fNow - s_fSince[i] < (bNewBody ? 0.1f : 0.5f))
+		// (a new body: in the picture in which it gets its health, before that one is drawn)
+		if (!bNewBody && fNow - s_fSince[i] < 0.5f)
 			continue;
 		// (hidden again and again: then something wants it so, left alone for a while)
 		if (s_nTries[i] >= 3 && fNow - s_fLastTry[i] < 20.0f)

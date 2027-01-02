@@ -1,6 +1,7 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.26 (in work, UNTESTED)
+## v2.26 (coop-run531), UNTESTED
+- A joined player's gun is there in the first picture of their body: the watch of v2.25 (PASS on 528, 0.1 to 0.5 s late) acts at the moment the body gets its health, before that picture is drawn; also with the same body number after a load (that was the "error:" line of 528, no fault of its own).
 - HUD texts name the player's own button or key instead of the action: "Press USE_KEY to drive the 4WD vehicle" and the like came out of the translation, after the mod had put the buttons in. Now replaced in the translated text, per view (USE_KEY, USE, DROPWEAPON), remapped ones included; a keyboard player sees the key set in the options.
 - Found with it: reviving with the keyboard only worked with F, also when USE was set to another key (`KeyHeldFor`); its text names the real key too. A letter typed in the chat no longer counts as the key held.
 
