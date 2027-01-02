@@ -438,6 +438,8 @@ private:
 	float BadZoneDepth(const Vec3 &v);
 	bool EyeBlocked(const Vec3 &vFeet, float fYaw, IEntity *pSkipA, IEntity *pSkipB, float *pDist, float *pDeg, float fScale = 1.0f);
 	IEntity *LivingAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB, float fRadius);
+	bool SpotSafe(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB);   // not steep, no drop beside it
+	bool PlaceTaken(const Vec3 &vFeet, IEntity *pMe, float fRadius);
 	IEntity *BodyBlockedAt(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB);
 	int  PlaceNextTo(CPlayer *pMe, IEntity *pTarget, Vec3 &vOut);
 	bool SwimSpot(IEntity *pTarget, IEntity *pMe, Vec3 &vOut);
@@ -706,6 +708,7 @@ private:
 	bool         m_bIgnoreBadZones;                // last resort: known bad places allowed
 	bool         m_bSpotAvoid;                     // FindFreeSpot: keep 1.6 m from m_vSpotAvoid
 	Vec3         m_vSpotAvoid;
+	bool         m_bSpotSafe;                      // FindFreeSpot: only places clear of edges (its first pass)
 	bool         m_bSpotOnlyPreferred;             // FindFreeSpot: only the asked place
 	float        m_fWakeLogAt;                     // next periodic wake log
 	float        m_fWakeAt;                        // next KeepPartnersAwake sweep
@@ -757,6 +760,7 @@ private:
 	void         JoinTestStart(const char *szTest);
 	void         JoinTestResult(int nKind, const char *szFormat, ...);
 	int          JoinTestStep();
+	int          PlaceTestStep();    // coop_selftest=place
 	int          SharedTestStep();   // coop_selftest=shared
 	int          SharedAsk(EntityId id, const char *szOp, const char *szResult);
 	bool         SharedFindPlace();

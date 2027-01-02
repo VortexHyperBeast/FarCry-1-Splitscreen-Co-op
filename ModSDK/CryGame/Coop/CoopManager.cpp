@@ -468,7 +468,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	m_bFinalEnd = false;
 	m_vP1LastPos = Vec3(0, 0, 0);
 	m_bSpotNoFront = false;
-	m_bSpotOnlyPreferred = false;
+	m_bSpotSafe = false; m_bSpotOnlyPreferred = false;
 	m_bSpotAvoid = false;
 	m_bIgnoreBadZones = false;
 	m_vSpotAvoid = Vec3(0, 0, 0);
@@ -1519,7 +1519,8 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 		// turned to the middle a little, to the door, and 0.3 m ahead of player 1 (b251: a thin
 		// strip was left at both edges of their views, more turning only swaps the sides).
 		{ "archive", 644.25f, 1034.0f, 1.5f, { { 643.95f, 1032.70f, 131.2f }, { 643.95f, 1035.30f, 131.2f }, { 645.40f, 1033.25f, 131.2f } }, { -17.0f, 17.0f, 0.0f } },
-		{ "pier", 805.2f, 1131.3f, 1.5f, { { 806.86f, 1129.91f, 128.79f }, { 803.11f, 1128.87f, 128.98f }, { 804.99f, 1129.39f, 129.2f } }, { 0, 0, 0 } },
+		// (v2.20: P2 at 806.86 1129.91 slid off that edge under fire, so nearer to player 1)
+		{ "pier", 805.2f, 1131.3f, 1.5f, { { 806.45f, 1130.45f, 128.79f }, { 803.11f, 1128.87f, 128.98f }, { 804.99f, 1129.39f, 129.2f } }, { 0, 0, 0 } },
 		{ 0, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }, { 0, 0, 0 } }
 	};
 	{
@@ -1531,13 +1532,24 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 			if (strstr(szLow, s_starts[k].szLevel) && fabsf(vP.x - s_starts[k].x) < s_starts[k].r && fabsf(vP.y - s_starts[k].y) < s_starts[k].r)
 			{
 				const float *q = s_starts[k].p[nSlot - 1];
-				vFree = Vec3(q[0], q[1], q[2] + 0.1f);
+				// Somebody stands there already (a teammate who walked, an NPC): another place.
+				Vec3 vQ(q[0], q[1], q[2]);
+				float fFloor = 0;
+				if (FloorUnder(vQ + Vec3(0, 0, 1.0f), 4.0f, pEnt, fFloor))
+					vQ.z = fFloor;
+				if (PlaceTaken(vQ, pEnt, 0.6f))
+				{
+					CoopTrack("P%d: the level's start place is taken, looking for another one", nSlot + 1);
+					break;
+				}
+				vFree = vQ + Vec3(0, 0, 0.1f);
 				nSpot = 900;
 				pEnt->SetAngles(Vec3(0, 0, vAng.z + s_starts[k].turn[nSlot - 1]));
 				// Volcano: player 1 joins the others on the open floor (b145: the
 				// group stood 7 m apart, player 1 among the pillars)
 				IEntity *pP1e = GetEntity(GetP1Id());
-				if (nSlot == 1 && pP1e && strcmp(s_starts[k].szLevel, "volcano") == 0 && (pP1e->GetPos() - Vec3(714.5f, 1420.0f, pP1e->GetPos().z)).GetLength() < 1.5f)
+				// (only at the start of the level: nobody in the game is moved by somebody joining)
+				if (nSlot == 1 && Now() < 30.0f && pP1e && strcmp(s_starts[k].szLevel, "volcano") == 0 && (pP1e->GetPos() - Vec3(714.5f, 1420.0f, pP1e->GetPos().z)).GetLength() < 1.5f)
 				{
 					pP1e->SetPos(Vec3(707.6f, 1420.4f, 51.2f));
 					CoopTrack("Volcano start: player 1 moved to the open floor with the others (707.6 1420.4)");
@@ -1547,6 +1559,19 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	if (nSpot < 0)
 		nSpot = FindFreeSpot(pNear, pEnt, s_deg[nSlot], s_dist[nSlot], vFree);
 	const char *szInVehicle = 0;
+	// Nowhere free beside them: beside another teammate on foot, before anybody gets pushed.
+	IEntity *pBeside = 0;
+	int nNear = GetSlotOfEntity(pNear->GetId());
+	CPlayer *pNearPl = nNear >= 0 ? GetPlayer(pNear->GetId()) : 0;
+	for (int j = 0; j < COOP_MAX_PLAYERS && nSpot < 0 && pNearPl && !pNearPl->m_pVehicle; j++)
+	{
+		CPlayer *pj = j != nSlot && j != nNear && m_players[j].bActive && !m_players[j].bDowned ? GetPlayer(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+		if (!pj || !pj->IsAlive() || pj->m_pVehicle || pj->m_stats.onLadder)
+			continue;
+		nSpot = FindFreeSpot(pj->GetEntity(), pEnt, 90.0f, 1.4f, vFree);
+		if (nSpot >= 0)
+			pBeside = pj->GetEntity();
+	}
 	if (nSpot >= 0)
 		pEnt->SetPos(vFree);
 	else
@@ -1567,6 +1592,10 @@ IEntity *CCoopManager::SpawnPlayerEntity(int nSlot, IEntity *pNear, bool *pBroug
 	}
 	m_players[nSlot].vSpawnPos = pEnt->GetPos();
 	m_players[nSlot].fSpawnCheck = Now() + 1.5f;
+	if (nSpot >= 0 && !SpotSafe(vFree - Vec3(0, 0, 0.1f), pNear, pEnt))
+		CoopTrack("P%d: no place clear of an edge or a slope, the best one was taken", nSlot + 1);
+	if (pBeside)
+		pNear = pBeside;
 	CoopTrack("P%d spawned (entity %d) next to %s (at %.2f %.2f %.2f facing %.0f), %s at %.2f %.2f %.2f", nSlot + 1, (int)pEnt->GetId(), pNear->GetName(),
 		pNear->GetPos().x, pNear->GetPos().y, pNear->GetPos().z, pNear->GetAngles().z,
 		nSpot < 0 ? (szInVehicle ? "at the teammate's vehicle (a start in a vehicle: they ride)" : "no free place found, on the teammate") : nSpot == 900 ? "the level's start place" : (nSpot == 0 ? "own place free" : (nSpot >= 100 ? "moved to a tight place" : "moved to a free place")),
@@ -3219,7 +3248,7 @@ void CCoopManager::StartSelfTest(const char *szMode)
 	_snprintf(s_stMode, sizeof(s_stMode), "%s", szMode ? szMode : "");
 	s_stMode[sizeof(s_stMode) - 1] = 0;
 	for (char *c = s_stMode; *c; c++) *c = (char)tolower((unsigned char)*c);
-	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0 || strcmp(s_stMode, "pictures") == 0 || strcmp(s_stMode, "shared") == 0 || strcmp(s_stMode, "scene") == 0 || strcmp(s_stMode, "vote") == 0)
+	if (strcmp(s_stMode, "dropin") == 0 || strcmp(s_stMode, "slots") == 0 || strcmp(s_stMode, "pictures") == 0 || strcmp(s_stMode, "shared") == 0 || strcmp(s_stMode, "scene") == 0 || strcmp(s_stMode, "vote") == 0 || strcmp(s_stMode, "place") == 0)
 	{
 		JoinTestStart(s_stMode);
 		return;
@@ -6282,15 +6311,59 @@ void CCoopManager::UpdateDamageHook()
 // further out. Returns the number of the place tried, or -1.
 int CCoopManager::FindFreeSpot(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, Vec3 &vOut)
 {
-	// Strict first; then looser (closer, less room, more height difference),
-	// for tight places (a pipe, a carrier's deck); -1 only when both fail.
-	for (int nPass = 0; nPass < 2; nPass++)
+	// Strict and clear of edges first; then strict (a narrow bridge, a small deck);
+	// then looser (closer, less room, more height difference), for tight places
+	// (a pipe, a carrier's deck); -1 only when all fail.
+	for (int nPass = 0; nPass < 3; nPass++)
 	{
-		int n = FindFreeSpotPass(pTarget, pMe, fPreferDeg, fPreferDist, nPass == 1, vOut);
+		m_bSpotSafe = nPass == 0;
+		int n = FindFreeSpotPass(pTarget, pMe, fPreferDeg, fPreferDist, nPass == 2, vOut);
+		m_bSpotSafe = false;
 		if (n >= 0)
-			return n + nPass * 100;
+			return n + (nPass == 2 ? 100 : 0);
 	}
 	return -1;
+}
+
+// Ground that holds somebody who is pushed or hit: not steep, and no drop of more than
+// 2.5 m within 0.8 m (a wall or a rail in between is fine).
+bool CCoopManager::SpotSafe(const Vec3 &vFeet, IEntity *pSkipA, IEntity *pSkipB)
+{
+	IPhysicalWorld *pWorld = m_pGame->GetSystem()->GetIPhysicalWorld();
+	if (!pWorld)
+		return true;
+	const int kGround = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
+	IPhysicalEntity *pS1 = pSkipA ? pSkipA->GetPhysics() : 0, *pS2 = pSkipB ? pSkipB->GetPhysics() : 0;
+	ray_hit hit;
+	if (!pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, 0.5f)), vectorf(Vec3(0, 0, -1.5f)), kGround, rwi_stop_at_pierceable, &hit, 1, pS1, pS2))
+		return false;
+	if (hit.n.z < 0.75f * sqrtf(hit.n.x * hit.n.x + hit.n.y * hit.n.y + hit.n.z * hit.n.z))
+		return false;
+	for (int k = 0; k < 8; k++)
+	{
+		float a = (float)k * gf_PI * 0.25f;
+		Vec3 vOut(0.8f * cry_cosf(a), 0.8f * cry_sinf(a), 0);
+		if (pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, 0.6f)), vectorf(vOut), kGround, rwi_stop_at_pierceable, &hit, 1, pS1, pS2))
+			continue;
+		if (!pWorld->RayWorldIntersection(vectorf(vFeet + vOut + Vec3(0, 0, 0.6f)), vectorf(Vec3(0, 0, -3.1f)), kGround, rwi_stop_at_pierceable, &hit, 1, pS1, pS2))
+			return false;
+	}
+	return true;
+}
+
+// Another player (also one without a physical body yet) or a living body at this place.
+bool CCoopManager::PlaceTaken(const Vec3 &vFeet, IEntity *pMe, float fRadius)
+{
+	for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+	{
+		IEntity *pj = m_players[j].bActive ? GetEntity(j == 0 ? GetP1Id() : m_players[j].id) : 0;
+		if (!pj || pj == pMe)
+			continue;
+		Vec3 d = pj->GetPos() - vFeet;
+		if (fabsf(d.z) < 1.8f && d.x * d.x + d.y * d.y < fRadius * fRadius)
+			return true;
+	}
+	return LivingAt(vFeet, pMe, 0, fRadius) != 0;
 }
 
 int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPreferDeg, float fPreferDist, bool bLoose, Vec3 &vOut)
@@ -6348,6 +6421,8 @@ int CCoopManager::FindFreeSpotPass(IEntity *pTarget, IEntity *pMe, float fPrefer
 		Vec3 vFeet(vSpot.x, vSpot.y, fGround);
 		// not under water
 		if (!bTargetWet && p3D && fGround < p3D->GetWaterLevel(&vFeet) - 0.3f)
+			continue;
+		if (m_bSpotSafe && !SpotSafe(vFeet, pTarget, pMe))
 			continue;
 		// head room
 		if (pWorld->RayWorldIntersection(vectorf(vFeet + Vec3(0, 0, 0.3f)), vectorf(Vec3(0, 0, bLoose ? 1.2f : 1.6f)), kMask, rwi_stop_at_pierceable, &hit, 1, pSkip1, pSkip2))

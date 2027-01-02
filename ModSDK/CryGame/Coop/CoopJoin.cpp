@@ -486,8 +486,9 @@ void CCoopManager::JoinTestStart(const char *szTest)
 	s_jt.bOn = true;
 	bool bScene = strcmp(szTest, "scene") == 0;
 	bool bVote = strcmp(szTest, "vote") == 0;
-	s_jt.szName = bVote ? "vote" : bScene ? "scene" : strcmp(szTest, "shared") == 0 ? "shared" : (szTest[0] == 's' ? "slots" : (szTest[0] == 'p' ? "pictures" : "dropin"));
-	s_jt.nStep = bVote ? 500 : bScene ? 400 : strcmp(szTest, "shared") == 0 ? 300 : (szTest[0] == 's' ? 100 : (szTest[0] == 'p' ? 200 : 0));
+	bool bPlace = strcmp(szTest, "place") == 0;
+	s_jt.szName = bPlace ? "place" : bVote ? "vote" : bScene ? "scene" : strcmp(szTest, "shared") == 0 ? "shared" : (szTest[0] == 's' ? "slots" : (szTest[0] == 'p' ? "pictures" : "dropin"));
+	s_jt.nStep = bPlace ? 600 : bVote ? 500 : bScene ? 400 : strcmp(szTest, "shared") == 0 ? 300 : (szTest[0] == 's' ? 100 : (szTest[0] == 'p' ? 200 : 0));
 	ICVar *pFake = m_pGame->GetSystem()->GetIConsole()->GetCVar("coop_fakepad");
 	s_jt.nWasFake = pFake ? pFake->GetIVal() : 0;
 	if (pFake)
@@ -820,6 +821,125 @@ int CCoopManager::SharedTestStep()
 		}
 		m_fNoFollowUntil = Now() + 3.0f;
 		return -1;
+	}
+	#undef MAN
+	return -1;
+}
+
+// coop_selftest=place: every partner on this PC leaves and comes back while the others
+// stand still, once as it is and once with a teammate on the place they had. Nobody in the
+// game may be moved, and the new one needs ground, room and no edge beside them.
+int CCoopManager::PlaceTestStep()
+{
+	static Vec3 s_vWas[COOP_MAX_PLAYERS], s_vJoin;
+	static int s_nAi = 1;
+	ICVar *pAi = m_pGame->GetSystem()->GetIConsole()->GetCVar("ai_systemupdate");
+	#define MAN(slot) (m_players[slot].bActive ? GetEntity((slot) == 0 ? GetP1Id() : m_players[slot].id) : 0)
+	const int n = 1 + s_jt.nCase / 2;              // who leaves
+	const bool bOnPlace = (s_jt.nCase & 1) != 0;   // a teammate goes to their old place
+	if (s_jt.nStep > 600 && s_jt.nLevel != m_nLevelCounter)
+	{
+		JoinTestResult(2, "another level or a load in the middle of it");
+		if (pAi)
+			pAi->Set(s_nAi);
+		return -1;
+	}
+	switch (s_jt.nStep)
+	{
+	case 600:
+		if (!IsCoopOn() || m_bGuest || !InGameNow() || m_bMenuOpen || GetPlayerCount() < 2)
+		{
+			JoinTestResult(2, "needs a loaded level and two players or more, on the host");
+			return -1;
+		}
+		s_jt.nLevel = m_nLevelCounter;
+		s_jt.nCase = 0;
+		// (no bullets: they push people too)
+		s_nAi = pAi ? pAi->GetIVal() : 1;
+		if (pAi)
+			pAi->Set(0);
+		m_fNoFollowUntil = Now() + 120.0f;
+		SeatsEverybodyOut();
+		return 20;
+	case 601:
+	{
+		if (n >= COOP_MAX_PLAYERS)
+		{
+			s_jt.nStep = 605;
+			return 0;
+		}
+		IEntity *pMe = MAN(n);
+		if (!pMe || m_players[n].bRemote || m_players[n].bDowned)
+		{
+			s_jt.nCase++;
+			s_jt.nStep = 606;
+			return 0;
+		}
+		s_jt.vMid = pMe->GetPos();
+		s_jt.nPad = m_players[n].nPad;
+		Leave(n);
+		if (bOnPlace)
+		{
+			// the last partner still in the game; with two players that is player 1
+			int nWho = 0;
+			for (int j = 1; j < COOP_MAX_PLAYERS; j++)
+				if (MAN(j) && !m_players[j].bRemote)
+					nWho = j;
+			if (IEntity *pj = MAN(nWho))
+				pj->SetPos(s_jt.vMid + Vec3(0, 0, 0.05f));
+		}
+		return 20;
+	}
+	case 602:
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+			if (IEntity *pj = MAN(j))
+				s_vWas[j] = pj->GetPos();
+		Join(n, s_jt.nPad);
+		return 5;
+	case 603:
+		s_vJoin = MAN(n) ? MAN(n)->GetPos() : Vec3(0, 0, 0);
+		return 30;
+	case 604:
+	{
+		IEntity *pMe = MAN(n);
+		if (!pMe)
+		{
+			JoinTestResult(1, "player %d did not come back", n + 1);
+			s_jt.nCase++;
+			s_jt.nStep = 601;
+			return 0;
+		}
+		Vec3 v = pMe->GetPos();
+		float fMost = 0, fNear = 1e6f, fFloor = 0;
+		int nMost = -1;
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+		{
+			IEntity *pj = j != n ? MAN(j) : 0;
+			if (!pj)
+				continue;
+			float fWent = (pj->GetPos() - s_vWas[j]).Length();
+			if (fWent > fMost) { fMost = fWent; nMost = j; }
+			fNear = min(fNear, (pj->GetPos() - v).Length());
+		}
+		bool bFloor = FloorUnder(v + Vec3(0, 0, 0.5f), 1.2f, pMe, fFloor);
+		bool bSafe = SpotSafe(v, pMe, 0);
+		float fSlid = (v - s_vJoin).Length();
+		JoinTestResult(fMost < 0.3f && bFloor && fNear > 0.55f && fNear < 12.0f && fSlid < 0.5f ? (bSafe ? 0 : 2) : 1,
+			"player %d joins%s: at %.1f %.1f %.1f, %s, %s, %.2f m from the nearest teammate, slid %.2f m; player %d moved most: %.2f m", n + 1,
+			bOnPlace ? " while a teammate stands on their place" : "", v.x, v.y, v.z, bFloor ? "on the ground" : "NO GROUND", bSafe ? "no edge" : "AT AN EDGE (no better place?)",
+			fNear, fSlid, nMost + 1, fMost);
+		s_jt.nCase++;
+		s_jt.nStep = 601;
+		return 3;
+	}
+	case 605:
+		if (pAi)
+			pAi->Set(s_nAi);
+		m_fNoFollowUntil = Now() + 3.0f;
+		return -1;
+	case 606:      // (nobody to test there: the next one)
+		s_jt.nStep = 601;
+		return 0;
 	}
 	#undef MAN
 	return -1;
@@ -1891,6 +2011,8 @@ int CCoopManager::JoinTestStep()
 		JoinTestPicture("joined-again");
 		return -1;
 	}
+	if (s_jt.nStep >= 600)
+		return PlaceTestStep();
 	if (s_jt.nStep >= 500)
 		return VoteTestStep();
 	if (s_jt.nStep >= 400)
