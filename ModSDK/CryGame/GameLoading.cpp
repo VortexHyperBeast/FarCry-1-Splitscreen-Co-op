@@ -516,6 +516,12 @@ bool CXGame::SaveToStream(CStream &stm, Vec3d *pos, Vec3d *angles,string sFilena
 		{
 			if (!pPlayer->IsAlive())
 				continue;
+#ifdef FC_LOCAL_COOP
+			// (who was left out above is not there at the load: their part would not be read, and
+			// everything after it read from the wrong place)
+			if (g_pCoop && g_pCoop->UseCoopSaves() && pEnt->GetPhysics() && pEnt->GetPhysics()->GetType()!=PE_LIVING)
+				continue;
+#endif
 
 			stm.Write((BYTE)CHUNK_AI);		
 
@@ -750,6 +756,10 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 	IEntity *pEnt=NULL;
 	CEntityDesc ed;
 	int			localPlayerId=0;
+#ifdef FC_LOCAL_COOP
+	std::vector<int> vCoopZero;      // the bodies saved with 0 (every co-op player), in their order
+	unsigned int nCoopZero=0;        // how many of them have had their AI part
+#endif
 
 	string sLevelName;
 	string sMissionName;
@@ -1075,6 +1085,10 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 				if(id==0)		// it's a local player
 #endif
 					localPlayerId = ed.id;
+#ifdef FC_LOCAL_COOP
+				if(id==0)
+					vCoopZero.push_back(ed.id);
+#endif
 
 				//////////////////////////////////////////////////////////////////////////
 				// render flags
@@ -1265,6 +1279,16 @@ bool CXGame::LoadFromStream(CStream &stm, bool isdemo)
 				IEntity *pEntity = m_pEntitySystem->GetEntity(nID);
 				if ( nID == 0 )	// it's local player
 					pEntity = m_pClient->m_pISystem->GetLocalPlayer();
+#ifdef FC_LOCAL_COOP
+				// (players 2-4 have 0 here too, in the same order as their bodies above: all of it went to
+				// player 1, who was put at a partner's mounted gun, or taken off their own by halves)
+				if ( nID == 0 && nCoopZero < vCoopZero.size() )
+				{
+					IEntity *pOwn = m_pEntitySystem->GetEntity(vCoopZero[nCoopZero++]);
+					if (pOwn)
+						pEntity = pOwn;
+				}
+#endif
 				if (pEntity)
 				{
 					m_pLog->Log("Now loading AICHUNK for entity %s", pEntity->GetName());

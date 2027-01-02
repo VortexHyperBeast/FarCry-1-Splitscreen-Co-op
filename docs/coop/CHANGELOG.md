@@ -1,12 +1,13 @@
 # Far Cry splitscreen co-op: changelog
 
-## Ready for the next public version (v1.78 plus five fixes, not released)
+## Ready for the next public version (v1.78 plus six fixes, not released)
 - FIX: a player's gun and arms vanished from their own view while another player looked towards them from far away (Pier; `coop_near_draw`, 0 = off).
 - FIX: single pictures with other ground colours at the same moments (`coop_ground_lock`, 0 = off).
 - Both seen working on the online build 458 (v2.09) and on this line's build 469.
 - FIX: single enemies moved at about 4 poses a second in the views of players 2-4 while player 1 looked elsewhere, right beside others that moved normally (the engine goes by player 1's camera; `coop_smooth_anim`, 0 = off). Seen working on the online build 484 (v2.14), and on this line's build 488. Log line "poses:" every 10 s.
 - FIX: holding fire under water (about 15 s in all, with a gun that does not shoot there) used up the 1024 places of the engine's script stack: "stack overflow", then a crash. A fault of the original game (`CWeaponClass::Fire`). Also a safety net that takes off whatever else is left on it (`CoopStackFrame`, log lines "script stack:"; tester `coop_event=stackleak:900`). Seen working on the online builds since 405 (v2.01), not yet on this one.
 - FIX: after the second checkpoint load in one level player 1 could get a partner's body (all co-op players are saved with the number 0 and the last one read was taken for player 1). The loader now goes by the name; nothing changes in the save file, so saves from v1.78 load as before. A save made while the fault was there puts player 1 in the partner's body again; half a second later they get their own back (`CheckP1Lost`, log line "player 1 lost their body ... given back"). Seen working on the online build 429 (v2.04), not yet on this one.
+- FIX: a checkpoint saved while player 2-4 stood at a mounted gun: after the load PLAYER 1 was made its gunner, or lost their own gun by halves (the gun stayed taken). The second part of every co-op player in a save (gun, rope) carries the number 0 too and all of it went to player 1; now each part goes to its own body, saves from v1.78 included. Whoever was saved at a gun far from the team stays at it. Seen working on the online build 438 (v2.06), not yet on this one.
 
 ## v1.78 (coop-run286), release candidate
 - Ally on 286: scene in Fort (2 players) 19, slots 18, 0 FAIL, no crash. By START and the co-op screen during a real cutscene (Training) and START during a story video (dam.bik): the player waits and comes in after it. Player 1 alone + saving the co-op screen: nobody comes back. The full campaign was not run again on 286 (last: 280 with 4 players, 283 with 3, 284 with 2).

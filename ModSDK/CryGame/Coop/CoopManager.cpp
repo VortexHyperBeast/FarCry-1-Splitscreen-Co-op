@@ -4885,7 +4885,7 @@ void CCoopManager::UpdateAfterClient()
 		}
 
 		SetActiveLocalPlayer(p.id);
-		if (p.fWeaponRefreshAt > 0 && Now() >= p.fWeaponRefreshAt && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle && !p.idRide)
+		if (p.fWeaponRefreshAt > 0 && Now() >= p.fWeaponRefreshAt && pPlayer->IsAlive() && !p.bDowned && !pPlayer->m_pVehicle && !p.idRide && !pPlayer->m_pMountedWeapon)
 		{
 			p.fWeaponRefreshAt = 0;
 			int nCur = pPlayer->GetSelectedWeaponId();

@@ -457,7 +457,8 @@ void CCoopManager::EndOfFrame()
 }
 
 // A checkpoint brings partners back where they were when it was saved, or where
-// they fell. Every load starts with the team together, next to a teammate.
+// they fell. Every load starts with the team together, next to a teammate, but whoever was
+// saved at a mounted gun stays at it.
 bool CCoopManager::BringToTeam(int nSlot, CPlayer *pPlayer, IEntity *pNear, const char *szWhy)
 {
 	const SCoopPlayer &p = m_players[nSlot];
@@ -467,6 +468,14 @@ bool CCoopManager::BringToTeam(int nSlot, CPlayer *pPlayer, IEntity *pNear, cons
 	float fFar = (vWas - pNear->GetPos()).Length();
 	if (fFar < 12.0f)
 		return false;
+	// At a mounted gun: a place they can hold and leave by themselves, and the checkpoint put them
+	// back at it (434: taken off it, 58 m to player 1). Only if the gun really is where they are.
+	IEntity *pGun = pPlayer->m_pMountedWeapon;
+	if (pGun && !pGun->IsGarbage() && (pGun->GetPos() - vWas).Length() < 4.0f)
+	{
+		CoopTrack("P%d is %.0f m from the team after the %s, at the mounted gun %s as saved: stays there", nSlot + 1, fFar, szWhy, pGun->GetName());
+		return false;
+	}
 	Vec3 vTo;
 	PlaceNextTo(pPlayer, pNear, vTo);
 	m_players[nSlot].vDownPos = vTo;
