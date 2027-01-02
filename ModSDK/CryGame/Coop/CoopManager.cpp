@@ -5141,7 +5141,7 @@ void CCoopManager::PromptWords(wstring &sz)
 {
 	static const struct { const wchar_t *szWord; int nAct, nGame; } s_words[] =
 	{
-		{ L"USE_KEY", COOP_ACT_USE, ACTION_USE }, { L"USE", COOP_ACT_USE, ACTION_USE }, { L"DROPWEAPON", COOP_ACT_WEAPON, ACTION_DROPWEAPON },
+		{ L"USE_KEY", COOP_ACT_USE, ACTION_USE }, { L"USE", COOP_ACT_USE, ACTION_USE }, { L"la touche UTILISER", COOP_ACT_USE, ACTION_USE }, { L"UTILISER", COOP_ACT_USE, ACTION_USE }, { L"DROPWEAPON", COOP_ACT_WEAPON, ACTION_DROPWEAPON },
 	};
 	for (int w = 0; w < sizeof(s_words) / sizeof(s_words[0]); w++)
 	{

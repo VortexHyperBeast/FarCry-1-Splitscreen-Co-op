@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.28 (in work, UNTESTED)
+- French: "Appuyez sur la touche UTILISER pour ..." names the player's own button or key too.
+
 ## v2.27 (coop-run534), UNTESTED
 - A partner who leaves a gun seat, a mounted gun or a ladder sees their gun at once (531: half a second late, "error: gun on the screen"): the weapon is now always taken in hand as that player.
 - Self-tests are skipped when a player has no controller and their button presses would go to somebody else's: that was the FAIL "the driver holds FIRE with nobody at the gun" on 531 (left over `coop_pad_p1 = 0` from K2; the log shows player 2's controller), no fault of the game.
