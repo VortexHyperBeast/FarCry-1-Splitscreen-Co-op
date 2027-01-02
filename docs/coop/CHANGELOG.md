@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.31 (coop-run538), UNTESTED
+- Jump on a ladder (536: player 2 came off, player 1 on the host did not): after half a second of the game's own push the co-op code lets go for them and puts them up to 0.4 m back (`PushOffLadder`; the log says how far the game had moved them). Why the game's push moves player 1 nowhere is not proven: likely its collision check against the rungs, which takes back every very small step at a high frame rate.
+
 ## v2.30 (coop-run537), UNTESTED: test tools only, the game as in v2.29
 - Gesture after a load (535: played before it, not in four tries after it; the request never reached our code by the log): a line when a request arrives, `coop_event=gesturedirect` (past the engine's AI), `coop_event=keeppacks:1` (packs never let go of, as in the original).
 

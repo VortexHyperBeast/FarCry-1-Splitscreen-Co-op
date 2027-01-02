@@ -5312,10 +5312,15 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 		else if (bPress)
 		{
 			p.fLadderOff = 1.5f;
+			p.vLadderOff = pPlayer->GetEntity()->GetPos();
 			CoopTrack("P%d jump on a ladder: letting go", nSlot + 1);
 		}
 		else if (p.fLadderOff > 0)
+		{
 			p.fLadderOff -= fFrameTime;
+			if (p.fLadderOff < 1.0f && !CoopNetClient())
+				PushOffLadder(nSlot, pPlayer);
+		}
 		if (bPress || p.fLadderOff > 0 || (pad.Held(bnd[COOP_ACT_JUMP]) && (pPlayer->m_pVehicle || pPlayer->IsSwimming())))
 			cmd.AddAction(ACTION_JUMP);
 	}
@@ -6003,6 +6008,38 @@ void CCoopManager::LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWh
 	_snprintf(szCode, sizeof(szCode), "if (Coop_LeaveGun) then Coop_LeaveGun(%d); end", (int)pPlayer->GetEntity()->GetId());
 	RunScript(szCode);
 	CoopTrack("P%d off the mounted gun (%s): %s, weapon %d", nSlot + 1, szWhy, pPlayer->m_pMountedWeapon ? "still held" : "ok", pPlayer->GetSelectedWeaponId());
+}
+
+// The game's own push did not get them away in half a second (run 536: player 1, at some 400 pictures
+// a second; player 2, moved in larger steps, came off): let go for them, a step back from the ladder.
+void CCoopManager::PushOffLadder(int nSlot, CPlayer *pPlayer)
+{
+	IEntity *pEnt = pPlayer->GetEntity();
+	SCoopPlayer &p = m_players[nSlot];
+	Vec3 v = pEnt->GetPos(), vBack = v - pPlayer->m_vLadderPosition;
+	float fWent = (v - p.vLadderOff).Length();
+	vBack.z = 0;
+	if (vBack.Length() < 0.05f || vBack.Length() > 3.0f)
+	{
+		float fYaw = DEG2RAD(pEnt->GetAngles().z);
+		vBack = Vec3(-sinf(fYaw), cosf(fYaw), 0);      // (the way the game pushes)
+	}
+	vBack.Normalize();
+	p.fLadderOff = 0;
+	LeaveLadder(nSlot, pPlayer, "jumped, still on it");
+	float fStep = 0;
+	for (float f = 0.4f; f > 0.05f && fStep == 0; f -= 0.1f)
+		if (pPlayer->CanStand(v + vBack * f))
+			fStep = f;
+	if (fStep > 0)
+		pEnt->SetPos(v + vBack * fStep);
+	if (pEnt->GetPhysics())
+	{
+		pe_action_set_velocity sv;
+		sv.v = vectorf(vBack.x, vBack.y, 0);
+		pEnt->GetPhysics()->Action(&sv);
+	}
+	CoopTrack("P%d jump on a ladder: the game moved them %.2f m in half a second, put %.1f m back from it", nSlot + 1, fWent, fStep);
 }
 
 // Off a ladder. The game notices it only when the body leaves the ladder's box, and then puts

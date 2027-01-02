@@ -118,6 +118,7 @@ struct SCoopPlayer
 	int         nDropPickups;    // result of that listing (-1 = not yet), for the self-test
 	int         nDropWeaponAfter;
 	float       fBHeld;          // seconds held, -1 = not held
+	Vec3        vLadderOff;      // (where they were then)
 	float       fLadderOff;      // jump pressed on a ladder: seconds left of being pushed off it
 	bool        bBProne;         // this hold made them lie down
 	// Tracker: last logged values (coop_tracker.log).
@@ -427,6 +428,7 @@ private:
 	void DrawStats(int nViews, const int *slots);
 	void LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWhy);   // and off a ladder
 	void LeaveLadder(int nSlot, CPlayer *pPlayer, const char *szWhy);
+	void PushOffLadder(int nSlot, CPlayer *pPlayer);
 	void ShiftDownedClocks(float fBy);       // time that passed in the pause does not count for who is down
 	void CheckDownedMoved(bool bCutsceneEnd);    // a level event moved a downed player
 	bool IsHighUp(CPlayer *pPlayer);         // on a ladder or in the air: nobody can be put next to them
