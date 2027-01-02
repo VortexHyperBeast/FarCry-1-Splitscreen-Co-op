@@ -1047,8 +1047,7 @@ bool CCoopManager::NetUseHeld(int nSlot)
 		return true;
 	if (nSlot > 0)
 		return false;
-	IInput *pIn = m_pGame->GetSystem()->GetIInput();
-	return pIn && pIn->KeyDown(XKEY_F);
+	return KeyHeldFor(ACTION_USE);
 }
 
 void CCoopManager::GuestBegin()

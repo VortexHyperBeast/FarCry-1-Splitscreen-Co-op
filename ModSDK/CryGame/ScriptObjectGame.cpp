@@ -800,6 +800,10 @@ int CScriptObjectGame::GetHudStringSize(IFunctionHandler *pH)
 	if (pH->GetParam(1,sStringKey))
 	{
 		m_pGame->m_StringTableMgr.Localize( sStringKey, swString );
+#ifdef FC_LOCAL_COOP
+		if (g_pCoop)
+			g_pCoop->PromptWords(swString);
+#endif
 	}
 
 	IFFont *pFont = m_pGame->GetHud()->Getfont();
@@ -897,6 +901,10 @@ int CScriptObjectGame::WriteHudString(IFunctionHandler *pH)
 	if (pH->GetParam(3,sStringKey))
 	{
 		m_pGame->m_StringTableMgr.Localize( sStringKey,swString );
+#ifdef FC_LOCAL_COOP
+		if (g_pCoop)
+			g_pCoop->PromptWords(swString);
+#endif
 	}
 
 	pH->GetParam(4,r);
@@ -966,6 +974,10 @@ int CScriptObjectGame::WriteHudStringFixed(IFunctionHandler *pH)
 	if (pH->GetParam(3,sStringKey))
 	{
 		m_pGame->m_StringTableMgr.Localize( sStringKey,swString );
+#ifdef FC_LOCAL_COOP
+		if (g_pCoop)
+			g_pCoop->PromptWords(swString);
+#endif
 	}
 
 	IFFont *pFont=pHud->Getfont();

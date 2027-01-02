@@ -196,6 +196,9 @@ public:
 	// screen. Single player (started from the SINGLEPLAYER menu) has no partners,
 	// no drop-in and its own saves; co-op saves go to savegames_coop.
 	bool IsCoopSession() const { return m_bCoopSession; }
+	string KeyNameOf(int nAction);                                  // player 1's keyboard key (or mouse button) for a game action, as set in the options
+	bool KeyHeldFor(int nAction);                                   // is one of those keys down
+	void PromptWords(wstring &sz);                                  // a translated HUD text: "USE_KEY" becomes the button or key of whose view it is
 	int  GetViewFrameIds();        // render frame counts all split views of a frame used (0 = one view)
 	int  OwnWeapon(int nSlot, CPlayer *pPlayer);  // their own weapon for when they are on foot again (-1: none)
 	void SayNotSaved();                          // the checkpoint could not be written

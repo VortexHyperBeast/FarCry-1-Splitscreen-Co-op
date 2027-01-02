@@ -5054,8 +5054,114 @@ void CCoopManager::PadHintText(int nSlot, const char *szIn, string &szOut)
 	}
 	// "Press USE button to ..." / "Press USE to ..."
 	n = szOut.find("Press USE");
-	if (n != string::npos)
+	if (n != string::npos && szOut.compare(n + 9, 4, "_KEY") == 0)
+		szOut.replace(n + 6, 7, szUse);
+	else if (n != string::npos)
 		szOut.replace(n + 6, 3, szUse);
+}
+
+string CCoopManager::KeyNameOf(int nAction)
+{
+	IActionMapManager *pMaps = m_pGame->GetActionMapManager();
+	IActionMap *pMap = pMaps ? pMaps->GetActionMap("default") : 0;
+	IInput *pInput = m_pGame->GetSystem()->GetIInput();
+	for (int i = 0; pMap && pInput && i < MAX_BINDS_PER_ACTION; i++)
+	{
+		int nKey = 0, nMod = 0;
+		pMap->GetBinding(nAction, i, nKey, nMod);
+		if (!nKey)
+			continue;
+		if (!IS_MOUSE_KEY(nKey))
+		{
+			// (by the letters on this PC's keyboard)
+			wchar_t szw[64] = { 0 };
+			if (pInput->GetOSKeyName(nKey, szw, 63) && szw[0])
+			{
+				string sz;
+				bool bPlain = true;
+				for (int k = 0; szw[k]; k++)
+				{
+					bPlain = bPlain && szw[k] < 128;
+					sz += (char)toupper((int)(szw[k] & 127));
+				}
+				if (bPlain)
+					return sz;
+			}
+		}
+		const char *sz = pInput->GetKeyName(nKey, 0, true);
+		if (sz && sz[0])
+			return sz;
+	}
+	return "";
+}
+
+bool CCoopManager::KeyHeldFor(int nAction)
+{
+	IActionMapManager *pMaps = m_pGame->GetActionMapManager();
+	IActionMap *pMap = pMaps ? pMaps->GetActionMap("default") : 0;
+	IInput *pInput = m_pGame->GetSystem()->GetIInput();
+	if (!pInput)
+		return false;
+	bool bAny = false;
+	for (int i = 0; pMap && i < MAX_BINDS_PER_ACTION; i++)
+	{
+		int nKey = 0, nMod = 0;
+		pMap->GetBinding(nAction, i, nKey, nMod);
+		if (!nKey)
+			continue;
+		bAny = true;
+		if (IS_MOUSE_KEY(nKey) ? pInput->MouseDown(nKey) : pInput->KeyDown(nKey))
+			return true;
+	}
+	return !bAny && nAction == ACTION_USE && pInput->KeyDown(XKEY_F);
+}
+
+static bool WordChar(wchar_t c)
+{
+	return (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || c == L'_' || c > 127;
+}
+
+// The game's texts name the action, not the key ("Press USE_KEY to drive the 4WD vehicle", "Press
+// DROPWEAPON (Default J) ..."), many only after the translation. Here they are translated.
+void CCoopManager::PromptWords(wstring &sz)
+{
+	static const struct { const wchar_t *szWord; int nAct, nGame; } s_words[] =
+	{
+		{ L"USE_KEY", COOP_ACT_USE, ACTION_USE }, { L"USE", COOP_ACT_USE, ACTION_USE }, { L"DROPWEAPON", COOP_ACT_WEAPON, ACTION_DROPWEAPON },
+	};
+	for (int w = 0; w < sizeof(s_words) / sizeof(s_words[0]); w++)
+	{
+		const size_t nLen = wcslen(s_words[w].szWord);
+		size_t n = sz.find(s_words[w].szWord);
+		while (n != wstring::npos && ((n > 0 && WordChar(sz[n - 1])) || (n + nLen < sz.size() && WordChar(sz[n + nLen]))))
+			n = sz.find(s_words[w].szWord, n + 1);
+		if (n == wstring::npos)
+			continue;
+		// (a line all in capitals: an ordinary word)
+		bool bSmall = false;
+		for (size_t k = 0; k < sz.size(); k++)
+			bSmall = bSmall || (sz[k] >= L'a' && sz[k] <= L'z');
+		if (!bSmall)
+			return;
+		CXClient *pClient = m_pGame->m_pClient;
+		int nSlot = pClient ? GetSlotOfEntity(pClient->GetPlayerId()) : 0;
+		if (nSlot < 0 || nSlot >= COOP_MAX_PLAYERS)
+			nSlot = 0;
+		const bool bPad = m_players[nSlot].nPad >= 0 && m_input.GetPad(m_players[nSlot].nPad).connected && (nSlot > 0 || coop_p1_pad->GetIVal());
+		const bool bDrop = s_words[w].nAct == COOP_ACT_WEAPON;
+		string szBy = bPad ? string(CoopButtonName(PadBind(nSlot, s_words[w].nAct), PadTypeOf(nSlot))) : KeyNameOf(s_words[w].nGame);
+		if (szBy.empty())
+			continue;
+		size_t nStart = n, nEnd = n + nLen;
+		if (bDrop && sz.compare(nEnd, 10, L" (Default ") == 0 && sz.find(L')', nEnd) != wstring::npos)
+			nEnd = sz.find(L')', nEnd) + 1;
+		if (bPad && bDrop && nStart >= 6 && sz.compare(nStart - 6, 6, L"Press ") == 0)
+			nStart -= 6, szBy = string("Hold ") + szBy;
+		wstring szw;
+		for (size_t k = 0; k < szBy.size(); k++)
+			szw += (wchar_t)(unsigned char)szBy[k];
+		sz.replace(nStart, nEnd - nStart, szw);
+	}
 }
 
 unsigned int CCoopManager::PadBind(int nSlot, int nAction) const
@@ -7580,7 +7686,7 @@ void CCoopManager::UpdateRevive(float fFrameTime)
 			if (j == 0)
 			{
 				IInput *pIn = m_pGame->GetSystem()->GetIInput();
-				if (pIn && pIn->KeyDown(XKEY_F))
+				if (pIn && KeyHeldFor(ACTION_USE))
 					bUse = true;
 				if (m_pGame->m_pClient && m_pGame->m_pClient->m_PrevPlayerProcessingCmd.CheckAction(ACTION_USE))
 					bUse = true;
@@ -8639,12 +8745,15 @@ void CCoopManager::DrawReviveBars(int nViews, const int *slots)
 
 		char szText[96];
 		// their own use button, by its name on their controller
-		string szKey = "F";
+		string szKey = KeyNameOf(ACTION_USE);
+		if (szKey.empty())
+			szKey = "F";
+		const string szBoard = szKey;
 		if (me.nPad >= 0 && (s > 0 || m_input.GetPad(me.nPad).connected))
 		{
 			szKey = CoopButtonName(PadBind(s, COOP_ACT_USE), PadTypeOf(s));
 			if (s == 0)
-				szKey += " / F";
+				szKey += " / " + szBoard;
 		}
 		if (me.bDowned && me.bBledOut && me.bWaitsBack && m_fRestartAt <= 0)
 			_snprintf(szText, sizeof(szText), "You bled out - back with the team in %d s", max(1, (int)(RespawnTime() - (Now() - me.fDownedTime) + 1.0f)));
