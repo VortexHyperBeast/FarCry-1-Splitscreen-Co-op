@@ -900,6 +900,8 @@ bool CXGame::Update()
 	if (m_pCoop)
 		m_pCoop->PreUpdate();
 	CoopStackFrame(m_pSystem->GetIScriptSystem(), GetLevelName());
+	if (g_pCoop)
+		CoopMemoryFrame(m_pSystem->GetIScriptSystem(), g_pCoop->GetLevelCounter());
 	COOP_STEP("the engine's update (window messages, scripts, physics, AI, entities)");
 #endif
 

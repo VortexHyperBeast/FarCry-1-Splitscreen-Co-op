@@ -3,6 +3,8 @@
 ## v2.21 (in work), UNTESTED
 - FIX (two-hour run on 499, "body broken" once on each joined copy while a level loaded, put right by the repair each time): the player's place became no number at the start of a level. Same engine gap as in Swamp: the start of its smoothing
   is never set in a new body, and a step without a state read before it took what the memory held (y was 7.6e31). Cause by reading and by the values in the log. Every new body on a joined PC now gets it set first (`CoopNetPrimeBody`).
+- MEASURE (499, two hours online: Pier again 736 MB instead of 517, flat while standing in a level, so it grows with loads, not with time): "memory:" lines five seconds into every level and load (own memory, largest hole in the addresses,
+  script heap); `coop_event=memory` = heaps in use / free inside, and the engine's own list. Cause not known: nothing of ours that is kept per level and big was found by reading.
 
 ## v2.20 (coop-run504), UNTESTED
 - Host log "longest wait 5.00 s" (17 of 117 lines on 497): no stall. The value was a stand-in for "never told to this PC yet", so each new body wrote it, and real waits were cut at 5 s. Now only a moving body that was not told counts;

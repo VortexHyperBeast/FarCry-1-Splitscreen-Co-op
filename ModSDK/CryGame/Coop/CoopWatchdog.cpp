@@ -496,6 +496,89 @@ void CoopStackFrame(IScriptSystem *pSS, const char *szLevel)
 	}
 }
 
+//////////////////////////////////////////////////////////////////////
+// Memory (run 499: each copy kept about 200 MB over 19 level changes). What the
+// process holds, and the largest hole left in its address space: a 32-bit game
+// stops when no hole is big enough, long before the PC's memory is full.
+//////////////////////////////////////////////////////////////////////
+void CoopMemorySay(IScriptSystem *pSS, bool bFull)
+{
+	const DWORD nStart = GetTickCount();
+	SYSTEM_INFO si;
+	GetSystemInfo(&si);
+	SIZE_T nPrivate = 0, nImage = 0, nMapped = 0, nReserved = 0, nFree = 0, nHole = 0;
+	MEMORY_BASIC_INFORMATION mbi;
+	for (char *p = (char *)si.lpMinimumApplicationAddress; p < (char *)si.lpMaximumApplicationAddress && VirtualQuery(p, &mbi, sizeof(mbi)); )
+	{
+		if (mbi.State == MEM_FREE)
+		{
+			nFree += mbi.RegionSize;
+			if (mbi.RegionSize > nHole)
+				nHole = mbi.RegionSize;
+		}
+		else if (mbi.State == MEM_RESERVE)
+			nReserved += mbi.RegionSize;
+		else if (mbi.Type == MEM_IMAGE)
+			nImage += mbi.RegionSize;
+		else if (mbi.Type == MEM_MAPPED)
+			nMapped += mbi.RegionSize;
+		else
+			nPrivate += mbi.RegionSize;
+		char *pNext = (char *)mbi.BaseAddress + mbi.RegionSize;
+		if (pNext <= p)
+			break;
+		p = pNext;
+	}
+	CoopTrack("memory: %u MB own, %u programs, %u mapped, %u only reserved; %u MB of addresses free, largest hole %u MB (%u ms)", (unsigned)(nPrivate >> 20), (unsigned)(nImage >> 20),
+		(unsigned)(nMapped >> 20), (unsigned)(nReserved >> 20), (unsigned)(nFree >> 20), (unsigned)(nHole >> 20), (unsigned)(GetTickCount() - nStart));
+	const char *szLua = "if (gcinfo and Game and Game.CoopTrack) then Game:CoopTrack(\"memory: scripts \"..gcinfo()..\" KB\"); end";
+	if (pSS)
+		pSS->ExecuteBuffer(szLua, strlen(szLua));
+	if (!bFull)
+		return;
+	// In use, or given back and only kept by the heap?
+	HANDLE heaps[64];
+	DWORD nHeaps = GetProcessHeaps(64, heaps);
+	for (DWORD h = 0; h < nHeaps && h < 64; h++)
+	{
+		if (!HeapLock(heaps[h]))
+			continue;
+		SIZE_T nBusy = 0, nOpen = 0;
+		unsigned int nBlocks = 0;
+		PROCESS_HEAP_ENTRY e;
+		e.lpData = 0;
+		while (HeapWalk(heaps[h], &e))
+		{
+			if (e.wFlags & PROCESS_HEAP_ENTRY_BUSY)
+			{
+				nBusy += e.cbData;
+				nBlocks++;
+			}
+			else if (!(e.wFlags & (PROCESS_HEAP_REGION | PROCESS_HEAP_UNCOMMITTED_RANGE)))
+				nOpen += e.cbData;
+		}
+		HeapUnlock(heaps[h]);
+		if (nBusy + nOpen >= (1 << 20))
+			CoopTrack("memory: heap %u: %u MB in use in %u blocks, %u MB free inside it", (unsigned)h, (unsigned)(nBusy >> 20), nBlocks, (unsigned)(nOpen >> 20));
+	}
+	const char *szDump = "if (System and System.DumpMemStats) then System:DumpMemStats(); end";
+	if (pSS)
+		pSS->ExecuteBuffer(szDump, strlen(szDump));
+	CoopTrack("memory: looked at everything in %u ms, the engine's own list is in log.txt", (unsigned)(GetTickCount() - nStart));
+}
+
+void CoopMemoryFrame(IScriptSystem *pSS, int nLevelCount)
+{
+	static int s_nLevel = -1, s_nSayIn = 0;
+	if (nLevelCount != s_nLevel)
+	{
+		s_nLevel = nLevelCount;
+		s_nSayIn = 300;
+	}
+	if (s_nSayIn > 0 && --s_nSayIn == 0)
+		CoopMemorySay(pSS, false);
+}
+
 void CoopStackTestLeak(int nSlots)
 {
 	if (!s_pStackSS)

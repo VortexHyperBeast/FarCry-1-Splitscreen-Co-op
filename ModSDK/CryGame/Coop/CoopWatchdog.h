@@ -17,6 +17,8 @@ void CoopStackLook();                          // did the part that just ended l
 void CoopStackFrame(struct IScriptSystem *pSS, const char *szLevel);   // start of a frame, outside every script
 void CoopStackTestLeak(int nSlots);            // tester: leaves that much on it
 
+void CoopMemoryFrame(struct IScriptSystem *pSS, int nLevelCount);   // one "memory:" line, five seconds into each level or load
+void CoopMemorySay(struct IScriptSystem *pSS, bool bFull);   // full: the heaps too, and the engine's own list in log.txt (slow)
 void CoopWatchdogFrame();                      // a new frame starts (the first call starts the watchdog)
 void CoopWatchdogLoading();                    // a level or save loads now: that may take long
 void CoopWatchdogScript(const char *szCode);   // the co-op script that runs now
