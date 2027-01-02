@@ -2,6 +2,7 @@
 
 ## v2.23 (in work, UNTESTED)
 - Memory: +1 MB of scripts with every load (514 M2, 518 M5: about 210 script objects more per load held by C++, the tables reached from scripts constant). Very likely cause, found by reading: the original never releases the voice and animation pack of each person (`CAIHandler`: two per person, plus one empty table and some behaviours), so each load kept a whole old set of packs (600 KB of scripts for the voices alone). Released now; also the rules table of `CXServerRules`. In the original game and v1.78 too. Proof: M5 again, the "script objects held by the game's own code" and "scripts ... after" must stay flat.
+- Kept shaders spoiled: two copies of the game in one folder share the compiler's two files, and "nothing came out" was kept for good (55 of 300 kept files on the test PC, 0 of 158 after a fresh start with one copy). Each copy now uses its own files and "nothing" counts only after a second run; all kept results are made again once (one slower first level). NOT the cause of the black pipes in Bunker (514): those were brown in all four starts of 518 and 514, old or empty cache; what else differed is open.
 
 ## v2.22 (coop-run518), UNTESTED
 - Iron sights for players 2-4 (514, M4: the view zoomed, the gun stayed at the hip). They never had it: the original moves the gun only for its one player. Now it comes up in half a second to the same place, goes down the same way, at once for a reload, which also ends the zoom as for player 1 (`GunToSights`; also the second player of a joined PC).

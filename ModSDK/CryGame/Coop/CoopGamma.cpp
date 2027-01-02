@@ -359,8 +359,12 @@ static void StartGamma()
 // So the renderer's call goes through here: what came out (also "nothing", the renderer then
 // tries the next kind) is kept in Shaders/Cache/Coop under the source and the command, and the
 // same source with the same command does not start the program again.
+// All copies of the game started from one folder share the two files and spoil each other's (three
+// copies, exit code 1 at the same second); kept, such a shader was missing for good (55 of 300
+// kept files on the test PC). So the program works on files of this copy's own, made from the source that the
+// result is kept under, and "nothing came out" counts only when a second run says so too.
 //////////////////////////////////////////////////////////////////////
-int g_nCoopShaderRuns = 0, g_nCoopShaderKept = 0;
+int g_nCoopShaderRuns = 0, g_nCoopShaderKept = 0, g_nCoopShaderNone = 0;     // (None: kept ones in which nothing came out)
 struct ICVar *g_pCoopShaderKeep = 0;          // coop_shader_keep
 typedef BOOL (WINAPI *PFN_CreateProcessA)(LPCSTR, LPSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCSTR, LPSTARTUPINFOA, LPPROCESS_INFORMATION);
 static PFN_CreateProcessA s_pfnProcess = 0;
@@ -410,6 +414,30 @@ static void ShaderHash(unsigned __int64 &n, const char *p, DWORD nSize)
 		n = (n ^ (unsigned char)p[i]) * 1099511628211ui64;
 }
 
+// The renderer's two file names in the command, replaced by this copy's own.
+static bool OwnShaderCmd(const char *szCmd, const char *szIn, const char *szOut, char *szTo, size_t nMost)
+{
+	size_t n = 0;
+	bool bIn = false, bOut = false;
+	while (*szCmd)
+	{
+		const char *szPut = 0;
+		size_t nSkip = 1;
+		if (strncmp(szCmd, s_szShaderIn, strlen(s_szShaderIn)) == 0)
+			szPut = szIn, nSkip = strlen(s_szShaderIn), bIn = true;
+		else if (strncmp(szCmd, s_szShaderOut, strlen(s_szShaderOut)) == 0)
+			szPut = szOut, nSkip = strlen(s_szShaderOut), bOut = true;
+		size_t nPut = szPut ? strlen(szPut) : 1;
+		if (n + nPut + 1 > nMost)
+			return false;
+		memcpy(szTo + n, szPut ? szPut : szCmd, nPut);
+		n += nPut;
+		szCmd += nSkip;
+	}
+	szTo[n] = 0;
+	return bIn && bOut;
+}
+
 static BOOL WINAPI CoopCreateProcess(LPCSTR szApp, LPSTR szCmd, LPSECURITY_ATTRIBUTES pA1, LPSECURITY_ATTRIBUTES pA2, BOOL bInherit, DWORD nFlags, LPVOID pEnv, LPCSTR szDir, LPSTARTUPINFOA pStart, LPPROCESS_INFORMATION pInfo)
 {
 	DWORD nIn = 0;
@@ -425,14 +453,14 @@ static BOOL WINAPI CoopCreateProcess(LPCSTR szApp, LPSTR szCmd, LPSECURITY_ATTRI
 	ShaderHash(n1, pIn, nIn);
 	ShaderHash(n2, pIn, nIn);
 	ShaderHash(n2, szCmd, (DWORD)strlen(szCmd) + 1);
-	delete [] pIn;
 	char szFile[MAX_PATH], szNew[MAX_PATH], szWhat[200];
 	_snprintf(szFile, sizeof(szFile), "%s\\%016I64x%016I64x.txt", s_szShaderDir, n1, n2);
 	szFile[sizeof(szFile) - 1] = 0;
 	_snprintf(szWhat, sizeof(szWhat), "%s", szCmd);
 	szWhat[sizeof(szWhat) - 1] = 0;
 
-	// Kept from before: first line "coop1 SIZE", then what came out (SIZE 0 = nothing did).
+	// Kept from before: first line "coop2 SIZE", then what came out (SIZE 0 = nothing did).
+	// ("coop1", up to v2.22, can be spoiled: made again)
 	DWORD nKept = 0;
 	char *pKept = ReadWhole(szFile, nKept);
 	char *pText = pKept ? strchr(pKept, '\n') : 0;
@@ -440,7 +468,7 @@ static BOOL WINAPI CoopCreateProcess(LPCSTR szApp, LPSTR szCmd, LPSECURITY_ATTRI
 	{
 		pText++;
 		DWORD nText = nKept - (DWORD)(pText - pKept), nSaid = 0;
-		if (sscanf(pKept, "coop1 %u", &nSaid) == 1 && nSaid == nText)
+		if (sscanf(pKept, "coop2 %u", &nSaid) == 1 && nSaid == nText)
 		{
 			DeleteFileA(s_szShaderOut);
 			if (!nText || WriteWhole(s_szShaderOut, "", pText, nText))
@@ -450,10 +478,13 @@ static BOOL WINAPI CoopCreateProcess(LPCSTR szApp, LPSTR szCmd, LPSECURITY_ATTRI
 				if (h1 && h2)
 				{
 					delete [] pKept;
+					delete [] pIn;
 					memset(pInfo, 0, sizeof(*pInfo));
 					pInfo->hProcess = h1;
 					pInfo->hThread = h2;
 					g_nCoopShaderKept++;
+					if (!nText)
+						g_nCoopShaderNone++;
 					return TRUE;
 				}
 				if (h1)
@@ -468,25 +499,72 @@ static BOOL WINAPI CoopCreateProcess(LPCSTR szApp, LPSTR szCmd, LPSECURITY_ATTRI
 
 	DeleteFileA(s_szShaderOut);              // (left over from another shader: would be taken for this one's)
 	DWORD nAt = GetTickCount();
-	BOOL bOk = s_pfnProcess(szApp, szCmd, pA1, pA2, bInherit, nFlags, pEnv, szDir, pStart, pInfo);
-	DWORD nError = bOk ? 0 : GetLastError(), nExit = 0, nOut = 0;
-	g_nCoopShaderRuns++;
-	if (!bOk)
+	char szMyIn[40], szMyOut[40], szMyCmd[1024];
+	_snprintf(szMyIn, sizeof(szMyIn), "$$in%u.cg", (unsigned)GetCurrentProcessId());
+	_snprintf(szMyOut, sizeof(szMyOut), "$$out%u.cg", (unsigned)GetCurrentProcessId());
+	szMyIn[sizeof(szMyIn) - 1] = szMyOut[sizeof(szMyOut) - 1] = 0;
+	const bool bOwn = OwnShaderCmd(szCmd, szMyIn, szMyOut, szMyCmd, sizeof(szMyCmd)) && WriteWhole(szMyIn, "", pIn, nIn);
+	delete [] pIn;
+	DWORD nExit = 0, nOut = 0;
+	char *pOut = 0;
+	bool bEnded = false, bHanded = true;
+	int nRuns = 0;
+	BOOL bOk = FALSE;
+	for (; nRuns < 2 && !pOut; )
 	{
-		if (g_nCoopShaderRuns <= 400)
-			CoopTrack("shader compiler: \"%s\" could not be started (Windows error %u)", szWhat, (unsigned)nError);
-		SetLastError(nError);
-		return bOk;
+		if (nRuns++)
+		{
+			CloseHandle(pInfo->hProcess);
+			CloseHandle(pInfo->hThread);
+		}
+		if (bOwn)
+			DeleteFileA(szMyOut);
+		char szRun[1024];                    // (Windows may write into the command)
+		_snprintf(szRun, sizeof(szRun), "%s", szMyCmd);
+		szRun[sizeof(szRun) - 1] = 0;
+		bOk = s_pfnProcess(szApp, bOwn ? szRun : szCmd, pA1, pA2, bInherit, nFlags, pEnv, szDir, pStart, pInfo);
+		DWORD nError = bOk ? 0 : GetLastError();
+		g_nCoopShaderRuns++;
+		if (!bOk)
+		{
+			if (g_nCoopShaderRuns <= 400)
+				CoopTrack("shader compiler: \"%s\" could not be started (Windows error %u)", szWhat, (unsigned)nError);
+			if (bOwn)
+				DeleteFileA(szMyIn);
+			SetLastError(nError);
+			return bOk;
+		}
+		// (to the end, as the renderer does: the result has to be handed over)
+		bEnded = WaitForSingleObject(pInfo->hProcess, bOwn ? INFINITE : 20000) == WAIT_OBJECT_0 && GetExitCodeProcess(pInfo->hProcess, &nExit);
+		pOut = bEnded ? ReadWhole(bOwn ? szMyOut : s_szShaderOut, nOut) : 0;
+		if (!bEnded || !bOwn)
+			break;
 	}
-	bool bEnded = WaitForSingleObject(pInfo->hProcess, 20000) == WAIT_OBJECT_0 && GetExitCodeProcess(pInfo->hProcess, &nExit);
-	char *pOut = bEnded ? ReadWhole(s_szShaderOut, nOut) : 0;
-	// Nothing came out and the program says why (1 to 255): the same next time. Any other
+	if (bOwn && pOut)
+	{
+		// to where the renderer looks for it (another copy may have it open for a moment)
+		bHanded = false;
+		for (int i = 0; i < 20 && !bHanded; i++)
+		{
+			bHanded = WriteWhole(s_szShaderOut, "", pOut, nOut);
+			if (!bHanded)
+				Sleep(5);
+		}
+	}
+	else if (bOwn)
+		DeleteFileA(s_szShaderOut);          // (one that another copy wrote meanwhile is not ours)
+	if (bOwn && bEnded)
+	{
+		DeleteFileA(szMyIn);
+		DeleteFileA(szMyOut);
+	}
+	// Nothing came out and the program says why (1 to 255), twice: the same next time. Any other
 	// end (a missing DLL, closed from outside) is not kept.
-	bool bKeep = bEnded && ((pOut && nOut >= 20 && nExit == 0) || (!pOut && nExit >= 1 && nExit <= 255)), bKept = false;
+	bool bKeep = bOwn && bEnded && ((pOut && nOut >= 20 && nExit == 0) || (!pOut && nRuns == 2 && nExit >= 1 && nExit <= 255)), bKept = false;
 	if (bKeep)
 	{
 		char szHead[40];
-		_snprintf(szHead, sizeof(szHead), "coop1 %u\n", (unsigned)nOut);
+		_snprintf(szHead, sizeof(szHead), "coop2 %u\n", (unsigned)nOut);
 		szHead[sizeof(szHead) - 1] = 0;
 		_snprintf(szNew, sizeof(szNew), "%s\\%u.tmp", s_szShaderDir, (unsigned)GetCurrentProcessId());
 		szNew[sizeof(szNew) - 1] = 0;
@@ -497,8 +575,8 @@ static BOOL WINAPI CoopCreateProcess(LPCSTR szApp, LPSTR szCmd, LPSECURITY_ATTRI
 	}
 	delete [] pOut;
 	if (g_nCoopShaderRuns <= 400)
-		CoopTrack("shader compiler: \"%s\" ran %u ms, %s %u, %u bytes came out, %s", szWhat, (unsigned)(GetTickCount() - nAt), bEnded ? "exit code" : "NOT ended,",
-			(unsigned)nExit, (unsigned)nOut, bKept ? "kept" : (bKeep ? "could NOT be kept" : "not kept"));
+		CoopTrack("shader compiler: \"%s\" ran %u ms%s, %s %u, %u bytes came out, %s%s", szWhat, (unsigned)(GetTickCount() - nAt), nRuns > 1 ? " (twice)" : "", bEnded ? "exit code" : "NOT ended,",
+			(unsigned)nExit, (unsigned)nOut, bKept ? "kept" : (bKeep ? "could NOT be kept" : "not kept"), bHanded ? "" : ", NOT handed to the renderer");
 	return bOk;
 }
 

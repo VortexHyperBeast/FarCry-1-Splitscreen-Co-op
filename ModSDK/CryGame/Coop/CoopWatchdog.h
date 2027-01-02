@@ -31,7 +31,7 @@ void CoopGammaTestHang(int nSeconds);
 void CoopGammaStop();
 extern struct ICVar *g_pCoopShaderKeep;
 void CoopShaderKeepStart();                    // the results of the shader compiler the renderer starts are kept
-extern int g_nCoopShaderRuns, g_nCoopShaderKept;   // how often it ran, how often the kept result was there
+extern int g_nCoopShaderRuns, g_nCoopShaderKept, g_nCoopShaderNone;   // how often it ran, how often the kept result was there
 
 #else
 
