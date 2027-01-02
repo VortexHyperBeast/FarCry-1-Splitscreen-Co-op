@@ -564,6 +564,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 		p.nRideAnimTries = 0;
 		p.fBHeld = -1;
 		p.fLadderOff = 0; p.fLadderJump = 0;
+		p.fSteer = 1; p.fSteerAt = 0;
 		p.bBProne = false;
 		p.fWeaponHeld = -1;
 		p.bWeaponDropped = false;
@@ -572,7 +573,7 @@ CCoopManager::CCoopManager(CXGame *pGame)
 	coop_markers = 0;
 	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
 		m_players[i].bRemote = false;
-	coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_flicker_log = coop_ground_lock = coop_body_room = coop_near_draw = coop_keep_seen = coop_smooth_anim = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
+	coop_pad_steer = coop_tracker = coop_hit_fix = coop_prone_hold = coop_drop_hold = coop_friendly_fire = coop_count = coop_view_lights = coop_view_first = coop_light_vis = coop_light_scissor = coop_flicker_log = coop_ground_lock = coop_body_room = coop_near_draw = coop_keep_seen = coop_smooth_anim = coop_light_feed = coop_god = coop_test_cheats = coop_split_unfocused = coop_test_ammo = coop_test_damage = coop_warp = coop_find = coop_why = coop_warp_player = coop_event = 0;
 	m_fWarpRetryAt = 0;
 	m_pWarpVehicle = 0;
 	m_nSpawnGen = 0;
@@ -655,6 +656,7 @@ void CCoopManager::Init()
 	coop_smooth_anim   = pConsole->CreateVariable("coop_smooth_anim", "1", 0, "1 = splitscreen: people seen in any view move in every picture (0 = the engine's way, for tests: whoever player 1's camera does not see moves about 4 times a second)");
 	coop_near_draw     = pConsole->CreateVariable("coop_near_draw", "3", 0, "splitscreen: what is near a player stays in their view while another player looks there from far away: 1 = their own gun and arms, 2 = people, vehicles and things, 3 = both, 0 = as before (for tests)");
 	coop_body_room     = pConsole->CreateVariable("coop_body_room", "1", 0, "1 = splitscreen: a teammate's body is drawn and lit in the room it stands in (0 = as before, for tests: in the room of whoever looks)");
+	coop_pad_steer     = pConsole->CreateVariable("coop_pad_steer", "1", 0, "1 = on a controller vehicles steer as far as the stick is pushed (0 = all or nothing, as with the keys)");
 	coop_ground_lock   = pConsole->CreateVariable("coop_ground_lock", "1", 0, "1 = splitscreen: ground close to one player and far from another keeps its sharp texture (0 = the engine changes it back and forth between the views; what is kept stays kept until the level is loaded again)");
 	coop_flicker_log   = pConsole->CreateVariable("coop_flicker_log", "1", 0, "1 = splitscreen: people and lights that drop out of a view for a few pictures are written to coop_tracker.log (lines \"flicker:\")");
 	coop_light_vis     = pConsole->CreateVariable("coop_light_vis", "1", VF_DUMPTODISK, "1 = splitscreen turns off the engine's exact light visibility test (e_dynamic_light_exact_vis_test), which drops lights not seen in player 1's view");
@@ -1964,6 +1966,7 @@ void CCoopManager::CheckPlayers()
 		p.fAutoRideUntil = Now() + 8.0f;   // into player 1's vehicle, if they start in one
 		p.fBHeld = -1;
 		p.fLadderOff = 0; p.fLadderJump = 0;
+		p.fSteer = 1; p.fSteerAt = 0;
 		p.bBProne = false;
 		p.fWeaponHeld = -1;
 		p.bWeaponDropped = false;
@@ -5292,6 +5295,18 @@ void CCoopManager::BuildPadCmd(int nSlot, CPlayer *pPlayer, const SCoopPadState 
 	float fAxis = max(kMoveThreshold, 0.25f * fMove);
 	if (pad.ly >  fAxis) cmd.AddAction(ACTION_MOVE_FORWARD);
 	if (pad.ly < -fAxis) cmd.AddAction(ACTION_MOVE_BACKWARD);
+	// (steering goes by how far the stick is pushed, so it can start right behind the dead zone)
+	const float fSide = fabsf(pad.lx);
+	const bool bSteers = pPlayer->m_pVehicle && coop_pad_steer->GetIVal() != 0;
+	if (bSteers)
+	{
+		fAxis = max(0.03f, 0.12f * fMove);
+		if (fSide > fAxis)
+		{
+			p.fSteer = min(1.0f, 0.05f + 0.95f * (fSide - fAxis) / (0.65f - fAxis));
+			p.fSteerAt = CoopSeconds();
+		}
+	}
 	if (pad.lx >  fAxis) cmd.AddAction(ACTION_MOVE_RIGHT);
 	if (pad.lx < -fAxis) cmd.AddAction(ACTION_MOVE_LEFT);
 	if (fMove > kMoveThreshold && fMove < 0.6f && !pPlayer->m_pVehicle)
@@ -6053,6 +6068,15 @@ void CCoopManager::LeaveMountedGun(int nSlot, CPlayer *pPlayer, const char *szWh
 	_snprintf(szCode, sizeof(szCode), "if (Coop_LeaveGun) then Coop_LeaveGun(%d); end", (int)pPlayer->GetEntity()->GetId());
 	RunScript(szCode);
 	CoopTrack("P%d off the mounted gun (%s): %s, weapon %d", nSlot + 1, szWhy, pPlayer->m_pMountedWeapon ? "still held" : "ok", pPlayer->GetSelectedWeaponId());
+}
+
+float CCoopManager::SteerAmount(int nEntity)
+{
+	int nSlot = nEntity > 0 ? GetSlotOfEntity((EntityId)nEntity) : -1;
+	if (nSlot < 0 || !coop_pad_steer || !coop_pad_steer->GetIVal())
+		return 1.0f;
+	const float fAgo = CoopSeconds() - m_players[nSlot].fSteerAt;
+	return m_players[nSlot].fSteerAt > 0 && fAgo >= 0 && fAgo < 0.2f ? m_players[nSlot].fSteer : 1.0f;
 }
 
 // Who jumps off a ladder is not taken by it again at once (Coop_MakeLadderEnter in CoopLevel.lua).

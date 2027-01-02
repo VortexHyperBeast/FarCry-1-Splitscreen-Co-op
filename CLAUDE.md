@@ -34,6 +34,7 @@ The repo is PUBLIC: no game files, device names, personal paths, real names, tok
 - An exploding vehicle hurts teammates even with friendly fire off (as in the original game).
 - Aiming on a controller = hold LT, for all four (mouse as in the original). Moving 0.5 s takes a scope down and nobody runs while aiming, as in the original game. Binoculars take the scope down; the mouse's aim key puts them away.
 - D-pad up / down = zoom steps of a scope.
+- Vehicles steer as far as the stick is pushed (v2.34, UNTESTED; `coop_pad_steer 0` = all or nothing).
 - Skipping a scene needs everybody (hold A); online a scene's end waits for the slower PC.
 - Respawn after bleeding out = option, off by default.
 

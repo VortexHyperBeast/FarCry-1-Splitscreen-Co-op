@@ -118,6 +118,7 @@ struct SCoopPlayer
 	int         nDropPickups;    // result of that listing (-1 = not yet), for the self-test
 	int         nDropWeaponAfter;
 	float       fBHeld;          // seconds held, -1 = not held
+	float       fSteer, fSteerAt; // how far the stick steers (0 to 1, BuildPadCmd) and when it did (CoopSeconds)
 	float       fLadderJump;     // jump was last held on a ladder (CoopSeconds), 0 = long ago
 	Vec3        vLadderOff;      // (where they were then)
 	float       fLadderOff;      // jump pressed on a ladder: seconds left of being pushed off it
@@ -168,6 +169,7 @@ public:
 	bool IsRenderingViews() const { return m_bRenderingViews; }
 	int  GetPlayerCount() const;
 	int  GetSlotOfEntity(EntityId id) const;
+	float SteerAmount(int nEntity);     // the driver's stick: 0 to 1 of full steering, 1 = a key or switched off
 	void LadderMove(CPlayer *pPlayer, bool bJump, bool bForward);   // each move: jumping off a ladder (host and joined PC)
 	bool ReviveTargetNear(int nSlot);   // a downed teammate in revive range: USE revives only
 	const SCoopPlayer &GetSlot(int n) const { return m_players[n]; }
@@ -965,6 +967,7 @@ private:
 	ICVar *coop_flicker_log;       // 1 = log what drops out of a view for a moment (WatchDropouts)
 	ICVar *coop_near_draw;         // what is near a player stays in their view: 1 = own gun (ReregisterForView), 2 = the rest (NearThings)
 	ICVar *coop_body_room;         // 1 = bodies are filed in the room they stand in, not the viewer's
+	ICVar *coop_pad_steer;         // 1 = a light push of the stick steers a little
 	ICVar *coop_ground_lock;       // 1 = KeepGroundSharp
 	ICVar *coop_smooth_anim;       // 1 = who any view sees moves in every picture (AnimateSeen)
 	ICVar *coop_keep_seen;         // 1 = what any view saw counts as seen (KeepSeenThings)

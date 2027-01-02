@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.34 (on the branch, no release yet)
+- Steering by stick: cars, boats and gliders turn as far as the stick is pushed, starting right behind the dead zone (24% of the way, which drift stays under); full from about 73% of the way. Before, nothing happened up to a third of the way and everything after it. Keys as before. `coop_pad_steer 0` = as before. Compiles not yet checked.
+
 ## v2.33 (coop-run544), UNTESTED
 - Sync check (test tool): one FAIL in Pier in the hour online on 540 was the check's fault. Player 2 fell 125 m off the cliff; the third PC's picture of them was 2.4 m behind, and the check knew the body's own speed only, which stays near 0 for a joined player. It now also takes the way the body really went.
 - Ladder self-test: after the jump each player walks back to the same ladder and must be on it again.

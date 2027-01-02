@@ -733,6 +733,10 @@ bool	bCanBreak = (velScale>=0);
 									-dir.y*m_btVelocity*m_BoatParams.m_fBtTitlTurn*dt,
 									fTurnImpuls*dt);
 	}
+#ifdef FC_LOCAL_COOP
+	if (g_pCoop && !m_bAIDriver)
+		control.momentum *= g_pCoop->SteerAmount(m_DriverID);     // (a controller's stick)
+#endif
 	if( dyn.v*dir<0.0f )		// moving backward - switch turning direction	
 	{
 		control.momentum.z = -control.momentum.z;
@@ -840,6 +844,10 @@ void CVehicle::ProcessMovementParaglider(CXEntityProcessingCmd &cmd )
 									-dir.y*m_btVelocity*m_BoatParams.m_fBtTitlTurn*dt,
 									fTurnImpuls*dt);
 	}
+#ifdef FC_LOCAL_COOP
+	if (g_pCoop && !m_bAIDriver && bCanTurn && (cmd.CheckAction(ACTION_MOVE_RIGHT) || cmd.CheckAction(ACTION_MOVE_LEFT)))
+		control.momentum *= g_pCoop->SteerAmount(m_DriverID);     // (only the turn is in it then)
+#endif
 	iboat->Action(&control);
 }
 
@@ -994,12 +1002,20 @@ void CVehicle::ProcessMovement(CXEntityProcessingCmd &cmd)
 
 	//GetISystem()->GetILog()->Log("steerSpeed:%f,steer:%f",curSteerSpeed*sensitivitybyspeed,drive.steer);	
 
+#ifdef FC_LOCAL_COOP
+	// a controller's stick steers as far as it is pushed
+	const float fCoopMost = maxsteer * (g_pCoop && !m_bAIDriver ? g_pCoop->SteerAmount(m_DriverID) : 1.0f);
+#endif
 	//the second condition because we want steering to go from left to right quickly, so in this case we use steerrelaxation.
 	if (cmd.CheckAction(ACTION_MOVE_RIGHT) && drive.steer>-0.1f)
 	{
 		drive.steer += curSteerSpeed*((float)(gf_PI)/180.0f)*dt*sensitivitybyspeed;
 		if (drive.steer > maxsteer)
 			drive.steer = maxsteer;
+#ifdef FC_LOCAL_COOP
+		if (drive.steer > fCoopMost)     // (the stick came back a little: eases off, no jerk)
+			drive.steer = max(fCoopMost, status.steer + (fCoopMost - status.steer)*min(dt*m_fv0SteerRelaxation*gf_PI/180.0f,1.0f));
+#endif
 	} 
 	//the second condition because we want steering to go from left to right quickly, so in this case we use steerrelaxation.
 	else if (cmd.CheckAction(ACTION_MOVE_LEFT) && drive.steer<0.1f) 
@@ -1007,6 +1023,10 @@ void CVehicle::ProcessMovement(CXEntityProcessingCmd &cmd)
 		drive.steer -= curSteerSpeed*((float)(gf_PI)/180.0f)*dt*sensitivitybyspeed;
 		if (drive.steer < -maxsteer)
 			drive.steer = -maxsteer;
+#ifdef FC_LOCAL_COOP
+		if (drive.steer < -fCoopMost)
+			drive.steer = min(-fCoopMost, status.steer + (-fCoopMost - status.steer)*min(dt*m_fv0SteerRelaxation*gf_PI/180.0f,1.0f));
+#endif
 	}
 	else 
 	{
