@@ -1,6 +1,7 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.34 (on the branch, no release yet)
+- Player 1 off a ladder, the last part (FAIL on 544): the host now kept them off it, but the joined PC lets its own copy of the ladder take the others' bodies by its own rules, so there they hung on it with empty hands until they walked away. Now a joined PC follows the host: a gun in their hands = off the ladder, empty hands in a ladder's box = on it (the host now sends empty hands for somebody on a ladder; it sent the gun from before). Found by reading the code with the log lines, syntax check only. Log: "off the ladder, as on the host".
 - Steering by stick: cars, boats and gliders turn as far as the stick is pushed, starting right behind the dead zone (24% of the way, which drift stays under); full from about 73% of the way. Before, nothing happened up to a third of the way and everything after it. Keys as before. `coop_pad_steer 0` = as before. Compiles not yet checked.
 
 ## v2.33 (coop-run544), UNTESTED

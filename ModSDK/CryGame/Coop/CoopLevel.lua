@@ -3696,6 +3696,7 @@ function Coop_ResetLevel()
 	g_CoopHeliHit = {};
 	g_CoopLadJump = {};
 	g_CoopLadIgn = {};
+	g_CoopLadIn = {};
 	g_CoopSavedSeat = {};
 	g_CoopTrigBy = {};
 	Coop_DoorLogAt = {};
@@ -3888,9 +3889,11 @@ end
 -- CCoopManager::LadderMove), or for 5 s.
 g_CoopLadJump = {};
 g_CoopLadIgn = {};
+g_CoopLadIn = {};
 function Coop_MakeLadderEnter(f)
 	g_CoopLadEnter = f;
 	return Coop_Wrapped(f, function(self, p)
+		if (type(p) == "table" and p.id) then g_CoopLadIn[p.id] = self; end
 		if (type(p) == "table" and p.id and g_CoopLadJump[p.id] and type(_time) == "number") then
 			local d = _time - g_CoopLadJump[p.id];
 			if (d >= 0 and d < 5) then
@@ -3905,8 +3908,22 @@ end
 function Coop_MakeLadderLeave(f)
 	return Coop_Wrapped(f, function(self, p)
 		if (type(p) == "table" and p.id and g_CoopLadIgn[p.id] == self) then g_CoopLadIgn[p.id] = nil; end
+		if (type(p) == "table" and p.id and g_CoopLadIn[p.id] == self) then g_CoopLadIn[p.id] = nil; end
 		return %f(self, p);
 	end);
+end
+-- A joined PC: another PC's player is on (1) or off (0) a ladder on the host (CCoopManager::NetLadderSays).
+function Coop_NetLadder(id, on)
+	local p = System:GetEntity(id);
+	if (type(p) ~= "table") then return; end
+	local l = g_CoopLadIn[id];
+	if (on == 1) then
+		if (l and not p.ladder and g_CoopLadEnter) then g_CoopLadEnter(l, p); end
+	else
+		if (p.ladder) then Coop_LeaveLadder(id); end
+		if (p.cnt) then p.cnt:UseLadder(0); end
+		g_CoopLadIn[id] = l;      -- (still in its box)
+	end
 end
 function Coop_LadderJump(id)
 	g_CoopLadJump[id] = _time;

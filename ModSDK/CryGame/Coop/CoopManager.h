@@ -169,6 +169,7 @@ public:
 	bool IsRenderingViews() const { return m_bRenderingViews; }
 	int  GetPlayerCount() const;
 	int  GetSlotOfEntity(EntityId id) const;
+	void NetLadderSays(CPlayer *pPlayer, int nWeapon);   // joined PC: somebody else is on a ladder only when the host has them on it
 	float SteerAmount(int nEntity);     // the driver's stick: 0 to 1 of full steering, 1 = a key or switched off
 	void LadderMove(CPlayer *pPlayer, bool bJump, bool bForward);   // each move: jumping off a ladder (host and joined PC)
 	bool ReviveTargetNear(int nSlot);   // a downed teammate in revive range: USE revives only

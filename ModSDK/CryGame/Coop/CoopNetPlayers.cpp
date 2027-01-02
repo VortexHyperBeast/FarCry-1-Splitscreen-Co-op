@@ -785,6 +785,43 @@ void CCoopManager::NetApplyMe(int nSlot)
 	st.ammo = m.nAmmo;
 }
 
+// A joined PC: the bodies of the others touch its own copy of a ladder, which takes them by its
+// own rules. The host may have refused (run 544: player 1 jumped off and stood in the ladder's
+// box: on foot with a gun on the host, hanging with empty hands here until they walked away).
+// What the host sends tells it: a gun in the hands = not on a ladder; empty hands in the box of
+// one = on it. A moment's patience, the two do not see them enter at the same time.
+void CCoopManager::NetLadderSays(CPlayer *pPlayer, int nWeapon)
+{
+	static float s_fSince[COOP_MAX_PLAYERS];
+	static int s_nSaid[COOP_MAX_PLAYERS];
+	IEntity *pEnt = pPlayer->GetEntity();
+	int n = pEnt && IsCoopSession() && !IsLocalPlayer(pEnt->GetId()) ? GetSlotOfEntity(pEnt->GetId()) : -1;
+	if (n < 0 || !m_pGame->m_pClient || pEnt->GetId() == m_pGame->m_pClient->GetPlayerId())
+		return;
+	const float fNow = CoopSeconds();
+	const int nSays = nWeapon == 255 ? 1 : nWeapon > 0 ? 2 : 0;      // (1 = empty hands, 2 = a gun)
+	const bool bOff = nSays == 2 && pPlayer->m_stats.onLadder;
+	const bool bOn = nSays == 1 && !pPlayer->m_stats.onLadder && pPlayer->IsAlive() && !pPlayer->m_pVehicle && !pPlayer->IsSwimming();
+	if (!bOff && !bOn)
+	{
+		s_fSince[n] = 0;
+		return;
+	}
+	if (s_fSince[n] <= 0 || fNow < s_fSince[n] || s_nSaid[n] != nSays)
+	{
+		s_fSince[n] = fNow;
+		s_nSaid[n] = nSays;
+	}
+	if (fNow - s_fSince[n] < 0.3f)
+		return;
+	s_fSince[n] = 0;                         // (again in 0.3 s if it did not help)
+	char szCode[96];
+	_snprintf(szCode, sizeof(szCode), "if (Coop_NetLadder) then Coop_NetLadder(%d, %d); end", (int)pEnt->GetId(), bOn ? 1 : 0);
+	RunScript(szCode);
+	if (pPlayer->m_stats.onLadder == bOn)
+		CoopTrack("net players: P%d %s, as on the host", n + 1, bOn ? "on the ladder" : "off the ladder");
+}
+
 void CCoopManager::NetHostPlayers()
 {
 	float fNow = CoopSeconds();

@@ -4281,6 +4281,12 @@ bool CPlayer::Write( CStream &stream,EntityCloneState *cs)
 	// correct weapon
 	//[filippo]
 	//in MP we need to send always the right "m_stats.weapon" value, otherwise the ladders would not works correctly.
+#ifdef FC_LOCAL_COOP
+	// (to another PC the hands are empty: that tells it who is on a ladder, CCoopManager::NetLadderSays)
+	if (cs && m_stats.onLadder && CoopNetHosting())
+		stream.WritePkd((BYTE)255);
+	else
+#endif
 	if( m_stats.onLadder && !m_pGame->IsMultiplayer())
 		stream.WritePkd((BYTE)m_PrevWeaponID);
 	else
@@ -4398,6 +4404,8 @@ bool CPlayer::Read( CStream &stream )
 	stream.Read(stats.firing_grenade);
 	stream.ReadPkd(weapon);
 #ifdef FC_LOCAL_COOP
+	if (CoopNetClient() && !bLocalHostEntity && g_pCoop)
+		g_pCoop->NetLadderSays(this, weapon);
 	// empty hands (-1) come as 255
 	if (CoopNetClient() && weapon == 255)
 	{
