@@ -1,6 +1,6 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.20 (in work), UNTESTED
+## v2.20 (coop-run504), UNTESTED
 - Host log "longest wait 5.00 s" (17 of 117 lines on 497): no stall. The value was a stand-in for "never told to this PC yet", so each new body wrote it, and real waits were cut at 5 s. Now only a moving body that was not told counts;
   one standing still as told last has its own number in brackets. The turn of bodies far away keeps growing after 5 s (it stopped there), so none waits for ever when the line is full.
 
