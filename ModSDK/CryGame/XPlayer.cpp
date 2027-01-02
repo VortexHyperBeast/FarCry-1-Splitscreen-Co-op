@@ -2595,8 +2595,23 @@ void CPlayer::DrawThirdPersonWeapon(bool bDraw)
 /*! Selects a weapon the player should hold
 		@param weapon id of weapon to set
 */
+#ifdef FC_LOCAL_COOP
+// Splitscreen co-op: a partner's weapon update runs with that partner as the local player.
+struct SCoopPartnerScope
+{
+	EntityId idPrev;
+	SCoopPartnerScope(EntityId id) { idPrev = g_pCoop ? g_pCoop->BeginPartnerScope(id) : INVALID_WID; }
+	~SCoopPartnerScope() { if (g_pCoop) g_pCoop->EndPartnerScope(idPrev); }
+};
+#endif
+
 bool CPlayer::SelectWeapon( int weapon, bool bCheckForAvailability )
 {
+#ifdef FC_LOCAL_COOP
+	// The weapon's scripts show it only to the local player: out of a gun seat, off a mounted gun
+	// or a ladder a partner's gun stayed hidden (run 531, half a second, until CheckGunShown).
+	SCoopPartnerScope coopSelect(m_pEntity->GetId());
+#endif
 	PlayerWeaponsItor wi;
 
 	// if it's shooter from the vehicle - can't select weapons
@@ -2655,15 +2670,6 @@ bool CPlayer::SelectWeapon( int weapon, bool bCheckForAvailability )
 }
 
 //////////////////////////////////////////////////////////////////////
-#ifdef FC_LOCAL_COOP
-// Splitscreen co-op: a partner's weapon update runs with that partner as the local player.
-struct SCoopPartnerScope
-{
-	EntityId idPrev;
-	SCoopPartnerScope(EntityId id) { idPrev = g_pCoop ? g_pCoop->BeginPartnerScope(id) : INVALID_WID; }
-	~SCoopPartnerScope() { if (g_pCoop) g_pCoop->EndPartnerScope(idPrev); }
-};
-#endif
 
 void CPlayer::SetWeapon(int iClsID)
 {

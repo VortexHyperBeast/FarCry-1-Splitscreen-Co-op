@@ -3269,6 +3269,15 @@ void CCoopManager::StartSelfTest(const char *szMode)
 		ProfileTestStart(strcmp(s_stMode, "results") == 0);
 		return;
 	}
+	// Buttons of a player without a controller go to the one with their number: not if that is somebody else's.
+	for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+		for (int j = 0; j < COOP_MAX_PLAYERS; j++)
+			if (j != i && (i == 0 || m_players[i].bActive) && !m_players[i].bRemote && m_players[i].nPad < 0 && m_players[j].bActive && !m_players[j].bRemote && m_players[j].nPad == i)
+			{
+				CoopTrack("SELFTEST %s: SKIPPED - player %d has no controller and controller %d is player %d's: the test would press player %d's buttons (set coop_pad_p1 to 1, coop_pad_p2 to 2 ...)",
+					s_stMode, i + 1, i + 1, j + 1, j + 1);
+				return;
+			}
 	CoopTrack("SELFTEST %s: started (%d player(s) in the game)", s_stMode, GetPlayerCount());
 	if (strcmp(s_stMode, "tag") != 0 && strcmp(s_stMode, "drop") != 0 && strcmp(s_stMode, "binds") != 0 && strcmp(s_stMode, "sight") != 0 && strcmp(s_stMode, "hint") != 0 && strcmp(s_stMode, "pickup") != 0 && strcmp(s_stMode, "controls") != 0 && strcmp(s_stMode, "remap") != 0 && strcmp(s_stMode, "menu") != 0 && strcmp(s_stMode, "pages") != 0 &&
 		strcmp(s_stMode, "ammo") != 0 && strcmp(s_stMode, "heal") != 0 && strcmp(s_stMode, "ff") != 0 && strcmp(s_stMode, "weapons") != 0 && strcmp(s_stMode, "bodies") != 0 && strcmp(s_stMode, "respawn") != 0 && strcmp(s_stMode, "seats") != 0 && strcmp(s_stMode, "gunseat") != 0 && strcmp(s_stMode, "mix") != 0 && strcmp(s_stMode, "hud") != 0 && strcmp(s_stMode, "gun") != 0 && strcmp(s_stMode, "pads") != 0 && strcmp(s_stMode, "join") != 0 && strcmp(s_stMode, "team") != 0)

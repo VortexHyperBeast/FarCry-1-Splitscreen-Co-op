@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
-## v2.27 (in work, UNTESTED)
+## v2.27 (coop-run534), UNTESTED
+- A partner who leaves a gun seat, a mounted gun or a ladder sees their gun at once (531: half a second late, "error: gun on the screen"): the weapon is now always taken in hand as that player.
+- Self-tests are skipped when a player has no controller and their button presses would go to somebody else's: that was the FAIL "the driver holds FIRE with nobody at the gun" on 531 (left over `coop_pad_p1 = 0` from K2; the log shows player 2's controller), no fault of the game.
 - Use texts: "Press F to drive" instead of "Press F KEY to drive" (531, K1). Everybody at the same car, boat or mounted gun reads their own text: the game has one place for it and the last one in turn took it away from player 1, also when both texts were the same (older builds too, by the code). Now one per player (`ScriptLabel`, `Coop_CallAsSlot`).
 - From fullscreen to borderless while the game runs (online page, OPTIONS > VIDEO), the picture stays the full screen size: the renderer cut it to the desktop less 16 x 32 (1264x688 on 1280x720, seen on 528; its own limit in ChangeResolution) and saved that.
 - Tester: `coop_event=gesture` left out everybody (people of the game are of the type "Player" too). The packs are there: 57 of 57 people with a voice on 524, after every load.
