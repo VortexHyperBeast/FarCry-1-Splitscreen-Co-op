@@ -21,6 +21,8 @@ void CoopMemoryFrame(struct IScriptSystem *pSS, int nLevelCount);   // one "memo
 // People's voices and gestures (AIHandler.cpp): counted, the first few after each load written.
 enum { COOP_VOICE_PACK, COOP_VOICE_NO_PACK, COOP_GESTURE_PACK, COOP_VOICE, COOP_VOICE_PLAYED, COOP_VOICE_FAILED, COOP_GESTURE, COOP_GESTURE_FAILED, COOP_VOICE_KINDS };
 void CoopVoiceNote(int nKind, const char *szWho, const char *szWhat);
+extern bool g_bCoopKeepPacks;                  // tester (coop_event=keeppacks:1): packs are never let go of, as in the original game
+void CoopGestureAsked(const char *szWho, bool bPack, bool bEntry);   // the tester's request reached AIHandler
 void CoopVoiceSay(const char *szWhen, bool bNew);   // one line; new: after a load, the first few are written again
 void CoopMemorySay(struct IScriptSystem *pSS, bool bFull);   // full: the heaps too, and the engine's own list in log.txt (slow)
 void CoopWatchdogFrame();                      // a new frame starts (the first call starts the watchdog)

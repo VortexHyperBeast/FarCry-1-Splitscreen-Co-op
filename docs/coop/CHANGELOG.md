@@ -1,5 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
+## v2.30 (coop-run537), UNTESTED: test tools only, the game as in v2.29
+- Gesture after a load (535: played before it, not in four tries after it; the request never reached our code by the log): a line when a request arrives, `coop_event=gesturedirect` (past the engine's AI), `coop_event=keeppacks:1` (packs never let go of, as in the original).
+
 ## v2.29 (coop-run536), UNTESTED
 - Controllers, all players: a press of jump on a ladder lets go of it (535, Carrier: STILL on the ladder; the game pushes back only while the key is held, the pad gave one picture's worth). For the same reason jump held now swims up and brakes a vehicle, as the key does.
 - A lightly pushed stick no longer brakes a car (it means "walk" on foot, and the walk key is the brake in a vehicle).

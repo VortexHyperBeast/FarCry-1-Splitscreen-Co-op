@@ -504,6 +504,13 @@ void CoopStackFrame(IScriptSystem *pSS, const char *szLevel)
 //////////////////////////////////////////////////////////////////////
 static int s_nVoice[COOP_VOICE_KINDS], s_nVoiceSaid[COOP_VOICE_KINDS];
 
+bool g_bCoopKeepPacks = false;
+
+void CoopGestureAsked(const char *szWho, bool bPack, bool bEntry)
+{
+	CoopTrack("gesture: the request reached %s: gesture pack %s, this gesture %s", szWho ? szWho : "?", bPack ? "there" : "NOT there", bEntry ? "in it" : "NOT in it");
+}
+
 void CoopVoiceNote(int nKind, const char *szWho, const char *szWhat)
 {
 	static const char *s_szKind[COOP_VOICE_KINDS] = { 0, 0, 0, "says", "voice is playing", "voice FAILED", "gesture", "gesture FAILED" };

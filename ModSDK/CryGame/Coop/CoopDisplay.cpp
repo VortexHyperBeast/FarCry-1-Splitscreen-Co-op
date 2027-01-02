@@ -23,6 +23,7 @@
 #include "XClient.h"
 #include "XPlayer.h"
 #include "XVehicle.h"
+#include "XPuppetProxy.h"
 #include "UISystem.h"
 #include "UIButton.h"
 #include "UIScreen.h"
@@ -656,6 +657,25 @@ void CCoopManager::UpdateWarp()
 			CoopMemorySay(m_pGame->GetSystem()->GetIScriptSystem(), true);
 		else if (!pSp && stricmp(szEv, "gesture") == 0)
 			RunScript("if (Coop_TestGesture) then Coop_TestGesture(); end");
+		else if (!pSp && stricmp(szEv, "gesturedirect") == 0)
+		{
+			// Tester: the same enemy as "gesture", past the engine's AI (which may drop a request).
+			RunScript("g_CoopGestureId = 0; if (Coop_TestGesture) then Coop_TestGesture(1); end");
+			int nId = 0;
+			CoopGetNumber(m_pGame->GetSystem()->GetIScriptSystem(), "g_CoopGestureId", nId);
+			IEntity *pE = nId > 0 ? m_pGame->GetSystem()->GetIEntitySystem()->GetEntity((EntityId)nId) : 0;
+			IUnknownProxy *pProxy = pE && pE->GetAI() ? pE->GetAI()->GetProxy() : 0;
+			CXPuppetProxy *pPuppet = 0;
+			if (pProxy && pProxy->QueryProxy(AIPROXY_PUPPET, (void **)&pPuppet) && pPuppet)
+				pPuppet->SendAuxSignal(100, "CALL_REINFORCEMENTS");
+			else
+				CoopTrack("gesture: cannot be asked directly");
+		}
+		else if (!pSp && strnicmp(szEv, "keeppacks:", 10) == 0)
+		{
+			g_bCoopKeepPacks = atoi(szEv + 10) != 0;
+			CoopTrack("event '%s': voice and gesture packs are %s", szEv, g_bCoopKeepPacks ? "kept for good (as in the original game)" : "let go of with their people");
+		}
 		else if (!pSp && strnicmp(szEv, "stackleak:", 10) == 0)
 			CoopStackTestLeak(atoi(szEv + 10));
 		else if (!pSp && strnicmp(szEv, "gammahang:", 10) == 0)

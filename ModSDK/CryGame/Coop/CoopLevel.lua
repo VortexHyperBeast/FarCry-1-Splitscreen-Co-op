@@ -3620,7 +3620,7 @@ g_CoopTouch = {};
 -- Tester (coop_event=gesture): the nearest living soldier calls for reinforcements with their
 -- arms, by the same signal as AI/Behaviors/DEFAULT.lua (the only gesture of the pack that always
 -- plays: the others are for team leaders, or one time in ten when they lose sight of somebody).
-function Coop_TestGesture()
+function Coop_TestGesture(direct)
 	if (not _localplayer) then return; end
 	local v = _localplayer:GetPos();
 	local x, y = v.x, v.y;
@@ -3635,6 +3635,7 @@ function Coop_TestGesture()
 	end
 	if (not best) then Coop_Log("gesture: nobody living with a gesture pack here"); return; end
 	Coop_Log("gesture: asked of "..best:GetName()..", "..floor(sqrt(dist)).." m from player 1");
+	if (direct) then g_CoopGestureId = best.id; return; end
 	AI:Signal(SIGNALID_READIBILITY, 1, "CALL_REINFORCEMENTS", best.id);
 end
 

@@ -62,8 +62,11 @@ CAIHandler::~CAIHandler(void)
 #ifdef FC_LOCAL_COOP
 	// The original game never lets go of these two: every level load left the
 	// voice and animation packs of all its people in memory (about 1 MB).
-	SAFE_RELEASE(m_pSoundPackTable);
-	SAFE_RELEASE(m_pAnimationPackTable);
+	if (!g_bCoopKeepPacks)
+	{
+		SAFE_RELEASE(m_pSoundPackTable);
+		SAFE_RELEASE(m_pAnimationPackTable);
+	}
 #endif
 }
 
@@ -757,6 +760,13 @@ IScriptObject *CAIHandler::GetMostLikelyTable( IScriptObject *table )
 void	CAIHandler::DoReadibilityPack( const char* text )
 {
 	FUNCTION_PROFILER( m_pGame->GetSystem(),PROFILE_AI );
+#ifdef FC_LOCAL_COOP
+	if (text && strcmp(text, "CALL_REINFORCEMENTS") == 0)
+	{
+		_SmartScriptObject pEntry(m_pScriptSystem, true);
+		CoopGestureAsked(m_pEntity->GetName(), m_pAnimationPackTable != 0, m_pAnimationPackTable && m_pAnimationPackTable->GetValue(text, pEntry));
+	}
+#endif
 	if( m_pAnimationPackTable)
 	{
 	_SmartScriptObject	pAnimationDirective(m_pScriptSystem, true);	
