@@ -1469,8 +1469,14 @@ void CoopNetPrimeBody(IEntity *pE)
 	static std::map<int, IPhysicalEntity *> s_primed;
 	static int s_nLevel = -1;
 	IPhysicalEntity *pPhys = pE ? pE->GetPhysics() : 0;
-	if (!pPhys || !g_pCoop || !CoopNetClient() || pPhys->GetType() != PE_LIVING)
+	if (!pE || !g_pCoop || !CoopNetClient())
 		return;
+	if (!pPhys || pPhys->GetType() != PE_LIVING)
+	{
+		// (gone or limp: the next living one is a new one, also when it gets the same address)
+		s_primed.erase((int)pE->GetId());
+		return;
+	}
 	if (s_nLevel != g_pCoop->GetLevelCounter() || s_primed.size() > 2000)
 	{
 		s_nLevel = g_pCoop->GetLevelCounter();

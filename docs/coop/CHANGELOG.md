@@ -1,6 +1,8 @@
 # Far Cry splitscreen co-op: changelog
 
 ## v2.33 (on the branch, no release yet)
+- Ladder self-test: after the jump each player walks back to the same ladder and must be on it again.
+- Read through everything that is new since v2.19 (499), two holes found by reading, neither seen in the game: a player revived on a joined PC could miss the repair against a body without a place (v2.21) when the new body got the old one's address in memory; a car whose enemy driver is out while a player rides along kept its AI switched on. Both fixed, compile only.
 - Player 1 off a ladder: on 540 they came off after 0.26 s and were taken again about 0.8 s later, just after the refusing ended. The joined player stands right where they land (1.1 m from the ladder), so they most likely slide off them back to the ladder (inferred from the positions, not logged). Player 2 has nobody below and comes off. Now the ladder takes a player who jumped off only when they walk forward again (1 s at the earliest), or after 5 s. The test is unchanged. Compiles.
 
 ## v2.32 (coop-run540), UNTESTED

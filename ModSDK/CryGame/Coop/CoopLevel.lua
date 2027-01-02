@@ -1808,6 +1808,7 @@ function Coop_KeepCar(v)
 	end
 	if (type(v.gunnerT) == "table" and v.gunnerT.entity) then ours = ours or Coop_Slot(v.gunnerT.entity); end
 	if (not ours) then return nil; end
+	if (not d) then VC.AIDriver(v, 0); end      -- (its driver is out: as the original does, the AI lets go of it)
 	if (type(v.gunnerT) == "table" and v.gunnerT.entity and (not Coop_Slot(v.gunnerT.entity))) then VC.InitLeaving(v, v.gunnerT); end
 	if (type(v.passengersTT) == "table") then
 		for i = 1, (v.passengerLimit or 0) do
