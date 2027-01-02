@@ -15,6 +15,7 @@
 
 #include <windows.h>
 #include <process.h>
+#include <IScriptSystem.h>
 #include "CoopWatchdog.h"
 
 void CoopTrack(const char *szFormat, ...);   // CoopTracker.cpp
@@ -297,6 +298,118 @@ void CoopWatchdogStop()
 	if (s_hMain)
 		CloseHandle(s_hMain);
 	s_hMain = 0;
+}
+
+//////////////////////////////////////////////////////////////////////
+// The script stack.
+//
+// The engine gives the scripts one stack of 1024 places. Code that leaves something on
+// it outside a script call takes a place for good; when they are used up every deeper
+// script stops with "stack overflow", and soon the engine writes past the end (a joined
+// PC in Dam after 64 minutes, build 381). Here every frame begins with a look: a number
+// read through the engine's GetGlobalValue(int) comes from the first place of the stack,
+// so it is only right while the stack is empty. Not for ten frames: taken off, back to
+// the height an unfinished table walk (begun on the empty stack) remembers.
+//////////////////////////////////////////////////////////////////////
+static IScriptSystem *s_pStackSS = 0;
+static IScriptObject *s_pStackMark = 0;
+static bool           s_bStackBase = false;    // the mark was made on an empty stack
+static int            s_nStackDirty = 0, s_nStackCleaned = 0, s_nStackLevel = 0, s_nStackSayIn = 0;
+static const char    *s_szStackStep = 0;
+static char           s_szStackScript[160] = "";
+static char           s_szStackLevel[64] = "";
+static const int      kStackProbe = 7391;
+
+static bool StackEmpty()
+{
+	int n = 0;
+	return s_pStackSS->GetGlobalValue("g_CoopStackProbe", n) && n == kStackProbe;
+}
+
+static void StackMark()
+{
+	// Begun, and its two places taken off again: the walk over an empty table ends at once
+	// and leaves only the table.
+	if (!s_pStackMark->BeginIteration())
+		return;
+	s_pStackMark->MoveNext();
+	s_pStackMark->EndSetGetChain();
+}
+
+void CoopStackLook()
+{
+	if (!s_pStackMark || !s_bStackBase || s_szStackStep || s_nStackDirty || GetCurrentThreadId() != s_nMain || StackEmpty())
+		return;
+	s_szStackStep = g_szCoopStep;
+	strncpy(s_szStackScript, s_szScript, sizeof(s_szStackScript) - 1);
+}
+
+void CoopStackFrame(IScriptSystem *pSS, const char *szLevel)
+{
+	if (!pSS)
+		return;
+	if (pSS != s_pStackSS || !s_pStackMark)
+	{
+		s_pStackSS = pSS;
+		pSS->SetGlobalValue("g_CoopStackProbe", kStackProbe);
+		s_pStackMark = pSS->CreateObject();
+		if (!s_pStackMark)
+			return;
+		s_bStackBase = StackEmpty();
+		StackMark();
+		CoopTrack("script stack: %s at the start", s_bStackBase ? "empty" : "NOT empty");
+	}
+	if (!s_bStackBase)
+		return;
+	if (StackEmpty())
+	{
+		s_nStackDirty = 0;
+		s_szStackStep = 0;
+	}
+	else if (++s_nStackDirty >= 10)
+	{
+		s_pStackMark->EndIteration();
+		StackMark();
+		pSS->SetGlobalValue("g_CoopStackProbe", kStackProbe);
+		s_nStackDirty = 0;
+		s_nStackCleaned++;
+		s_nStackLevel++;
+		bool bOk = StackEmpty();
+		if (s_nStackCleaned <= 20 || s_nStackCleaned % 100 == 0 || !bOk)
+			CoopTrack("script stack: something was left on it, %s (number %d; during: %s; last co-op script: %s)", bOk ? "taken off" : "could NOT be taken off", s_nStackCleaned,
+				s_szStackStep ? s_szStackStep : "?", s_szStackScript);
+		s_szStackStep = 0;
+		if (!bOk)
+		{
+			// (nothing that can be helped here: looking on would only fill the log)
+			s_bStackBase = false;
+			return;
+		}
+	}
+	// A new level: how things stand, five seconds in.
+	if (szLevel && szLevel[0] && stricmp(szLevel, s_szStackLevel) != 0)
+	{
+		strncpy(s_szStackLevel, szLevel, sizeof(s_szStackLevel) - 1);
+		s_nStackSayIn = 300;
+	}
+	if (s_nStackSayIn > 0 && --s_nStackSayIn == 0)
+	{
+		CoopTrack("script stack: %s, cleaned %d times since the last level, %d in all", StackEmpty() ? "empty" : "NOT empty", s_nStackLevel, s_nStackCleaned);
+		s_nStackLevel = 0;
+	}
+}
+
+void CoopStackTestLeak(int nSlots)
+{
+	if (!s_pStackSS)
+		return;
+	nSlots = nSlots < 1 ? 1 : (nSlots > 900 ? 900 : nSlots);
+	CoopTrack("event 'stackleak': %d places of the script stack are left taken", nSlots);
+	static IScriptObject *s_pLeak = 0;
+	if (!s_pLeak)
+		s_pLeak = s_pStackSS->CreateObject();
+	for (int i = 0; i < nSlots && s_pLeak; i++)
+		s_pLeak->BeginSetGetChain();
 }
 
 #endif // FC_LOCAL_COOP

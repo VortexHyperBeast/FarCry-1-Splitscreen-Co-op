@@ -891,6 +891,7 @@ bool CXGame::Update()
 	// Controllers, F2 and the co-op players & inputs screen, also in menus.
 	if (m_pCoop)
 		m_pCoop->PreUpdate();
+	CoopStackFrame(m_pSystem->GetIScriptSystem(), GetLevelName());
 	COOP_STEP("the engine's update (window messages, scripts, physics, AI, entities)");
 #endif
 

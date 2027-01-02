@@ -947,7 +947,14 @@ int CWeaponClass::Fire(const Vec3d &origin, const Vec3d &angles, CPlayer *pPlaye
 	{
 		m_ssoFireTable->SetValueChain("underwater",0);
 		if (!m_fireParams.bShootUnderwater)
+		{
+#ifdef FC_LOCAL_COOP
+			// (the game left the table on the script stack here, one for every frame somebody
+			// held the trigger under water, until "stack overflow" and a crash: Dam, build 381)
+			m_ssoFireTable->EndSetGetChain();
+#endif
 			return 0;
+		}
 	}
 	else
 		m_ssoFireTable->SetToNullChain("underwater");

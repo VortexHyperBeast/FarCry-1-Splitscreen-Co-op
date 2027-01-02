@@ -492,6 +492,8 @@ void CCoopManager::UpdateWarp()
 			TestLoadSave(szEv[4] ? szEv + 5 : "");
 		else if (!pSp && strnicmp(szEv, "displaylost:", 12) == 0)
 			CoopDisplayTestLost(atoi(szEv + 12));
+		else if (!pSp && strnicmp(szEv, "stackleak:", 10) == 0)
+			CoopStackTestLeak(atoi(szEv + 10));
 		else if (!pSp && strnicmp(szEv, "gammahang:", 10) == 0)
 			CoopGammaTestHang(atoi(szEv + 10));
 		else if (!pSp && strnicmp(szEv, "freeze:", 7) == 0)
