@@ -8,11 +8,11 @@ on:
       draft_release:
         description: "Publish a Windows test build (pre-release) from this build"
         type: boolean
-        default: true
+        default: false
       version:
         description: "Version shown in the release name, e.g. 0.1"
         type: string
-        default: "0.1"
+        default: ""
       qa:
         description: "Build with QA commands and logging (FC_LOCAL_COOP_QA)"
         type: boolean
